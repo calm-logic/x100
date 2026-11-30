@@ -65,7 +65,4 @@ pub enum ProcessEnd {
     Exited { code: Option<i32> },
     /// Its sandbox was destroyed.
     SandboxDestroyed,
-    /// The builder took back a path its sandbox showed, as for the project's preview, which
-    /// the builder starts again (PRD-87).
-    AccessTakenBack,
 }

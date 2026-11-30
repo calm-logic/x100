@@ -264,6 +264,7 @@ impl Run {
             assignee: agent,
             effort: Effort::Medium,
             models: vec![],
+            parent_tier: None,
             handed_from: None,
         });
         self.push(Actor::Builder, ProjectEvent::TaskOpened { task, opening });

@@ -70,13 +70,14 @@ impl ProjectState {
                 Record::File(*f),
                 ProjectPart::Files,
             ),
-            Target::SpecItem { spec, item } => (
-                self.specs
-                    .get_mut(spec)
-                    .map(|r| r.threads.entry(item.clone()).or_default()),
-                Record::Spec(*spec),
-                ProjectPart::Specs,
-            ),
+            Target::SpecItem { spec, item } => match self.spec_item_of(*spec, item) {
+                Some(id) => (
+                    self.spec_items.get_mut(&id).map(|r| &mut r.thread),
+                    Record::SpecEntity(id),
+                    ProjectPart::Specs,
+                ),
+                None => (None, Record::Spec(*spec), ProjectPart::Specs),
+            },
             Target::Spec(spec) => (
                 self.spec_items.get_mut(spec).map(|r| &mut r.thread),
                 Record::SpecEntity(*spec),
@@ -103,6 +104,13 @@ impl ProjectState {
         });
         ch.part(part).record(record);
         Ok(())
+    }
+
+    /// Every task in opening order, including discarded ones, so task numbers stay stable.
+    pub fn opened_tasks(&self) -> Vec<&TaskRecord> {
+        let mut order: Vec<_> = self.tasks().collect();
+        order.sort_by_key(|t| (t.seq, t.task.id));
+        order
     }
 
     /// The tasks at the top of the tree, in the order they were opened. Those an earlier build
@@ -152,10 +160,13 @@ impl ProjectState {
             evidence_below: 0,
         };
         for c in &rec.children {
+            let own = self.tasks.get(c).map(|t| &t.state);
+            if matches!(own, Some(TaskState::Discarded)) {
+                continue;
+            }
             let Some(child) = self.rollup(*c) else {
                 continue;
             };
-            let own = self.tasks.get(c).map(|t| &t.state);
             out.phase = out.phase.max(child.phase);
             out.below += 1 + child.below;
             out.finished_below +=
@@ -260,9 +271,9 @@ impl ProjectState {
             Target::Task(t) => self.tasks.get(&t).map(|r| r.thread.as_slice()),
             Target::File(f) => self.files.get(&f).map(|r| r.thread.as_slice()),
             Target::SpecItem { spec, item } => self
-                .specs
-                .get(&spec)
-                .map(|r| r.threads.get(&item).map_or(&[][..], Vec::as_slice)),
+                .spec_item_of(spec, &item)
+                .and_then(|id| self.spec_items.get(&id))
+                .map(|r| r.thread.as_slice()),
             Target::Spec(spec) => self.spec_items.get(&spec).map(|r| r.thread.as_slice()),
         }
     }

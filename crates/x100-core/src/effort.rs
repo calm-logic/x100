@@ -38,6 +38,11 @@ impl EffortRange {
         max: Effort::Max,
     };
 
+    pub const LEAF_DEFAULT: EffortRange = EffortRange {
+        min: Effort::Low,
+        max: Effort::High,
+    };
+
     pub fn new(min: Effort, max: Effort) -> Result<Self, EmptyRange> {
         if min <= max {
             Ok(Self { min, max })

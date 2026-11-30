@@ -361,6 +361,25 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
         ),
         (ToolCall::ListSpecDocs {}, "tool.recall"),
         (
+            ToolCall::SearchTasks {
+                filter: Default::default(),
+            },
+            "tool.recall",
+        ),
+        (
+            ToolCall::ReadTask {
+                task: "T-001".into(),
+            },
+            "tool.recall",
+        ),
+        (
+            ToolCall::DiscardTask {
+                task: x100_core::id::TaskId::from_u128(1),
+                reason: "Superseded".into(),
+            },
+            "tool.routine",
+        ),
+        (
             ToolCall::ReadSpecDoc {
                 doc: x100_core::id::SpecDocId::from_u128(1),
             },
@@ -528,6 +547,9 @@ fn variant_index(call: &ToolCall) -> usize {
         ToolCall::UpsertHomebox { .. } => 53,
         ToolCall::ClassifyBatch { .. } => 54,
         ToolCall::ReadFile { .. } => 55,
+        ToolCall::SearchTasks { .. } => 56,
+        ToolCall::ReadTask { .. } => 58,
+        ToolCall::DiscardTask { .. } => 57,
     }
 }
 
@@ -539,7 +561,7 @@ fn every_tool_variant_has_a_rule() {
     seen.sort_unstable();
     assert_eq!(
         seen,
-        (0..56).collect::<Vec<_>>(),
+        (0..59).collect::<Vec<_>>(),
         "a case per variant and kind of proposal"
     );
     for (call, expected) in calls {

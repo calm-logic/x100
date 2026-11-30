@@ -273,36 +273,6 @@ impl Harness for CodexTerminal {
         &["auth.json"]
     }
 
-    /// Asked with a `CODEX_HOME` of its own whose `auth.json` is the login's, as a driver's.
-    fn probe_command(
-        &self,
-        state: &Path,
-        login: Option<&crate::LoginPlace>,
-    ) -> std::io::Result<Option<crate::catalog::ProbeCommand>> {
-        let Some(login) = login else {
-            return Ok(None);
-        };
-        let codex_home = state.join("codex-home");
-        std::fs::create_dir_all(&codex_home)?;
-        let auth = codex_home.join("auth.json");
-        if std::fs::symlink_metadata(&auth).is_err() {
-            std::os::unix::fs::symlink(login.inside.join("auth.json"), &auth)?;
-        }
-        let mut env: Vec<(String, String)> = self
-            .config
-            .inherit_env
-            .iter()
-            .filter_map(|k| std::env::var(k).ok().map(|v| (k.clone(), v)))
-            .collect();
-        env.push(("CODEX_HOME".into(), codex_home.display().to_string()));
-        crate::catalog::probe_home(&mut env, state)?;
-        Ok(Some(crate::catalog::ProbeCommand {
-            provider: x100_core::harness::HarnessProvider::Codex,
-            program: self.config.program.clone(),
-            env,
-        }))
-    }
-
     async fn start(&self, spec: DriverSpec) -> Result<DriverHandle, StartError> {
         check_offered(self.kind(), &self.config.models, &spec, self.supports())?;
         let login = spec.login.clone().ok_or(StartError::NoLogin)?.inside;

@@ -9,11 +9,8 @@
 //! - Antigravity: `agy models`, grouping effort-suffixed entries into base models that match
 //!   `agy acp` `session/set_config_option`.
 //!
-//! A program is asked only in a sandbox of its own, through the command wrapper the daemon gives
-//! [`ask`], with the home and login its harness lays out ([`crate::Harness::probe_command`]);
-//! discovery itself only reads what is [`known`]. A probe is ended within [`PROBE_TIMEOUT`], and
-//! any failure leaves the last cached list, or the static catalogs in [`crate::claude`],
-//! [`crate::codex`] and [`crate::antigravity`] (PRD-87).
+//! Probes time out quickly and never block daemon startup: any failure falls back to the static
+//! catalogs in [`crate::claude`], [`crate::codex`], and [`crate::antigravity`].
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{BufRead, BufReader, Write};
@@ -33,7 +30,7 @@ use crate::{antigravity, claude, codex};
 pub const CACHE_TTL: Duration = Duration::from_secs(6 * 60 * 60);
 
 /// Maximum wall time given to one CLI probe before giving up and falling back.
-pub const PROBE_TIMEOUT: Duration = Duration::from_secs(8);
+const PROBE_TIMEOUT: Duration = Duration::from_secs(8);
 
 /// Schema version of `model-cache.json`. Bump when the enrichment/mapping rules change so stale
 /// cache files refresh automatically.
@@ -61,172 +58,209 @@ struct CacheEntry {
     models: Vec<ModelOffer>,
 }
 
+/// Returns the current models for `provider` from the on-disk cache at `cache_path` when fresh, or
+/// probes `program` and updates the cache. When `force_refresh` is true (on rescan), skips the TTL
+/// check and re-queries the binary. Falls back to the static catalog on any error.
+pub fn discover_models(
+    cache_path: &Path,
+    provider: HarnessProvider,
+    program: &Path,
+    force_refresh: bool,
+) -> Vec<ModelOffer> {
+    let fallback = static_fallback(provider);
+    let stamp = binary_stamp(program);
+    let now = unix_now_secs();
+    let key = provider_key(provider);
+
+    if !force_refresh
+        && let Some(cached) = load_cache(cache_path)
+        && cached.version == CACHE_VERSION
+        && let Some(entry) = cached.entries.get(key)
+        && entry.program == program
+        && stamp.is_some_and(|st| entry.mtime_secs == st.mtime_secs && entry.size == st.size)
+        && now.saturating_sub(entry.fetched_at_secs) < CACHE_TTL.as_secs()
+        && !entry.models.is_empty()
+    {
+        return entry.models.clone();
+    }
+
+    let probed = probe(provider, program, None);
+
+    let models = match probed {
+        Some(list) if !list.is_empty() => enrich(provider, list),
+        _ => {
+            // If a probe failed transiently (for example offline), prefer an existing cached list
+            // for the same binary over the older static fallback.
+            if let Some(cached) = load_cache(cache_path)
+                && cached.version == CACHE_VERSION
+                && let Some(entry) = cached.entries.get(key)
+                && !entry.models.is_empty()
+            {
+                return entry.models.clone();
+            }
+            return fallback;
+        }
+    };
+
+    if let Some(st) = stamp {
+        let mut cache = load_cache(cache_path)
+            .filter(|c| c.version == CACHE_VERSION)
+            .unwrap_or(DiskCache {
+                version: CACHE_VERSION,
+                entries: BTreeMap::new(),
+            });
+        cache.entries.insert(
+            key.to_owned(),
+            CacheEntry {
+                program: program.to_path_buf(),
+                mtime_secs: st.mtime_secs,
+                size: st.size,
+                fetched_at_secs: now,
+                models: models.clone(),
+            },
+        );
+        let _ = save_cache(cache_path, &cache);
+    }
+
+    models
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct BinaryStamp {
     mtime_secs: u64,
     size: u64,
 }
 
-/// What the daemon knows of an installed program's models without asking it, and whether it
-/// should be asked again.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Known {
-    pub models: Vec<ModelOffer>,
-    /// No list fresh for this binary is cached, or a refresh was asked for: the program is to be
-    /// asked, in a sandbox (see [`ask`]).
-    pub stale: bool,
+/// An installed program to ask for its models.
+pub struct Probe {
+    pub provider: HarnessProvider,
+    pub program: PathBuf,
+    /// The home it is asked in, when not the daemon's. A program with no login in the daemon's
+    /// home would make its directory there on the first run, which would then pass for a login.
+    pub home: Option<PathBuf>,
 }
 
-/// The models of each `(provider, program)` from the cache at `cache_path`, never asking a
-/// program: its cached list for this binary while fresh; otherwise, marked stale, the last list
-/// cached for the provider, or the static catalog. With `refresh`, every one is stale.
-pub fn known(
-    cache_path: &Path,
-    programs: &[(HarnessProvider, PathBuf)],
-    refresh: bool,
-) -> HashMap<HarnessProvider, Known> {
-    let now = unix_now_secs();
-    let cache = load_cache(cache_path).filter(|c| c.version == CACHE_VERSION);
-    programs
-        .iter()
-        .map(|(provider, program)| {
-            let entry = cache
-                .as_ref()
-                .and_then(|c| c.entries.get(provider_key(*provider)))
-                .filter(|e| !e.models.is_empty());
-            let stamp = binary_stamp(program);
-            let fresh = entry.is_some_and(|e| {
-                e.program == *program
-                    && stamp.is_some_and(|st| e.mtime_secs == st.mtime_secs && e.size == st.size)
-                    && now.saturating_sub(e.fetched_at_secs) < CACHE_TTL.as_secs()
-            });
-            let models = entry
-                .map(|e| e.models.clone())
-                .unwrap_or_else(|| static_fallback(*provider));
-            (
-                *provider,
-                Known {
-                    models,
-                    stale: refresh || !fresh,
-                },
-            )
-        })
-        .collect()
-}
-
-/// Keeps what `program` answered as `provider`'s models in the cache at `cache_path`, enriched
-/// with tiers and prices, and returns them.
-pub fn record(
-    cache_path: &Path,
+struct ProbeJob {
     provider: HarnessProvider,
-    program: &Path,
-    found: Vec<DiscoveredModel>,
-) -> std::io::Result<Vec<ModelOffer>> {
-    let models = enrich(provider, found);
-    let Some(st) = binary_stamp(program) else {
-        return Ok(models);
-    };
+    program: PathBuf,
+    home: Option<PathBuf>,
+    stamp: Option<BinaryStamp>,
+}
+
+struct ProbeResult {
+    provider: HarnessProvider,
+    program: PathBuf,
+    stamp: Option<BinaryStamp>,
+    list: Option<Vec<DiscoveredModel>>,
+}
+
+/// Discovers models for multiple installed providers in parallel, reading and writing `cache_path`
+/// once so concurrent probes never race on the cache file.
+pub fn discover_all(
+    cache_path: &Path,
+    programs: &[Probe],
+    force_refresh: bool,
+) -> HashMap<HarnessProvider, Vec<ModelOffer>> {
+    let now = unix_now_secs();
     let mut cache = load_cache(cache_path)
         .filter(|c| c.version == CACHE_VERSION)
         .unwrap_or(DiskCache {
             version: CACHE_VERSION,
             entries: BTreeMap::new(),
         });
-    cache.entries.insert(
-        provider_key(provider).to_owned(),
-        CacheEntry {
-            program: program.to_path_buf(),
-            mtime_secs: st.mtime_secs,
-            size: st.size,
-            fetched_at_secs: unix_now_secs(),
-            models: models.clone(),
-        },
-    );
-    save_cache(cache_path, &cache)?;
-    Ok(models)
-}
 
-/// How a harness's program is asked for its models where it runs: as which provider, which
-/// program, and with what environment. Nothing else of the daemon's environment reaches it but
-/// `PATH`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ProbeCommand {
-    pub provider: HarnessProvider,
-    pub program: PathBuf,
-    pub env: Vec<(String, String)>,
-}
+    let mut result: HashMap<HarnessProvider, Vec<ModelOffer>> = HashMap::new();
+    let mut to_probe: Vec<ProbeJob> = Vec::new();
 
-/// Makes `state/home` and names it the probe's `HOME`, in place of any the harness passed on,
-/// and drops `TMPDIR`, which the sandbox sets. The home a harness lays out is under it.
-pub(crate) fn probe_home(
-    env: &mut Vec<(String, String)>,
-    state: &Path,
-) -> std::io::Result<PathBuf> {
-    let home = state.join("home");
-    std::fs::create_dir_all(&home)?;
-    env.retain(|(k, _)| k != "HOME" && k != "TMPDIR");
-    env.push(("HOME".into(), home.display().to_string()));
-    Ok(home)
-}
-
-/// Why a program gave no models.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ProbeFailure {
-    /// It said nothing within [`PROBE_TIMEOUT`], and was ended.
-    TimedOut,
-    Failed(String),
-}
-
-impl std::fmt::Display for ProbeFailure {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            ProbeFailure::TimedOut => write!(
-                f,
-                "it gave no answer within {} s and was ended",
-                PROBE_TIMEOUT.as_secs()
-            ),
-            ProbeFailure::Failed(why) => f.write_str(why),
+    for Probe {
+        provider,
+        program,
+        home,
+    } in programs
+    {
+        let key = provider_key(*provider);
+        let stamp = binary_stamp(program);
+        if !force_refresh
+            && let Some(entry) = cache.entries.get(key)
+            && entry.program == *program
+            && stamp.is_some_and(|st| entry.mtime_secs == st.mtime_secs && entry.size == st.size)
+            && now.saturating_sub(entry.fetched_at_secs) < CACHE_TTL.as_secs()
+            && !entry.models.is_empty()
+        {
+            result.insert(*provider, entry.models.clone());
+        } else {
+            to_probe.push(ProbeJob {
+                provider: *provider,
+                program: program.clone(),
+                home: home.clone(),
+                stamp,
+            });
         }
     }
-}
 
-/// Asks the program `command` names for its models, run through `wrap`, such as a sandbox's,
-/// and ended within [`PROBE_TIMEOUT`]. It spends no tokens.
-pub fn ask(
-    command: &ProbeCommand,
-    wrap: &crate::harness::CommandWrapper,
-) -> Result<Vec<DiscoveredModel>, ProbeFailure> {
-    let args: &[&str] = match command.provider {
-        HarnessProvider::ClaudeCode => &[
-            "--print",
-            "--input-format",
-            "stream-json",
-            "--output-format",
-            "stream-json",
-            "--verbose",
-        ],
-        HarnessProvider::Codex => &["app-server"],
-        HarnessProvider::Antigravity => &["models"],
-    };
-    let line = wrap.apply(crate::harness::CommandLine {
-        program: command.program.clone(),
-        args: args.iter().map(Into::into).collect(),
-    });
-    let mut run = Command::new(&line.program);
-    run.args(&line.args).env_clear();
-    if let Some(path) = std::env::var_os("PATH") {
-        run.env("PATH", path);
+    if !to_probe.is_empty() {
+        let probed: Vec<ProbeResult> = std::thread::scope(|s| {
+            let handles: Vec<_> = to_probe
+                .into_iter()
+                .map(|job| {
+                    s.spawn(move || {
+                        let list = probe(job.provider, &job.program, job.home.as_deref());
+                        ProbeResult {
+                            provider: job.provider,
+                            program: job.program,
+                            stamp: job.stamp,
+                            list,
+                        }
+                    })
+                })
+                .collect();
+            handles.into_iter().filter_map(|h| h.join().ok()).collect()
+        });
+
+        let mut dirty = false;
+        for ProbeResult {
+            provider,
+            program,
+            stamp,
+            list,
+        } in probed
+        {
+            let key = provider_key(provider);
+            match list {
+                Some(items) if !items.is_empty() => {
+                    let models = enrich(provider, items);
+                    if let Some(st) = stamp {
+                        cache.entries.insert(
+                            key.to_owned(),
+                            CacheEntry {
+                                program,
+                                mtime_secs: st.mtime_secs,
+                                size: st.size,
+                                fetched_at_secs: now,
+                                models: models.clone(),
+                            },
+                        );
+                        dirty = true;
+                    }
+                    result.insert(provider, models);
+                }
+                _ => {
+                    let fallback = cache
+                        .entries
+                        .get(key)
+                        .filter(|e| !e.models.is_empty())
+                        .map(|e| e.models.clone())
+                        .unwrap_or_else(|| static_fallback(provider));
+                    result.insert(provider, fallback);
+                }
+            }
+        }
+        if dirty {
+            let _ = save_cache(cache_path, &cache);
+        }
     }
-    run.envs(command.env.iter().map(|(k, v)| (k, v)));
-    let found = match command.provider {
-        HarnessProvider::ClaudeCode => probe_claude(run),
-        HarnessProvider::Codex => probe_codex(run),
-        HarnessProvider::Antigravity => probe_antigravity(run),
-    }?;
-    if found.is_empty() {
-        return Err(ProbeFailure::Failed("it listed no models".into()));
-    }
-    Ok(found)
+
+    result
 }
 
 /// Filters Antigravity's discovered models down to the direct Gemini API models available on a
@@ -299,68 +333,99 @@ fn save_cache(path: &Path, cache: &DiskCache) -> std::io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
-fn spawned(command: &mut Command, stdin: Stdio) -> Result<std::process::Child, ProbeFailure> {
-    command
-        .stdin(stdin)
+/// Probes `claude` via its stream-json `initialize` control request (zero tokens spent).
+fn probe(
+    provider: HarnessProvider,
+    program: &Path,
+    home: Option<&Path>,
+) -> Option<Vec<DiscoveredModel>> {
+    let mut command = Command::new(program);
+    if let Some(home) = home {
+        std::fs::create_dir_all(home).ok()?;
+        command
+            .env("HOME", home)
+            .env_remove("CODEX_HOME")
+            .env_remove("CLAUDE_CONFIG_DIR");
+    }
+    match provider {
+        HarnessProvider::ClaudeCode => probe_claude(command),
+        HarnessProvider::Codex => probe_codex(command),
+        HarnessProvider::Antigravity => probe_antigravity(command),
+    }
+}
+
+fn probe_claude(mut command: Command) -> Option<Vec<DiscoveredModel>> {
+    let mut child = command
+        .args([
+            "--print",
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+        ])
+        .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|e| ProbeFailure::Failed(format!("it could not be started: {e}")))
-}
-
-/// Ends the probe it started, by its own process, whether it answered or not.
-fn end(mut child: std::process::Child) {
-    let _ = child.kill();
-    let _ = child.wait();
-}
-
-/// Asks `claude` with its stream-json `initialize` control request (zero tokens spent).
-fn probe_claude(mut command: Command) -> Result<Vec<DiscoveredModel>, ProbeFailure> {
-    let mut child = spawned(&mut command, Stdio::piped())?;
-    let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
-        end(child);
-        return Err(ProbeFailure::Failed("it gave no pipes".into()));
-    };
+        .ok()?;
+    let mut stdin = child.stdin.take()?;
+    let stdout = child.stdout.take()?;
     let req = r#"{"type":"control_request","request_id":"x100_models","request":{"subtype":"initialize"}}"#;
     let _ = writeln!(stdin, "{req}");
     let _ = stdin.flush();
+
     let line = read_line_matching(stdout, PROBE_TIMEOUT, |line| {
         serde_json::from_str::<serde_json::Value>(line)
             .ok()
             .is_some_and(|v| v["type"].as_str() == Some("control_response"))
     });
-    end(child);
-    Ok(parse_claude_init(&line?))
+    let _ = child.kill();
+    let _ = child.wait();
+    let line = line?;
+    let parsed = parse_claude_init(&line);
+    (!parsed.is_empty()).then_some(parsed)
 }
 
-/// Asks `codex app-server` with JSON-RPC `initialize` and `model/list`.
-fn probe_codex(mut command: Command) -> Result<Vec<DiscoveredModel>, ProbeFailure> {
-    let mut child = spawned(&mut command, Stdio::piped())?;
-    let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
-        end(child);
-        return Err(ProbeFailure::Failed("it gave no pipes".into()));
-    };
+/// Probes `codex app-server` via JSON-RPC `initialize` + `model/list`.
+fn probe_codex(mut command: Command) -> Option<Vec<DiscoveredModel>> {
+    let mut child = command
+        .arg("app-server")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdin = child.stdin.take()?;
+    let stdout = child.stdout.take()?;
     let init = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"x100","version":"0.1.0"}}}"#;
     let list = r#"{"jsonrpc":"2.0","id":2,"method":"model/list","params":{}}"#;
     let _ = writeln!(stdin, "{init}");
     let _ = writeln!(stdin, "{list}");
     let _ = stdin.flush();
+
     let line = read_line_matching(stdout, PROBE_TIMEOUT, |line| {
         serde_json::from_str::<serde_json::Value>(line)
             .ok()
             .is_some_and(|v| v["id"].as_u64() == Some(2))
     });
-    end(child);
-    Ok(parse_codex_models(&line?))
+    let _ = child.kill();
+    let _ = child.wait();
+    let line = line?;
+    let parsed = parse_codex_models(&line);
+    (!parsed.is_empty()).then_some(parsed)
 }
 
-/// Asks `agy models` for the live Antigravity model list.
-fn probe_antigravity(mut command: Command) -> Result<Vec<DiscoveredModel>, ProbeFailure> {
-    let mut child = spawned(&mut command, Stdio::null())?;
-    let Some(stdout) = child.stdout.take() else {
-        end(child);
-        return Err(ProbeFailure::Failed("it gave no pipe".into()));
-    };
+/// Probes `agy models` for the live Antigravity model list.
+fn probe_antigravity(mut command: Command) -> Option<Vec<DiscoveredModel>> {
+    let mut child = command
+        .arg("models")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let stdout = child.stdout.take()?;
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         let mut buf = String::new();
@@ -368,19 +433,19 @@ fn probe_antigravity(mut command: Command) -> Result<Vec<DiscoveredModel>, Probe
         let _ = std::io::Read::read_to_string(&mut reader, &mut buf);
         let _ = tx.send(buf);
     });
-    let output = rx.recv_timeout(PROBE_TIMEOUT);
-    end(child);
-    match output {
-        Ok(text) => Ok(parse_agy_models(&text)),
-        Err(_) => Err(ProbeFailure::TimedOut),
-    }
+    let output = rx.recv_timeout(PROBE_TIMEOUT).ok();
+    let _ = child.kill();
+    let _ = child.wait();
+    let text = output?;
+    let parsed = parse_agy_models(&text);
+    (!parsed.is_empty()).then_some(parsed)
 }
 
 fn read_line_matching(
     stdout: std::process::ChildStdout,
     timeout: Duration,
     predicate: impl Fn(&str) -> bool + Send + 'static,
-) -> Result<String, ProbeFailure> {
+) -> Option<String> {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         let reader = BufReader::new(stdout);
@@ -391,13 +456,7 @@ fn read_line_matching(
             }
         }
     });
-    // A program that ends without the line closes its output, which ends the reader too.
-    rx.recv_timeout(timeout).map_err(|e| match e {
-        mpsc::RecvTimeoutError::Timeout => ProbeFailure::TimedOut,
-        mpsc::RecvTimeoutError::Disconnected => {
-            ProbeFailure::Failed("it ended without answering".into())
-        }
-    })
+    rx.recv_timeout(timeout).ok()
 }
 
 fn map_effort(raw: &str) -> Option<Effort> {
@@ -763,108 +822,78 @@ gpt-oss-120b-medium\tGPT-OSS 120B (Medium)
         );
     }
 
-    fn stand_in(dir: &Path, body: &str) -> PathBuf {
+    #[test]
+    fn a_program_given_a_home_is_asked_there_and_makes_its_directory_there() {
         use std::os::unix::fs::PermissionsExt;
-        let program = dir.join("codex");
-        std::fs::write(&program, format!("#!/bin/sh\n{body}")).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let program = dir.path().join("codex");
+        // As Codex does: its home is made on any run, a model list asked for or not.
+        std::fs::write(
+            &program,
+            "#!/bin/sh\nmkdir -p \"$HOME/.codex\"\nread a; read b\n\
+             echo '{\"id\":2,\"result\":{\"data\":[{\"id\":\"gpt-6-luna\",\
+             \"supportedReasoningEfforts\":[{\"reasoningEffort\":\"low\"}]}]}}'\n",
+        )
+        .unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-        program
-    }
-
-    /// A probe gets nothing of the daemon's environment but `PATH`: its home and login are what
-    /// the harness laid out for it, never the builder's (PRD-87).
-    #[test]
-    fn a_program_is_asked_with_only_the_environment_it_is_given() {
-        let dir = tempfile::tempdir().unwrap();
-        let seen = dir.path().join("seen");
-        let program = stand_in(
-            dir.path(),
-            &format!(
-                "env > {}\nread a; read b\n\
-                 echo '{{\"id\":2,\"result\":{{\"data\":[{{\"id\":\"gpt-6-luna\",\
-                 \"supportedReasoningEfforts\":[{{\"reasoningEffort\":\"low\"}}]}}]}}}}'\n",
-                seen.display()
-            ),
-        );
         let home = dir.path().join("probe-home");
-        let command = ProbeCommand {
-            provider: HarnessProvider::Codex,
-            program,
-            env: vec![("HOME".into(), home.display().to_string())],
-        };
-        let found = ask(&command, &crate::harness::CommandWrapper::identity()).unwrap();
-        assert_eq!(
-            found.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
-            ["gpt-6-luna"]
+        let found = discover_all(
+            &dir.path().join("model-cache.json"),
+            &[Probe {
+                provider: HarnessProvider::Codex,
+                program,
+                home: Some(home.clone()),
+            }],
+            true,
         );
-        let seen = std::fs::read_to_string(seen).unwrap();
-        assert!(
-            seen.lines()
-                .any(|l| l == format!("HOME={}", home.display())),
-            "{seen}"
-        );
-        // Every variable of the daemon's but PATH stays out, the builder's home among them.
-        let (theirs, _) = std::env::vars()
-            .find(|(k, _)| k != "PATH" && k != "HOME" && k != "PWD")
-            .expect("the test runs with a variable besides PATH");
-        assert!(
-            !seen.lines().any(|l| l.starts_with(&format!("{theirs}="))),
-            "{theirs} reached the probe: {seen}"
-        );
-    }
-
-    /// A program that never answers is ended, by the process the probe started, within the bound.
-    #[test]
-    fn a_program_that_never_answers_is_ended_within_the_bound() {
-        let dir = tempfile::tempdir().unwrap();
-        let pid = dir.path().join("pid");
-        let program = stand_in(
-            dir.path(),
-            &format!("echo $$ > {}\nexec sleep 600\n", pid.display()),
-        );
-        let command = ProbeCommand {
-            provider: HarnessProvider::Codex,
-            program,
-            env: Vec::new(),
-        };
-        let started = std::time::Instant::now();
-        let failed = ask(&command, &crate::harness::CommandWrapper::identity());
-        assert_eq!(failed, Err(ProbeFailure::TimedOut));
-        assert!(started.elapsed() < PROBE_TIMEOUT + Duration::from_secs(2));
-        let pid = std::fs::read_to_string(pid).unwrap();
-        assert!(
-            !Path::new(&format!("/proc/{}", pid.trim())).exists(),
-            "the probe {pid} is still running"
-        );
+        let models: Vec<_> = found[&HarnessProvider::Codex]
+            .iter()
+            .map(|m| m.model.0.as_str())
+            .collect();
+        assert_eq!(models, ["gpt-6-luna"]);
+        assert!(home.join(".codex").is_dir());
     }
 
     #[test]
-    fn the_cache_is_fresh_for_its_binary_and_stale_on_a_change_or_a_refresh() {
+    fn disk_cache_reuses_fresh_entry_for_same_binary_and_invalidates_on_change() {
         let dir = tempfile::tempdir().unwrap();
         let cache_path = dir.path().join("model-cache.json");
-        let program = dir.path().join("fake-codex");
-        std::fs::write(&program, b"v1").unwrap();
-        let programs = [(HarnessProvider::Codex, program.clone())];
+        let fake_bin = dir.path().join("fake-codex");
+        std::fs::write(&fake_bin, b"not-executable-binary-v1").unwrap();
+        let st = binary_stamp(&fake_bin).unwrap();
 
-        // Nothing cached: the static catalog, to be asked.
-        let first = &known(&cache_path, &programs, false)[&HarnessProvider::Codex];
-        assert_eq!((first.models.clone(), first.stale), (codex::models(), true));
-
-        let found = vec![DiscoveredModel {
-            id: "gpt-6.2-astra".into(),
-            efforts: vec![Effort::High],
+        let cached_models = vec![ModelOffer {
+            model: ModelName("gpt-6.2-astra".into()),
+            tier: Tier::Top,
+            context_window: 258_400,
+            cache_lifetime: Duration::from_secs(300),
+            levels: vec![(
+                Effort::High,
+                inferred_price(HarnessProvider::Codex, "gpt-6.2-astra", Tier::Top),
+            )],
         }];
-        let recorded = record(&cache_path, HarnessProvider::Codex, &program, found).unwrap();
-        let cached = &known(&cache_path, &programs, false)[&HarnessProvider::Codex];
-        assert_eq!(
-            (cached.models.clone(), cached.stale),
-            (recorded.clone(), false)
+        let mut entries = BTreeMap::new();
+        entries.insert(
+            "codex".to_owned(),
+            CacheEntry {
+                program: fake_bin.clone(),
+                mtime_secs: st.mtime_secs,
+                size: st.size,
+                fetched_at_secs: unix_now_secs(),
+                models: cached_models.clone(),
+            },
         );
-        assert!(known(&cache_path, &programs, true)[&HarnessProvider::Codex].stale);
+        save_cache(
+            &cache_path,
+            &DiskCache {
+                version: CACHE_VERSION,
+                entries,
+            },
+        )
+        .unwrap();
 
-        // Another binary: the last list still stands until it is asked again.
-        std::fs::write(&program, b"version two").unwrap();
-        let changed = &known(&cache_path, &programs, false)[&HarnessProvider::Codex];
-        assert_eq!((changed.models.clone(), changed.stale), (recorded, true));
+        // Cache hit returns the cached models without running the non-executable binary.
+        let hit = discover_models(&cache_path, HarnessProvider::Codex, &fake_bin, false);
+        assert_eq!(hit, cached_models);
     }
 }

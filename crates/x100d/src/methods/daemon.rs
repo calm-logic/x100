@@ -390,91 +390,16 @@ pub async fn try_again(hub: &Hub, p: TryHarnessAgain) -> Result<Done, RpcError> 
     Ok(Done {})
 }
 
-/// Finds the harnesses again from what is known of their models, asks every installed program
-/// for its models in a sandbox, and finds them again with what the programs said. Each time the
-/// orchestrator takes the new list whole ([`x100_orch::Orchestrator::set_harnesses`]), as at a
-/// rescan, so a turn being admitted sees the old list or the new one.
 pub(super) async fn rediscover(hub: &Hub) -> Result<Vec<x100_core::id::HarnessId>, RpcError> {
-    let _one = hub.discovering.lock().await;
-    let (mut harnesses, stale) = found_again(hub, true).await?;
-    if probe(hub, &stale).await {
-        harnesses = found_again(hub, false).await?.0;
-    }
-    Ok(harnesses)
-}
-
-/// At start, once the orchestrator is up: the programs whose cached models are stale are
-/// asked, and the harnesses found again with what they said. Startup never waits on it.
-pub async fn probe_at_start(hub: std::sync::Arc<Hub>, stale: Vec<crate::discover::Stale>) {
-    if stale.is_empty() {
-        return;
-    }
-    let _one = hub.discovering.lock().await;
-    if probe(&hub, &stale).await
-        && let Err(e) = found_again(&hub, false).await
-    {
-        eprintln!("x100d: the harnesses could not be found again after asking for models: {e:?}");
-    }
-}
-
-/// Discovery, and the orchestrator given what it found: the harnesses, sorted, and the programs
-/// whose models are stale.
-async fn found_again(
-    hub: &Hub,
-    refresh: bool,
-) -> Result<(Vec<x100_core::id::HarnessId>, Vec<crate::discover::Stale>), RpcError> {
     let (config, log, desk) = (hub.config.clone(), hub.log.clone(), hub.desk.clone());
     let no_sandbox = hub.no_sandbox.clone();
     let found = blocking(move || {
-        crate::discover::discover_with_refresh(&config, &log, desk, no_sandbox.as_deref(), refresh)
+        crate::discover::discover_with_refresh(&config, &log, desk, no_sandbox.as_deref(), true)
     })
     .await
     .map_err(|e| RpcError::new(ErrorCode::Internal, e.to_string()))?;
     let mut harnesses: Vec<_> = found.harnesses.keys().copied().collect();
     harnesses.sort();
     hub.orch.set_harnesses(found.harnesses, found.programs);
-    Ok((harnesses, found.stale))
-}
-
-/// Asks each stale program for its models through its harness, each in a sandbox of its own, at
-/// once, and keeps what each said in the model cache. True if any said something. A probe that
-/// fails or times out leaves the last list, and the daemon's log says why.
-async fn probe(hub: &Hub, stale: &[crate::discover::Stale]) -> bool {
-    let cache = hub.config.data_dir.join("model-cache.json");
-    let mut asked = tokio::task::JoinSet::new();
-    for s in stale.iter().cloned() {
-        let orch = hub.orch.clone();
-        asked.spawn(async move { (orch.probe_models(s.harness).await, s) });
-    }
-    let mut any = false;
-    while let Some(done) = asked.join_next().await {
-        let Ok((said, s)) = done else { continue };
-        let name = s.provider.name();
-        match said {
-            Ok(found) => {
-                let cache = cache.clone();
-                let program = s.program.clone();
-                let kept = blocking(move || {
-                    x100_drivers::catalog::record(&cache, s.provider, &program, found)
-                })
-                .await;
-                match kept {
-                    Ok(_) => any = true,
-                    Err(e) => eprintln!("x100d: {name}'s models could not be cached: {e}"),
-                }
-            }
-            Err(x100_drivers::catalog::ProbeFailure::TimedOut) => eprintln!(
-                "x100d: asking {name} ({}) for its models timed out after {} s; it was ended \
-                 with its sandbox, and the last list it gave stands",
-                s.program.display(),
-                x100_drivers::catalog::PROBE_TIMEOUT.as_secs()
-            ),
-            Err(e) => eprintln!(
-                "x100d: {name} ({}) was not asked for its models, or gave none: {e}; the last \
-                 list it gave stands",
-                s.program.display()
-            ),
-        }
-    }
-    any
+    Ok(harnesses)
 }

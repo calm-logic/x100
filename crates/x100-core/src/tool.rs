@@ -26,6 +26,13 @@ use crate::time::Timestamp;
 use crate::trial::{EvalSet, TrialChange};
 use crate::wait::WaitOn;
 
+/// A first-class specification as an agent names it: its id (`spc_...`) or its code (`PRD-105`).
+/// The daemon resolves it against the project's specs when the call is planned, so the task stores
+/// the canonical id. A stored call keeps the name as it was given.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct SpecRef(pub String);
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ToolCall {
@@ -102,12 +109,27 @@ pub enum ToolCall {
         /// One or more spec sections or line items this task serves, across BRD, PRD and ADD.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         spec_links: Vec<SpecPart>,
-        /// First-class specification ids this task serves.
+        /// First-class specifications this task serves, by id or by code.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        spec_ids: Vec<SpecId>,
+        spec_ids: Vec<SpecRef>,
         /// Codebases this task touches (empty defaults to the project's primary codebase).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         codebases: Vec<CodebaseId>,
+    },
+    /// Find tasks by what they say and where they stand, with their roadmap numbers. Read-only.
+    /// An empty filter matches every task, discarded ones included.
+    SearchTasks {
+        #[serde(flatten)]
+        filter: crate::task_search::TaskFilter,
+    },
+    /// Read one task in full: its record, its thread and what it is linked to. By id or number.
+    ReadTask {
+        task: String,
+    },
+    /// Close a planned task and any planned tasks under it, retaining the reason in history.
+    DiscardTask {
+        task: TaskId,
+        reason: String,
     },
     /// The chief only. Take up a planned task as the builder's work: a task at the top of the
     /// tree, or a follow-up under finished work. The chief holds it, and its report goes to the
@@ -151,7 +173,7 @@ pub enum ToolCall {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         spec_links: Option<Vec<SpecPart>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        spec_ids: Option<Vec<SpecId>>,
+        spec_ids: Option<Vec<SpecRef>>,
     },
     /// Read the latest revision of one of the project's specs (BRD, PRD or ADD) and its linkable
     /// headings and line items.
@@ -448,9 +470,9 @@ pub enum Delegated {
         /// ADD.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         spec_links: Vec<SpecPart>,
-        /// First-class specification ids this delegated task serves.
+        /// First-class specifications this delegated task serves, by id or by code.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        spec_ids: Vec<SpecId>,
+        spec_ids: Vec<SpecRef>,
         /// Codebases this delegated task touches (empty defaults to the primary codebase).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         codebases: Vec<CodebaseId>,

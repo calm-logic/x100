@@ -9,6 +9,7 @@
 
 mod access;
 mod catalogue;
+mod curate;
 mod entities;
 mod evidence;
 mod integrate;
@@ -17,6 +18,7 @@ mod process;
 mod reflect;
 mod schema;
 pub(crate) mod setup;
+mod spec_curation;
 mod talk;
 mod team;
 mod work;
@@ -50,6 +52,8 @@ pub(crate) use work::{merged, report_failed};
 pub(crate) struct Ctx<'a> {
     pub project_id: Option<x100_core::id::ProjectId>,
     pub agent: AgentId,
+    /// The driver making this call.
+    pub driver: Option<x100_core::id::DriverId>,
     /// The action the call is carried out as, which a team change names.
     pub action: ActionId,
     pub now: Timestamp,
@@ -74,7 +78,7 @@ pub(crate) struct Ctx<'a> {
     /// For `read_file`: the file's bytes, read from the file store when the file is one the tool
     /// reads, or why they could not be.
     pub file_read: Option<&'a Result<Vec<u8>, String>>,
-    /// The daemon's state when available, used to validate pinned harnesses and models.
+    /// The daemon's state when available, used to validate requested harnesses and models.
     pub daemon: Option<&'a DaemonState>,
     /// For `comment`: whether the decision model judged this worker comment as FYI-only so its
     /// recipients do not need to be woken.
@@ -316,6 +320,9 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
                 codebases,
             )
         }
+        ToolCall::SearchTasks { filter } => curate::search(&at, filter),
+        ToolCall::ReadTask { task } => curate::read(&at, task),
+        ToolCall::DiscardTask { task, reason } => curate::discard(&at, *task, reason),
         ToolCall::StartTask { task } => work::start(&at, *task),
         ToolCall::Comment {
             on,
@@ -567,6 +574,11 @@ impl At<'_> {
         self.me.id
     }
 
+    pub fn driver_tier(&self) -> Option<x100_core::harness::Tier> {
+        let driver = &self.state.driver(self.ctx.driver?)?.driver;
+        self.ctx.daemon?.model_tier(driver.harness, &driver.model)
+    }
+
     pub fn is_ceo(&self) -> bool {
         self.project.team.ceo() == self.me.id
     }
@@ -743,6 +755,19 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
             Value::Object(m)
         }
         ToolCall::RaiseTask { .. } => json!({ "task": task() }),
+        ToolCall::DiscardTask { .. } => {
+            let discarded: Vec<_> = events
+                .iter()
+                .filter_map(|e| match e {
+                    ProjectEvent::Task {
+                        task,
+                        event: TaskEvent::Discarded { .. },
+                    } => Some(task),
+                    _ => None,
+                })
+                .collect();
+            json!({ "discarded": discarded })
+        }
         ToolCall::StartTask { task } => json!({ "task": task }),
         ToolCall::Comment { request_review, .. } => {
             let comment = events.iter().find_map(|e| match e {
@@ -965,6 +990,9 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
         && let Value::Object(e) = extra
     {
         m.extend(e);
+    }
+    if let Some(warning) = spec_curation::warning(call) {
+        out["warnings"] = json!([warning]);
     }
     out.to_string()
 }

@@ -140,14 +140,11 @@ impl SettingsModel {
                     .map(|m| m.model.0.as_str())
                     .collect::<Vec<_>>()
                     .join(", ");
-                let mut detail = if model_names.is_empty() {
+                let detail = if model_names.is_empty() {
                     auth_desc
                 } else {
                     format!("{auth_desc}. Models: {model_names}.")
                 };
-                if let Some(caveat) = words::harness_caveat(&h.kind) {
-                    detail = format!("{detail} {caveat}");
-                }
                 HarnessChoice {
                     id: h.id,
                     label: words::harness_account(daemon, h),

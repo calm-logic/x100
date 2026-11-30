@@ -292,6 +292,15 @@ pub(super) fn write_spec(
         status,
         body: body.to_owned(),
     };
+    if let Some(item) = x100_core::spec::untitled_items(&spec).first() {
+        return Err(format!(
+            "line {} `{}` has no title after its requirement code. Write the title in words after \
+             the code, as in `- BRD-1: The builder controls its team.`, or leave the code out and \
+             write the line as its own title.",
+            item.line,
+            item.text.trim()
+        ));
+    }
     Ok(one(at, ProjectEvent::SpecWritten(spec)))
 }
 
@@ -402,6 +411,11 @@ pub(super) fn set_preview(at: &At, url: &str) -> Result<Plan, Refusal> {
     ))
 }
 
+/// Manager workers inherit their parent's range unless given a range of their own.
+pub(super) fn worker_effort(effort: Option<EffortRange>, manager: bool) -> Option<EffortRange> {
+    effort.or((!manager).then_some(EffortRange::LEAF_DEFAULT))
+}
+
 /// Chief or any manager. Create a new worker (manager or non-manager) under the caller.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn create_worker(
@@ -421,11 +435,7 @@ pub(super) fn create_worker(
         return Err("a new worker needs a role".into());
     }
     if effort.is_some() && !at.is_ceo() {
-        return Err(
-            "a new worker inherits your effort range: leave `effort` out. The chief changes a \
-             worker's range with `set_effort`"
-                .into(),
-        );
+        return Err("leave `effort` out. The chief sets a worker's range with `set_effort`".into());
     }
     if budget.is_some() && !manager {
         return Err("only a manager worker (`manager: true`) can have its own budget".into());
@@ -440,7 +450,7 @@ pub(super) fn create_worker(
     let id = new_id(at.ctx.clock, AgentId::new);
     let position = Position::Worker {
         parent: at.id(),
-        effort,
+        effort: worker_effort(effort, manager),
         manager,
         budget,
     };

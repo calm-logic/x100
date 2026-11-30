@@ -94,7 +94,7 @@ table! {
 
     ROUTINE = row(
         "tool.routine",
-        "report, wait, update_task, raise_task, review, message, write_spec, add_file, set_preview, \
+        "report, wait, update_task, raise_task, discard_task, review, message, write_spec, add_file, set_preview, \
          load_skill, remember, cancel_job, stop_process, read_log, read_memories, \
          set_up_project, propose_change (a trial, or a correction of a note against the log)",
         Other,
@@ -103,10 +103,10 @@ table! {
     );
     RECALL = row(
         "tool.recall",
-        "read_spec, read_note, search_notes, search_log",
+        "read_spec, read_note, search_notes, search_log, search_tasks, read_task",
         Other,
         Low,
-        "Reads the project's specs, the agent's own notes or the project's log, which the agent may already see, and changes nothing.",
+        "Reads project records or the agent's own notes.",
     );
     CLASSIFY_BATCH = row(
         "tool.classify_batch",
@@ -448,10 +448,10 @@ table! {
     );
     EGRESS_REFUSED = row(
         "egress.refused_by_proxy",
-        "a request the proxy refuses whatever the gate says: to the host machine's loopback, to a host refused by name, or carrying what it refuses, such as a tool the provider runs itself",
+        "a host the proxy refuses whatever the gate says: the host machine's loopback, or one refused by name",
         Other,
         Low,
-        "Nothing went out: the proxy refused it.",
+        "Nothing went out: the proxy refuses this host.",
     );
     EGRESS_LAB_READ = row(
         "egress.lab.read",

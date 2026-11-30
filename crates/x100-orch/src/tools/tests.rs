@@ -62,6 +62,7 @@ impl Scene {
         let ctx = Ctx {
             project_id: None,
             agent,
+            driver: None,
             action: self.action(),
             now: self.clock.now(),
             settings: &self.settings,
@@ -421,7 +422,7 @@ fn managers_delegate_to_own_workers_and_non_managers_cannot_delegate() {
         .expect("opened");
     let range = after.project().unwrap().team.effort(s.f.backend).unwrap();
     assert_eq!(opened.state.assignment().unwrap().effort, range.max());
-    // A new worker is started under the manager, with the manager's range.
+    // A new leaf defaults to Low through High.
     let worker = |effort| Delegatee::NewWorker {
         role: "QA".into(),
         charter: "Test it.".into(),
@@ -432,11 +433,40 @@ fn managers_delegate_to_own_workers_and_non_managers_cannot_delegate() {
     let after = s.folds(s.f.tech, &delegate(worker(None), Effort::Low));
     let qa = after.agents().find(|a| a.role == "QA").expect("started").id;
     assert_eq!(after.project().unwrap().team.parent(qa), Some(s.f.tech));
+    assert_eq!(
+        after.project().unwrap().team.effort(qa),
+        Some(EffortRange::LEAF_DEFAULT)
+    );
     let ranged = s.refused(
         s.f.tech,
         &delegate(worker(Some(EffortRange::FULL)), Effort::Low),
     );
     assert!(ranged.contains("leave `effort` out"), "{ranged}");
+    let explicit = s.folds(
+        s.f.ceo,
+        &delegate(worker(Some(EffortRange::FULL)), Effort::Low),
+    );
+    let qa = explicit.agents().find(|a| a.role == "QA").unwrap().id;
+    assert_eq!(
+        explicit.project().unwrap().team.effort(qa),
+        Some(EffortRange::FULL)
+    );
+    let leaf = s.folds(
+        s.f.tech,
+        &ToolCall::CreateWorker {
+            role: "QA".into(),
+            charter: "Runs tests.".into(),
+            manager: false,
+            effort: None,
+            budget: None,
+            max_concurrency: None,
+        },
+    );
+    let qa = leaf.agents().find(|a| a.role == "QA").unwrap().id;
+    assert_eq!(
+        leaf.project().unwrap().team.effort(qa),
+        Some(EffortRange::LEAF_DEFAULT)
+    );
 }
 
 /// The chief can create both manager and non-manager workers directly (Rule 3) and delegate to
@@ -872,6 +902,9 @@ mod evidence;
 mod memory;
 mod reflect;
 mod reshape;
+mod search;
+mod spec_curation;
+mod spec_refs;
 mod tree;
 
 /// Pause, resume, stop and start again are the builder's own controls: the daemon serves them to
@@ -1483,6 +1516,7 @@ fn delegate_takes_an_ordered_list_of_models_checked_against_what_is_allowed() {
         let ctx = Ctx {
             project_id: None,
             agent,
+            driver: None,
             action: s.action(),
             now: s.clock.now(),
             settings: &s.settings,
@@ -1789,6 +1823,7 @@ fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes(
     let ctx = Ctx {
         project_id: Some(project_a),
         agent: s.f.backend,
+        driver: None,
         action: s.action(),
         now,
         settings: &s.settings,

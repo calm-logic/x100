@@ -95,6 +95,7 @@ fn project_events() -> Vec<ProjectEvent> {
         assignee: agent(0),
         effort: Effort::High,
         models: vec![],
+        parent_tier: None,
         handed_from: None,
     };
     let wait = Wait {
@@ -293,11 +294,6 @@ fn project_events() -> Vec<ProjectEvent> {
             name: ProcessName("dev".into()),
             end: ProcessEnd::Exited { code: Some(1) },
         },
-        P::ProcessStopped {
-            agent: agent(0),
-            name: ProcessName("x100-preview".into()),
-            end: ProcessEnd::AccessTakenBack,
-        },
         P::BranchRefreshed {
             agent: agent(1),
             from: Party::Agent(agent(0)),
@@ -476,6 +472,7 @@ fn project_events() -> Vec<ProjectEvent> {
                 ask: "Run them.".into(),
                 effort: Effort::Low,
                 parent: Some(TaskId::from_u128(1)),
+                parent_tier: None,
             },
         }),
         P::Job {
@@ -667,20 +664,6 @@ fn project_events() -> Vec<ProjectEvent> {
                 host: "api.example.com".into(),
             },
             outcome: UseOutcome::Refused(Refusal::HostNotAllowed),
-        }),
-        P::HostedToolUsed(x100_core::harness::HostedToolUse {
-            agent: agent(1),
-            driver: DriverId::from_u128(2),
-            provider: x100_core::harness::HarnessProvider::Antigravity,
-            tool: "search_web".into(),
-            said: "plant shops".into(),
-        }),
-        P::HostedToolUsed(x100_core::harness::HostedToolUse {
-            agent: agent(1),
-            driver: DriverId::from_u128(2),
-            provider: x100_core::harness::HarnessProvider::Antigravity,
-            tool: "read_url_content".into(),
-            said: String::new(),
         }),
         P::ObjectiveSet {
             objective: Objective {
@@ -1351,7 +1334,6 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::SkillCommitted { .. } => "SkillCommitted",
         P::MemoryCompacted { .. } => "MemoryCompacted",
         P::CredentialUsed(_) => "CredentialUsed",
-        P::HostedToolUsed(_) => "HostedToolUsed",
         P::ObjectiveSet { .. } => "ObjectiveSet",
         P::ObjectiveCleared => "ObjectiveCleared",
         P::RoundOpened(_) => "RoundOpened",

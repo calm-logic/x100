@@ -5,8 +5,9 @@
 //! detached from what the project is for.
 
 use x100_core::fold::ProjectState;
-use x100_core::id::{AgentId, TaskId};
+use x100_core::id::{AgentId, SpecId, TaskId};
 use x100_core::spec::{ItemLookupError, SpecKind, SpecPart};
+use x100_core::tool::SpecRef;
 
 /// Combines a single optional `serves` and a list of `spec_links` into one ordered list.
 pub(crate) fn combine_links(serves: Option<&SpecPart>, extra: &[SpecPart]) -> Vec<SpecPart> {
@@ -24,22 +25,42 @@ pub(crate) fn raised(
     by: AgentId,
     parent: Option<TaskId>,
     links: &[SpecPart],
+    spec_ids: &[SpecId],
 ) -> Result<(Option<TaskId>, Vec<SpecPart>), String> {
     if is_worker(state, by) {
         return Err(ONLY_MANAGERS_RAISE.into());
     }
     let links = spec_parts(state, links)?;
+    for id in spec_ids {
+        if state.spec_entity(*id).is_none() {
+            return Err(format!("there is no specification {id}"));
+        }
+    }
     let Some(parent) = parent else {
-        return match (is_chief(state, by), links.is_empty()) {
+        return match (is_chief(state, by), links.is_empty() && spec_ids.is_empty()) {
             (false, _) => Err(not_at_the_top(state, by)),
             (true, true) => Err(TOP_NEEDS_A_SPEC.into()),
             (true, false) => Ok((None, links)),
         };
     };
-    if state.task(parent).is_none() {
-        return Err(format!("there is no task {parent} to put it under"));
-    }
+    parent_task(state, parent)?;
     Ok((Some(parent), links))
+}
+
+/// A task that can have new work under it.
+pub(crate) fn parent_task(
+    state: &ProjectState,
+    parent: TaskId,
+) -> Result<&x100_core::fold::TaskRecord, String> {
+    let task = state
+        .task(parent)
+        .ok_or_else(|| format!("there is no task {parent} to put it under"))?;
+    if task.state == x100_core::task::TaskState::Discarded {
+        return Err(format!(
+            "task {parent} is discarded. Choose another parent."
+        ));
+    }
+    Ok(task)
 }
 
 /// Validates and canonicalizes every spec link in `parts`, deduplicating in order.
@@ -52,6 +73,49 @@ pub(crate) fn spec_parts(
         let canonical = spec_part(state, part)?;
         if !out.contains(&canonical) {
             out.push(canonical);
+        }
+    }
+    Ok(out)
+}
+
+/// The first-class specifications an agent named, by id (`spc_...`) or by code (`PRD-105`, in any
+/// case), as they are written now. A code is looked up among every spec there is, including a
+/// legacy spec's items and one written earlier in the same turn, and it must name exactly one.
+pub(crate) fn resolve_spec_refs(
+    state: &ProjectState,
+    named: &[SpecRef],
+) -> Result<Vec<SpecId>, String> {
+    let mut out: Vec<SpecId> = Vec::with_capacity(named.len());
+    for name in named {
+        let text = name.0.trim();
+        let id = if let Ok(id) = text.parse::<SpecId>() {
+            state
+                .spec_entity(id)
+                .map(|s| s.spec.id)
+                .ok_or_else(|| format!("there is no specification {text}"))?
+        } else {
+            let found: Vec<SpecId> = state
+                .spec_entities()
+                .filter(|s| {
+                    s.spec
+                        .code
+                        .as_deref()
+                        .is_some_and(|c| c.eq_ignore_ascii_case(text))
+                })
+                .map(|s| s.spec.id)
+                .collect();
+            match found.as_slice() {
+                [one] => *one,
+                [] => return Err(format!("there is no specification with the code {text}")),
+                _ => {
+                    return Err(format!(
+                        "the code {text} names more than one specification: name it by its id"
+                    ));
+                }
+            }
+        };
+        if !out.contains(&id) {
+            out.push(id);
         }
     }
     Ok(out)

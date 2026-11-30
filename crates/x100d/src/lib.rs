@@ -143,9 +143,7 @@ impl Daemon {
         desk.attach_integrations(Arc::clone(&integrations));
         desk.attach_recorder(Arc::new(x100_recorder::Chromium::default()));
         let tools = ToolServer::start(Arc::clone(&desk)).await?;
-        // From what is known of each program's models: they are asked below, in sandboxes.
         let found = discover::discover(&config, &log, desk.clone(), no_sandbox.as_deref())?;
-        let stale = found.stale.clone();
         // A rescan makes harnesses again, which reach the tools through the same desk.
         let rescan_tools = Arc::clone(&desk);
         // The daemon log's job clock: the orchestrator tells it of each cool-off it starts.
@@ -181,7 +179,6 @@ impl Daemon {
             ]),
             room_recheck: std::time::Duration::from_secs(30),
             wait_hold: config.wait_hold,
-            hold_turn: config.hold_turns.clone().map(hold_turn),
         });
         // Before any driver starts: until then the proxy lets nothing out.
         opened.proxy.admit_with(orch.admission());
@@ -199,10 +196,6 @@ impl Daemon {
             stop.clone(),
         ));
         hub.keep(reports);
-        hub.keep(tokio::spawn(methods::daemon::probe_at_start(
-            Arc::clone(&hub),
-            stale,
-        )));
 
         let projects: Vec<_> = hub
             .log
@@ -293,23 +286,4 @@ impl Daemon {
         let _ = std::fs::remove_file(&self.socket);
         let _ = std::fs::remove_file(&self.pid_file);
     }
-}
-
-/// The hook `--hold-turns-dir` asks for: a turn waits while `dir/hold` exists, saying so with
-/// `dir/held`. For tests on fake harnesses only.
-fn hold_turn(dir: PathBuf) -> x100_orch::HoldTurn {
-    Arc::new(move || {
-        let dir = dir.clone();
-        Box::pin(async move {
-            let hold = dir.join("hold");
-            if !hold.exists() {
-                return;
-            }
-            let _ = std::fs::write(dir.join("held"), "");
-            while hold.exists() {
-                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-            }
-            let _ = std::fs::remove_file(dir.join("held"));
-        })
-    })
 }

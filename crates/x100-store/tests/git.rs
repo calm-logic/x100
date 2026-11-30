@@ -1069,3 +1069,177 @@ fn a_worktree_put_back_before_a_merge_names_what_committing_it_would_undo() {
     assert_eq!(sh(&lead, &["rev-parse", "x100/lead^"]).trim(), merge);
     let _ = main;
 }
+
+/// A sandbox whose tip does not follow the branch the daemon holds is refused by its import, and
+/// the undo check says that: it does not compare the worktree with the daemon's older tip, which
+/// still holds what the sandbox dropped (T-184).
+#[test]
+fn a_sandbox_tip_that_does_not_follow_its_branch_is_named_not_compared_with_the_old_tip() {
+    let (_dir, git) = project_with_history();
+    let project = git.project_dir().to_owned();
+    let lead = git
+        .create_worktree(AgentId::from_u128(4), "x100/lead", "main")
+        .unwrap();
+    let worker = git
+        .create_worktree(AgentId::from_u128(5), "x100/worker", "x100/lead")
+        .unwrap();
+    write(&worker.join("merged.txt"), "the worker's\n");
+    git.commit(&worker, "x100: work of worker").unwrap();
+    sh(
+        &lead,
+        &[
+            "merge",
+            "--no-ff",
+            "-q",
+            "-m",
+            "x100: merge x100/worker",
+            "x100/worker",
+        ],
+    );
+    let daemon_tip = sh(&lead, &["rev-parse", "HEAD"]).trim().to_owned();
+    // The sandbox's own tip: main's tree on main, so it does not descend from the daemon's branch.
+    let main = sh(&project, &["rev-parse", "main"]).trim().to_owned();
+    let agent_tip = sh(
+        &project,
+        &[
+            "commit-tree",
+            "main^{tree}",
+            "-p",
+            &main,
+            "-m",
+            "the agent's own tip",
+        ],
+    )
+    .trim()
+    .to_owned();
+    let p = git.private_for(&lead, "x100/lead").unwrap();
+    write(&own_ref(&p), &format!("{agent_tip}\n"));
+    // The worktree holds main's files, as the sandbox that wrote that tip has them.
+    sh(&lead, &["read-tree", "-u", "--reset", "main"]);
+
+    let err = git.undone_merges(&lead).unwrap_err().to_string();
+    assert!(
+        err.contains("does not follow"),
+        "the import refusal is named: {err}"
+    );
+    assert!(
+        !err.contains("as before"),
+        "the old tip's files are not named as undone: {err}"
+    );
+    assert_eq!(
+        sh(&project, &["rev-parse", "x100/lead"]).trim(),
+        daemon_tip,
+        "the daemon's branch stays where it was"
+    );
+    let err = git
+        .commit(&lead, "x100: work of lead")
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("does not follow"), "{err}");
+}
+
+/// A worktree that follows its branch commits after a merge deleted files: the deletion is the
+/// merge's own work, so nothing is named and the commit goes through (T-184).
+#[test]
+fn a_worktree_following_its_branch_commits_after_a_merge_deleted_files() {
+    let (_dir, git) = project_with_history();
+    let lead = git
+        .create_worktree(AgentId::from_u128(4), "x100/lead", "main")
+        .unwrap();
+    let worker = git
+        .create_worktree(AgentId::from_u128(5), "x100/worker", "x100/lead")
+        .unwrap();
+    fs::remove_file(worker.join("src/old.rs")).unwrap();
+    git.commit(&worker, "x100: work of worker").unwrap();
+    sh(
+        &lead,
+        &[
+            "merge",
+            "--no-ff",
+            "-q",
+            "-m",
+            "x100: merge x100/worker",
+            "x100/worker",
+        ],
+    );
+    let p = git.private_for(&lead, "x100/lead").unwrap();
+    commit_inside(&git, &lead, &p, "after.txt");
+    assert_eq!(
+        git.undone_merges(&lead).unwrap(),
+        vec![],
+        "a deletion the merge made undoes nothing"
+    );
+    git.commit(&lead, "x100: work of lead").unwrap();
+    assert!(!lead.join("src/old.rs").exists());
+    assert!(lead.join("after.txt").exists());
+}
+
+#[test]
+fn an_unresolvable_worktree_head_names_the_path_ref_and_expected_branch_before_comparison() {
+    for previous_tip in [false, true] {
+        let (dir, git) = project_with_history();
+        let branch = "x100/lead";
+        let path = git
+            .create_worktree(AgentId::from_u128(1), branch, "main")
+            .unwrap();
+        git.private_for(&path, branch).unwrap();
+        let own = sh(dir.path(), &["rev-parse", branch]);
+        let topic = "refs/heads/saved-topic";
+        if previous_tip {
+            sh(dir.path(), &["update-ref", topic, "main"]);
+        }
+        sh(&path, &["symbolic-ref", "HEAD", topic]);
+        if previous_tip {
+            sh(dir.path(), &["update-ref", "-d", topic]);
+        }
+        write(&path.join("pending"), "keep me");
+        let before = files_of(&path);
+        let err = git.undone_merges(&path).unwrap_err().to_string();
+        assert!(
+            err.contains(&path.display().to_string())
+                && err.contains(topic)
+                && err.contains(branch),
+            "{err}"
+        );
+        assert_eq!(
+            git.commit(&path, "daemon commit").unwrap_err().to_string(),
+            err
+        );
+        assert_eq!(
+            git.checkpoint(&path, "repair").unwrap_err().to_string(),
+            err
+        );
+        assert_eq!(sh(dir.path(), &["rev-parse", branch]), own);
+        assert_eq!(files_of(&path), before);
+        assert_eq!(sh(&path, &["symbolic-ref", "HEAD"]).trim(), topic);
+    }
+}
+
+#[test]
+fn preparing_a_repair_sandbox_keeps_the_private_topic_and_missing_registered_ref() {
+    let (dir, git) = project_with_history();
+    let branch = "x100/lead";
+    let path = git
+        .create_worktree(AgentId::from_u128(1), branch, "main")
+        .unwrap();
+    let private = git.private_for(&path, branch).unwrap();
+    let tip = sh(&path, &["rev-parse", "HEAD"]);
+    let topic = "refs/heads/saved-topic";
+    let saved = private.common.join(topic);
+    write(&saved, &tip);
+    sh(&path, &["symbolic-ref", "HEAD", topic]);
+    fs::remove_file(own_ref(&private)).unwrap();
+    sh(
+        dir.path(),
+        &["update-ref", "-d", &format!("refs/heads/{branch}")],
+    );
+    let refs = sh(dir.path(), &["show-ref"]);
+    let refreshed = git.private_for(&path, branch).unwrap();
+    assert_eq!(
+        fs::read_to_string(refreshed.common.join(topic)).unwrap(),
+        tip
+    );
+    assert!(!own_ref(&refreshed).exists());
+    assert_eq!(sh(dir.path(), &["show-ref"]), refs);
+    assert_eq!(sh(&path, &["symbolic-ref", "HEAD"]).trim(), topic);
+}

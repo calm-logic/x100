@@ -47,19 +47,6 @@ pub trait Harness: Send + Sync {
     fn login_files(&self) -> &'static [&'static str] {
         &[]
     }
-    /// How its program is asked for its models ([`crate::catalog::ask`]): in `state`, a
-    /// directory of the probe's own, writable where it runs, the harness lays out a home as for
-    /// a driver, with `login` where a driver of it finds its login. Its environment holds
-    /// nothing of the daemon's but what the harness passes on, and `HOME` is always in `state`.
-    /// `None` for a harness whose program is not asked, or one on a login given none. No key is
-    /// given: a probe spends nothing.
-    fn probe_command(
-        &self,
-        _state: &Path,
-        _login: Option<&LoginPlace>,
-    ) -> std::io::Result<Option<crate::catalog::ProbeCommand>> {
-        Ok(None)
-    }
     /// Where a harness run on an API key reads it, and the host the key is sent to, so the
     /// daemon can give it a vault reference the proxy swaps for the value there.
     fn api_key(&self) -> Option<ApiKey> {

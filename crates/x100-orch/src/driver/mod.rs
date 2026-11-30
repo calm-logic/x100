@@ -7,7 +7,6 @@
 //! ends. That last turn, how a driver ends, and what it leaves the next one are in [`end`].
 
 mod end;
-mod hosted;
 
 pub(crate) use end::{Exit, checkpoint};
 
@@ -474,6 +473,10 @@ impl Actor_ {
         let (ctx, agent, shared) = (Arc::clone(&self.ctx), self.agent, Arc::clone(&self.shared));
         let window = self.offer.as_ref().map_or(200_000, |o| o.context_window);
         let share = (self.shared.settings)().start_pack_share.value();
+        let driver_model = self
+            .record
+            .as_ref()
+            .map(|d| (d.model.clone(), self.offer.as_ref().map(|o| o.tier)));
         blocking(move || {
             let allowed_drivers = format_allowed_drivers(&ctx, &shared);
             let pack = pack::Pack {
@@ -481,6 +484,7 @@ impl Actor_ {
                 workspace,
                 window_tokens: window,
                 share_percent: share,
+                driver_model,
                 allowed_drivers,
             };
             crate::recall::ensure_shared(&ctx);
@@ -495,36 +499,6 @@ impl Actor_ {
             event,
         };
         self.append(vec![(Actor::Daemon, event)]).await
-    }
-
-    /// A call of a tool the harness's provider runs itself is recorded, so the Log says what
-    /// left past the gate. On a key the proxy may refuse it yet; the call was made either way.
-    async fn hosted_tool(&self, name: &str, input: &serde_json::Value) {
-        let Some(provider) = self
-            .record
-            .as_ref()
-            .and_then(|r| self.shared.harness(r.harness))
-            .and_then(|h| h.kind().provider())
-        else {
-            return;
-        };
-        let Some((tool, said)) = hosted::used(provider, name, input) else {
-            return;
-        };
-        let used = x100_core::harness::HostedToolUse {
-            agent: self.agent,
-            driver: self.driver,
-            provider,
-            tool,
-            said,
-        };
-        let Some(used) = redact::value(&self.shared.redactor, &used) else {
-            return;
-        };
-        let event = (Actor::Agent(self.agent), ProjectEvent::HostedToolUsed(used));
-        if let Err(e) = self.append(vec![event]).await {
-            eprintln!("x100: {e}");
-        }
     }
 
     async fn transcript(&self, item: Item) {
@@ -626,7 +600,6 @@ impl Actor_ {
                 self.transcript(Item::Text { text }).await;
             }
             DriverOutput::ToolCall { id, name, input } => {
-                self.hosted_tool(&name, &input).await;
                 self.open.push(Open {
                     id: id.clone(),
                     name: name.clone(),
@@ -934,7 +907,11 @@ fn format_allowed_drivers(ctx: &ProjectCtx, shared: &Shared) -> String {
     shared.daemon.with_state(|d| {
         let mut lines = Vec::new();
         for h in d.harnesses().filter(|h| allowed.contains(&h.id)) {
-            let models: Vec<&str> = h.models.iter().map(|m| m.model.0.as_str()).collect();
+            let models: Vec<_> = h
+                .models
+                .iter()
+                .map(|m| format!("{} ({})", m.model.0, m.tier.name()))
+                .collect();
             let provider = h
                 .kind
                 .provider()

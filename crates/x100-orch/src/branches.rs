@@ -194,7 +194,7 @@ fn refuse_undoing(git: &Git, dir: &Path) -> Result<(), String> {
 /// What committing the worktree at `dir` now would undo of the merges into its branch.
 fn undoing(git: &Git, dir: &Path) -> Result<Vec<x100_store::git::Undone>, String> {
     git.undone_merges(dir)
-        .map_err(|e| format!("could not read the working directory: {e}"))
+        .map_err(|e| format!("could not check the commit: {e}"))
 }
 
 /// Commits everything in a task's worktree to its task branch, returning a first-class
@@ -245,6 +245,14 @@ pub(crate) fn ready_task(
     };
     let path = git.task_worktree_path(agent, task);
     let mut ready = Ready::default();
+    if path.exists()
+        && let Some(note) = git
+            .unresolved_head(&path, &task_branch(agent, task))
+            .map_err(|e| e.to_string())?
+    {
+        ready.notes.push(note);
+        return Ok(ready);
+    }
     if !path.exists() {
         let base_ref = match from {
             Party::Agent(d) if git.resolve(&task_branch(d, task)).is_ok() => task_branch(d, task),
@@ -432,6 +440,14 @@ pub(crate) fn ready(
     };
     let path = git.worktree_path(agent);
     let mut ready = Ready::default();
+    if path.exists()
+        && let Some(note) = git
+            .unresolved_head(&path, &branch(agent))
+            .map_err(|e| e.to_string())?
+    {
+        ready.notes.push(note);
+        return Ok(ready);
+    }
     let mut refresh: Vec<Party> = delegators.to_vec();
     if !path.exists() {
         let from = refresh.first().copied().unwrap_or(home);

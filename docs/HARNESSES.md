@@ -200,9 +200,8 @@ The real binaries, run with a dummy key and their base URL on localhost. No prov
   the chat, since a project may run every model a harness reports.
 - Asking a program for its models (`model/list`, `initialize`, `agy models`) makes its home directory where it
   runs: `~/.codex`, `~/.claude`, `~/.gemini/antigravity-cli`. The daemon takes such a directory for a login, so
-  it looks for each login first. Since 2026-11-29 (PRD-87) a program is asked only in a sandbox of its own, in a
-  home its harness lays out there as a driver's, on the login its drivers run on if it has one and with no key
-  otherwise; see ARCHITECTURE's Harnesses. `agy models` lists nothing without a login.
+  it looks for each login first and asks a program with none in a home of its own under the data directory.
+  `agy models` lists nothing without a login.
 
 Still unknown: the certificate-authority settings (they need M11's proxy), reaping of stdio MCP children (x100
 uses HTTP MCP), and everything on the paid list below.
@@ -366,50 +365,6 @@ host no rule covers, and there is no rule that lets a telemetry host through: wh
   false`, `[feedback] enabled = false`, and `[otel]` with `exporter`, `trace_exporter` and `metrics_exporter` all
   `"none"`, which 0.171 accepts (it refuses an unknown exporter by name).
 - **Antigravity**: `agy acp --disable-telemetry`, its one switch for it.
-
-### Hosted web tools (PRD-87, 2026-11-28)
-
-A hosted web tool is one the provider runs: the search leaves from the provider, not through the proxy, so the
-gate never sees it. Each is off where x100 can turn it off. Every finding below was seen with the installed
-programs against the fake provider.
-
-- **Codex** 0.171 offers `{"type":"web_search","external_web_access":true}` to gpt-5.5 and gpt-5.4 (not to
-  gpt-6-luna or gpt-6.1-sol). Each driver's `config.toml` sets `web_search = "disabled"` at the top level, and
-  with it the tool is gone. `codex::quiet_tests::every_codex_driver_starts_with_hosted_web_search_off` and
-  `x100-drivers --test codex codex_offers_no_hosted_web_search_on_a_model_that_has_one` check it.
-- **Claude Code in a terminal** lists `WebSearch` among the tools it can load later (through `ToolSearch`). It
-  starts with `--disallowedTools AskUserQuestion,WebSearch`, and the list no longer has it
-  (`x100-drivers --test claude_terminal claude_in_a_terminal_loads_nothing_of_the_builders_setup`). `WebFetch`
-  stays: Claude Code fetches the page itself, through the proxy. **Headless Claude Code** runs under `--bare`,
-  which offers only Bash, Edit and Read.
-- **Antigravity** 1.5 offers `search_web`, which it answers with a side request to
-  `gemini-3.1-flash-lite-preview` carrying `tools: [{"googleSearch":{}}]`: Google searches, off the machine. No
-  switch in `agy` turns it off: `settings.json` under `~/.gemini/antigravity-cli/` with `permissions.deny`
-  (`search_web`, `search_web(*)`), `excludeTools`, `tools.exclude`, `disabledTools` or `toolPermission: "strict"`
-  changes nothing in `agy acp`, and `agy` asks no permission before `search_web` even without
-  `--dangerously-skip-permissions`.
-  - **On a key** the request goes through the proxy, which lets a Gemini call (`:generateContent`,
-    `:streamGenerateContent` or `cachedContents`, on any API version) carry only `functionDeclarations`, in
-    either spelling. Any other tool is refused with 403 and the reason, before anything of it goes out:
-    `googleSearch`, `urlContext`, `codeExecution` (which `agy` does not use) and any Google adds later, in camel
-    or snake case. So is a body the proxy cannot read whole: compressed, over 4 MiB, not JSON, giving a key twice
-    at any depth, or a batch or live session. The path is read percent-decoded, and a call named in a form not
-    recognised is refused; on `generativelanguage.googleapis.com` every call but a read, `countTokens`,
-    `embedContent` and `batchEmbedContents` must be one whose tools are read. The model is told `search_web` failed, with the proxy's reason, and the turn goes on to its end
-    (`x100-vault --test real_tools antigravity_on_a_key_has_its_hosted_search_refused_and_the_turn_goes_on`).
-    The Log records the refused request with the harness, the tool and why, never the key
-    (`x100-vault --test hosted_tools`).
-  - **On a login** the proxy relays `agy`'s hosts untouched, so the search is not refused. The builder chose to
-    keep Antigravity logins in automatic choice (2026-11-28, PRD-87), and Settings says on the login's line that
-    `search_web` and `urlContext` can fetch any address the model names, outside x100's sight. Once `agy` has a
-    switch for either, x100 turns both off and the caveat goes.
-  - **On both**, each `search_web` call, and any tool of a URL such as `read_url_content` (which 1.5 answers
-    "unknown tool"), is recorded as it shows in the stream, as `ProjectEvent::HostedToolUsed` with the tool and
-    the query or address it named, shortened, and nothing else of its arguments. The Log reads "Used
-    Antigravity's search_web, which Google runs outside x100's sight: <query>"
-    (`x100-orch --test real_harnesses antigravitys_hosted_search_is_recorded_with_what_it_searched_for`, with the
-    real `agy`). A refused request reads "Refused by the proxy, so nothing went out: <request> (Antigravity: <the
-    proxy's reason>)".
 
 The builder denied a `POST http-intake.logs.us5.datadoghq.com` on 2026-11-28 (action `act_01M8HN7ZJZ8HE73HP6MDN6DZMS`,
 12:03:56 CST). It was not a driver's: an agent ran the real `claude -p` by hand in its sandbox with a clean

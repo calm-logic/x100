@@ -30,7 +30,6 @@ use x100_core::effort::Effort;
 use x100_core::harness::ModelName;
 use x100_core::id::DriverId;
 use x100_core::time::{FakeClock, Timestamp};
-use x100_drivers::antigravity::{Antigravity, AntigravityConfig};
 use x100_drivers::claude::{ClaudeCode, ClaudeCodeConfig};
 use x100_drivers::codex::{Codex, CodexConfig};
 use x100_drivers::testing::{FakeProvider, Reply};
@@ -402,82 +401,4 @@ async fn codex_with_a_reference_for_its_key_reaches_the_provider_with_the_value(
     }
     assert_no_leak("the driver's output", format!("{outputs:?}").as_bytes());
     assert!(run.check_reports() >= 1);
-}
-
-/// Antigravity answers `search_web` with a request of its own that has Google search
-/// (`googleSearch`), off the machine. On a key that request comes through the proxy, which
-/// refuses it; the model is told the search failed, and the turn goes on to its end (PRD-87).
-#[tokio::test]
-async fn antigravity_on_a_key_has_its_hosted_search_refused_and_the_turn_goes_on() {
-    let Some(program) = available::installed("agy") else {
-        return;
-    };
-    let mut run = prepare().await;
-    run.provider.reply(Reply::Tool {
-        name: "search_web".into(),
-        input: serde_json::json!({ "query": "the project's secret plans" }),
-    });
-    run.provider.reply(Reply::Text("done".into()));
-    let route = run
-        .s
-        .proxy
-        .open_route(requester(Purpose::Work), &[], &[])
-        .await
-        .unwrap();
-    let authority = run.s.vault.authority().unwrap();
-    let mut config = AntigravityConfig::new();
-    config.program = program;
-    config.base_url = Some(format!("https://{PROVIDER}:{}", run._front.port));
-    config.inherit_env = vec!["PATH".into()];
-    let harness = Antigravity::new(config, Arc::new(FakeClock::new(Timestamp::from_millis(1))));
-    let env = vec![
-        ("GEMINI_API_KEY".into(), run.s.reference.to_string()),
-        ("HTTPS_PROXY".into(), route.url()),
-        (
-            "SSL_CERT_FILE".into(),
-            authority.certificate_path().display().to_string(),
-        ),
-    ];
-    let mut handle = harness
-        .start(spec(&run.path("work"), "gemini-3.8-flash", env))
-        .await
-        .unwrap();
-    let outputs = one_turn(&mut handle).await;
-    handle.stop().await;
-    assert!(
-        matches!(
-            outputs.last(),
-            Some(DriverOutput::TurnEnded(TurnEnd::Completed))
-        ),
-        "{outputs:#?}"
-    );
-    let searched = outputs.iter().find_map(|o| match o {
-        DriverOutput::ToolResult {
-            output, is_error, ..
-        } => Some((output.clone(), *is_error)),
-        _ => None,
-    });
-    let (said, failed) = searched.expect("the search's result reached the driver");
-    assert!(failed && said.contains("googleSearch"), "{said}");
-    let told = run
-        .provider
-        .requests()
-        .last()
-        .map(|r| r.body["contents"].to_string())
-        .unwrap_or_default();
-    assert!(
-        told.contains("functionResponse") && told.contains("the proxy refuses"),
-        "the model is told why the search failed: {told}"
-    );
-    let mut refused = Vec::new();
-    while let Ok(report) = run.s.reports.try_recv() {
-        if let EgressOutcome::Refused(why) = &report.outcome {
-            refused.push(why.clone());
-        }
-    }
-    assert!(
-        refused.iter().any(|why| why.contains("googleSearch")),
-        "the search went out: {refused:?}"
-    );
-    assert_no_leak("the driver's output", format!("{outputs:?}").as_bytes());
 }

@@ -145,6 +145,7 @@ impl Log {
                     assignee,
                     effort: Effort::Medium,
                     models: vec![],
+                    parent_tier: None,
                     handed_from: None,
                 }),
                 None => Opening::Raised,
@@ -410,6 +411,7 @@ fn a_finished_branch_folds_once_everything_under_it_is_done_and_comes_back_with_
             assignee: CHIEF,
             effort: Effort::Medium,
             models: vec![],
+            parent_tier: None,
             handed_from: None,
         }),
     );
@@ -496,6 +498,7 @@ fn tasks_from_a_log_before_the_tree_sit_at_the_top() {
                 assignee: CHIEF,
                 effort: Effort::Medium,
                 models: vec![],
+                parent_tier: None,
                 handed_from: None,
             }),
         });
@@ -557,6 +560,7 @@ fn tasks_expose_multi_spec_line_item_links_and_specs_list_linked_tasks() {
             assignee: CHIEF,
             effort: Effort::High,
             models: vec![],
+            parent_tier: None,
             handed_from: None,
         }),
     });
@@ -677,5 +681,125 @@ fn spec_items_list_numbered_lettered_and_bulleted_points_with_threads() {
         after
             .iter()
             .any(|r| r.target == prd1 && r.removed && r.comments == 2)
+    );
+}
+
+#[test]
+fn a_task_linked_to_a_first_class_spec_by_id_shows_the_spec_in_its_row() {
+    use x100_core::id::{SpecDocId, SpecId};
+    use x100_core::spec::{SpecDocument, SpecStatus, Specification};
+    let mut log = Log::new();
+    let doc = SpecDocId::from_u128(4001);
+    log.push(ProjectEvent::SpecDocumentWritten(SpecDocument {
+        id: doc,
+        title: "Architecture".into(),
+        description: "Core architecture specs".into(),
+        status: SpecStatus::Draft,
+        author: CHIEF,
+        revision: 1,
+    }));
+    let spec = SpecId::from_u128(4002);
+    log.push(ProjectEvent::SpecificationWritten(Specification {
+        id: spec,
+        doc,
+        code: Some("ARCH-7".into()),
+        title: "Event log".into(),
+        body: "All state derives from events.".into(),
+        category: "Storage".into(),
+        subcategory: None,
+        order: 0,
+        status: SpecStatus::Approved,
+        author: CHIEF,
+        revision: 1,
+    }));
+    let id = TaskId::from_u128(4003);
+    log.push(ProjectEvent::TaskOpened {
+        task: Task {
+            id,
+            title: "Log the events".into(),
+            ask: "Keep the log.".into(),
+            part: None,
+            raised_by: Party::Agent(CHIEF),
+            attachments: vec![],
+            parent: None,
+            serves: None,
+            also_serves: vec![],
+            spec_ids: vec![spec],
+            codebases: vec![],
+        },
+        opening: Opening::Raised,
+    });
+    let map = Roadmap::read(&log.state, &Folding::default());
+    assert!(
+        row(&map, id).serves.iter().any(|s| s == "ARCH-7"),
+        "the Tasks row names the spec it serves: {:?}",
+        row(&map, id).serves
+    );
+}
+
+/// A Specs row shows the first-class title: a generated item's own words, a curated one as it was
+/// written, and a curated item the Markdown no longer says is still listed, by its title.
+#[test]
+fn spec_rows_show_first_class_titles_and_keep_curated_items_the_document_omits() {
+    use x100_client::roadmap::spec_items;
+    use x100_core::id::{SpecDocId, SpecId};
+    use x100_core::spec::{SpecRevision, SpecStatus, Specification};
+
+    let mut log = Log::new();
+    log.push(ProjectEvent::SpecWritten(SpecRevision {
+        kind: SpecKind::Brd,
+        author: CHIEF,
+        revision: 1,
+        status: SpecStatus::Draft,
+        body: "# BRD\n## Control\n- BRD-1: The builder controls the team.\n- BRD-2 The daemon owns state.\n- **BRD-4** Wrapped code, clean title.\n"
+            .into(),
+    }));
+    let curated = SpecId::from_u128(9100);
+    log.push(ProjectEvent::SpecificationWritten(Specification {
+        id: curated,
+        doc: SpecDocId::legacy(SpecKind::Brd),
+        code: Some("BRD-9".into()),
+        title: "Acceptance is a builder decision".into(),
+        body: "Only the builder accepts work.".into(),
+        category: "Control".into(),
+        subcategory: None,
+        order: 9,
+        status: SpecStatus::Approved,
+        author: CHIEF,
+        revision: 1,
+    }));
+    // The curated item has a thread, so it is listed as the document does not say it.
+    log.comment(
+        60,
+        Target::Spec(curated),
+        Party::Builder,
+        None,
+        "Keep this one.",
+    );
+
+    let rows = spec_items(&log.state, SpecKind::Brd);
+    let title = |code: &str| {
+        rows.iter()
+            .find(|r| r.code.as_deref() == Some(code))
+            .map(|r| r.title.clone())
+    };
+    assert_eq!(
+        title("BRD-1").as_deref(),
+        Some("The builder controls the team.")
+    );
+    assert_eq!(title("BRD-2").as_deref(), Some("The daemon owns state."));
+    assert_eq!(
+        title("BRD-4").as_deref(),
+        Some("Wrapped code, clean title."),
+        "a formatted code is not part of the title"
+    );
+    assert_eq!(
+        title("BRD-9").as_deref(),
+        Some("Acceptance is a builder decision"),
+        "listed although the document does not say it"
+    );
+    assert!(
+        rows.iter().all(|r| r.title != "BRD-1"),
+        "no row is titled by its code"
     );
 }

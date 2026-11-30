@@ -178,8 +178,7 @@ pub(crate) fn config_toml(provider: &Provider, spec: &DriverSpec) -> String {
          sandbox_mode = \"danger-full-access\"\n\
          check_for_update_on_startup = false\n\
          project_doc_max_bytes = 0\n\
-         model_auto_compact_token_limit = 1000000000000\n\
-         web_search = \"disabled\"\n",
+         model_auto_compact_token_limit = 1000000000000\n",
         model = toml_str(&spec.model.0),
     );
     match provider {
@@ -287,29 +286,6 @@ impl Harness for Codex {
         }
     }
 
-    /// Asked with a `CODEX_HOME` of its own, empty, as a new driver's is but for its key.
-    fn probe_command(
-        &self,
-        state: &std::path::Path,
-        _login: Option<&crate::LoginPlace>,
-    ) -> std::io::Result<Option<crate::catalog::ProbeCommand>> {
-        let codex_home = state.join("codex-home");
-        std::fs::create_dir_all(&codex_home)?;
-        let mut env: Vec<(String, String)> = self
-            .config
-            .inherit_env
-            .iter()
-            .filter_map(|k| std::env::var(k).ok().map(|v| (k.clone(), v)))
-            .collect();
-        env.push(("CODEX_HOME".into(), codex_home.display().to_string()));
-        crate::catalog::probe_home(&mut env, state)?;
-        Ok(Some(crate::catalog::ProbeCommand {
-            provider: x100_core::harness::HarnessProvider::Codex,
-            program: self.config.program.clone(),
-            env,
-        }))
-    }
-
     fn api_key(&self) -> Option<ApiKey> {
         Some(ApiKey {
             env: self.config.key_env.clone(),
@@ -411,32 +387,6 @@ mod quiet_tests {
             ] {
                 assert!(toml.contains(line), "{line} in\n{toml}");
             }
-        }
-    }
-
-    /// Codex's own web search runs at the provider, off the machine and past the gate, so every
-    /// Codex driver's configuration turns it off at the top level, where Codex reads it (PRD-87).
-    #[test]
-    fn every_codex_driver_starts_with_hosted_web_search_off() {
-        let spec = crate::harness::test_spec();
-        for provider in [
-            super::Provider::Login {
-                base_url: None,
-                retries: 1,
-            },
-            super::Provider::Keyed {
-                base_url: "https://api.openai.com/v1",
-                key_env: "OPENAI_API_KEY",
-                retries: 1,
-            },
-        ] {
-            let toml = super::config_toml(&provider, &spec);
-            let parsed: toml::Table = toml.parse().expect("the configuration is TOML");
-            assert_eq!(
-                parsed.get("web_search").and_then(|v| v.as_str()),
-                Some("disabled"),
-                "{toml}"
-            );
         }
     }
 }

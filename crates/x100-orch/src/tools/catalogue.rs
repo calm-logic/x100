@@ -16,6 +16,9 @@ pub(crate) enum Tool {
     Schedule,
     CancelJob,
     RaiseTask,
+    SearchTasks,
+    ReadTask,
+    DiscardTask,
     StartTask,
     Comment,
     UpdateTask,
@@ -95,7 +98,7 @@ pub(crate) const ON_MAIN: &str = "Your work is on the project's main branch now.
      inbox.";
 
 impl Tool {
-    pub const ALL: [Tool; 53] = [
+    pub const ALL: [Tool; 56] = [
         Tool::Delegate,
         Tool::Review,
         Tool::Report,
@@ -104,6 +107,9 @@ impl Tool {
         Tool::Schedule,
         Tool::CancelJob,
         Tool::RaiseTask,
+        Tool::SearchTasks,
+        Tool::ReadTask,
+        Tool::DiscardTask,
         Tool::StartTask,
         Tool::Comment,
         Tool::UpdateTask,
@@ -161,6 +167,9 @@ impl Tool {
             ToolCall::Schedule { .. } => Tool::Schedule,
             ToolCall::CancelJob { .. } => Tool::CancelJob,
             ToolCall::RaiseTask { .. } => Tool::RaiseTask,
+            ToolCall::SearchTasks { .. } => Tool::SearchTasks,
+            ToolCall::ReadTask { .. } => Tool::ReadTask,
+            ToolCall::DiscardTask { .. } => Tool::DiscardTask,
             ToolCall::StartTask { .. } => Tool::StartTask,
             ToolCall::Comment { .. } => Tool::Comment,
             ToolCall::UpdateTask { .. } => Tool::UpdateTask,
@@ -224,6 +233,9 @@ impl Tool {
             Tool::Schedule => "schedule",
             Tool::CancelJob => "cancel_job",
             Tool::RaiseTask => "raise_task",
+            Tool::SearchTasks => "search_tasks",
+            Tool::ReadTask => "read_task",
+            Tool::DiscardTask => "discard_task",
             Tool::StartTask => "start_task",
             Tool::Comment => "comment",
             Tool::UpdateTask => "update_task",
@@ -305,6 +317,7 @@ impl Tool {
         matches!(
             self,
             Tool::RaiseTask
+                | Tool::DiscardTask
                 | Tool::Delegate
                 | Tool::Review
                 | Tool::CreateWorker
@@ -329,6 +342,8 @@ impl Tool {
                 | Tool::ReadLog
                 | Tool::ListSecrets
                 | Tool::ListSpecDocs
+                | Tool::SearchTasks
+                | Tool::ReadTask
                 | Tool::ClassifyBatch
                 | Tool::ReadSpecDoc
                 | Tool::ListCodebases
@@ -375,7 +390,9 @@ impl Tool {
                  urgent and background work later. Choose the models it runs on with `models`: \
                  an ordered list of model and effort pairs, one per harness you want used, from \
                  ALLOWED HARNESSES & MODELS; the task runs on the first that can and fails over \
-                 down the list. Leave it out and the daemon picks the cheapest that fits. Nothing \
+                 down the list. Without an eligible entry the daemon tries your model's tier for \
+                 child managers and a lower tier for leaf workers, choosing by price within each tier. \
+                 A new leaf's effort range defaults to Low through High. Nothing \
                  pins an agent to a model; only the builder's pick in the chat pins the chief. \
                  Link new delegated tasks to specific BRD, PRD \
                  or ADD line items with `spec_links` when applicable. Returns the task's id and \
@@ -420,7 +437,11 @@ impl Tool {
                  ask or to tell; to hand work over use `delegate`. Sending a message does not keep \
                  you running after the turn ends: if you promised to check or do something, finish \
                  it in the same turn or open a task and `wait` before ending the turn. Returns \
-                 the message's id. To stop until the answer comes, `wait` on a reply to it."
+                 the message's id. To stop until the answer comes, `wait` on a reply to it. A \
+                 message to the builder that asks something (a question mark ending a sentence), \
+                 or whose reply you wait on, waits in the builder's list until the builder answers \
+                 it, one item for each question; ask one thing per message, and if a message only \
+                 tells, end it with a full stop, or say \"No reply needed\"."
             }
             Tool::Wait => {
                 "Stop working until something happens: the report on a task you delegated, a \
@@ -450,6 +471,27 @@ impl Tool {
                  line items of the project's specs via `spec_links` (or `serves`); subtasks may \
                  also link to specific spec line items. Workers do not raise tasks. Returns the \
                  new task's id."
+            }
+            Tool::SearchTasks => {
+                "Find tasks in any state by words in their number, id, title, ask, comments or \
+                 linked specs, and by status, assignee (an id or a role), parent, spec (an id or \
+                 code such as PRD-105), or priority. Every filter is optional and they combine. \
+                 Returns the matches in opening order, each with its stable roadmap number (T-007), \
+                 id, title, status, parent and assignee, and how many matched in all. Use it to \
+                 check for a duplicate before you raise a task, and to find a planned task's \
+                 number and id before you discard it."
+            }
+            Tool::ReadTask => {
+                "Read one task by its id or number (T-007): what it asks, its status, owner and \
+                 requestor, progress, parent and subtasks, linked specs, its whole thread and \
+                 reports, and its files and evidence. Use it to coordinate on a task another \
+                 agent holds."
+            }
+            Tool::DiscardTask => {
+                "Managers only. Close a planned task and its planned descendants. The chief can \
+                 discard anywhere, and other managers in a branch they hold or where they hand \
+                 out the task. Use `search_tasks` for the id. Give a reason for the Log. \
+                 The tasks leave the roadmap and keep their numbers and history."
             }
             Tool::StartTask => {
                 "Chief only. Take up a planned task as the builder's work: one at the top of the \
@@ -494,7 +536,8 @@ impl Tool {
                  requirements under clear Markdown headings with numbered, lettered, or bulleted \
                  line items (optionally prefixed with stable codes such as BRD-1, PRD-1, ADD-1) \
                  so tasks can link to them and the builder can comment on individual points. \
-                 Returns the revision's number."
+                 Returns the revision's number. Advisory `warnings` flag open work, build status \
+                 and verification notes that belong on tasks; the write still succeeds."
             }
             Tool::ReadFile => {
                 "Read one of the project's files by its id (`fil_...`), as a message, a task or a \
@@ -679,7 +722,9 @@ impl Tool {
                 "Managers only (chief, leads, and manager workers). Create a new worker under you \
                  without delegating a task right away. Set `manager: true` if this worker may \
                  create its own workers, raise tasks, delegate, and review reports; leave it \
-                 false for a non-manager worker. Set `max_concurrency` above 1 for a worker that \
+                 false for a non-manager worker, whose effort range defaults to Low through High. \
+                 Manager workers inherit your effort range by default. Set `max_concurrency` above 1 \
+                 for a worker that \
                  should run multiple parallel tasks in separate branches and sandboxes (for \
                  example, an Optimizer running competing strategies in parallel). Returns the new \
                  worker's id."
@@ -720,7 +765,8 @@ impl Tool {
             Tool::UpsertSpec => {
                 "Chief only. Create or update an individual specification inside a specification \
                  document, with a free-form `category`, optional `subcategory` (up to 2-tier \
-                 taxonomy), optional short `code`, and `order`."
+                 taxonomy), optional short `code`, and `order`. Advisory `warnings` flag open \
+                 work, build status and verification notes that belong on tasks; the write still succeeds."
             }
             Tool::DeleteSpec => "Chief only. Delete an individual specification from its document.",
             Tool::ReorderSpecs => {

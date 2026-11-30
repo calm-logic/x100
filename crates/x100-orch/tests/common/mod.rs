@@ -293,7 +293,6 @@ impl Parts<'_> {
             room: Arc::new(move || *room.lock().expect("room")),
             room_recheck: Duration::from_millis(50),
             wait_hold: x100_orch::WAIT_HOLD,
-            hold_turn: None,
         })
     }
 }
@@ -545,6 +544,7 @@ impl World {
                 assignee: self.ceo,
                 effort: x100_core::effort::Effort::High,
                 models: vec![],
+                parent_tier: None,
                 handed_from: None,
             }),
         };

@@ -63,13 +63,13 @@ the server's own build answers again, the calls answer from it.
 | `specs` | Lists the spec documents and their specifications. |
 | `spec` | Reads a document whole, or one specification with its thread. |
 | `comment` | Comments on a task, a specification, a legacy spec item, a file, or a line of a merge. |
-| `tasks` | Reads the task tree as the Tasks tab shows it. |
-| `task` | Reads a task: assignee, status, progress, thread, evidence and merge. |
+| `tasks` | Reads the task tree as the Tasks tab shows it. With any of `query`, `status`, `assignee`, `parent`, `spec`, `priority` or `limit`, lists the matching tasks in opening order with their roadmap numbers instead, across every state, using the same matching as the agents' `search_tasks`. |
+| `task` | Reads a task by its id or number (`T-004`): assignee, status, progress, thread, evidence and merge. The agents' `read_task` reads the same record. |
 | `merge_diff` | Reads a page of a task's merge with the comments on its lines. |
 | `review_merge` | Approves a merge, sends it back with a note, or runs its check again. |
 | `files` | Lists the project's files and evidence. |
 | `read_file` | Returns a text file inline, and saves a binary one on this machine and gives its path. |
-| `inbox` | Lists what waits for the builder across projects. |
+| `inbox` | Lists what waits for the builder across projects: every question of the chief's not yet answered, one line each, with the `in_reply_to` that answers it, and the rest of the list `x100 waiting` and the app show. |
 | `decide` | Approves or denies a held action. |
 | `team` | Reads the team tree with each agent's state, task and driver. |
 | `log` | Reads the Log after a point, or its latest lines. |

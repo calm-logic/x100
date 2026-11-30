@@ -4,7 +4,7 @@ mod agents;
 mod chat;
 mod control;
 mod credentials;
-pub(crate) mod daemon;
+mod daemon;
 mod decision;
 mod files;
 mod harnesses;

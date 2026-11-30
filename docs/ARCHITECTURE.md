@@ -209,6 +209,11 @@ turn and Warm between turns.
   loop hears that a driver ended only after that, and may still offer it to the router as the agent's warm
   driver; a warm driver whose end is in the log is no warm driver, so it is neither reused nor its room freed a
   second time for the driver that replaces it (tsk_01M8J21K21AWCJDCW1KP2QWSP6).
+- When the turn loop sends a stop, it marks that slot as ending. A turn or compaction notification already
+  on its way cannot make the slot warm again. A wake can reach the inbox as the old driver's task cleans
+  up, and stays there until the loop receives the driver's exit and prepares the handoff. The ending slot
+  counts toward its worker's concurrency limit. In concurrent mode, other slots can still run within the
+  fleet's existing machine and login limits.
 - The task a work driver acts for is one rule, `x100_core::driver::acts_for`, which the orchestrator's driver
   slots and the fold's refusal of a second driver for a task both read. A driver started for a task (a worker
   with `max_concurrency > 1` starts one per task) acts for that task alone, whatever its agent took up last. One
@@ -370,21 +375,6 @@ automatic compaction are turned off. `docs/HARNESSES.md` records how each behave
 is one more implementation of the trait. Antigravity uses the Agent Client Protocol (`agy acp` on stdio) for both
 its Gemini API key harness and its local Google login harness.
 
-(2026-11-29, PRD-87) A harness's models are what its installed program last listed (`initialize`, `model/list`,
-`agy models`), kept in `model-cache.json` under the data directory with the binary's size and time, or the static
-catalogs. Discovery, at start and at a rescan, only reads that; it never runs a program. Once the orchestrator is
-up, each program whose list is older than six hours, or every one at a rescan, is asked again through
-`Orchestrator::probe_models`, in a throwaway sandbox of its own (`Sandboxes::place_probe`): the programs, a home of
-its own laid out by the harness as a driver's is (`Harness::probe_command`), the login its drivers run on as a
-sandbox shows a login, and the proxy's certificate; no grant, project folder or worktree, and nothing of the
-daemon's environment but `PATH`. Its route is a driver's of that harness, with no key: the login's hosts relayed,
-the provider's let through, every other host refused, since the route's project is none that is open. The probe is
-ended by the process it started after 8 s, and its sandbox is destroyed after it, on a failure too; the last list
-stands, and the daemon's log says why. Where no sandbox can be made no program is asked, `run_without_sandbox` or
-not. The harnesses are then found again by the path a rescan takes, and the orchestrator takes the new list whole
-(`set_harnesses`). A rescan waits for its probes; the start does not. `x100d --test probes` checks each of these.
-The probe sandbox is one call, for anything else that runs a program for no project.
-
 **decided (owner, 2026-11-12)** x100 runs the builder's local agents on their own subscriptions, the way Orca,
 herdr and T3 Code do. Such a driver is the harness's own terminal interface, run in a terminal of its own. The
 builder reaches that terminal from the Team tab by opening the agent.
@@ -503,8 +493,8 @@ cache expires (`StartReason::Resumed`), falling back to a fresh start pack if re
 **decided (owner, 2026-11-11)** The daemon finds or allocates a compatible driver for all work. Nothing pins an
 agent to a harness or model.
 
-**decided (owner, 2026-11-28, PRD-83)** Two choices come before the router's cheapest, and neither is a pin on an
-agent:
+**decided (owner, 2026-11-28, PRD-83)** A builder's chat pick applies to the chief. A manager's model list applies
+to the task it delegates.
 
 - **The builder's pick in the chat**, which the chief runs on. The builder sends a message with a model, an
   effort or both picked, and the project keeps the pick (`ProjectEvent::ChatPickSet`, the builder's only, read by
@@ -517,14 +507,23 @@ agent:
   effort pairs, one per harness it wants used, each optionally naming the harness (the account). The list is
   checked against what the allowed harnesses offer, at the efforts they offer and inside the assignee's range,
   and kept with the assignment (`Assignment::models`). The router starts the first entry every rule passes,
-  passing over the entries whose harness and model failed on the task while a later one fits: a spent account, a
-  cool-off, a disallowed harness or a failure moves the task down the list. Past the end the router chooses the
-  cheapest as for any task. A warm driver on any entry keeps the task's turns; one off the list is retired
-  (`Unfit::OffTheList`).
+  passing over harness and model pairs that failed on the task. A spent account, a cool-off, a disallowed
+  harness or a failure can move the task down the list.
 
-What chose each driver is in its record (`Driver::chosen`: `Router`, `Pick`, `List { entry }`, `PastList`), and the
-Log line of its start says so: "as the builder picked in the chat", "entry 2 of its task's list of models", or
-"the cheapest that fits, as no entry of its task's list of models could run it".
+**decided (owner, 2026-11-29)** With no eligible list entry, the router follows the assignee's role and the
+delegator's tier. Child managers target the delegator's tier. Leaves target Mid under Top and Small under Mid
+or Small. The exact calling driver's catalogue tier is stored in `Assignment::parent_tier`. A scheduled
+delegation uses the tier at scheduling time. An agent-delegated assignment written without a tier assumes Mid,
+so replay and takeover give it a stable target. The router tries the target tier first, then lower tiers in
+descending order, then higher tiers in ascending order. It chooses the cheapest compatible model across the
+allowed harnesses within each tier. It retries a failed harness and model pair only when every fresh option
+is exhausted.
+
+A compatible warm driver can keep its turn at the same priority. An earlier eligible list entry or an eligible
+tier earlier in the fallback order can replace it. `Driver::chosen` records the builder pick, the selected list
+entry, or the automatic choice. The delegated choice records the target and selected tiers and whether the
+task's list was exhausted so the Log can explain the fallback. Manager start packs show the active model and
+tier, explain the automatic defaults and show how to use lists for hard work or builder instructions.
 
 **proposed** Each harness publishes the models it runs, each at one or more effort levels (Low to Max) with a
 price. The delegator states the effort a task needs when it delegates it. A driver is compatible with an agent's
@@ -549,15 +548,17 @@ the next turn, not only the next driver. The chief's tier floor (see
 [The chief's model and effort](#the-chiefs-model-and-effort)) is not one of the seven: it chooses which models are
 candidates for the chief's new drivers before the rules are asked of them, and gives no reason of its own.
 
-**proposed** A worker has its parent's effort range unless the chief sets one for it. A task's effort changes in
-two ways: its delegator sends it back asking for more, or its assignee says in `update_task` that it needs more.
-Either is clamped into the agent's range.
+**decided (owner, 2026-11-29)** A new leaf worker defaults to Low through High. A manager worker inherits its
+parent's range by default. The chief can supply an explicit range for either. A task's effort can change when
+its delegator sends it back asking for more or its assignee asks for more in `update_task`. Either is clamped
+into the agent's range.
 
 The router looks in this order:
 
-1. **Find.** The agent's warm driver, if it is compatible.
-2. **Allocate.** Start the cheapest compatible harness, model and effort level. The choice and its cost go in
-   the log and the ledger.
+1. **Find.** Reuse a compatible warm driver when it matches the highest eligible list entry or tier, or when
+   automatic routing has no task preference.
+2. **Allocate.** Start the least expensive eligible driver at the highest eligible priority. The choice and its
+   cost go in the log and the ledger.
 3. **Wait.** If nothing is compatible, the agent waits for a driver and its parent is told why. A change that
    could help (a setting, a budget, a cool-off ending, a slot freeing) ends the wait. If the wait reaches its
    deadline, the daemon reports the task failed to its delegator.
@@ -1168,7 +1169,7 @@ acts on one of the [API resources](#api-resources):
 | Acts on | All workers (incl. non-managers) | Managers (Chief, Leads, `manager: true`) | Chief only |
 |---|---|---|---|
 | `/projects/` | `set_preview` | `update_project_settings` (Tier 1: name, intent, preview) | `set_up_project`, `initialize_project` |
-| `/tasks/` | `update_task`, `report`, `comment` | `raise_task`, `delegate`, `review` (`Accept`, `SendBack`, `Discard`) | `start_task` |
+| `/tasks/` | `update_task`, `report`, `comment`, `search_tasks`, `read_task` | `raise_task`, `discard_task`, `delegate`, `review` (`Accept`, `SendBack`, `Discard`) | `start_task` |
 | `/messages/` | | | `message` (Chief <-> Builder only; worker DMs disallowed) |
 | Waits & jobs | `wait`, `schedule` (Wake self), `cancel_job` | `schedule` (Wake/Delegate children) | |
 | `/specs/` | `read_spec`, `list_spec_docs`, `read_spec_doc` | | `write_spec`, `write_spec_doc`, `delete_spec_doc`, `upsert_spec`, `delete_spec`, `reorder_specs` |
@@ -1230,6 +1231,9 @@ specs or updates per their function via `message` or `report`. Who may put a tas
 |---|---|
 | At the top | The chief alone, naming at least one section or line item of a written spec. The builder does not raise tasks directly. The first task, opened by `set_up_project` when a brief is given before any spec, names the BRD whole: the chief writes the project BRD first. Reflection's task names none: it is about the team, not the product. Nor does a round's task of the objective, which serves the builder's objective rather than a part of a spec. |
 | `delegate` | The new task goes under a task the delegator holds, or a planned one under it; left out, under the one task it holds. May attach `spec_links` to tie a story or worker task directly to specific PRD, ADD or BRD line items. A raised task is delegated only by whoever holds the task above it, and one at the top only by the chief, with `start_task`. A task the delegator holds with no tasks under it is handed on whole (`task: { held }`), opening nothing: only by the agent that holds it, only to one of its own agents, and never a task with parts or a reflection. |
+| `search_tasks` | Read-only (`tool.recall`), offered to every agent. Finds tasks in any state, discarded included, by the optional filters `query` (every word, ignoring case, in the number, id, title, ask, comments or linked spec codes and text), `status` (any of `new_idea`, `in_progress`, `in_review`, `promoting`, `done`, `discarded`), `assignee` (an agent id or role), `parent` (a task id or `T-` number), `spec` (a first-class spec id or code, or a heading or line item a task links to) and `priority`, combined, with `limit` (twenty by default, at most 100). Returns the matches in opening order with their stable roadmap numbers, and the total. The numbers are the roadmap's whatever the filter. The MCP `tasks` tool takes the same filters and reuses the same matching in `x100_core::task_search`. |
+| `read_task` | Read-only (`tool.recall`), offered to every agent. Reads one task by id or `T-` number: its ask, status, requestor and owner, progress, parent and subtasks, linked specs, attachments, merge and whole thread, as the fold holds them. The MCP `task` tool reads the same record. |
+| `discard_task` | A manager closes a planned task with a nonempty reason. The chief can discard anywhere. Other managers can discard in a branch they hold or where they hand out the task. Planned descendants are discarded in the same append. A descendant that was taken up prevents discard. Each task retains its record, comments and reason. |
 | `raise_task` | Chief and leads only (workers are not offered `raise_task` and calls from workers are refused, directing steps to `update_task` and bugs or follow-ups to their lead). Under any existing task, or at the top for the chief with spec links. May attach `spec_links` (and `serves`) at any level. Whoever holds the task above it, or the chief, gets `Raised` in its inbox. |
 | `start_task` | The chief takes up a planned task at the top, a follow-up under finished work, or a failed builder task left in `InReview`, as the builder's. Under live work the holder delegates it instead. A failed builder task in `InReview` can also be reported directly with `report`, which resumes it into `InProgress` before submitting the new report. |
 | A scheduled delegation | Under the task the scheduler held when it scheduled the job. |
@@ -1271,6 +1275,11 @@ that says how much there is, and a finished branch folds with it once everything
 collapses and opens; any task opens to its thread, where the builder reads the comments and the evidence in
 order and leaves a comment. A file in Files shows its comments too, and a recording's card shows its first
 frame at once. The how below is as built in R6b (2026-11-18), **decided (owner, 2026-11-28)**.
+
+**Discarded tasks.** The fold records `TaskEvent::Discarded { reason }` for each planned task
+closed by the call. The roadmap skips these tasks and excludes them from roll-ups. Their
+opening records still determine T-numbers. The Log names the reason, and task links still open
+their threads. The discard event only adds a variant. Logs from earlier builds replay directly.
 
 **What shows.** `x100-client::roadmap` works the rows out from the fold and the builder's `Folding` alone, so
 both interfaces show the same ones. A task is finished when its whole branch is (`rollup(..).phase` is Done),
@@ -1322,6 +1331,27 @@ shared thread for evidence recordings, or the file's own thread for non-evidence
 **Specs.** The Specs tab lists each spec's numbered, lettered and bulleted items under the rendered Markdown, with
 comment counts and linked task codes. Clicking an item (or pressing Enter / `c` in the terminal interface) opens
 its thread beside the spec, routing comments to the chief.
+
+Whole-document `write_spec` updates first-class records by document and requirement code. It preserves the
+chief's document title and description and item titles, subcategories and individual approval status. A derived
+`SpecItemRecord.body_curated` flag is set by `SpecificationWritten` and is false for Markdown-generated items.
+Only generated bodies follow whole-document rewrites; individual writes keep ownership of their full body.
+A whole-document rewrite also drops a generated item it leaves out, unless someone wrote it individually, a thread is on it,
+or a task links it by id: those stay, and `delete_spec` removes them. The rewrite keeps the ids and threads of the items it still
+says, and a code it names again comes back once.
+Task spec references (`raise_task`, `delegate`, `update_task` `spec_ids`) take a spec's id or its code, in any case, resolved
+against the specs as they stand when the call is planned, so a spec written earlier in the same turn works. A code that
+names no spec, or more than one, is refused by name. The stored call keeps the reference as it was written; the task stores
+the canonical id. A manager that handed a task on whole may relink it once the work below is accepted; its progress note is
+not recorded over the holder's.
+The flag survives state snapshots and is reconstructed by replaying the existing individual-write events,
+without a new stored event or migration. Order and explicit section headings follow Markdown.
+Explicit item removals leave tombstones in derived
+project state, keyed by id and document/code, so later whole-document writes cannot revive them. Replaying
+the existing removal events rebuilds the tombstones; no event shape changes. A state snapshot keeps them too.
+Both spec-writing tools use one advisory warning rule in their JSON result for open work, build status,
+landing dates and verification paragraphs. The rule leaves the chief's text intact and accepts the write;
+design marks remain valid specification content.
 
 **A recording's first frame.** GPUI decodes every frame of a GIF before it draws any: 3.7 s for the 138
 frames of a 960 by 617 recording in a debug build, where its first frame alone takes 90 ms
@@ -1662,7 +1692,7 @@ a fact of the log, never by a mark the builder sets:
 | Held action | An action in Held. | It is approved or denied. | Approve, Deny |
 | Merge to review | A held action whose request is a merge, held as the project's review setting says (R7). | It is approved or sent back. | Review, Approve, Send back |
 | Check could not run | A merge into main whose check command could not run or ran past its limit (R7). | The check runs again, the merge is sent back, or it is made again on a main that moved. | Review, Check again, Send back |
-| Question | The chief's message to the builder that it waits on a reply to. | The builder answers it, or writes to the chief after it. | Answer |
+| Question | The chief's message to the builder that it waits on a reply to, or that asks something in words (a `?` that ends a sentence) and does not say it needs no reply (2026-11-29). Each is its own item, however many are open. | The builder answers it with a message in reply to it. Clients select the newest open question for an ordinary send; a new thread answers none. | Answer |
 | Budget reached | The project's, a lead's or the lab's line stops turns. | It is raised past what was spent: by the builder, or a lead's by the chief, within the project's total. | Raise the budget |
 | Stuck: no driver | An agent waits for a driver and only a setting clears the wait: nothing it may run on is allowed, or nothing runs in its effort range (`DriverWait::Setting`). | A driver is found, or the wait's reasons come to something that clears by itself or is an item of its own. | Look at the agent |
 | Stuck: wait ran out | An agent's wait for a driver ran out, and what reached it (the builder's message, for the chief) is still unread in its inbox. | A driver of its starts, or anything new reaches it. | Look at the agent |
@@ -2087,16 +2117,7 @@ vault's proxy. Neither harness takes a Unix socket for either, so on both backen
 sandbox listens inside at each endpoint's own loopback address and carries every connection over its standard
 input and output to the daemon, which connects it on the host. A container runs with no network at all. A route
 carries the driver's token, relays the hosts a terminal program's login needs untouched, intercepts every other
-host, and refuses the host machine's loopback. (2026-11-28, PRD-87) An intercepted Gemini call (`:generateContent`,
-`:streamGenerateContent` or `cachedContents`) may carry only `functionDeclarations` among its `tools`: Google runs
-every other tool itself, off the machine, and `urlContext` would fetch any address the model names. The proxy
-refuses such a request, and one whose body it cannot read whole or that gives a key twice, before any credential
-is swapped in, and the Log records why. The path is read percent-decoded, as Google reads it; a call named in a form
-not recognised (`;` or a second colon after it, another case) is refused. On `generativelanguage.googleapis.com`
-itself the check fails closed: an encoded path is refused, and so is every call but a read, `countTokens`,
-`embedContent`, `batchEmbedContents` and those whose tools are read. A login's relayed hosts are not read, so an Antigravity login's own search is not refused; the
-orchestrator records each such call it sees in the driver's stream as `HostedToolUsed`, with the query or address
-only, and the Log says it ran outside x100's sight. (2026-11-18) A driver's addresses, its route and any its harness
+host, and refuses the host machine's loopback. (2026-11-18) A driver's addresses, its route and any its harness
 maps, such as Claude Code's hook server, stop listening inside when the driver ends, and a process's route when
 the process does: the host may give the same port to the next route, whose mapping must find it free inside. The
 tool address stays for the sandbox's life.
@@ -2307,6 +2328,18 @@ whose worktree was reset to an older commit had that reset committed as `x100: w
 or at the landing of a worker's accept, and the merge it undid was gone from the branch without a word, as
 keep-session nearly was from Tech's (`undone_merge`). An edit that changes a file a merge brought, rather than
 putting it back, is the agent's own work and is committed as before.
+
+The check first takes the sandbox's tip (`Git::sync_in`). A tip the daemon refuses, because it does not follow the
+branch the daemon holds, is the refusal the commit would give, and the check returns it. It never compares the
+worktree with the daemon's older tip, which still holds what the sandbox dropped (T-184, `undone_merges`'s test
+`a_sandbox_tip_that_does_not_follow_its_branch_is_named_not_compared_with_the_old_tip`). A worktree that follows its
+branch is compared as above, so a merge's own deletions commit (`a_worktree_following_its_branch_commits_after_a_merge_deleted_files`). On the fake harness, a lead whose worktree follows a merge that deleted a file reports without a refusal (`undone_merge`, `a_lead_that_follows_a_merge_which_deleted_a_file_reports_without_a_refusal`). A worker's uncommitted deletion of a file a merge brought is still refused as an undo; committing the deletion itself is not.
+
+A worktree can name a topic branch that resolves only in its sandbox's private refs. Before comparing
+files for a daemon commit, x100 verifies that the worktree's HEAD names a commit in the daemon's view.
+An unresolved HEAD stops the comparison. A turn on that worktree starts with the path, symbolic HEAD
+and expected branch in its input. Preparation leaves the checkout, index, refs and uncommitted files
+in place for the agent to repair. A refused sandbox import still takes precedence in the commit check.
 
 The cost, measured on this repository (45 branches, 665 commits) in an agent's sandbox on a loaded machine, 20
 worktrees each with a private store: a checkpoint takes about 24 ms against 11 ms with no store, 43 ms when the
@@ -2568,23 +2601,6 @@ container's mounts are fixed at start), so a sandbox is made again when what it 
   project has ended, one in a turn too (`StopReason::AccessTakenBack`, a takeover like the builder's replacing a
   driver), and every sandbox that still showed the path is gone with what ran in it, its processes recorded as
   ended with their sandbox. Each agent goes on in a new sandbox.
-- (2026-11-28, PRD-87) No turn starts in a sandbox that still shows a path taken back. The revoke is committed
-  outside the turn loop, and a warm driver's next turn is decided by the router after its sandbox was checked, so
-  the turn is checked again and sent under the project's writer lock, which the revoke is committed under too: a
-  revoke before it ends the warm driver and the turn starts on a new one; a revoke after it finds the turn under
-  way, and it is stopped as above. A turn under way at the revoke is cut, not left to finish, since it could read
-  the path until it ended. The project's preview, in a sandbox of its own made with what the project showed when
-  it started, is stopped too (`ProcessEnd::AccessTakenBack`, which the Log words as stopped because the builder
-  took back a path its sandbox showed), and the builder starts it again from Preview. A swarm worker's drivers,
-  one per task, and the chief's reflection take the same turn path. Checks and evals make a sandbox for each run;
-  a lab driver's sandbox shows the builder's setup only (`lab/run.rs`, `ctx.sandbox_setup().show`, never
-  `ctx.sandbox_mounts()`), so no grant reaches a trial; and viewers only resize a terminal driver, never type into
-  it. `x100d --test access a_grant_taken_back_while_a_warm_drivers_turn_is_being_routed_is_gone_in_that_turn`
-  holds a turn there with the daemon's `--hold-turns-dir`, a test-only flag the daemon refuses without
-  `--scripts-dir` (`config::tests::turns_are_held_only_on_fake_harnesses`) and that no client passes;
-  `a_grant_taken_back_is_gone_from_a_swarm_workers_next_turn_on_its_task` and
-  `a_grant_taken_back_is_gone_from_the_chiefs_reflection` check those two, and
-  `a_grant_taken_back_stops_the_preview_that_showed_it` the preview and its Log line.
 - Background processes started with `start_process` go with a sandbox made again, after a grant at the agent's next
   turn and after a revoke at once.
 
@@ -3326,7 +3342,9 @@ the migration of <date>: <what>", so a reader knows it is no bug. Every later mi
 `driver_set`, and each `set_driver` call with its action's events, whether it went through, was held and
 decided, or is still held. What else names such an action stays: the fold looks an action up only for the
 action's own events, and the daemon ends a `wait` on a decision that can no longer come as one that cannot
-happen (test: `x100-store --test driver_set_migration`).
+happen. The migration script and its one-off executable test were deleted after the builder ran them, as
+the owner's rule requires. Historical pre-migration rows and the migration result remain in the stored-log
+fixtures and task review record.
 
 **As built.** The saved logs are fixtures in `crates/x100-store/tests/stored_logs/<build>/<scenario>/`: each
 table's rows as JSON lines, the stored text unparsed, with the paths of the machine that made them replaced by

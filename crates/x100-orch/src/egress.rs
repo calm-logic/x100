@@ -52,34 +52,16 @@ impl Orchestrator {
             ref host,
             ref method,
             ref path,
-            driver,
             ..
         } = request
         else {
             return;
-        };
-        // A refusal says whose request it was, so the Log names the harness that sent it.
-        let end = match end {
-            EgressEnd::Refused(why) => {
-                let harness = ctx
-                    .store
-                    .log
-                    .with_state(|s| s.driver(driver).map(|d| d.driver.harness))
-                    .and_then(|h| self.shared.harness(h))
-                    .map(|h| h.kind().name().to_owned());
-                EgressEnd::Refused(match harness {
-                    Some(name) => format!("{name}: {why}"),
-                    None => why,
-                })
-            }
-            end => end,
         };
         let mut events: ctx::Events = Vec::new();
         let error = match &end {
             EgressEnd::Went => None,
             EgressEnd::Failed(why) => Some(why.clone()),
             EgressEnd::RefusedByProxy => Some(format!("the proxy refuses {host}")),
-            EgressEnd::Refused(why) => Some(why.clone()),
             EgressEnd::NotAdmitted => None,
         };
         match (action, &end) {
@@ -95,9 +77,7 @@ impl Orchestrator {
             }
             (None, _) => {
                 let how = match end {
-                    EgressEnd::RefusedByProxy | EgressEnd::Refused(_) => {
-                        x100_gate::Settled::RefusedByProxy
-                    }
+                    EgressEnd::RefusedByProxy => x100_gate::Settled::RefusedByProxy,
                     _ => x100_gate::Settled::Provider,
                 };
                 let ruling = x100_gate::settled(how, host, method, path);
@@ -139,8 +119,6 @@ pub enum EgressEnd {
     Failed(String),
     /// The proxy refuses the host; nothing went out.
     RefusedByProxy,
-    /// The proxy refused what the request carried, for the reason given; nothing went out.
-    Refused(String),
     /// The gate did not let it through; nothing went out.
     NotAdmitted,
 }

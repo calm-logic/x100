@@ -13,7 +13,7 @@ use x100_core::comment::{Said, Target};
 use x100_core::control::StopTarget;
 use x100_core::evidence::{EvidenceKind, Step};
 use x100_core::fold::{ProjectState, Rollup, Stuck, TaskRecord, Waiting, WaitingKind};
-use x100_core::id::{AgentId, EvidenceId, FileId, TaskId};
+use x100_core::id::{AgentId, EvidenceId, FileId, SpecDocId, TaskId};
 use x100_core::party::Party;
 use x100_core::spec::{SpecKind, SpecPart};
 use x100_core::task::{Level, Outcome, Phase, TaskState};
@@ -23,6 +23,7 @@ use crate::words;
 /// A task's own status, as its row shows it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
+    Discarded,
     NewIdea,
     InProgress,
     /// In progress, and a stop of the builder's covers it.
@@ -43,6 +44,7 @@ impl Status {
         let failed = |r: &x100_core::task::Report| matches!(r.outcome, Outcome::Failed(_));
         match &t.state {
             TaskState::NewIdea => Status::NewIdea,
+            TaskState::Discarded => Status::Discarded,
             TaskState::InProgress(_) if p.stop_covering(t.task.id).is_some() => Status::Stopped,
             TaskState::InProgress(_) => Status::InProgress,
             TaskState::InReview(_, r) => Status::InReview { failed: failed(r) },
@@ -55,6 +57,7 @@ impl Status {
     pub fn label(self) -> &'static str {
         match self {
             Status::NewIdea => "New idea",
+            Status::Discarded => "Discarded",
             Status::InProgress => "In progress",
             Status::Stopped => "Stopped",
             Status::InReview { failed: false } => "In review",
@@ -140,9 +143,7 @@ pub struct Row {
 
 /// Every task in the order it was opened, which is what numbers it: the first is `T-001`.
 pub fn opened_order(p: &ProjectState) -> Vec<&TaskRecord> {
-    let mut order: Vec<_> = p.tasks().collect();
-    order.sort_by_key(|t| (t.seq, t.task.id));
-    order
+    p.opened_tasks()
 }
 
 /// Each task's number, from 1, in [`opened_order`]. A number never changes.
@@ -154,10 +155,7 @@ pub fn task_numbers(p: &ProjectState) -> HashMap<TaskId, usize> {
         .collect()
 }
 
-/// A task's number as the builder sees it: `T-007`.
-pub fn task_code(number: usize) -> String {
-    format!("T-{number:03}")
-}
+pub use x100_core::task::task_code;
 
 impl Row {
     /// The task's number as the builder sees it: `T-007`.
@@ -255,6 +253,9 @@ impl Walk<'_> {
     fn visit(&mut self, t: &TaskRecord, depth: usize, drawn: bool) -> usize {
         let p = self.p;
         let id = t.task.id;
+        if matches!(t.state, TaskState::Discarded) {
+            return 0;
+        }
         let Some(rollup) = p.rollup(id) else {
             return 0;
         };
@@ -327,7 +328,20 @@ impl Walk<'_> {
                 .collect(),
             part: t.task.part.clone().unwrap_or_else(|| "-".into()),
             raised_by: party(p, t.task.raised_by),
-            serves: t.spec_links().iter().map(SpecPart::short_label).collect(),
+            serves: t
+                .spec_links()
+                .iter()
+                .map(SpecPart::short_label)
+                .chain(t.spec_ids().iter().filter_map(|id| {
+                    let spec = p.spec_entity(*id)?;
+                    Some(
+                        spec.spec
+                            .code
+                            .clone()
+                            .unwrap_or_else(|| spec.spec.title.clone()),
+                    )
+                }))
+                .collect(),
             workers,
             below: (rollup.below > 0).then_some(Below {
                 tasks: rollup.below,
@@ -491,7 +505,11 @@ pub struct SpecItemRow {
     pub section: Option<String>,
     pub marker: Option<String>,
     pub code: Option<String>,
+    /// The item's text as the Markdown says it: how a document's line is matched to this row.
     pub text: String,
+    /// The first-class title the row shows: a curated one as written, a generated one from the
+    /// item's words, never its code.
+    pub title: String,
     pub comments: usize,
     /// True when the latest comment on this item came from an agent (not the builder), so it
     /// starts unread until the builder opens the item.
@@ -501,7 +519,17 @@ pub struct SpecItemRow {
     pub removed: bool,
 }
 
-/// Every commentable item in `kind`, plus any removed items that still have comment threads.
+impl SpecItemRow {
+    pub fn label(&self) -> String {
+        match &self.code {
+            Some(code) if code != &self.title => format!("{code} {}", self.title),
+            _ => self.title.clone(),
+        }
+    }
+}
+
+/// Every commentable item in `kind`, plus the first-class items the document no longer says, which
+/// the record keeps: a curated item, or one with a comment thread or a task linked to it.
 pub fn spec_items(p: &ProjectState, kind: SpecKind) -> Vec<SpecItemRow> {
     let Some(rec) = p.spec(kind) else {
         return Vec::new();
@@ -517,16 +545,20 @@ pub fn spec_items(p: &ProjectState, kind: SpecKind) -> Vec<SpecItemRow> {
     let mut rows = Vec::new();
     for item in rec.spec.items() {
         let key = item.key();
-        seen.insert(key.clone());
-        let (comments, latest_comment_from_agent) = rec.threads.get(&key).map_or((0, false), |t| {
+        let id = p.spec_item_of(kind, &key);
+        seen.extend(id);
+        let thread = id
+            .and_then(|id| p.spec_entity(id))
+            .map_or(&[][..], |r| r.thread.as_slice());
+        let (comments, latest_comment_from_agent) = {
             let mut count = 0usize;
             let mut latest_agent = false;
-            for c in t.iter().filter_map(|e| e.comment()) {
+            for c in thread.iter().filter_map(|e| e.comment()) {
                 count += 1;
                 latest_agent = !matches!(c.by, Party::Builder);
             }
             (count, latest_agent)
-        });
+        };
         let linked_tasks: Vec<String> = task_links
             .iter()
             .filter(|(_, links)| {
@@ -553,34 +585,41 @@ pub fn spec_items(p: &ProjectState, kind: SpecKind) -> Vec<SpecItemRow> {
             marker: item.marker.map(str::to_owned),
             code: item.code.map(str::to_owned),
             text: item.text.to_owned(),
+            title: id.and_then(|id| p.spec_entity(id)).map_or_else(
+                || x100_core::spec::title_of(item.text).to_owned(),
+                |r| r.spec.title.clone(),
+            ),
             comments,
             latest_comment_from_agent,
             linked_tasks,
             removed: false,
         });
     }
-    for (key, thread) in &rec.threads {
-        if seen.contains(key) {
+    // An item the document no longer says still has its thread, and is shown as removed. A coded
+    // one is named by its code, the way the document named it; one without a code by its id.
+    for r in p.spec_entities() {
+        if r.spec.doc != SpecDocId::legacy(kind) || seen.contains(&r.spec.id) {
             continue;
         }
         let mut comments = 0usize;
         let mut latest_comment_from_agent = false;
-        for c in thread.iter().filter_map(|e| e.comment()) {
+        for c in r.thread.iter().filter_map(|e| e.comment()) {
             comments += 1;
             latest_comment_from_agent = !matches!(c.by, Party::Builder);
         }
-        if comments == 0 {
-            continue;
-        }
         rows.push(SpecItemRow {
-            target: Target::SpecItem {
-                spec: kind,
-                item: key.clone(),
+            target: match &r.spec.code {
+                Some(code) => Target::SpecItem {
+                    spec: kind,
+                    item: code.clone(),
+                },
+                None => Target::Spec(r.spec.id),
             },
             section: None,
             marker: None,
-            code: None,
-            text: key.clone(),
+            code: r.spec.code.clone(),
+            text: r.spec.title.clone(),
+            title: r.spec.title.clone(),
             comments,
             latest_comment_from_agent,
             linked_tasks: Vec::new(),
@@ -673,6 +712,9 @@ impl Thread {
                     task_code(number),
                     Status::of(p, t).label()
                 );
+                if let (TaskState::Discarded, Some(reason)) = (&t.state, &t.discarded) {
+                    about.push_str(&format!(" \u{b7} {reason}"));
+                }
                 let links = t.spec_links();
                 if !links.is_empty() {
                     let joined = links
@@ -734,7 +776,7 @@ impl Thread {
                 let active_tasks = order
                     .into_iter()
                     .enumerate()
-                    .filter(|(_, t)| !matches!(t.state, TaskState::Done(..)))
+                    .filter(|(_, t)| !matches!(t.state, TaskState::Done(..) | TaskState::Discarded))
                     .filter_map(|(i, t)| {
                         let matches = t.spec_links().into_iter().any(|link| {
                             if link.spec != *spec {
@@ -782,7 +824,8 @@ impl Thread {
                     .into_iter()
                     .enumerate()
                     .filter(|(_, t)| {
-                        !matches!(t.state, TaskState::Done(..)) && t.task.spec_ids.contains(id)
+                        !matches!(t.state, TaskState::Done(..) | TaskState::Discarded)
+                            && t.task.spec_ids.contains(id)
                     })
                     .map(|(i, t)| SpecTaskLink {
                         id: t.task.id,

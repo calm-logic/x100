@@ -47,6 +47,9 @@ fn tool(n: &Names, call: &ToolCall) -> String {
         ToolCall::Schedule { .. } => "schedule a job".into(),
         ToolCall::CancelJob { job } => format!("cancel {}", n.job(*job)),
         ToolCall::RaiseTask { title, .. } => format!("raise the task {}", quote(title)),
+        ToolCall::SearchTasks { .. } => "search the tasks".into(),
+        ToolCall::ReadTask { task } => format!("read the task {task}"),
+        ToolCall::DiscardTask { task, .. } => format!("discard {}", n.task(*task)),
         ToolCall::StartTask { task } => format!("take up {} for the builder", n.task(*task)),
         ToolCall::Comment { on, .. } => match on {
             x100_core::comment::Target::Task(t) => format!("comment on {}", n.task(*t)),
@@ -415,17 +418,6 @@ pub(super) fn action_event(n: &Names, action: ActionId, event: &ActionEvent) -> 
 /// One line for a routine request out: what was sent, the rule that let it through and how it
 /// ended, which the step-by-step record says in four.
 pub(super) fn routine_egress(r: &RoutineEgress) -> String {
-    // The proxy's reason is the line: it names who sent it and what it carried, in x100's own
-    // words, so it is given whole.
-    if r.why.contains("[egress.refused_by_proxy")
-        && let Ended::Failed { error } = &r.ended
-    {
-        let why = error.lines().next().unwrap_or_default().trim();
-        return format!(
-            "Refused by the proxy, so nothing went out: {} ({why})",
-            egress_phrase(&r.method, &r.host, &r.path)
-        );
-    }
     let sent = format!(
         "Sent {}, let through at low risk by rule",
         egress_phrase(&r.method, &r.host, &r.path)

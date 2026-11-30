@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 use crate::decision::DecisionProvider;
 use crate::effort::Effort;
 use crate::id::{
-    ActionId, AgentId, CredentialRef, DriverId, HarnessId, MachineId, MessageId, OneOffCallId,
-    TaskId, TrialId,
+    ActionId, AgentId, CredentialRef, HarnessId, MachineId, MessageId, OneOffCallId, TaskId,
+    TrialId,
 };
 use crate::money::Price;
 use crate::time::Timestamp;
@@ -186,7 +186,7 @@ pub struct Support {
 }
 
 /// How capable a model is, in classes every provider's catalogue maps onto, so a choice made by
-/// class holds whatever the harness calls its models. The chief's model is chosen by tier.
+/// class holds whatever the harness calls its models.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Tier {
@@ -200,6 +200,14 @@ pub enum Tier {
 
 impl Tier {
     pub const ALL: [Tier; 3] = [Tier::Small, Tier::Mid, Tier::Top];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Tier::Small => "Small",
+            Tier::Mid => "Mid",
+            Tier::Top => "Top",
+        }
+    }
 
     /// A harness recorded before catalogues stated tiers is read as mid tier, which bars none of
     /// its models from the chief, as nothing did then. The daemon states every harness's catalogue
@@ -349,22 +357,6 @@ pub enum OneOffPurpose {
     TriageFailure { task: TaskId },
     /// Running a batch classification requested by a worker through `classify_batch`.
     ClassifyBatch { agent: AgentId },
-}
-
-/// A tool a driver's harness runs at its provider, such as Antigravity's `search_web`: the
-/// provider searches or fetches what the model names, off the machine, where the gate never sees
-/// it. Recorded as the transcript shows the call, so the Log says it happened (PRD-87).
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct HostedToolUse {
-    pub agent: AgentId,
-    pub driver: DriverId,
-    pub provider: HarnessProvider,
-    /// The tool's name as the harness gives it.
-    pub tool: String,
-    /// The query or address the call named, shortened, and empty if it named neither. Nothing
-    /// else of its arguments, which could hold the project's text.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub said: String,
 }
 
 /// One request to a decision model, made by the daemon over HTTPS with the key's reference. It

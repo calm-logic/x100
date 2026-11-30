@@ -249,6 +249,26 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
                 x100_core::driver::Chosen::List { entry } => {
                     format!(", entry {} of its task's list of models", entry + 1)
                 }
+                x100_core::driver::Chosen::Delegated {
+                    target,
+                    actual,
+                    past_list,
+                } => {
+                    let priority = if actual == target {
+                        format!(", at its task's preferred {} tier", target.name())
+                    } else {
+                        format!(
+                            ", on {} after trying its task's preferred {} tier and any earlier fallbacks",
+                            words::tier(actual),
+                            target.name(),
+                        )
+                    };
+                    if past_list {
+                        format!("{priority}, after its task's list was exhausted")
+                    } else {
+                        priority
+                    }
+                }
                 x100_core::driver::Chosen::PastList => {
                     ", the cheapest that fits, as no entry of its task's list of models could \
                      run it"
@@ -291,9 +311,6 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
                 ProcessEnd::Exited { code: Some(c) } => format!("exited with code {c}"),
                 ProcessEnd::Exited { code: None } => "was ended by a signal".to_owned(),
                 ProcessEnd::SandboxDestroyed => "ended with its sandbox".to_owned(),
-                ProcessEnd::AccessTakenBack => "was stopped because you took back a path its \
-                                                sandbox showed; start it again when you need it"
-                    .to_owned(),
             }
         ),
         P::Checkpointed { agent, .. } => {
@@ -614,19 +631,6 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
                 UseOutcome::Refused(why) => {
                     format!("Refused {name} {via} for {}: {why:?}", n.agent(u.agent))
                 }
-            }
-        }
-        P::HostedToolUsed(h) => {
-            let used = format!(
-                "Used {}'s {}, which {} runs outside x100's sight",
-                h.provider.name(),
-                h.tool,
-                words::hosted_by(h.provider)
-            );
-            if h.said.is_empty() {
-                used
-            } else {
-                format!("{used}: {}", snippet(&h.said))
             }
         }
     }
@@ -1061,6 +1065,7 @@ fn task_event(n: &Names, task: TaskId, event: &TaskEvent) -> String {
         TaskEvent::Reviewed(Verdict::Discard { reason }) => {
             format!("Discarded {title} without merging: {}", snippet(reason))
         }
+        TaskEvent::Discarded { reason } => format!("Discarded {title}: {}", snippet(reason)),
         TaskEvent::Merged { .. } => format!("Merged the work on {title}"),
         TaskEvent::MergeFailed { conflict } => {
             format!("The merge of {title} did not happen: {}", snippet(conflict))
