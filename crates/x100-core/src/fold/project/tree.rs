@@ -70,14 +70,13 @@ impl ProjectState {
                 Record::File(*f),
                 ProjectPart::Files,
             ),
-            Target::SpecItem { spec, item } => match self.spec_item_of(*spec, item) {
-                Some(id) => (
-                    self.spec_items.get_mut(&id).map(|r| &mut r.thread),
-                    Record::SpecEntity(id),
-                    ProjectPart::Specs,
-                ),
-                None => (None, Record::Spec(*spec), ProjectPart::Specs),
-            },
+            Target::SpecItem { spec, item } => (
+                self.specs
+                    .get_mut(spec)
+                    .map(|r| r.threads.entry(item.clone()).or_default()),
+                Record::Spec(*spec),
+                ProjectPart::Specs,
+            ),
             Target::Spec(spec) => (
                 self.spec_items.get_mut(spec).map(|r| &mut r.thread),
                 Record::SpecEntity(*spec),
@@ -271,9 +270,9 @@ impl ProjectState {
             Target::Task(t) => self.tasks.get(&t).map(|r| r.thread.as_slice()),
             Target::File(f) => self.files.get(&f).map(|r| r.thread.as_slice()),
             Target::SpecItem { spec, item } => self
-                .spec_item_of(spec, &item)
-                .and_then(|id| self.spec_items.get(&id))
-                .map(|r| r.thread.as_slice()),
+                .specs
+                .get(&spec)
+                .map(|r| r.threads.get(&item).map_or(&[][..], Vec::as_slice)),
             Target::Spec(spec) => self.spec_items.get(&spec).map(|r| r.thread.as_slice()),
         }
     }

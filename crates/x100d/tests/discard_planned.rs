@@ -31,7 +31,7 @@ async fn the_chief_discards_a_planned_branch_and_keeps_its_history() {
             .find_map(|m| {
                 m.message
                     .body
-                    .strip_prefix("May I proceed with discarding the planned tasks? ")
+                    .strip_prefix("Before discard: ")
                     .map(|body| (m.message.id, body.to_owned()))
             })
     })

@@ -48,8 +48,6 @@ steps = [
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Build the MCP demo" }
 steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Demo\n- BRD-1: The builder follows the work over MCP.\n" } } },
-  { call = { upsert_spec = { doc = "sdc_00000000000000000000000001", code = "BRD-4", title = "Who approves a release", body = "The builder reviews the release.", category = "Demo", status = "approved" } } },
-  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Demo\n- **BRD-1** The builder follows the work over MCP.\n- BRD-4: Read the [release guide](https://example.org/guide).\n" } } },
   { call = { raise_task = { title = "Demo page", ask = "One page that says hello.", attachments = [], serves = { spec = "brd", section = "Demo" } } }, save = "page" },
   { call = { comment = { on = "{{page.task}}", body = "Start with the header." } } },
   { call = { message = { to = "builder", body = "Blue or green?", attachments = [] } }, save = "question" },
@@ -391,12 +389,6 @@ async fn the_builder_runs_a_project_over_mcp() {
     );
     let specs = call(&mcp, "specs", json!({})).await;
     assert!(specs.contains("BRD-1"), "{specs}");
-    // The same title the desktop's Specs row shows: the code, then the item's own words.
-    assert!(
-        specs.contains("BRD-1 The builder follows the work over MCP."),
-        "{specs}"
-    );
-    assert!(specs.contains("BRD-4 Who approves a release"), "{specs}");
     let doc = id_in(&specs, "revision", "sdc_");
     let brd = call(&mcp, "spec", json!({ "id": doc })).await;
     assert!(

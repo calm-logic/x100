@@ -292,15 +292,6 @@ pub(super) fn write_spec(
         status,
         body: body.to_owned(),
     };
-    if let Some(item) = x100_core::spec::untitled_items(&spec).first() {
-        return Err(format!(
-            "line {} `{}` has no title after its requirement code. Write the title in words after \
-             the code, as in `- BRD-1: The builder controls its team.`, or leave the code out and \
-             write the line as its own title.",
-            item.line,
-            item.text.trim()
-        ));
-    }
     Ok(one(at, ProjectEvent::SpecWritten(spec)))
 }
 

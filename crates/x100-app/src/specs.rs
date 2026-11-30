@@ -489,17 +489,7 @@ impl Render for SpecsView {
                                 this.open_thread(target.clone(), cx);
                             }))
                             .child(bullet)
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .flex()
-                                    .flex_col()
-                                    .when(item.title != x100_core::spec::title_of(&item.text), |d| {
-                                        d.child(select::text(item.label()))
-                                    })
-                                    .child(inline_el),
-                            )
+                            .child(div().flex_1().min_w_0().child(inline_el))
                             .when(item.comments > 0, |d| {
                                 d.child(
                                     div()
@@ -578,7 +568,7 @@ impl Render for SpecsView {
                                         .text_size(px(theme::TINY))
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(theme::dim())
-                                        .child("NOT IN THE DOCUMENT"),
+                                        .child("REMOVED ITEMS WITH COMMENTS"),
                                 )
                                 .children(removed_items.into_iter().map(|(idx, item)| {
                                     let target = item.target.clone();
@@ -607,7 +597,7 @@ impl Render for SpecsView {
                                                 .min_w_0()
                                                 .text_size(px(theme::SMALL))
                                                 .text_color(theme::muted())
-                                                .child(select::label(item.label())),
+                                                .child(select::label(item.text.clone())),
                                         )
                                         .child(
                                             div()

@@ -192,10 +192,6 @@ pub enum Corrupt {
     SecondDriver(DriverId),
     #[error("a driver at {effort:?} is outside its agent's range {range:?}")]
     OutOfRange { effort: Effort, range: EffortRange },
-    /// A specification written with no title, or a title that is only its code. Refused when it
-    /// is written; a log written before the rule still reads.
-    #[error("a specification needs a title: {0}")]
-    Untitled(String),
     #[error("only a committed trial changes skills and memories")]
     TrialNotCommitted,
     #[error("the project has no objective")]

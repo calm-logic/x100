@@ -109,11 +109,17 @@ impl ProjectState {
         ch: &mut Ch,
     ) -> Result<(), Fail> {
         self.agent_mut(spec.author)?;
+        let threads = self
+            .specs
+            .get(&spec.kind)
+            .map(|r| r.threads.clone())
+            .unwrap_or_default();
         self.specs.insert(
             spec.kind,
             SpecRecord {
                 spec: spec.clone(),
                 at: s.at,
+                threads,
             },
         );
         self.sync_legacy_spec(s, spec);
