@@ -358,6 +358,36 @@ impl ProjectState {
             // PRD-83 the override was a builder message at that effort waiting in the chief's
             // inbox, so a log written then may hold a start this rule would refuse, and it must
             // still open as it was.
+            // Admission only: a log written before the rule still reads, with its titles as they were.
+            ProjectEvent::SpecWritten(rev) => {
+                if let Some(item) = crate::spec::untitled_items(rev).first() {
+                    return refuse(Corrupt::Untitled(format!(
+                        "line {} `{}` has no title after its code",
+                        item.line,
+                        item.text.trim()
+                    )));
+                }
+                false
+            }
+            ProjectEvent::SpecificationWritten(spec) => {
+                let title = spec.title.trim();
+                let code_only = spec
+                    .code
+                    .as_deref()
+                    .is_some_and(|c| title.eq_ignore_ascii_case(c.trim()));
+                if title.is_empty() || code_only {
+                    return refuse(Corrupt::Untitled(format!(
+                        "the title is {}; write the title in words, such as `{}: The builder controls its team.`",
+                        if title.is_empty() {
+                            "empty".to_owned()
+                        } else {
+                            format!("only the code {title}")
+                        },
+                        spec.code.as_deref().unwrap_or("BRD-1"),
+                    )));
+                }
+                false
+            }
             ProjectEvent::DriverStarted(d) => {
                 if let Some(range) = project.team.effort(d.agent) {
                     let picked = project.ceo == d.agent

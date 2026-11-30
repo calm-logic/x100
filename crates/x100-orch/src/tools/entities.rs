@@ -142,6 +142,14 @@ pub(super) fn upsert_spec(
     if title.is_empty() {
         return Err("a specification needs a title".into());
     }
+    if let Some(code) = code.map(str::trim).filter(|c| !c.is_empty())
+        && title.eq_ignore_ascii_case(code)
+    {
+        return Err(format!(
+            "the title is only the code {code}: write the title in words, such as \
+             `{code}: The builder controls its team.` in the spec, or the words alone as the title"
+        ));
+    }
     let category = category.trim();
     if category.is_empty() {
         return Err("a specification needs a category".into());

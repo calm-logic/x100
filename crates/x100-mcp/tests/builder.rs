@@ -389,6 +389,11 @@ async fn the_builder_runs_a_project_over_mcp() {
     );
     let specs = call(&mcp, "specs", json!({})).await;
     assert!(specs.contains("BRD-1"), "{specs}");
+    // The same title the desktop's Specs row shows: the code, then the item's own words.
+    assert!(
+        specs.contains("BRD-1 The builder follows the work over MCP."),
+        "{specs}"
+    );
     let doc = id_in(&specs, "revision", "sdc_");
     let brd = call(&mcp, "spec", json!({ "id": doc })).await;
     assert!(

@@ -1,0 +1,29 @@
+# The Specs tab's titles, for capture-spec-titles.sh: the chief writes the BRD as Markdown, whose
+# two requirement lines take their titles from the words after their codes, then curates one more
+# item with no line in the Markdown. The BRD document's id is the one the daemon gives a legacy BRD
+# (SpecDocId::legacy(Brd), the wire id that names document 1), so the curated item lands in it.
+
+[harness]
+name = "fake-spec-titles"
+
+[[model]]
+model = "fake-one"
+context_window = 200000
+cache_lifetime_secs = 604800
+efforts = ["low", "medium", "high", "max"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { input_contains = "Show the specs" }
+steps = [
+  { call = { set_up_project = { name = "Titles", intent = "A look at the specs.", brief = "Show the specs." } } },
+  { text = "Writing the BRD." },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Control\n- BRD-1: The builder controls the team.\n- BRD-2 The daemon owns state.\n" } } },
+  { call = { upsert_spec = { doc = "sdc_00000000000000000000000001", code = "BRD-9", title = "Acceptance is a builder decision", body = "Only the builder accepts work.", category = "Control", status = "approved" } } },
+  { text = "The specs are written." },
+  { sleep_ms = 600000 },
+]
+
+[[turn]]
+repeat = true
+steps = [{ text = "done" }]

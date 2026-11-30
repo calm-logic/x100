@@ -157,3 +157,52 @@ fn a_bullet_of_progress_prose_warns_and_the_write_still_goes_through() {
         assert!(out.get("warnings").is_none(), "{call:?}: {out}");
     }
 }
+
+#[test]
+fn a_write_with_a_line_that_has_no_title_is_refused_with_its_line_and_an_example() {
+    let s = scene();
+    let [write, _] = calls("# BRD\n- BRD-1\n- BRD-2: The daemon owns state.\n");
+    let why = s.refused(s.f.ceo, &write);
+    assert!(why.contains("line 2") && why.contains("`BRD-1`"), "{why}");
+    assert!(
+        why.contains("- BRD-1: The builder controls its team."),
+        "the example names the form to write: {why}"
+    );
+}
+
+#[test]
+fn an_upsert_whose_title_is_only_its_code_is_refused_and_one_in_words_is_not() {
+    let s = scene();
+    let [_, base] = calls("A requirement.");
+    let ToolCall::UpsertSpec {
+        id,
+        doc,
+        subcategory,
+        body,
+        category,
+        order,
+        status,
+        ..
+    } = base
+    else {
+        unreachable!()
+    };
+    let with = |title: &str| ToolCall::UpsertSpec {
+        id,
+        doc,
+        code: Some("BRD-7".into()),
+        title: title.into(),
+        body: body.clone(),
+        category: category.clone(),
+        subcategory: subcategory.clone(),
+        order,
+        status,
+    };
+    let why = s.refused(s.f.ceo, &with("brd-7"));
+    assert!(why.contains("only the code"), "{why}");
+    assert!(
+        s.call(s.f.ceo, &with("The builder controls its team."))
+            .is_ok(),
+        "a title in words is written"
+    );
+}

@@ -194,7 +194,14 @@ impl ProjectState {
                 continue;
             }
             let category = item.section.unwrap_or("General").to_owned();
-            let title = item.code.unwrap_or(item.text).to_owned();
+            // A generated item is titled by its own words; only a line that is nothing but a code
+            // is titled by the code.
+            let titled = crate::spec::title_of(item.text);
+            let title = if titled.is_empty() {
+                item.code.unwrap_or(item.text).to_owned()
+            } else {
+                titled.to_owned()
+            };
             self.spec_items.insert(
                 id,
                 SpecItemRecord {

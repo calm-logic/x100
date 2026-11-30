@@ -736,3 +736,65 @@ fn a_task_linked_to_a_first_class_spec_by_id_shows_the_spec_in_its_row() {
         row(&map, id).serves
     );
 }
+
+/// A Specs row shows the first-class title: a generated item's own words, a curated one as it was
+/// written, and a curated item the Markdown no longer says is still listed, by its title.
+#[test]
+fn spec_rows_show_first_class_titles_and_keep_curated_items_the_document_omits() {
+    use x100_client::roadmap::spec_items;
+    use x100_core::id::{SpecDocId, SpecId};
+    use x100_core::spec::{SpecRevision, SpecStatus, Specification};
+
+    let mut log = Log::new();
+    log.push(ProjectEvent::SpecWritten(SpecRevision {
+        kind: SpecKind::Brd,
+        author: CHIEF,
+        revision: 1,
+        status: SpecStatus::Draft,
+        body: "# BRD\n## Control\n- BRD-1: The builder controls the team.\n- BRD-2 The daemon owns state.\n"
+            .into(),
+    }));
+    let curated = SpecId::from_u128(9100);
+    log.push(ProjectEvent::SpecificationWritten(Specification {
+        id: curated,
+        doc: SpecDocId::legacy(SpecKind::Brd),
+        code: Some("BRD-9".into()),
+        title: "Acceptance is a builder decision".into(),
+        body: "Only the builder accepts work.".into(),
+        category: "Control".into(),
+        subcategory: None,
+        order: 9,
+        status: SpecStatus::Approved,
+        author: CHIEF,
+        revision: 1,
+    }));
+    // The curated item has a thread, so it is listed as the document does not say it.
+    log.comment(
+        60,
+        Target::Spec(curated),
+        Party::Builder,
+        None,
+        "Keep this one.",
+    );
+
+    let rows = spec_items(&log.state, SpecKind::Brd);
+    let title = |code: &str| {
+        rows.iter()
+            .find(|r| r.code.as_deref() == Some(code))
+            .map(|r| r.text.clone())
+    };
+    assert_eq!(
+        title("BRD-1").as_deref(),
+        Some("The builder controls the team.")
+    );
+    assert_eq!(title("BRD-2").as_deref(), Some("The daemon owns state."));
+    assert_eq!(
+        title("BRD-9").as_deref(),
+        Some("Acceptance is a builder decision"),
+        "listed although the document does not say it"
+    );
+    assert!(
+        rows.iter().all(|r| r.text != "BRD-1"),
+        "no row is titled by its code"
+    );
+}

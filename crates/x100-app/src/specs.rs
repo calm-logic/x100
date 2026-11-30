@@ -568,7 +568,7 @@ impl Render for SpecsView {
                                         .text_size(px(theme::TINY))
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(theme::dim())
-                                        .child("REMOVED ITEMS WITH COMMENTS"),
+                                        .child("NOT IN THE DOCUMENT"),
                                 )
                                 .children(removed_items.into_iter().map(|(idx, item)| {
                                     let target = item.target.clone();

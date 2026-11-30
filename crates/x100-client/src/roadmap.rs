@@ -515,7 +515,8 @@ pub struct SpecItemRow {
     pub removed: bool,
 }
 
-/// Every commentable item in `kind`, plus any removed items that still have comment threads.
+/// Every commentable item in `kind`, plus the first-class items the document no longer says, which
+/// the record keeps: a curated item, or one with a comment thread or a task linked to it.
 pub fn spec_items(p: &ProjectState, kind: SpecKind) -> Vec<SpecItemRow> {
     let Some(rec) = p.spec(kind) else {
         return Vec::new();
@@ -570,7 +571,11 @@ pub fn spec_items(p: &ProjectState, kind: SpecKind) -> Vec<SpecItemRow> {
             section: item.section.map(str::to_owned),
             marker: item.marker.map(str::to_owned),
             code: item.code.map(str::to_owned),
-            text: item.text.to_owned(),
+            // The first-class title: a curated one as written, a generated one from the item's words.
+            text: id.and_then(|id| p.spec_entity(id)).map_or_else(
+                || x100_core::spec::title_of(item.text).to_owned(),
+                |r| r.spec.title.clone(),
+            ),
             comments,
             latest_comment_from_agent,
             linked_tasks,
@@ -588,9 +593,6 @@ pub fn spec_items(p: &ProjectState, kind: SpecKind) -> Vec<SpecItemRow> {
         for c in r.thread.iter().filter_map(|e| e.comment()) {
             comments += 1;
             latest_comment_from_agent = !matches!(c.by, Party::Builder);
-        }
-        if comments == 0 {
-            continue;
         }
         rows.push(SpecItemRow {
             target: match &r.spec.code {

@@ -434,6 +434,34 @@ pub fn extract_code(text: &str) -> Option<&str> {
     boundary.then_some(&s[..end])
 }
 
+/// The title of a line item: its text after the requirement code and the separator that may follow
+/// it, so `BRD-1: The builder controls its team.` is titled `The builder controls its team.`. An
+/// item with no code is titled by its whole text. Empty for a line that is only a code.
+pub fn title_of(text: &str) -> &str {
+    let text = text.trim();
+    let rest = match extract_code(text) {
+        Some(code) => {
+            let at = code.as_ptr() as usize - text.as_ptr() as usize;
+            &text[at + code.len()..]
+        }
+        None => text,
+    };
+    rest.trim_start_matches(|c: char| {
+        c.is_whitespace() || matches!(c, ':' | '-' | '\u{2014}' | '\u{2013}' | '.')
+    })
+    .trim_end()
+}
+
+/// The line items of `revision` that have no title: a line that is only a requirement code, or
+/// a code and a separator with nothing after them.
+pub fn untitled_items(revision: &SpecRevision) -> Vec<SpecItem<'_>> {
+    revision
+        .items()
+        .into_iter()
+        .filter(|item| title_of(item.text).is_empty())
+        .collect()
+}
+
 /// A heading as it is compared: the words alone, in lower case, so `## Sign-up  flow` and
 /// `sign-up flow` name the same part.
 fn normal(heading: &str) -> String {
