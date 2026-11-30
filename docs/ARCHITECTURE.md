@@ -2878,6 +2878,31 @@ a link to something in an integration. Connections and links are events and fiel
   failed. The result, the address or the reason, reaches the chief as the held action's result, or as
   `InboxItem::Finished` when the action was not held. It carries an `Address:` line. One deploy per project runs
   at a time. A deploy cut off by the daemon stopping is failed when it starts again, and the chief is told.
+- **PR/MR adapter (PRD-106, ADD-31).** A daemon caller supplies an exact forge, builder-configured
+  hostname, namespace and repository. The adapter uses `gh api` or `glab api` outside the checkout,
+  sends JSON over stdin and returns typed observations and errors. It constructs links from the bound
+  identity. Binding lookup checks the canonical repository identity; recovering a private creation
+  intent also requires confirmed private visibility. A successful empty search, multiple matching
+  reviews, a changed target and an unknown write outcome have distinct results. After an unknown
+  write, reconcile by identity before retry. Search includes closed reviews for recovery. It refuses
+  ambiguous or incomplete result sets.
+- Review observations carry the source commit, current target tip when available, and the diff's
+  base, start and head when computed. Review and merge require a complete pin and reread it.
+  Both merge APIs enforce only the source SHA at write time. The target can move after the reread.
+  GitHub reviews carry a commit ID. GitLab accepts an approval with a SHA and an inline discussion
+  with the three diff SHAs. A general note or blocking change request without a supported source
+  pin returns Unsupported. An incomplete GitLab diff leaves the observation readable without a pin.
+  Submit approval separately from prose on GitLab. Titles and accepted Markdown are sent verbatim.
+  A description or discussion with a slash as the first non-whitespace character on any line returns
+  Unsupported before writing, including in code examples. This keeps GitLab quick actions inert.
+  The authenticated account needs permission to perform the verdict. A forged or rejected approval
+  never substitutes for a portal decision. Workflow owns x100 reviewer authority.
+  [GitHub reviews](https://docs.github.com/en/rest/pulls/reviews),
+  [GitHub merge](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request),
+  [GitLab approvals](https://docs.gitlab.com/api/merge_request_approvals/),
+  [GitLab discussions](https://docs.gitlab.com/api/discussions/),
+  [GitLab merge requests](https://docs.gitlab.com/api/merge_requests/),
+  [GitLab quick actions](https://docs.gitlab.com/user/project/quick_actions/).
 - **Environment.** `X100_DOCKER` and `X100_GH` name the programs, `X100_GITHUB_GIT_BASE` the push address. Tests
   point them at stand-ins, so no test touches the real Docker, gh or GitHub.
 - **Scripts.** `x100 integrations` prints what is connected.
