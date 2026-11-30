@@ -3,7 +3,8 @@
 # such as a private Xvfb: x100d on the fake clock with roadmap.toml, beside this script, a shop
 # project with a planned task, and the task's evidence seeded by `seed_viewer` (a recording and a
 # run log). The app opens the task's thread, the recording's card opens the viewer, the arrow keys
-# step through the thread's files and stop at each end, and Escape closes it. The window and the
+# step through the thread's files and stop at each end, Space plays the GIF and pauses it, and
+# Escape closes the viewer. The window and the
 # display are recorded with ffmpeg to viewer.gif; stills are taken with xwd. Builds nothing: run
 # `cargo build -p x100d -p x100-app -p x100-tui --bins` and `cargo build -p x100-app --example
 # seed_viewer` first. Coordinates assume the app's 1400x900 window at the screen's top left, with
@@ -95,6 +96,12 @@ shot viewer-thread
 # The recording's card opens the viewer on the recording, the first of the thread's two files.
 drive click 1282 500 sleep 2
 shot viewer-open
+# Space plays the GIF; Space again pauses it, and the period key steps one frame on.
+drive key space sleep 2
+shot viewer-playing
+drive key space sleep 1
+drive key period sleep 1
+shot viewer-frame
 # Left at the first file does not move; Right goes to the run log, and Right again stops there.
 drive key Left sleep 1
 drive key Right sleep 2

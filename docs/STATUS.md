@@ -5,6 +5,19 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **One evidence viewer, with GIF controls and file threads (PRD-96 part 2, 2026-11-30).** The viewer in x100-app
+  opens from a task thread's recording card, a comment's picture, a file's name and a file's own thread. A file's
+  own thread lists the project's files, since it holds no task. Its caption and list come from
+  `x100-client::viewer` (`thread_items`, `project_items`). A GIF decodes one frame at a time from its bytes, so a
+  138-frame walkthrough at 960 by 617 costs about 1 MB of memory, not the 327 MB it decodes to. Play, Pause, the
+  frame steps, Space, `,` and `.` work; a play asked for during the decode starts when it is ready. Open writes a
+  copy to a temporary folder and opens it with the system's app. Video has no player yet: it is shown by name with
+  Save and Open, pending the product decision on in-app video. Tests: x100-client `tests/viewer.rs` 6 passed;
+  x100-app `roadmap.rs` the four viewer tests (task thread, comment picture, file thread, GIF controls), each
+  stepping and closing three ways where it opens. Full x100-app and x100-client run on app-viewer-on-recording:
+  186 passed, 2 failed (`access.rs` a_folder_with_a_space_picked_with_at… and a_folder_picked_with_at…, the same
+  two as before), 1 ignored, 2 SKIPPED (browser). Clippy `-D warnings` and fmt clean. Native capture on Xvfb with
+  `capture-viewer.sh`, frames in `target/evidence/viewer-v3`. Linux (WSL2) only; macOS and Windows not verified.
 - **The undo check names a sandbox tip the daemon refused (T-184, 2026-11-29).** A commit that would
   undo merged work is checked against the branch the daemon holds, after the sandbox's tip is taken. A tip
   that does not follow that branch is refused by the import, and the check now returns that refusal rather

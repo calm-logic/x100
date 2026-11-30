@@ -3,9 +3,13 @@
 //! that opens evidence reads it from here, so the terminal and the builder's MCP server can share
 //! the same list later.
 
+use x100_core::fold::{FileRecord, ProjectState};
 use x100_core::id::FileId;
 
-use crate::roadmap::{Entry, What};
+use crate::roadmap::{Entry, What, party};
+
+/// The place a file belongs to when it is not evidence of a task: the project's own files.
+pub const PROJECT_FILES: &str = "the project's files";
 
 /// How a file is shown in the viewer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,6 +57,27 @@ impl Item {
     pub fn caption(&self) -> String {
         format!("{} · {} · made by {}", self.what, self.task, self.by)
     }
+}
+
+/// The files a project holds, in the order they were added, for a viewer opened from a file's own
+/// thread: the arrow keys go through the project's files, each listed once.
+pub fn project_items(p: &ProjectState) -> Vec<Item> {
+    let mut files: Vec<&FileRecord> = p.files().collect();
+    files.sort_by_key(|f| (f.added, f.file.id));
+    let mut out: Vec<Item> = Vec::new();
+    for f in files {
+        let by = party(p, f.file.added_by);
+        push(
+            &mut out,
+            f.file.id,
+            &f.file.name,
+            &f.file.media_type,
+            "File",
+            PROJECT_FILES,
+            &by,
+        );
+    }
+    out
 }
 
 /// The files of a thread, each once and in the order they were added: its recordings, and the

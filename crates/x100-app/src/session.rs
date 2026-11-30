@@ -574,6 +574,11 @@ impl Session {
         }
     }
 
+    /// Whether the file's bytes could not be read, so no preview will come.
+    pub fn preview_failed(&self, file: FileId) -> bool {
+        matches!(self.previews.get(&file), Some(Preview::Failed))
+    }
+
     /// Keeps the bytes of a file just uploaded, so its preview needs no second read.
     pub fn keep_image(&mut self, file: FileId, media_type: &str, bytes: &[u8]) {
         if let Some(format) = image_format(media_type) {

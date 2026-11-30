@@ -877,3 +877,356 @@ fn the_viewer_opens_from_a_task_thread_steps_with_the_arrows_and_closes_three_wa
     assert!(bounds(&mut o.vcx, "viewer").is_none());
     let _ = gif_ev;
 }
+
+/// The session the window holds, for reading what the viewer shows.
+fn session_of(o: &Open) -> Entity<x100_app::session::Session> {
+    o.vcx
+        .read(|cx| o.window.read(cx).unwrap().session().clone())
+}
+
+/// The viewer's state, from its own view: the frame on show from 1, how many there are, and
+/// whether a GIF is playing. `None` while nothing is decoded.
+fn frame_state(o: &Open) -> Option<(usize, usize, bool)> {
+    frame_of(&o.window, &o.vcx)
+}
+
+fn frame_of(window: &WindowHandle<Shell>, vcx: &VisualTestContext) -> Option<(usize, usize, bool)> {
+    vcx.read(|cx| {
+        window
+            .read(cx)
+            .unwrap()
+            .viewer()
+            .and_then(|v| v.read(cx).frame_state())
+    })
+}
+
+/// Closes the viewer, which is open, three ways: Esc, a click on the dark backdrop, and ×. Each
+/// time after the first it is opened again from `open`, the place that opened it.
+fn closes_three_ways(o: &mut Open, open: &'static str) {
+    let session = session_of(o);
+    let is_open = |vcx: &VisualTestContext, s: &Entity<x100_app::session::Session>| {
+        vcx.read(|cx| s.read(cx).viewing().is_some())
+    };
+    assert!(is_open(&o.vcx, &session), "the viewer is open");
+
+    o.vcx.simulate_keystrokes("escape");
+    pump_until(&mut o.vcx, "Esc closes the viewer", |vcx| {
+        !is_open(vcx, &session)
+    });
+
+    click(&mut o.vcx, open);
+    pump_until(&mut o.vcx, "the viewer opens again", |vcx| {
+        is_open(vcx, &session)
+    });
+    o.vcx.simulate_click(
+        gpui::point(gpui::px(5.), gpui::px(5.)),
+        gpui::Modifiers::none(),
+    );
+    pump_until(&mut o.vcx, "a click outside closes the viewer", |vcx| {
+        !is_open(vcx, &session)
+    });
+
+    click(&mut o.vcx, open);
+    pump_until(&mut o.vcx, "the viewer opens again", |vcx| {
+        is_open(vcx, &session)
+    });
+    click(&mut o.vcx, "viewer-close");
+    pump_until(&mut o.vcx, "× closes the viewer", |vcx| {
+        !is_open(vcx, &session)
+    });
+    assert!(bounds(&mut o.vcx, "viewer").is_none());
+}
+
+/// A small PNG, made here so a test can attach a picture without a fixture file.
+fn picture() -> Vec<u8> {
+    let mut out = Vec::new();
+    image::RgbaImage::from_pixel(8, 8, image::Rgba([40, 200, 120, 255]))
+        .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+        .expect("a PNG");
+    out
+}
+
+/// A picture that a comment carries as evidence opens the viewer on the task's files, where the
+/// arrow keys go, and closes three ways.
+#[test]
+fn the_viewer_opens_from_a_comments_picture_steps_and_closes_three_ways() {
+    let mut o = shop();
+    let session = session_of(&o);
+    let pic = o
+        .run
+        .rt
+        .block_on(
+            o.client
+                .upload_file(o.project, "shot.png", "image/png", picture()),
+        )
+        .expect("the file is held")
+        .id;
+    let task = task(&o.state(), "Add a newsletter link");
+    let (_, ev) = o
+        .run
+        .rt
+        .block_on(o.client.comment_with_evidence(
+            o.project,
+            Target::Task(task),
+            "Here is the page.",
+            None,
+            vec![x100_core::evidence::EvidenceDraft {
+                kind: x100_core::evidence::EvidenceKind::Artifact {
+                    media_type: "image/png".into(),
+                },
+                summary: "The page".into(),
+                file: Some(pic),
+                captured_on: None,
+            }],
+        ))
+        .expect("evidence comment posted");
+    let tasks = o.open::<TasksView>(Tab::Tasks);
+    o.vcx
+        .update(|_, cx| tasks.update(cx, |t, cx| t.open_task(task, cx)));
+
+    // The comment's media is the viewer's place to open from.
+    let media = leak(format!("viewer-open-ev-{}", ev[0]));
+    pump_until(&mut o.vcx, "the comment's picture is drawn", |vcx| {
+        bounds(vcx, media).is_some()
+    });
+    click(&mut o.vcx, media);
+    pump_until(&mut o.vcx, "the viewer opens on the picture", |vcx| {
+        vcx.read(|cx| session.read(cx).viewing().is_some())
+    });
+
+    // Its place is among the task's files, in the thread's order, and the arrows go through them.
+    let state = o.state();
+    let thread = x100_client::roadmap::Thread::read(&state, Target::Task(task)).expect("the task");
+    let list = x100_client::viewer::thread_items(&thread.title, &thread.entries);
+    let at = list.iter().position(|i| i.file == pic).expect("listed") + 1;
+    let position = |o: &Open| {
+        o.vcx
+            .read(|cx| session.read(cx).viewing().map(|v| v.position()))
+    };
+    assert_eq!(position(&o), Some((at, list.len())));
+    if at > 1 {
+        o.vcx.simulate_keystrokes("left");
+        pump(&mut o.vcx);
+        assert_eq!(position(&o), Some((at - 1, list.len())));
+        o.vcx.simulate_keystrokes("right");
+        pump(&mut o.vcx);
+    }
+    o.vcx.simulate_keystrokes("right");
+    pump(&mut o.vcx);
+    if at < list.len() {
+        assert_eq!(position(&o), Some((at + 1, list.len())));
+    } else {
+        assert_eq!(position(&o), Some((at, list.len())), "no wrap at the end");
+    }
+    o.vcx.simulate_keystrokes("left");
+    pump(&mut o.vcx);
+    assert_eq!(position(&o), Some((at, list.len())));
+
+    closes_three_ways(&mut o, media);
+}
+
+/// A file's own thread holds no entry for the file, so the viewer opened from its preview lists
+/// the project's files, and the arrows go through them. It closes three ways.
+#[test]
+fn a_files_own_thread_opens_the_viewer_on_the_project_files() {
+    let mut o = shop();
+    let session = session_of(&o);
+    let notes = o
+        .run
+        .rt
+        .block_on(o.client.upload_file(
+            o.project,
+            "notes.txt",
+            "text/plain",
+            b"one\ntwo\n".to_vec(),
+        ))
+        .expect("the file is held")
+        .id;
+    let pic = o
+        .run
+        .rt
+        .block_on(
+            o.client
+                .upload_file(o.project, "shot.png", "image/png", picture()),
+        )
+        .expect("the file is held")
+        .id;
+
+    let tasks = o.open::<TasksView>(Tab::Tasks);
+    o.vcx.update(|_, cx| {
+        tasks.update(cx, |t, cx| {
+            t.show_thread(x100_core::comment::Target::File(pic), cx)
+        })
+    });
+    let preview = leak(format!("viewer-open-file-{pic}"));
+    pump_until(
+        &mut o.vcx,
+        "the file's own thread shows its preview",
+        |vcx| bounds(vcx, preview).is_some(),
+    );
+    click(&mut o.vcx, preview);
+    pump_until(
+        &mut o.vcx,
+        "the viewer opens from the file's thread",
+        |vcx| vcx.read(|cx| session.read(cx).viewing().is_some()),
+    );
+
+    let list = x100_client::viewer::project_items(&o.state());
+    let at = list.iter().position(|i| i.file == pic).expect("listed") + 1;
+    let n = list.len();
+    assert!(n >= 2, "the project holds the files uploaded here: {n}");
+    let shown = |o: &Open| {
+        o.vcx.read(|cx| {
+            session
+                .read(cx)
+                .viewing()
+                .map(|v| (v.position(), v.current().file))
+        })
+    };
+    assert_eq!(shown(&o), Some(((at, n), pic)));
+    o.vcx.simulate_keystrokes("left");
+    pump(&mut o.vcx);
+    let before = list
+        .iter()
+        .position(|i| i.file == pic)
+        .expect("listed")
+        .saturating_sub(1);
+    assert_eq!(shown(&o).map(|(_, f)| f), Some(list[before].file));
+    assert!(shown(&o).is_some_and(|(_, f)| f != pic || at == 1));
+    assert!(
+        list.iter().any(|i| i.file == notes),
+        "the text file is listed too"
+    );
+
+    closes_three_ways(&mut o, preview);
+}
+
+/// A GIF decoded frame by frame: Play and Pause, the frame steps, Space and the comma and period
+/// keys, and the picture changing as the frame does. Each step is read from the viewer itself.
+#[test]
+fn a_gif_plays_pauses_and_steps_one_frame_at_a_time() {
+    let mut o = shop();
+    let bytes = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/media/tabs.gif"
+    ))
+    .expect("the recording");
+    let gif = o
+        .run
+        .rt
+        .block_on(
+            o.client
+                .upload_file(o.project, "tabs.gif", "image/gif", bytes),
+        )
+        .expect("the file is held")
+        .id;
+    let task = task(&o.state(), "Add a newsletter link");
+    o.run
+        .rt
+        .block_on(o.client.comment_with_evidence(
+            o.project,
+            Target::Task(task),
+            "Recorded the walkthrough.",
+            None,
+            vec![x100_core::evidence::EvidenceDraft {
+                kind: x100_core::evidence::EvidenceKind::BrowserRecording {
+                    of: "index.html".into(),
+                    steps: vec![],
+                },
+                summary: "Tabs walkthrough".into(),
+                file: Some(gif),
+                captured_on: None,
+            }],
+        ))
+        .expect("evidence comment posted");
+    let tasks = o.open::<TasksView>(Tab::Tasks);
+    o.vcx
+        .update(|_, cx| tasks.update(cx, |t, cx| t.open_task(task, cx)));
+    let first = leak(format!("first-frame-{gif}"));
+    pump_until(&mut o.vcx, "the recording is drawn", |vcx| {
+        bounds(vcx, first).is_some()
+    });
+    click(&mut o.vcx, first);
+    // Space is pressed before the frames are decoded: the GIF plays once they are here.
+    o.vcx.simulate_keystrokes("space");
+    let window = o.window;
+    pump_until(&mut o.vcx, "the GIF is decoded and shown", |vcx| {
+        frame_of(&window, vcx).is_some()
+    });
+    let (_, frames, playing) = frame_state(&o).expect("decoded");
+    assert!(frames > 2, "a walkthrough has frames: {frames}");
+    assert!(
+        playing,
+        "a play asked for while it decoded starts when it is ready"
+    );
+    click(&mut o.vcx, "viewer-play");
+    pump(&mut o.vcx);
+    assert_eq!(frame_state(&o).map(|f| f.2), Some(false), "pause stops it");
+    assert!(bounds(&mut o.vcx, "viewer-frame-image").is_some());
+
+    // Frame steps pause the GIF, move one frame, and stop at either end.
+    click(&mut o.vcx, "viewer-frame-next");
+    pump(&mut o.vcx);
+    assert_eq!(frame_state(&o), Some((2, frames, false)));
+    click(&mut o.vcx, "viewer-frame-back");
+    pump(&mut o.vcx);
+    assert_eq!(frame_state(&o), Some((1, frames, false)));
+    click(&mut o.vcx, "viewer-frame-back");
+    pump(&mut o.vcx);
+    assert_eq!(
+        frame_state(&o),
+        Some((1, frames, false)),
+        "no step before the first"
+    );
+    o.vcx.simulate_keystrokes(".");
+    pump(&mut o.vcx);
+    assert_eq!(
+        frame_state(&o),
+        Some((2, frames, false)),
+        "the period steps forward"
+    );
+    o.vcx.simulate_keystrokes(",");
+    pump(&mut o.vcx);
+    assert_eq!(
+        frame_state(&o),
+        Some((1, frames, false)),
+        "the comma steps back"
+    );
+
+    // Play moves the GIF on by its frames' delays, and Pause holds it where it is.
+    click(&mut o.vcx, "viewer-play");
+    pump(&mut o.vcx);
+    assert_eq!(frame_state(&o).map(|f| f.2), Some(true));
+    let mut moved = None;
+    for _ in 0..500 {
+        o.vcx.executor().advance_clock(Duration::from_millis(10));
+        pump(&mut o.vcx);
+        if let Some(now) = frame_state(&o).filter(|f| f.0 != 1) {
+            moved = Some(now);
+            break;
+        }
+    }
+    let moved = moved.expect("a playing GIF moves on");
+    assert!(moved.2, "it keeps playing");
+    click(&mut o.vcx, "viewer-play");
+    pump(&mut o.vcx);
+    let held = frame_state(&o).expect("decoded");
+    assert!(!held.2, "Pause stops it");
+    o.vcx.executor().advance_clock(Duration::from_secs(5));
+    pump(&mut o.vcx);
+    assert_eq!(
+        frame_state(&o),
+        Some(held),
+        "a paused GIF stays on its frame"
+    );
+
+    // Space plays and pauses too.
+    o.vcx.simulate_keystrokes("space");
+    pump(&mut o.vcx);
+    assert_eq!(frame_state(&o).map(|f| f.2), Some(true));
+    o.vcx.simulate_keystrokes("space");
+    pump(&mut o.vcx);
+    assert_eq!(frame_state(&o).map(|f| f.2), Some(false));
+
+    closes_three_ways(&mut o, first);
+}

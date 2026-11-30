@@ -224,6 +224,11 @@ impl Shell {
         self.start.as_ref()
     }
 
+    /// The evidence viewer, while the session has something open in it.
+    pub fn viewer(&self) -> Option<&crate::viewer::View> {
+        self.viewer.as_ref()
+    }
+
     /// What needs the builder, once it has been opened.
     pub fn needs(&self) -> Option<&Entity<NeedsView>> {
         self.needs.as_ref()

@@ -579,7 +579,17 @@ impl ThreadView {
         let Some(t) = self.model.as_ref() else {
             return;
         };
-        let items = x100_client::viewer::thread_items(&t.title, &t.entries);
+        // A file's own thread holds no entry for the file, so its list is the project's files.
+        let items = match t.on {
+            Target::File(_) => self
+                .session
+                .read(cx)
+                .project(self.project, |p, _| x100_client::viewer::project_items(p))
+                .unwrap_or_default(),
+            Target::Task(_) | Target::SpecItem { .. } | Target::Spec(_) => {
+                x100_client::viewer::thread_items(&t.title, &t.entries)
+            }
+        };
         self.session
             .update(cx, |s, cx| s.open_viewer(items, file, cx));
     }

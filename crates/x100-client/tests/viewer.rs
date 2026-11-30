@@ -117,3 +117,87 @@ fn a_file_not_in_the_list_does_not_open() {
     assert!(Viewing::open(items, SECOND).is_none());
     assert!(Viewing::open(Vec::new(), FIRST).is_none());
 }
+
+/// A file's own thread has no entry for the file, so the viewer opened there lists the project's
+/// files: each once, in the order they were added, with the project's place and who added each.
+#[test]
+fn a_files_own_thread_lists_the_project_files_in_the_order_they_were_added() {
+    use x100_client::viewer::{PROJECT_FILES, project_items};
+    use x100_core::event::{Envelope, ProjectEvent, Seq};
+    use x100_core::file::{ContentHash, FileRef};
+    use x100_core::fold::ProjectState;
+    use x100_core::id::FileId;
+    use x100_core::party::{Actor, Party};
+    use x100_core::testing::fernleaf;
+    use x100_core::time::Timestamp;
+
+    // Added after the fixture's own events, so they come last in the order they were added.
+    fn add(state: &mut ProjectState, id: u128, name: &str, media_type: &str, by: Party) {
+        let seq = Seq(state.seq().unwrap().0 + 1);
+        let last = state.seq().map_or(0, |s| s.0);
+        state
+            .apply(&Envelope {
+                seq,
+                at: Timestamp::from_millis(9_000_000_000_000 + 1_000 * last),
+                by: Actor::Builder,
+                event: ProjectEvent::FileAdded(FileRef {
+                    id: FileId::from_u128(id),
+                    name: name.into(),
+                    media_type: media_type.into(),
+                    size: 4,
+                    hash: ContentHash(format!("sha256:{id}")),
+                    added_by: by,
+                    attached_to: None,
+                }),
+            })
+            .unwrap();
+    }
+
+    let f = fernleaf();
+    let mut state = ProjectState::fold(&f.log).unwrap();
+    // The fixture already holds files: the two added here come after them, in this order. The id
+    // order is the reverse of the order they were added in.
+    let before = project_items(&state).len();
+    add(&mut state, 31, "notes.txt", "text/plain", Party::Builder);
+    add(
+        &mut state,
+        30,
+        "form.gif",
+        "image/gif",
+        Party::Agent(f.tech),
+    );
+
+    let items = project_items(&state);
+    let added = &items[before..];
+    let names: Vec<&str> = added.iter().map(|i| i.name.as_str()).collect();
+    assert_eq!(names, ["notes.txt", "form.gif"], "added order: {items:?}");
+    assert_eq!(added[0].kind, Kind::Text);
+    assert_eq!(added[1].kind, Kind::Gif);
+    assert!(
+        items
+            .iter()
+            .all(|i| i.what == "File" && i.task == PROJECT_FILES)
+    );
+    assert_eq!(
+        added[0].caption(),
+        "File · the project's files · made by You"
+    );
+    assert_eq!(added[1].by, "Tech", "the agent that added it");
+
+    // Opened on the second added file, the arrow keys go back to the first, and no further than
+    // the list's start.
+    let mut viewing = Viewing::open(items.clone(), FileId::from_u128(30)).expect("listed");
+    assert_eq!(viewing.position(), (before + 2, items.len()));
+    assert!(viewing.step(-1));
+    assert_eq!(viewing.current().file, FileId::from_u128(31));
+    let mut back = 0;
+    while viewing.step(-1) {
+        back += 1;
+    }
+    assert_eq!(
+        viewing.position(),
+        (1, items.len()),
+        "stops at the first file"
+    );
+    assert_eq!(back, before + 1 - 1);
+}
