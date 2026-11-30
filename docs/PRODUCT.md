@@ -211,12 +211,11 @@ Each item is tagged:
   connecting until the daemon answers, and its projects fill in when it does. A connection that fails is said in
   the app, where the projects would be.
 - **v1** The chief can ask the builder a question and wait for the answer without stopping other work.
-  - **v1 (2026-11-29)** A message of the chief's to the builder is a question when the chief waits on its reply,
-    or when it asks something in words (a question mark that ends a sentence) and does not say it needs no reply
-    ("No reply needed", the words the owner's decision of 2026-11-28 reads in the builder's messages). Every
-    such question waits in the list of what needs the builder, one item each, however many are open and whether
-    or not the chief waits on it, until the builder answers it. Before, only one the chief waited on was listed,
-    and any message of the builder's took every question off the list.
+  - A written question of the chief's ends a sentence with a question mark and calls for a reply. A
+    structured question can mark itself explicitly when question cards are available. Each unanswered
+    question has its own item in the builder's inbox until answered. Status updates and messages saying
+    “No reply needed” stay in chat. The daemon refuses a reply wait on a status message and lets the chief
+    carry on in the same turn.
   - **proposed (chief, 2026-11-28)** Which open question a builder's message answers is one rule in the app, the
     terminal interface and the builder's MCP server: a message sent as a reply answers the question it replies to;
     one sent with none answers the chief's newest open question, the one on screen as the builder types. The

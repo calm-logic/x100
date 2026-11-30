@@ -25,7 +25,7 @@ use x100_core::agent::AgentState;
 use x100_core::driver::Purpose;
 use x100_core::event::Seq;
 use x100_core::file::FileRef;
-use x100_core::fold::{ChatItem, ProjectPart, ProjectState, Record};
+use x100_core::fold::{ChatItem, MessageRecord, ProjectPart, ProjectState, Record};
 use x100_core::id::{AgentId, MessageId, ProjectId};
 use x100_core::message::Route;
 use x100_core::task::Outcome;
@@ -57,11 +57,21 @@ pub fn started(p: &ProjectState) -> bool {
 }
 
 /// A question from the CEO and where it stands.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Question {
     No,
     Open(MessageId),
     Answered,
+}
+
+impl Question {
+    fn of(record: &MessageRecord) -> Self {
+        match (record.message.is_builder_question(), record.reply) {
+            (false, _) => Self::No,
+            (true, None) => Self::Open(record.message.id),
+            (true, Some(_)) => Self::Answered,
+        }
+    }
 }
 
 /// One line of the chat, read from the state.
@@ -303,11 +313,7 @@ impl ChatView {
                                 seq: entry.seq,
                                 body: m.message.body.clone(),
                                 files: files(&m.message.attachments),
-                                question: match (m.awaited, m.reply) {
-                                    (false, _) => Question::No,
-                                    (true, None) => Question::Open(m.message.id),
-                                    (true, Some(_)) => Question::Answered,
-                                },
+                                question: Question::of(m),
                             },
                         })
                     }
@@ -680,5 +686,31 @@ impl Render for ChatView {
             .child(self.held.clone())
             .child(div().flex_none().p(px(14.)).child(self.composer.clone()))
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use x100_core::event::ProjectEvent;
+    use x100_core::testing::fernleaf;
+
+    #[test]
+    fn chat_marks_an_answered_question_and_keeps_a_legacy_status_plain() {
+        let mut f = fernleaf();
+        for e in &mut f.log {
+            if let ProjectEvent::MessageSent(m) = &mut e.event
+                && m.id == f.budget_question
+            {
+                m.body = "The budget is set.".into();
+            }
+        }
+        let project = ProjectState::fold(&f.log).unwrap();
+        let question = project.message(f.question).unwrap();
+        assert_eq!(question.reply, Some(f.answer));
+        assert_eq!(Question::of(question), Question::Answered);
+        let status = project.message(f.budget_question).unwrap();
+        assert!(status.awaited, "this status has a historical wait");
+        assert_eq!(Question::of(status), Question::No);
     }
 }
