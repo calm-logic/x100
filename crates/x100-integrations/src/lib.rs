@@ -11,7 +11,6 @@
 //! - [`Integrations`]: what the daemon and the CEO's tools call.
 
 pub mod api;
-pub mod forge;
 pub mod github;
 pub mod homebox;
 
