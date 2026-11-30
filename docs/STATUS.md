@@ -5,6 +5,15 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Status updates stay in chat (PRD-77 and T-121, 2026-11-30).** The builder inbox and the app and
+  terminal chat use the same test for a written chief question. A reply wait on a status is refused
+  within the chief's turn. Project attach closes unresolved legacy status waits, cancels their deadlines
+  and wakes the chief. Genuine questions, replies between agents and handed-on task report waits retain
+  their behavior. The integrated `cfdf3b90` passed Linux workspace build, Clippy and format and 524 focused
+  tests, with zero skips, failures or ignored tests in that focused run. The isolated workspace results,
+  including eight environment failures and 25 named skip markers, are on the task. Native desktop evidence
+  is `fil_01M8PEQQZBVAX5QEWPJKR1ZEAB`. The structured PRD-94 question marker passed in scratch integration.
+  macOS and Windows remain unverified.
 - **Compact Log outcomes (PRD-77, 2026-11-30).** The shared Log shows a rated outcome for a successful
   low-risk action and shows a task comment once with its task number and rule. A 30-second window counts
   same-agent, same-host reads across intervening successful writes. Each write keeps its method and path.
