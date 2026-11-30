@@ -5,6 +5,13 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Automatic model choice ranks by benchmark strength (T-203, PRD-108, 2026-11-30).** Within a tier, the
+  router ranks from the bundled Artificial Analysis 2026-11-30 snapshot. Coding strength decides leaf coding
+  work, Intelligence v5 decides management, low-effort work prefers price and then speed, and legacy models
+  rank after current ones. Manager start packs show each model's measurement, effort, source, rates and
+  speed. On Linux WSL2 the core table (1), router (43), drivers (48) and orch router (18) tests passed with
+  zero skips, along with scoped Clippy and fmt. The new router test fails on the previous base. Whole
+  workspace, macOS and Windows were not verified.
 - **Model availability recovers by itself (T-202, PRD-107, 2026-11-30).** Managers see account- and
   model-scoped availability in start packs. The router releases quota and cooldown holds automatically and
   retries repaired logins. On Linux WSL2 the release tree passed 289 targeted tests, the daemon build, scoped
