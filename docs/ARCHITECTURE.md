@@ -2861,8 +2861,10 @@ a link to something in an integration. Connections and links are events and fiel
   Both merge APIs enforce only the source SHA at write time. The target can move after the reread.
   GitHub reviews carry a commit ID. GitLab accepts an approval with a SHA and an inline discussion
   with the three diff SHAs. A general note or blocking change request without a supported source
-  pin returns Unsupported. Submit approval separately from prose on GitLab. Descriptions and
-  discussions encode a leading slash on each line to keep quick actions inert.
+  pin returns Unsupported. An incomplete GitLab diff leaves the observation readable without a pin.
+  Submit approval separately from prose on GitLab. Titles and accepted Markdown are sent verbatim.
+  A description or discussion with a slash as the first non-whitespace character on any line returns
+  Unsupported before writing, including in code examples. This keeps GitLab quick actions inert.
   The authenticated account needs permission to perform the verdict. A forged or rejected approval
   never substitutes for a portal decision. Workflow owns x100 reviewer authority.
   [GitHub reviews](https://docs.github.com/en/rest/pulls/reviews),

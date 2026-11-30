@@ -87,7 +87,8 @@ impl ForgeRepository {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ForgeError {
     #[error("invalid forge input")]
     Invalid,
