@@ -40,8 +40,15 @@ impl Loop {
                 // A process the agent runs, a server say, may read its build output, so its
                 // worktrees stay while one runs.
                 let running = |a| s.agent(a).is_some_and(|r| !r.processes.is_empty());
+                // A task whose branch merged can come back to it, sent back or handed on to it
+                // again; its worktree, made again on the branch, stays while it holds the task.
+                let holds = |a, t| s.agent(a).is_some_and(|r| r.open_tasks.contains(&t));
                 s.branches()
-                    .filter(|b| b.status != BranchStatus::Active && !running(b.worker))
+                    .filter(|b| {
+                        b.status != BranchStatus::Active
+                            && !running(b.worker)
+                            && !holds(b.worker, b.task)
+                    })
                     .map(|b| (b.worker, b.task))
                     .filter(|(a, t)| git.task_worktree_path(*a, *t).exists())
                     .collect()
