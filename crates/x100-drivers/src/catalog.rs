@@ -20,7 +20,6 @@ use std::sync::mpsc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use x100_core::benchmark::{Coverage, SNAPSHOT};
 use x100_core::effort::Effort;
 use x100_core::harness::{HarnessProvider, ModelName, ModelOffer, Tier};
 use x100_core::money::{LongContext, Money, Price, Rates};
@@ -35,7 +34,7 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(8);
 
 /// Schema version of `model-cache.json`. Bump when the enrichment/mapping rules change so stale
 /// cache files refresh automatically.
-const CACHE_VERSION: u32 = 2;
+const CACHE_VERSION: u32 = 1;
 
 /// Raw model entry parsed from an agent CLI before pricing/tier enrichment.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -638,7 +637,7 @@ fn enrich(provider: HarnessProvider, discovered: Vec<DiscoveredModel>) -> Vec<Mo
                     levels: d.efforts.into_iter().map(|e| (e, price)).collect(),
                 }
             } else {
-                let tier = inferred_tier(provider, &d.id);
+                let tier = inferred_tier(&d.id);
                 let price = inferred_price(provider, &d.id, tier);
                 let context_window = inferred_context_window(provider, &d.id);
                 ModelOffer {
@@ -653,10 +652,7 @@ fn enrich(provider: HarnessProvider, discovered: Vec<DiscoveredModel>) -> Vec<Mo
         .collect()
 }
 
-fn inferred_tier(provider: HarnessProvider, id: &str) -> Tier {
-    if let Coverage::Measured(row) = SNAPSHOT.offered(Some(provider), id) {
-        return row.suggested_tier.fallback();
-    }
+fn inferred_tier(id: &str) -> Tier {
     let lower = id.to_ascii_lowercase();
     if lower.contains("fable")
         || lower.contains("opus")
@@ -721,17 +717,6 @@ fn inferred_price(provider: HarnessProvider, id: &str, tier: Tier) -> Price {
             }),
         }
     };
-    if let Coverage::Measured(row) = SNAPSHOT.offered(Some(provider), id)
-        && let Some((input, output)) = row.rates_micros()
-    {
-        return match provider {
-            HarnessProvider::Codex => codex_price(input, output),
-            HarnessProvider::Antigravity if id.starts_with("gemini-") => {
-                antigravity::gemini_price(input, output)
-            }
-            _ => flat(input, output, input / 10),
-        };
-    }
     let lower = id.to_ascii_lowercase();
     if lower.starts_with("claude-") {
         return match tier {
@@ -794,11 +779,6 @@ mod tests {
         let enriched = enrich(HarnessProvider::Codex, parsed);
         assert_eq!(enriched[0].tier, Tier::Mid);
         assert_eq!(enriched[1].tier, Tier::Top);
-        let rates = enriched[1].levels[0].1.rates;
-        assert_eq!(
-            (rates.input.micros(), rates.output.micros()),
-            (8_000_000, 40_000_000)
-        );
     }
 
     #[test]

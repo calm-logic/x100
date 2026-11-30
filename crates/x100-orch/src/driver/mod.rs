@@ -639,7 +639,8 @@ impl Actor_ {
             DriverOutput::Usage(windows) => {
                 if let Some(harness) = self.record.as_ref().map(|r| r.harness) {
                     let shared = Arc::clone(&self.shared);
-                    blocking(move || route::usage_heard(&shared, harness, windows)).await;
+                    blocking(move || route::usage_heard(&shared, harness, windows, None, None))
+                        .await;
                 }
             }
             DriverOutput::TurnEnded(TurnEnd::Completed) => {
@@ -903,24 +904,13 @@ fn format_allowed_drivers(ctx: &ProjectCtx, shared: &Shared) -> String {
     if allowed.is_empty() {
         return String::new();
     }
-    let installed = shared.installed();
-    let now = shared.clock.now();
     shared.daemon.with_state(|d| {
         let mut lines = Vec::new();
         for h in d.harnesses().filter(|h| allowed.contains(&h.id)) {
             let models: Vec<_> = h
                 .models
                 .iter()
-                .map(|m| {
-                    let health = x100_router::availability(d, &installed, h.id, &m.model, now);
-                    format!(
-                        "{} ({}, {}), {}",
-                        m.model.0,
-                        m.tier.name(),
-                        availability_text(&health),
-                        benchmark_text(m, h.kind.provider())
-                    )
-                })
+                .map(|m| format!("{} ({})", m.model.0, m.tier.name()))
                 .collect();
             let provider = h
                 .kind
@@ -940,119 +930,6 @@ fn format_allowed_drivers(ctx: &ProjectCtx, shared: &Shared) -> String {
         }
         lines.join("\n")
     })
-}
-
-fn benchmark_text(
-    model: &x100_core::harness::ModelOffer,
-    provider: Option<x100_core::harness::HarnessProvider>,
-) -> String {
-    use x100_core::benchmark::{Coverage, SNAPSHOT};
-    let measured = match SNAPSHOT.offered(provider, &model.model.0) {
-        Coverage::Measured(row) => {
-            let number = |n: Option<f64>| n.map_or_else(|| "unknown".into(), |v| v.to_string());
-            let status = if Some(row.provider) == provider {
-                "measured"
-            } else {
-                "listed alias"
-            };
-            let speed = row
-                .output_tok_per_sec
-                .map_or_else(|| "unknown".into(), |s| s.to_string());
-            format!(
-                "AA {} via {} at {}: Intel v5 {}, coding {}, {status}, AA USD/M in {} out {} blend {}, output {speed} tok/s ({})",
-                SNAPSHOT.captured_at,
-                row.provider.name(),
-                row.effort_measured,
-                number(row.intelligence_v5),
-                number(row.coding_agent),
-                number(row.input_usd_per_1m),
-                number(row.output_usd_per_1m),
-                number(row.blended_3to1_usd_per_1m),
-                row.output_tok_per_sec_range
-                    .as_deref()
-                    .unwrap_or("range unknown")
-            )
-        }
-        Coverage::Legacy => "AA legacy, scores and speed unknown".into(),
-        Coverage::Unknown => "AA unmeasured, scores and speed unknown".into(),
-    };
-    // A configured offer may price each effort differently.
-    let mut prices = Vec::new();
-    for (effort, p) in &model.levels {
-        let input = p.rates.input.micros();
-        let output = p.rates.output.micros();
-        let base = (input, output);
-        if prices.last().is_none_or(|(_, prior)| *prior != base) {
-            prices.push((effort, base));
-        }
-    }
-    let price_text = prices
-        .iter()
-        .map(|(effort, (input, output))| {
-            let input = *input as f64 / 1_000_000.0;
-            let output = *output as f64 / 1_000_000.0;
-            let blended = (3.0 * input + output) / 4.0;
-            let level = if prices.len() > 1 {
-                format!(" {effort:?}")
-            } else {
-                String::new()
-            };
-            format!("{level} in {input} out {output} blend {blended:.2}")
-        })
-        .collect::<Vec<_>>();
-    if price_text.is_empty() {
-        measured
-    } else {
-        format!("{measured}, offer USD/M{}", price_text.join(","))
-    }
-}
-
-fn availability_text(health: &x100_router::Availability<'_>) -> String {
-    use x100_core::harness::ProviderFailure;
-    let mut facts = Vec::new();
-    if !health.installed {
-        facts.push("not installed".into());
-    }
-    if health.missing_credential {
-        facts.push("bound credential missing".into());
-    }
-    if let Some(block) = health.blocked {
-        facts.push(format!("blocked: {:?}", block.why));
-    }
-    if let Some(cool) = health.cooling {
-        let reason = match cool.why {
-            ProviderFailure::Outage { .. } => "provider outage",
-            ProviderFailure::RateLimited { .. } => "rate limited",
-            ProviderFailure::KeyRefused => "credential refused",
-            ProviderFailure::UsageLimit { .. } => "quota",
-        };
-        facts.push(format!(
-            "{reason}, retry in {}s",
-            cool.until.since(health.now).as_secs()
-        ));
-    }
-    for w in health.windows() {
-        if w.reset || w.clears_at(health.fallback) <= health.now {
-            facts.push(format!("{} expired, current usage unknown", w.window.name));
-            continue;
-        }
-        let freshness = if health.fresh(w) { "observed" } else { "stale" };
-        let expiry = if w.window.resets_at.is_some() && !w.backoff {
-            "reset"
-        } else {
-            "estimated expiry"
-        };
-        facts.push(format!(
-            "{} {freshness} {}% left, {expiry} in {}s",
-            w.window.name,
-            100 - w.window.used.value(),
-            w.clears_at(health.fallback).since(health.now).as_secs()
-        ));
-    }
-    if facts.is_empty() {
-        return "provider status unknown".into();
-    }
-    facts.join(", ")
 }
 
 #[cfg(test)]

@@ -210,8 +210,8 @@ fn each_rating_gives_the_stated_tier_and_effort_on_either_harness() {
             ("claude-sonnet-5-5", "gpt-6.1-sol"),
             Medium,
         ),
-        (Hard, ("claude-fable-5-2", "gpt-6-astra"), High),
-        (VeryHard, ("claude-fable-5-2", "gpt-6-astra"), Max),
+        (Hard, ("claude-opus-5-5", "gpt-6-astra"), High),
+        (VeryHard, ("claude-opus-5-5", "gpt-6-astra"), Max),
     ];
     for (rating, (claude, codex), effort) in table {
         assert_eq!(
@@ -311,81 +311,4 @@ fn a_log_from_before_ratings_chooses_as_it_did() {
     assert_eq!(b.state().rating_due(), None);
     assert_eq!(b.state().chief_rating(), None);
     assert_eq!(chosen(&d, b.state(), CEO).0, "claude-haiku-5-5");
-}
-
-#[test]
-fn benchmark_choice_changes_with_domain_and_avoids_legacy_opus() {
-    let worker = AgentId::from_u128(3);
-    let high = EffortRange::new(High, High).unwrap();
-    let mut b = project(&[CLAUDE, CODEX]);
-    b.push(
-        Actor::Agent(LEAD),
-        ProjectEvent::AgentAdded(x100_core::agent::Agent {
-            id: worker,
-            role: "Developer".into(),
-            charter: "Write code".into(),
-            position: x100_core::agent::Position::Worker {
-                parent: LEAD,
-                effort: Some(high),
-                manager: false,
-                budget: None,
-            },
-            appearance: Default::default(),
-            max_concurrency: 1,
-        }),
-    );
-    b.push(
-        Actor::Daemon,
-        ProjectEvent::Agent {
-            agent: LEAD,
-            event: x100_core::agent::AgentEvent::EffortSet(high),
-        },
-    );
-
-    // Identical offers isolate measured strength from harness price, effort and capacity.
-    let offering = |ids: &[&str]| {
-        let offer = x100_drivers::claude::models().remove(0);
-        let make = |model: &str| ModelOffer {
-            model: ModelName(model.into()),
-            ..offer.clone()
-        };
-        let mut events = vec![DaemonEvent::MachineAdded(Machine {
-            id: MACHINE,
-            name: "local".into(),
-            harnesses: vec![CLAUDE, CODEX],
-            cap: 8,
-            passed_over: vec![],
-        })];
-        let mut kinds = std::collections::BTreeMap::new();
-        for &model in ids {
-            let (key, kind) = if model.starts_with("claude-") {
-                (CLAUDE, HarnessKind::ClaudeCode)
-            } else if model.starts_with("gemini-") {
-                (CODEX, HarnessKind::Antigravity)
-            } else {
-                (CODEX, HarnessKind::Codex)
-            };
-            kinds
-                .entry(key)
-                .or_insert_with(|| (kind, Vec::new()))
-                .1
-                .push(make(model));
-        }
-        for (id, (kind, offers)) in kinds {
-            events.push(DaemonEvent::HarnessAdded(harness(id, kind, offers)));
-        }
-        fold_daemon(events)
-    };
-    let models = offering(&["claude-fable-5-2", "gemini-4-neon"]);
-    assert_eq!(chosen(&models, b.state(), LEAD).0, "claude-fable-5-2");
-    assert_eq!(chosen(&models, b.state(), worker).0, "gemini-4-neon");
-    let opus = offering(&["claude-opus-4-6", "claude-opus-4-8", "claude-opus-5-5"]);
-    assert_eq!(chosen(&opus, b.state(), LEAD).0, "claude-opus-5-5");
-    let sol = offering(&["gpt-6.1-sol", "gpt-6.2-sol"]);
-    assert_eq!(chosen(&sol, b.state(), LEAD).0, "gpt-6.2-sol");
-    // GPT-6.1-sol's 52 intelligence cannot beat GPT-6.2-sol's 49 coding on a coding task.
-    assert_eq!(chosen(&sol, b.state(), worker).0, "gpt-6.2-sol");
-    let fast = offering(&["claude-fable-5-2", "claude-sonnet-5-5"]);
-    assert_eq!(chosen(&fast, b.state(), CEO).0, "claude-sonnet-5-5");
-    assert_eq!(chosen(&fast, b.state(), LEAD).0, "claude-fable-5-2");
 }

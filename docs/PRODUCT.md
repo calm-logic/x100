@@ -468,10 +468,6 @@ Each item is tagged:
   five-hour and weekly ones) with how full each is and when it resets, the work queued because a window or the
   machine is short, with why and when it is expected to start, and the machine's free memory and disk against the
   floors below which no new agent starts. Also in the terminal interface.
-- **v1** The chief and leads see the daemon's observations beside each allowed model at driver start.
-  These include the account or model's usage windows, remaining share, reset or estimated retry, a refused
-  credential and a provider cooldown. Missing readings show as unknown. Old readings show as stale.
-  When a window resets, its hold ends and current headroom stays unknown until the provider reports again.
 - **v1** **Decided (owner, 2026-11-17).** x100 slows before a window is spent: past 90% no new worker starts, past
   97% the chief and the leads wait too, and work already begun runs to the end of the window. A turn that stops on
   a limit anyway moves its work to another allowed harness, or queues it until the time the limit names; nothing
@@ -740,17 +736,11 @@ say whether its teams climb better than a lone agent or a team that never change
   Include an entry for another allowed harness so a task can fail over when the first runs out or fails.
 - **v1 (owner, 2026-11-29)** With no list or once it is exhausted, child managers target the delegator's model
   tier. Leaves target Mid under a Top-tier manager and Small under a Mid- or Small-tier manager. The router
-  looks across every allowed harness for an eligible model at the target tier, then steps down one
+  looks across every allowed harness for the cheapest eligible model at the target tier, then steps down one
   tier at a time, then steps up to the nearest higher tier that fits. The Log explains the tier and any
   fallback when a driver starts. For difficult architecture, security, concurrency or merge work, managers can
   explicitly choose stronger models. The builder can ask for Opus on all subtasks, or for Opus on manager tasks
   and Sonnet on leaf tasks. Managers apply that instruction with per-task lists and pass it to their managers.
-- **v1 (PRD-108)** Within the chosen tier, automatic routing prefers coding strength for a leaf's coding work
-  and overall intelligence for planning and management. Low-effort work favors lower price and faster output.
-  Managers see the score, measurement effort and source in their start pack. A listed legacy model ranks after
-  its current successor. The bundled Artificial Analysis snapshot of 2026-11-30 works offline. Maintainers
-  refresh it periodically by reviewing new measurements, the exact IDs and aliases, and the catalogue, router
-  and manager-pack tests.
 - **v1 (owner, 2026-11-17, asked 2026-11-14)** The chief's model and effort fit what the builder asked for.
   Before the chief's first turn, the decision model rates the builder's first message for difficulty, and the
   chief's model is chosen from those the harnesses the builder allows offer: the mid tier (Sonnet's class) at

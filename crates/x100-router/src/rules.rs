@@ -21,6 +21,7 @@
 //! then the harness id, the model name and the machine id, so the same state always gives the same
 //! driver.
 
+use x100_core::capacity::Account;
 use x100_core::driver::Incompatible;
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::fold::{Project, ProjectState};
@@ -42,6 +43,8 @@ pub(crate) struct Candidate<'a> {
     pub price: Option<&'a Price>,
     pub machine: MachineId,
     pub login: Option<&'a Login>,
+    /// Whose usage windows it draws on. `None` for a harness the daemon's log no longer has.
+    pub account: Option<Account>,
     /// A warm driver already holds its room on the machine.
     pub holds_slot: bool,
 }
@@ -91,7 +94,6 @@ pub(crate) struct Ask<'a> {
     pub project: &'a Project,
     pub range: EffortRange,
     pub needs: Effort,
-    pub workload: crate::strength::Workload,
     pub payer: Payer,
     pub budgets: Budgets,
     pub spend: Spend,
@@ -126,7 +128,6 @@ impl<'a> Ask<'a> {
             project,
             range,
             needs,
-            workload: Default::default(),
             payer,
             budgets: Budgets::in_force(&project.settings, &project.team),
             spend: spend.unwrap_or_default(),
@@ -181,30 +182,18 @@ pub(crate) fn allowed(ask: &Ask, c: &Candidate) -> Result<(), Incompatible> {
     }
 }
 
-pub(crate) fn health<'a>(ask: &Ask<'a>, c: &Candidate<'a>) -> crate::Availability<'a> {
-    crate::availability(
-        ask.world.daemon,
-        ask.world.installed,
-        c.harness,
-        c.model,
-        ask.world.now,
-    )
-}
-
 /// A harness that failed for a reason only the builder can fix is not tried again until it is
 /// unblocked: no wait cures a refused key or a missing program.
 pub(crate) fn blocked(ask: &Ask, c: &Candidate) -> Result<(), Incompatible> {
-    let status = health(ask, c);
-    if !status.installed || status.blocked.is_some() || status.missing_credential {
-        Err(Incompatible::HarnessBlocked(c.harness))
-    } else {
-        Ok(())
+    match ask.world.daemon.is_blocked(c.harness) {
+        Some(_) => Err(Incompatible::HarnessBlocked(c.harness)),
+        None => Ok(()),
     }
 }
 
 pub(crate) fn cool_off(ask: &Ask, c: &Candidate) -> Result<(), Incompatible> {
     let of = c.of();
-    match health(ask, c).cooling {
+    match ask.world.daemon.cooling_off(&of) {
         Some(_) => Err(Incompatible::CoolingOff(of)),
         None => Ok(()),
     }
@@ -213,19 +202,28 @@ pub(crate) fn cool_off(ask: &Ask, c: &Candidate) -> Result<(), Incompatible> {
 /// The window that holds this work back, if any: of those that cover its model and are at or
 /// past where it stops, the one that resets last, since the work waits for all of them.
 pub(crate) fn allowance(ask: &Ask, c: &Candidate) -> Result<(), Incompatible> {
-    let health = health(ask, c);
-    match (
-        health.account.as_ref(),
-        health.limiting_window(ask.stops_at),
-    ) {
-        (Some(account), Some(w)) => Err(Incompatible::Allowance {
+    let Some(account) = &c.account else {
+        return Ok(());
+    };
+    let now = ask.world.now;
+    let fallback = ask.world.daemon.settings().limit_fallback;
+    let held = ask
+        .world
+        .daemon
+        .windows(account)
+        .iter()
+        .filter(|w| w.window.covers(c.model))
+        .filter(|w| w.used_at(now, fallback) >= ask.stops_at)
+        .max_by_key(|w| w.clears_at(fallback));
+    match held {
+        Some(w) => Err(Incompatible::Allowance {
             account: account.clone(),
             window: w.window.name.clone(),
-            used: w.window.used,
+            used: w.used_at(now, fallback),
             stops_at: ask.stops_at,
-            resets_at: Some(w.clears_at(health.fallback)),
+            resets_at: Some(w.clears_at(fallback)),
         }),
-        _ => Ok(()),
+        None => Ok(()),
     }
 }
 
@@ -301,12 +299,13 @@ pub(crate) fn candidates<'a>(ask: &Ask<'a>) -> (Vec<Candidate<'a>>, bool) {
         .harnesses()
         .filter(|h| on_machine && installed.harnesses.contains(&h.id));
     for h in harnesses {
+        let account = Account::of(h);
         for offer in h.models.iter().filter(|m| match &ask.model {
             Some(wanted) => m.model == *wanted,
             None => ask.floor.is_none_or(|f| m.tier >= f),
         }) {
             let before = out.len();
-            out.extend(levels(ask, h.id, h.login.as_ref(), offer));
+            out.extend(levels(ask, h.id, h.login.as_ref(), &account, offer));
             no_level |= out.len() == before;
         }
     }
@@ -317,6 +316,7 @@ fn levels<'a>(
     ask: &Ask<'a>,
     harness: HarnessId,
     login: Option<&'a Login>,
+    account: &Account,
     offer: &'a ModelOffer,
 ) -> Vec<Candidate<'a>> {
     let installed = ask.world.installed;
@@ -331,6 +331,7 @@ fn levels<'a>(
             price: Some(price),
             machine: installed.machine,
             login,
+            account: Some(account.clone()),
             holds_slot: false,
         })
         .filter(|c| effort(ask, c).is_ok())

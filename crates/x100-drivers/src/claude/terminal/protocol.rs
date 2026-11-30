@@ -170,20 +170,11 @@ impl ClaudeTerminal {
         })
     }
 
-    /// The status command atomically replaces this file. Claim each reading once so an old
-    /// status line cannot refresh the daemon's observation time every time a turn ends.
+    /// Passes on the login's usage windows from what the status line last recorded, at every
+    /// turn's end, so the daemon hears them even unchanged and records when it last did. Claude
+    /// Code runs its status line only now and then, so the record may be a turn old.
     fn report_windows(&mut self, fx: &mut Effects) {
-        let reading = self.setup.status.with_extension("reading");
-        if std::fs::rename(&self.setup.status, &reading).is_err() {
-            return;
-        }
-        let Ok(meta) = reading.symlink_metadata() else {
-            return;
-        };
-        if !meta.is_file() || meta.len() > 1024 * 1024 {
-            return;
-        }
-        let Ok(text) = std::fs::read_to_string(&reading) else {
+        let Ok(text) = std::fs::read_to_string(&self.setup.status) else {
             return;
         };
         let Ok(status) = serde_json::from_str::<Value>(&text) else {
@@ -574,9 +565,6 @@ mod tests {
             ]]
         );
         assert_eq!(turn(&mut claude, 70).len(), 1, "unchanged, and heard again");
-        let mut fx = Effects::default();
-        claude.report_windows(&mut fx);
-        assert!(fx.emit.is_empty(), "the same file is no new observation");
         let said = turn(&mut claude, 92);
         assert_eq!(said.len(), 1, "{said:?}");
         assert_eq!(said[0][1], window("7-day", 92, 1794891600));

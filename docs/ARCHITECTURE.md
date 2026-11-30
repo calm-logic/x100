@@ -516,7 +516,8 @@ delegator's tier. Child managers target the delegator's tier. Leaves target Mid 
 or Small. The exact calling driver's catalogue tier is stored in `Assignment::parent_tier`. A scheduled
 delegation uses the tier at scheduling time. An agent-delegated assignment written without a tier assumes Mid,
 so replay and takeover give it a stable target. The router tries the target tier first, then lower tiers in
-descending order, then higher tiers in ascending order. It ranks eligible models across allowed harnesses within each tier. It retries a failed harness and model pair only when every fresh option
+descending order, then higher tiers in ascending order. It chooses the cheapest compatible model across the
+allowed harnesses within each tier. It retries a failed harness and model pair only when every fresh option
 is exhausted.
 
 A compatible warm driver can keep its turn at the same priority. An earlier eligible list entry or an eligible
@@ -524,24 +525,6 @@ tier earlier in the fallback order can replace it. `Driver::chosen` records the 
 entry, or the automatic choice. The delegated choice records the target and selected tiers and whether the
 task's list was exhausted so the Log can explain the fallback. Manager start packs show the active model and
 tier, explain the automatic defaults and show how to use lists for hard work or builder instructions.
-
-**PRD-108** The bundled Artificial Analysis snapshot in `x100-core` supplies dated, exact-identity measurements.
-The primary endpoint and additional hosts share one row. An adapter's resolved model ID selects the row.
-Existing harness offers retain their tier and explicit per-effort prices. Catalogue discovery fills estimated base
-rates from measured input and output prices when present. Its provider cache and long-context pricing rules still
-apply. Missing prices use the existing provider estimate. Unknown model names retain inferred tiers. Previously
-recorded charges keep their recorded amounts.
-
-Automatic cold choice applies tier order, then places legacy models after current models. Low-effort work
-compares the offered three-input-to-one-output price and then measured output speed. Remaining comparisons use
-the Coding Agent Index for workers and Intelligence Index v5 for managers and lab work. A worker with no
-coding measurement falls into a separate group ordered by v5 strength, followed by unmeasured models. Remaining
-ties use observed headroom, blended offer price, effort, harness ID, model ID and machine ID. Older index
-scores stay in the source notes only. A warm driver at the same priority retains its slot.
-
-Refresh the checked-in JSON periodically through review. Preserve source, capture date, effort, endpoint aliases,
-missing fields and legacy IDs. Run the offline table validation, catalogue, router and manager-pack tests for
-the replacement. Bump the discovery cache version with pricing or tier changes.
 
 **proposed** Each harness publishes the models it runs, each at one or more effort levels (Low to Max) with a
 price. The delegator states the effort a task needs when it delegates it. A driver is compatible with an agent's
@@ -659,7 +642,7 @@ and only while the chat's picker is on Automatic.
   in the same append, so the Team tab shows the range in force, until the next rating sets it again. A new
   effort retires the chief's warm driver, as any change of range does, so its next turn starts on the new tier. The chief hands work only to leads, which have
   ranges of their own, so no other agent inherits it. The tier is a floor on the chief's new drivers: the
-  router leaves out every model below it, and prefers the lowest available tier at or above it. Nothing else's
+  router leaves out every model below it, and "cheapest" picks the lowest tier at or above it. Nothing else's
   driver is chosen by tier, and a warm driver is not ended for its tier.
 - **What the builder allows.** If no harness the builder allows that the daemon can start offers a model at or
   above the rated tier, the floor drops to the highest tier one does offer, so the chief always starts. The Log
@@ -727,18 +710,6 @@ The 90 matches where the drivers used to warn. Of the last tenth, seven points a
 to finish, and three for the chief and the leads to review it and tell the builder. These are guesses until a
 real login shows how much one turn of each kind uses (see `docs/STATUS.md`). A refusal names the window, how full
 it is, where this work stops and when the window resets, and the Log says it in those words.
-
-The router and manager start packs read the same availability projection for an offered harness and model.
-It reads local installation, credential binding, recorded block, model cooldown, and the usage windows that
-cover the model on its account. A reading at least ten minutes old is stale. Its hold lasts until the recorded
-reset or fallback. The scheduled reset releases that hold. Only a provider reading supplies fresh headroom.
-Usage reports that lift a routing threshold wake the project loops, as do effective window resets and cooldown
-ends. Unknown headroom permits the normal routing fallback. Explicit selections still pass compatibility.
-
-Once a minute the daemon checks the mounted login files of installed, blocked accounts allowed in open
-projects. It checks modification times only. A file changed since the refusal permits a retry on that
-account. Startup resumes this check, and the fake clock runs it when advanced. Changing a bound key permits
-a retry on harnesses using it. Credentials, quotas and cooldowns do not require a model call to check.
 
 **Queueing by priority.** A refusal with any capacity reason (a usage window, the machine's room, a machine's or a
 login's cap, a cool-off) means an allowed driver will fit once it clears, so the agent is queued: it waits for a
