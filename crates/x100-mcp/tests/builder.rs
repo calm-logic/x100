@@ -1040,7 +1040,7 @@ async fn the_builder_changes_a_task_priority_and_reads_its_history_over_mcp() {
     let _ = server.wait().await;
 }
 
-/// A chief that asks three things in a row, waiting on one, and says two things that ask nothing.
+/// A chief asks three things in a row, waiting on one, and says two things that ask nothing.
 const THREE: &str = r##"
 [harness]
 name = "fake-mcp-three"
