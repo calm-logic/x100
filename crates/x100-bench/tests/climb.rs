@@ -41,10 +41,10 @@ async fn the_three_arms_run_to_their_budget_and_the_report_draws_each_curve() {
     // nothing, so running together must not change what any of them scores.
     let some = |v: &[f64]| v.iter().map(|s| Some(*s)).collect::<Vec<_>>();
     let arms = [
-        (Arm::Evolving, 1, &[1.0, 2.0, 2.0, 2.0, 3.0][..]),
-        (Arm::Fixed, 1, &[1.0, 2.0, 2.0, 2.0, 2.0][..]),
-        (Arm::Solo, 1, &[2.0; 6][..]),
-        (Arm::Evolving, 2, &[1.0, 2.0, 2.0, 2.0, 3.0][..]),
+        (Arm::Evolving, 1, [1.0, 2.0, 2.0, 2.0, 3.0, 4.0]),
+        (Arm::Fixed, 1, [1.0, 2.0, 2.0, 2.0, 2.0, 2.0]),
+        (Arm::Solo, 1, [2.0; 6]),
+        (Arm::Evolving, 2, [1.0, 2.0, 2.0, 2.0, 3.0, 4.0]),
     ];
     let ran = futures::future::join_all(arms.iter().map(|(arm, run, _)| {
         let mut plan = common::plan(&task, *arm, *run, &out, &browser);
@@ -57,23 +57,18 @@ async fn the_three_arms_run_to_their_budget_and_the_report_draws_each_curve() {
     let mut runs = Vec::new();
     for ((arm, run, expected), (dir, r)) in arms.into_iter().zip(ran) {
         let r = r.unwrap_or_else(|e| panic!("{arm} run {run}: {e}"));
-        assert_eq!(found(&dir), Found::Finished, "{arm} result={r:?}");
+        assert_eq!(found(&dir), Found::Finished);
         assert!(dir.join("curve.csv").exists());
         // Each ran to its budget, $3, in six rounds of fifty cents, scoring as its script says,
         // and each round ended by its work being done, not by its budget.
-        assert_eq!(
-            r.ending,
-            Ending::Budget,
-            "{arm} {} result={r:?}",
-            r.ending.words()
-        );
+        assert_eq!(r.ending, Ending::Budget, "{arm} {}", r.ending.words());
         assert_eq!(r.spent, dollars(3.0), "{arm}");
         // Each round's eval runs the suite under its scenarios' own limits on the wall clock (the
         // app's first answer, a page coming to rest, a scenario's whole time), so a score off its
         // script's names the scenarios that failed and why an eval gave none.
         assert_eq!(
             scores(&r),
-            some(expected),
+            some(&expected),
             "{arm} run {run}: {:#?}",
             r.rounds
                 .iter()
@@ -102,17 +97,17 @@ async fn the_three_arms_run_to_their_budget_and_the_report_draws_each_curve() {
 
     // The area under each curve from $0 to $3, of a most of 4 × $3 = 12.
     // Solo: 2 from $0.50 to $3. Fixed: 1 for 50 cents, then 2 for $2. Evolving: as fixed to
-    // $2, then 2 to $2.50 and 3 for 50 cents.
+    // $2, then 2 to $2.50 and 3 for 50 cents; its 4 comes at $3, with no money left to hold it.
     close(solo.figures.area, 5.0, "solo's area");
-    close(fixed.figures.area, 3.5, "fixed's area");
-    close(evolving.figures.area, 3.5, "evolving's area");
-    close(evolving.figures.share, 3.5 / 12.0, "evolving's share");
+    close(fixed.figures.area, 4.5, "fixed's area");
+    close(evolving.figures.area, 5.0, "evolving's area");
+    close(evolving.figures.share, 5.0 / 12.0, "evolving's share");
     assert_eq!(
         [solo, fixed, evolving].map(|r| (r.figures.final_score, r.figures.plateau_breaks)),
-        [(2.0, 0), (2.0, 0), (3.0, 1)]
+        [(2.0, 0), (2.0, 0), (4.0, 1)]
     );
     let csv = std::fs::read_to_string(out.join("evolving-1/curve.csv")).unwrap();
-    assert!(csv.contains("\n5,3.00,0.50,3,3,"), "{csv}");
+    assert!(csv.contains("\n5,2.50,0.50,3,3,"), "{csv}");
 
     // The evolving arm's runner-owned stall signal caused the chief to propose a team change,
     // which the scripted builder approved; the fixed arm's never changed.

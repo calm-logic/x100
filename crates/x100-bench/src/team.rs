@@ -102,6 +102,9 @@ pub async fn run(ctx: &Ctx<'_>, client: &Client) -> Result<Ran, String> {
 
     let started = Instant::now();
     let mut operator = Operator::new(ctx);
+    // Every merge into main from here on is a checkpoint to score, including merges made while the
+    // chief is still settling, so the baseline is the project's main before the brief is sent.
+    let baseline = main_commit(&ctx.code).map_err(|e| format!("the project's main: {e}"))?;
     client
         .send_chat(project, ctx.task.brief.clone(), vec![], None)
         .await
@@ -123,14 +126,13 @@ pub async fn run(ctx: &Ctx<'_>, client: &Client) -> Result<Ran, String> {
             rounds: Vec::new(),
         });
     }
-    let baseline = main_commit(&ctx.code).map_err(|e| format!("the project's main: {e}"))?;
     let initial = client
         .project(project)
         .ok_or_else(|| "the daemon no longer serves the project after setup".to_owned())?;
     client
         .send_chat(
             project,
-            next_round(&initial, ctx.arm, 1, crate::curve::FLOOR, false),
+            next_round(&initial, ctx.arm, 1, crate::curve::FLOOR, false, &[]),
             vec![],
             None,
         )
@@ -174,11 +176,8 @@ async fn prepare(
                 .then_some(())
                 // The brief's first turn is still folding its own events until no agent is
                 // mid-turn. A round sent into that turn would be matched as part of the brief.
-                .filter(|_| {
-                    s.projects
-                        .get(&project)
-                        .is_some_and(|p| !p.agents().any(|a| a.state == AgentState::Working))
-                })
+                // A chief waiting on a delegated report is Working but not mid-turn: it is settled.
+                .filter(|_| s.projects.get(&project).is_some_and(|p| !mid_turn(p)))
         })
         .await
         .map_err(|_| {
@@ -274,6 +273,7 @@ async fn watch(
             )
             .await;
             let stalled = row.score.is_none_or(|score| score <= prior_best);
+            let scored = row.summary.clone();
             best = row.best;
             previous_spent = row.spent;
             rounds.push(row);
@@ -328,7 +328,7 @@ async fn watch(
                 if let Err(e) = client
                     .send_chat(
                         project,
-                        next_round(&next, ctx.arm, number, best, stalled),
+                        next_round(&next, ctx.arm, number, best, stalled, &scored),
                         vec![],
                         None,
                     )
@@ -396,7 +396,14 @@ fn next_round(
     round: u32,
     best: f64,
     stalled: bool,
+    scored: &[String],
 ) -> String {
+    // The checkpoint's public summary: the count, then the scenarios that failed. The old Objective
+    // gave the chief these lines, and the chief needs them to know what to fix.
+    let result: String = scored
+        .iter()
+        .map(|line| format!("{}\n", line.strip_prefix("summary: ").unwrap_or(line)))
+        .collect();
     let signal = if stalled {
         "\nStall signal: the externally scored best has not improved. Consider a different team or approach."
     } else {
@@ -431,7 +438,7 @@ fn next_round(
         ""
     };
     format!(
-        "Benchmark round {round}.\nBest so far: {best}{signal}{evolving_marker}\n{current}{leads}Continue the project's ordinary work and report the next completed task when it is ready."
+        "Benchmark round {round}.\nBest so far: {best}{signal}{evolving_marker}\n{result}{current}{leads}Continue the project's ordinary work and report the next completed task when it is ready."
     )
 }
 

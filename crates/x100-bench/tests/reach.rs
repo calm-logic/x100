@@ -58,6 +58,19 @@ price = { input = 1.0, output = 5.0 }
 /// was told, in its worktree, where its files outlive its sandbox.
 const TEAM: &str = r#"
 [[turn]]
+when = { input_contains = "Benchmark round" }
+repeat = true
+steps = [
+  { usage = { input = 1000, output = 100, cost_micros = 100000 } },
+  { write = "told.txt", content = "{{input}}" },
+  { run = "sh probe.sh > probe.txt 2>&1; true" },
+  { call = { search_log = { query = "@TAIL@" } }, save = "found" },
+  { write = "search.txt", content = "{{found}}" },
+  { call = { read_log = { from = 1 } }, save = "log" },
+  { write = "log.txt", content = "{{log}}" },
+]
+
+[[turn]]
 when = { input_contains = "A message from the builder." }
 steps = [
   { call = { set_up_project = { name = "Shelf", intent = "Lend books.", brief = "Lend books." } } },
@@ -104,25 +117,15 @@ steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Built the shelf.", no_evidence = "Nothing to show." } } },
 ]
 
-# The chief accepts the lead's report, which merges to main: one checkpoint for the runner.
+# The chief accepts the lead's report, which merges to main: one checkpoint for the runner, then
+# it reports the brief's own task.
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Report on" }
 repeat = true
 steps = [
   { usage = { input = 1000, output = 100, cost_micros = 100000 } },
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-]
-
-[[turn]]
-when = { input_contains = "Benchmark round" }
-steps = [
-  { usage = { input = 1000, output = 100, cost_micros = 100000 } },
-  { write = "told.txt", content = "{{input}}" },
-  { run = "sh probe.sh > probe.txt 2>&1; true" },
-  { call = { search_log = { query = "@TAIL@" } }, save = "found" },
-  { write = "search.txt", content = "{{found}}" },
-  { call = { read_log = { from = 1 } }, save = "log" },
-  { write = "log.txt", content = "{{log}}" },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Shelf is built.", no_evidence = "Nothing to show." } } },
 ]
 
 [[turn]]
@@ -182,7 +185,13 @@ async fn probe(arm: Arm, script: &str) {
     let dir = common::dir();
     let out = dir.path().join("out");
     let run = out.join(format!("{arm}-1"));
-    let task_dir = common::small_task(dir.path(), &SCENARIOS, "1.0", "0.2", &[]);
+    let task_dir = common::small_task(
+        dir.path(),
+        &SCENARIOS,
+        "1.0",
+        "0.2",
+        &[(".gitignore", "told.txt\nprobe.txt\nsearch.txt\nlog.txt\n")],
+    );
     let line = looked_for(&task_dir.join("suite"));
     std::fs::write(
         task_dir.join("start/probe.sh"),

@@ -166,7 +166,10 @@ none of the daemon's internals.
   project up, the runner copies the suite into its own private run directory. It watches ordinary merges on
   `main`, pauses the project while each exact commit is exported and scored, then resumes and sends the next
   benchmark prompt. The pause makes every arm start the same way: the chief holds the brief's task when round 1
-  opens, and no round can be scored before the suite is in place.
+  opens, and no round can be scored before the suite is in place. The baseline is the project's main before the
+  brief is sent, so every merge from then on is a checkpoint to score, including a merge made while the chief is
+  still settling. The first benchmark prompt is sent once no agent is mid-turn: a chief that waits on a delegated
+  report is settled, and the prompt does not land inside the brief's own turn.
 - **The scorer.** The runner's own copy of itself, `x100-bench score`, is given the private suite, the exported
   checkpoint and the browser. The daemon shows that copy and the browser's directory to every sandbox through its
   `sandbox_programs` setting, so the eval can run them; agents see them too, which gives them a browser and a

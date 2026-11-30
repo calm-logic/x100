@@ -34,12 +34,6 @@ steps = [
 ]
 
 [[turn]]
-when = { input_contains = "A message from the builder." }
-steps = [
-  { call = { set_up_project = { name = "Shelf", intent = "Lend books.", brief = "Lend books." } } },
-]
-
-[[turn]]
 when = { input_contains = "Benchmark round" }
 steps = [
   { usage = { input = 1000, output = 100, cost_micros = 250000 } },
@@ -48,19 +42,25 @@ steps = [
 ]
 
 [[turn]]
-when = { input_contains = "A task for you: Shelf" }
-steps = [
-  { usage = { input = 1000, output = 100, cost_micros = 250000 } },
-  { call = { message = { to = "builder", body = "Should the page be green or blue?", attachments = [] } }, save = "q" },
-  { call = { wait = { on = { reply = { message = "{{q.message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Asked.", done = 10 } } } },
-]
-
-[[turn]]
 when = { input_contains = "Benchmark round" }
 repeat = true
 steps = [
   { usage = { input = 1000, output = 100, cost_micros = 250000 } },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Done.", no_evidence = "Nothing to show." } } },
+]
+
+[[turn]]
+when = { input_contains = "A message from the builder." }
+steps = [
+  { call = { set_up_project = { name = "Shelf", intent = "Lend books.", brief = "Lend books." } } },
+]
+
+[[turn]]
+when = { input_contains = "A task for you: Shelf" }
+steps = [
+  { usage = { input = 1000, output = 100, cost_micros = 250000 } },
+  { call = { message = { to = "builder", body = "Should the page be green or blue?", attachments = [] } }, save = "q" },
+  { call = { wait = { on = { reply = { message = "{{q.message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Asked.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -163,12 +163,6 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { input_contains = "A message from the builder." }
-steps = [
-  { call = { set_up_project = { name = "Shelf", intent = "Lend books.", brief = "Lend books." } } },
-]
-
-[[turn]]
 when = { input_contains = "Benchmark round" }
 repeat = true
 steps = [
@@ -177,6 +171,12 @@ steps = [
   # so the run is not idle while it lasts. Nothing here merges, so no checkpoint is scored.
   { run = "sleep 60" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Done.", no_evidence = "Nothing to show." } } },
+]
+
+[[turn]]
+when = { input_contains = "A message from the builder." }
+steps = [
+  { call = { set_up_project = { name = "Shelf", intent = "Lend books.", brief = "Lend books." } } },
 ]
 
 [[turn]]
