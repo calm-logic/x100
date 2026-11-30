@@ -3,9 +3,9 @@
 
 use std::collections::HashMap;
 
-use x100_core::action::{Action, Classification, ClassifiedBy, Decision, Request, egress_phrase};
+use x100_core::action::Decision;
 use x100_core::agent::{AgentEvent, Position};
-use x100_core::comment::{Comment, Target};
+use x100_core::comment::Target;
 use x100_core::credential::{UseOutcome, Via};
 use x100_core::driver::{DriverWait, Purpose, StartReason};
 use x100_core::event::{Envelope, ProjectEvent};
@@ -167,83 +167,17 @@ impl Names<'_> {
     }
 }
 
-/// The compact outcome for a successful action and any identical outcomes that joined it.
-pub(crate) fn successful_action(
-    n: &Names,
-    action: &Action,
-    rated: &Classification,
-    count: usize,
-) -> Line {
+/// The line for a run of `count` requests out of the sandbox by `agent`, the same method to the
+/// same host, each let through without asking and carried out.
+pub fn egress_run(n: &Names, agent: AgentId, method: &str, host: &str, count: usize) -> Line {
     let times = match count {
-        1 => String::new(),
-        2 => " twice".to_owned(),
-        n => format!(" {n} times"),
+        2 => "twice".to_owned(),
+        n => format!("{n} times"),
     };
-    let outcome = match &action.request {
-        Request::Egress { host, .. } if count > 1 => {
-            format!("Sent {count} read requests to {host}")
-        }
-        Request::Egress {
-            method, host, path, ..
-        } => {
-            format!("Sent {}{times}", egress_phrase(method, host, path))
-        }
-        request => format!("Completed{times}: {}", self::request(n, request)),
-    };
-    let (rating, reason) = action_rating(rated);
     Line {
-        who: n.agent(action.agent),
-        text: format!("{outcome} ({rating}). {reason}"),
+        who: n.agent(agent),
+        text: format!("Sent a {method} request to {host} {times}, each let through"),
     }
-}
-
-/// The task comment itself is the outcome of the successful tool call that posted it.
-pub(crate) fn rated_task_comment(
-    n: &Names,
-    comment: &Comment,
-    task: TaskId,
-    number: Option<usize>,
-    rated: &Classification,
-) -> String {
-    let reference = number.map_or_else(|| task.to_string(), x100_core::task::task_code);
-    let (rating, reason) = action_rating(rated);
-    let on = format!("{reference} {} ({rating})", n.task(task));
-    format!("{} · {reason}", comment_text(comment, n, Some(on)))
-}
-
-fn action_rating(rated: &Classification) -> (String, &str) {
-    let risk = words::risk(rated.risk).to_lowercase();
-    if rated.by != ClassifiedBy::Rules {
-        return (format!("{risk}, by classifier"), &rated.why);
-    }
-
-    if let Some((reason, id)) = rule_reason(rated) {
-        return (format!("{risk}, by rule [{id}]"), reason);
-    }
-    (format!("{risk}, by rule"), &rated.why)
-}
-
-/// The gate stores the rule id in brackets after its reason. Action-specific details such as a
-/// path can follow the id. They are still in the raw wording for each request.
-fn rule_reason(rated: &Classification) -> Option<(&str, &str)> {
-    if rated.by != ClassifiedBy::Rules {
-        return None;
-    }
-    let (reason, tag) = rated.why.split_once(" [")?;
-    let tag = tag.strip_suffix(']')?;
-    let id = tag.split_once(": ").map_or(tag, |(id, _)| id);
-    (id.contains('.')
-        && id
-            .bytes()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'.' || c == b'_'))
-    .then_some((reason, id))
-}
-
-pub(crate) fn same_egress_rating(first: &Classification, next: &Classification) -> bool {
-    first == next
-        || (first.kind == next.kind
-            && first.risk == next.risk
-            && rule_reason(first).is_some_and(|rule| Some(rule) == rule_reason(next)))
 }
 
 /// The line for one event of a project's log.
@@ -256,32 +190,6 @@ pub fn line(e: &Envelope<ProjectEvent>, n: &Names) -> Line {
     Line {
         who,
         text: text(&e.event, n),
-    }
-}
-
-fn comment_text(c: &Comment, n: &Names, on: Option<String>) -> String {
-    let on = on.unwrap_or_else(|| match &c.on {
-        Target::Task(t) => n.task(*t),
-        Target::File(f) => n.file(*f),
-        Target::SpecItem { spec, item } => {
-            format!("{} item {}", words::spec_abbreviation(*spec), quote(item))
-        }
-        Target::Spec(s) => format!("specification {}", n.spec_entity(*s)),
-    });
-    let verb = if c.in_reply_to.is_some() {
-        "Answered a comment on"
-    } else {
-        "Commented on"
-    };
-    match &c.at {
-        Some(l) => format!(
-            "{verb} {}line {} of {} in {on}: {}",
-            if l.removed.is_some() { "removed " } else { "" },
-            l.line,
-            l.file,
-            snippet(&c.body)
-        ),
-        None => format!("{verb} {on}: {}", snippet(&c.body)),
     }
 }
 
@@ -453,7 +361,31 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
                 ),
             }
         }
-        P::Commented(c) => comment_text(c, n, None),
+        P::Commented(c) => {
+            let on = match &c.on {
+                Target::Task(t) => n.task(*t),
+                Target::File(f) => n.file(*f),
+                Target::SpecItem { spec, item } => {
+                    format!("{} item {}", words::spec_abbreviation(*spec), quote(item))
+                }
+                Target::Spec(s) => format!("specification {}", n.spec_entity(*s)),
+            };
+            let verb = if c.in_reply_to.is_some() {
+                "Answered a comment on"
+            } else {
+                "Commented on"
+            };
+            match &c.at {
+                Some(l) => format!(
+                    "{verb} {}line {} of {} in {on}: {}",
+                    if l.removed.is_some() { "removed " } else { "" },
+                    l.line,
+                    l.file,
+                    snippet(&c.body)
+                ),
+                None => format!("{verb} {on}: {}", snippet(&c.body)),
+            }
+        }
         P::MergePrepared { task, commit } => format!(
             "Made the merge of {} ready, as {}",
             n.task(*task),
