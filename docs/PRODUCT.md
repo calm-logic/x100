@@ -447,9 +447,12 @@ Each item is tagged:
   buttons, Space, and `,` and `.`. Its frames are read as the viewer goes, so a long recording does not fill memory.
   Going back, or the wrap after the last frame, decodes from the start and can hold the picture for a moment. Text and
   logs show as scrollable monospace. Save writes the file to a folder the builder picks and reveals it there. Open
-  writes a copy to a temporary folder and opens it with the system's own app. A video has no player in the app, so it
-  is shown by name, with Save and Open. The list and caption come from `x100-client::viewer`, which the other clients
-  can share.
+  writes a copy to a temporary folder and opens it with the system's own app. A video plays through ffmpeg when the
+  machine has it: the app looks for `ffmpeg` and `ffprobe` on the search path, and ffmpeg is optional to install and to
+  build. The same Play, Pause and frame steps work on it. It plays MP4, M4V, MOV, WebM and Matroska, read from a local
+  copy the viewer removes when it closes; no network input is read, and nothing is taken from stdin. Audio is not
+  played. Without ffmpeg, or for another format, a video is shown by name with Save and Open. The list and caption come
+  from `x100-client::viewer`, which the other clients can share.
 - **later** Automatic retention for old recordings (7, 30 or 90 days).
 
 ### Budget

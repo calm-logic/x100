@@ -1230,3 +1230,338 @@ fn a_gif_plays_pauses_and_steps_one_frame_at_a_time() {
 
     closes_three_ways(&mut o, first);
 }
+
+/// The video on show, from the viewer's own state: the frame on show, how many there are, and
+/// whether it plays. `None` unless ffmpeg is playing it.
+fn video_of(o: &Open) -> Option<(usize, usize, bool)> {
+    let window = o.window;
+    o.vcx.read(|cx| {
+        window
+            .read(cx)
+            .unwrap()
+            .viewer()
+            .and_then(|v| v.read(cx).video_state())
+    })
+}
+
+/// Lets the window and the decoder run: the GPUI clock moves on, and a moment passes for ffmpeg.
+fn run_a_moment(o: &mut Open, by: Duration) {
+    o.vcx.executor().advance_clock(by);
+    std::thread::sleep(Duration::from_millis(15));
+    pump(&mut o.vcx);
+}
+
+/// Waits until the video on show is in the state `want` names. A restart waits on a timer in the
+/// window, so the GPUI clock moves on while it waits.
+fn video_reaches(o: &mut Open, what: &str, want: impl Fn(Option<(usize, usize, bool)>) -> bool) {
+    for _ in 0..600 {
+        if want(video_of(o)) {
+            return;
+        }
+        run_a_moment(o, Duration::from_millis(10));
+    }
+    panic!("{what}: {:?}", video_of(o));
+}
+
+/// A video needs ffmpeg on this machine. A machine without it names it, or lists it in X100_SKIP
+/// and then skips, as the other tests that need a tool do.
+fn needs_ffmpeg() -> bool {
+    if x100_app::video::installed().is_some() {
+        return true;
+    }
+    let skipped = std::env::var("X100_SKIP").unwrap_or_default();
+    if skipped.split(',').any(|s| s.trim() == "ffmpeg") {
+        eprintln!(
+            "SKIPPED a_video_plays_through_ffmpeg: ffmpeg is listed in X100_SKIP and is not installed"
+        );
+        return false;
+    }
+    panic!(
+        "this test plays a video through ffmpeg: install ffmpeg, or list ffmpeg in X100_SKIP to skip it"
+    );
+}
+
+/// An uploaded video plays through ffmpeg in the viewer: it starts paused on its first frame,
+/// plays as its rate says, pauses, steps a frame each way, and its local copy is gone once the
+/// viewer closes. It closes three ways.
+#[test]
+fn a_video_plays_through_ffmpeg_pauses_steps_and_leaves_no_copy_behind() {
+    if !needs_ffmpeg() {
+        return;
+    }
+    let mut o = shop();
+    let session = session_of(&o);
+    let clip = o
+        .run
+        .rt
+        .block_on(
+            o.client.upload_file(
+                o.project,
+                "clip.mp4",
+                "video/mp4",
+                std::fs::read(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/tests/fixtures/clip.mp4"
+                ))
+                .expect("the fixture"),
+            ),
+        )
+        .expect("the file is held")
+        .id;
+    let task = task(&o.state(), "Add a newsletter link");
+    let (_, ev) = o
+        .run
+        .rt
+        .block_on(o.client.comment_with_evidence(
+            o.project,
+            Target::Task(task),
+            "The clip.",
+            None,
+            vec![x100_core::evidence::EvidenceDraft {
+                kind: x100_core::evidence::EvidenceKind::Artifact {
+                    media_type: "video/mp4".into(),
+                },
+                summary: "The clip".into(),
+                file: Some(clip),
+                captured_on: None,
+            }],
+        ))
+        .expect("evidence comment posted");
+    // A second item after the clip: the arrow keys move from one to the other.
+    let walkthrough = o
+        .run
+        .rt
+        .block_on(
+            o.client.upload_file(
+                o.project,
+                "tabs.gif",
+                "image/gif",
+                std::fs::read(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../../docs/media/tabs.gif"
+                ))
+                .expect("the recording"),
+            ),
+        )
+        .expect("the file is held")
+        .id;
+    o.run
+        .rt
+        .block_on(o.client.comment_with_evidence(
+            o.project,
+            Target::Task(task),
+            "And the walkthrough.",
+            None,
+            vec![x100_core::evidence::EvidenceDraft {
+                kind: x100_core::evidence::EvidenceKind::BrowserRecording {
+                    of: "index.html".into(),
+                    steps: vec![],
+                },
+                summary: "Walkthrough".into(),
+                file: Some(walkthrough),
+                captured_on: None,
+            }],
+        ))
+        .expect("evidence comment posted");
+    let tasks = o.open::<TasksView>(Tab::Tasks);
+    o.vcx
+        .update(|_, cx| tasks.update(cx, |t, cx| t.open_task(task, cx)));
+    let name = leak(format!("viewer-open-ev-name-{}", ev[0]));
+    pump_until(&mut o.vcx, "the clip's name is drawn", |vcx| {
+        bounds(vcx, name).is_some()
+    });
+    click(&mut o.vcx, name);
+    pump_until(&mut o.vcx, "the viewer opens on the clip", |vcx| {
+        vcx.read(|cx| session.read(cx).viewing().is_some())
+    });
+
+    // The first frame comes from ffmpeg, and the clip starts paused on it.
+    let mut tries = 0;
+    while video_of(&o).is_none_or(|(shown, _, _)| shown == 0) {
+        run_a_moment(&mut o, Duration::from_millis(10));
+        tries += 1;
+        assert!(
+            tries < 800,
+            "ffmpeg shows no first frame: {:?}",
+            video_of(&o)
+        );
+    }
+    let (shown, total, playing) = video_of(&o).expect("playing");
+    assert_eq!(shown, 1, "it starts on its first frame");
+    assert_eq!(total, 20, "2 seconds at 10 frames a second");
+    assert!(!playing);
+    assert!(bounds(&mut o.vcx, "viewer-video-frame").is_some());
+    let copy = std::env::temp_dir()
+        .join("x100-viewer")
+        .join(format!("{clip}-clip.mp4"));
+    assert!(
+        copy.is_file(),
+        "ffmpeg reads a local copy: {}",
+        copy.display()
+    );
+
+    // Play moves the frames on as the clip's rate says; each frame is a new picture.
+    click(&mut o.vcx, "viewer-play");
+    pump(&mut o.vcx);
+    assert_eq!(video_of(&o).map(|v| v.2), Some(true));
+    let mut moved = 0;
+    for _ in 0..400 {
+        run_a_moment(&mut o, Duration::from_millis(50));
+        moved = video_of(&o).map_or(0, |v| v.0);
+        if moved >= 4 {
+            break;
+        }
+    }
+    assert!(moved >= 4, "a playing clip moves on: frame {moved}");
+
+    // Pause holds the frame it is on.
+    click(&mut o.vcx, "viewer-play");
+    pump(&mut o.vcx);
+    let held = video_of(&o).expect("playing");
+    assert!(!held.2, "pause stops it");
+    run_a_moment(&mut o, Duration::from_secs(2));
+    assert_eq!(video_of(&o), Some(held), "a paused clip stays on its frame");
+
+    // A frame step each way moves one frame, and a step back from the first stays there.
+    click(&mut o.vcx, "viewer-frame-next");
+    video_reaches(&mut o, "the next frame is shown", |s| {
+        s.is_some_and(|s| s.0 == held.0 + 1)
+    });
+    click(&mut o.vcx, "viewer-frame-back");
+    video_reaches(&mut o, "the frame before is shown", |s| {
+        s.is_some_and(|s| s.0 == held.0)
+    });
+    for expected in (1..held.0).rev() {
+        click(&mut o.vcx, "viewer-frame-back");
+        video_reaches(&mut o, "a step back lands", |s| {
+            s.is_some_and(|s| s.0 == expected)
+        });
+    }
+    click(&mut o.vcx, "viewer-frame-back");
+    run_a_moment(&mut o, Duration::from_millis(300));
+    assert_eq!(
+        video_of(&o).map(|v| v.0),
+        Some(1),
+        "no step before the first frame"
+    );
+
+    // Right moves to the walkthrough: the video stops and its local copy goes. Left brings the
+    // clip back, from its first frame.
+    o.vcx.simulate_keystrokes("right");
+    for _ in 0..200 {
+        if video_of(&o).is_none() {
+            break;
+        }
+        run_a_moment(&mut o, Duration::from_millis(10));
+    }
+    assert_eq!(video_of(&o), None, "the video stops when the item changes");
+    pump_until(&mut o.vcx, "the copy goes with the change", |_| {
+        !copy.exists()
+    });
+    o.vcx.simulate_keystrokes("left");
+    video_reaches(&mut o, "the clip is back on its first frame", |s| {
+        s.is_some_and(|s| s.0 == 1)
+    });
+
+    // Esc closes the viewer, and the local copy goes with it.
+    o.vcx.simulate_keystrokes("escape");
+    pump_until(&mut o.vcx, "Esc closes the viewer", |vcx| {
+        vcx.read(|cx| session.read(cx).viewing().is_none())
+    });
+    pump_until(&mut o.vcx, "the local copy is removed", |_| !copy.exists());
+
+    // The same clip opens again from its name, and closes three ways.
+    click(&mut o.vcx, name);
+    pump_until(&mut o.vcx, "the viewer opens on the clip again", |vcx| {
+        vcx.read(|cx| session.read(cx).viewing().is_some())
+    });
+    closes_three_ways(&mut o, name);
+}
+
+/// A machine without ffmpeg shows the video by name, with Save and Open, and plays nothing. The
+/// viewer plays it again on a machine with the tools.
+#[test]
+fn a_video_without_ffmpeg_is_shown_by_name_with_save_and_open() {
+    let mut o = shop();
+    let session = session_of(&o);
+    let real = x100_app::video::installed();
+    o.vcx.update(|_, cx| {
+        session.update(cx, |s, _| s.set_video_tool(None));
+    });
+    let clip = o
+        .run
+        .rt
+        .block_on(
+            o.client.upload_file(
+                o.project,
+                "clip.mp4",
+                "video/mp4",
+                std::fs::read(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/tests/fixtures/clip.mp4"
+                ))
+                .expect("the fixture"),
+            ),
+        )
+        .expect("the file is held")
+        .id;
+    let task = task(&o.state(), "Add a newsletter link");
+    let (_, ev) = o
+        .run
+        .rt
+        .block_on(o.client.comment_with_evidence(
+            o.project,
+            Target::Task(task),
+            "The clip, again.",
+            None,
+            vec![x100_core::evidence::EvidenceDraft {
+                kind: x100_core::evidence::EvidenceKind::Artifact {
+                    media_type: "video/mp4".into(),
+                },
+                summary: "The clip".into(),
+                file: Some(clip),
+                captured_on: None,
+            }],
+        ))
+        .expect("evidence comment posted");
+    let tasks = o.open::<TasksView>(Tab::Tasks);
+    o.vcx
+        .update(|_, cx| tasks.update(cx, |t, cx| t.open_task(task, cx)));
+    let name = leak(format!("viewer-open-ev-name-{}", ev[0]));
+    pump_until(&mut o.vcx, "the clip's name is drawn", |vcx| {
+        bounds(vcx, name).is_some()
+    });
+    click(&mut o.vcx, name);
+    pump_until(&mut o.vcx, "the viewer opens on the clip", |vcx| {
+        vcx.read(|cx| session.read(cx).viewing().is_some())
+    });
+    pump(&mut o.vcx);
+    assert_eq!(video_of(&o), None, "nothing plays without ffmpeg");
+    assert!(
+        bounds(&mut o.vcx, "viewer-play").is_none(),
+        "no play control"
+    );
+    assert!(bounds(&mut o.vcx, "viewer-save").is_some(), "Save is there");
+    assert!(bounds(&mut o.vcx, "viewer-open").is_some(), "Open is there");
+
+    // With the tools back, the same clip plays.
+    o.vcx.update(|_, cx| {
+        session.update(cx, |s, _| s.set_video_tool(real.clone()));
+    });
+    if real.is_some() {
+        o.vcx.simulate_keystrokes("escape");
+        pump_until(&mut o.vcx, "Esc closes the viewer", |vcx| {
+            vcx.read(|cx| session.read(cx).viewing().is_none())
+        });
+        click(&mut o.vcx, name);
+        pump_until(&mut o.vcx, "the clip opens with the tools", |vcx| {
+            vcx.read(|cx| session.read(cx).viewing().is_some())
+        });
+        let mut tries = 0;
+        while video_of(&o).is_none_or(|(shown, _, _)| shown == 0) {
+            run_a_moment(&mut o, Duration::from_millis(10));
+            tries += 1;
+            assert!(tries < 800, "ffmpeg shows no first frame");
+        }
+    }
+}

@@ -115,6 +115,8 @@ pub struct Session {
     aside: Option<Aside>,
     /// The evidence viewer's list and the item on show, while it is open over the window.
     viewing: Option<Viewing>,
+    /// The ffmpeg tools on this machine, which play a video in the viewer. `None` without them.
+    video_tool: Option<crate::video::Tool>,
     /// Whether the system settings modal is open over the window.
     settings_open: bool,
     /// The window has the desktop's focus.
@@ -259,6 +261,7 @@ impl Session {
             unseen: 0,
             aside: None,
             viewing: None,
+            video_tool: crate::video::installed(),
             settings_open: false,
             active: true,
             notifier,
@@ -441,6 +444,16 @@ impl Session {
     }
 
     /// The evidence viewer's list and the item on show, while it is open.
+    /// The ffmpeg tools that play a video here, if the machine has them.
+    pub fn video_tool(&self) -> Option<&crate::video::Tool> {
+        self.video_tool.as_ref()
+    }
+
+    /// Sets the video tools, so a test can show a machine without them.
+    pub fn set_video_tool(&mut self, tool: Option<crate::video::Tool>) {
+        self.video_tool = tool;
+    }
+
     pub fn viewing(&self) -> Option<&Viewing> {
         self.viewing.as_ref()
     }

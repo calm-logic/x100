@@ -11,8 +11,12 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   `x100-client::viewer` (`thread_items`, `project_items`). A GIF decodes one frame at a time from its bytes, so a
   138-frame walkthrough at 960 by 617 costs about 1 MB of memory, not the 327 MB it decodes to. Play, Pause, the
   frame steps, Space, `,` and `.` work; a play asked for during the decode starts when it is ready. Open writes a
-  copy to a temporary folder and opens it with the system's app. Video has no player yet: it is shown by name with
-  Save and Open, pending the product decision on in-app video. Tests: x100-client `tests/viewer.rs` 6 passed;
+  copy to a temporary folder and opens it with the system's app. A video plays through the optional ffmpeg on the
+  search path: one ffmpeg process per open video, a reader thread, a bounded frame queue, stopped when the viewer
+  closes or changes item, and its local copy removed then. Formats: MP4, M4V, MOV, WebM, Matroska. Audio is not
+  played. Without ffmpeg, or for another format, Save and Open. Tests: video unit tests 4 passed; app tests play an
+  uploaded clip (`tests/fixtures/clip.mp4`) through ffmpeg, then stop at a change of item, and show the no-ffmpeg path
+  by name. The native capture `capture-video.sh` plays the clip on Xvfb with this sandbox's ffmpeg. Tests: x100-client `tests/viewer.rs` 6 passed;
   x100-app `roadmap.rs` the four viewer tests (task thread, comment picture, file thread, GIF controls), each
   stepping and closing three ways where it opens. Full x100-app and x100-client run on app-viewer-on-recording:
   186 passed, 2 failed (`access.rs` a_folder_with_a_space_picked_with_at… and a_folder_picked_with_at…, the same

@@ -2,7 +2,10 @@
 //! file, then comments on a task with both as evidence, so the task's thread shows a recording
 //! card and an artifact. Used by `screenshots/capture-viewer.sh`; not part of the app.
 //!
-//! Usage: seed_viewer SOCKET PROJECT TASK RECORDING.gif
+//! With a video as well, the task's thread first gets that video as evidence, so its name line is
+//! near the top, where the native capture of the video's playback can reach it.
+//!
+//! Usage: seed_viewer SOCKET PROJECT TASK RECORDING.gif [VIDEO.mp4]
 
 use x100_client::{Client, Options};
 use x100_core::comment::Target;
@@ -12,8 +15,8 @@ use x100_core::id::{ProjectId, TaskId};
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     assert!(
-        args.len() == 5,
-        "usage: seed_viewer SOCKET PROJECT TASK RECORDING.gif"
+        args.len() == 5 || args.len() == 6,
+        "usage: seed_viewer SOCKET PROJECT TASK RECORDING.gif [VIDEO.mp4]"
     );
     let project: ProjectId = args[2].parse().expect("a project id");
     let task: TaskId = args[3].parse().expect("a task id");
@@ -23,6 +26,30 @@ fn main() {
         let client = Client::connect(Options::new(args[1].clone(), "seed-viewer"))
             .await
             .expect("the daemon answers");
+        if let Some(video) = args.get(5) {
+            let clip = std::fs::read(video).expect("the video");
+            let clip = client
+                .upload_file(project, "clip.mp4", "video/mp4", clip)
+                .await
+                .expect("the video is held");
+            client
+                .comment_with_evidence(
+                    project,
+                    Target::Task(task),
+                    "The clip from the run.",
+                    None,
+                    vec![EvidenceDraft {
+                        kind: EvidenceKind::Artifact {
+                            media_type: "video/mp4".into(),
+                        },
+                        summary: "The clip".into(),
+                        file: Some(clip.id),
+                        captured_on: None,
+                    }],
+                )
+                .await
+                .expect("the video is attached");
+        }
         let recording = client
             .upload_file(project, "walkthrough.gif", "image/gif", gif)
             .await
