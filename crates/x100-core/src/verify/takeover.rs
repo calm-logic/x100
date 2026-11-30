@@ -220,6 +220,7 @@ impl Model for Takeover {
             assignee: AgentId::from_u128(1),
             effort: Effort::High,
             models: vec![],
+            parent_tier: None,
             handed_from: None,
         };
         let mut s = State {

@@ -73,6 +73,9 @@ pub enum Setting {
     LinkHomebox(String),
     UnlinkHomebox,
     Deploy,
+    /// Set the objective, or change the one in force.
+    Objective,
+    ClearObjective,
     /// Which merges wait for the builder's review.
     MergeReview,
     /// Set the check command, or change the one in force.

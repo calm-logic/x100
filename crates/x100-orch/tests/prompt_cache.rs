@@ -417,6 +417,7 @@ price = {{ input = 5.0, output = 25.0 }}
                     assignee: ceo,
                     effort: Effort::High,
                     models: vec![],
+                    parent_tier: None,
                     handed_from: None,
                 }),
             },

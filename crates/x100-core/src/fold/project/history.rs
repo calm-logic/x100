@@ -14,6 +14,7 @@ use crate::event::{ProjectEvent, Seq};
 use crate::fold::{Corrupt, Fail, Record, unknown};
 use crate::id::AgentId;
 use crate::ledger::Budgets;
+use crate::objective::{RoundNo, RoundState};
 use crate::party::Actor;
 use crate::team::{Team, TeamChanged, TeamError, TeamOp, TeamStep};
 use crate::time::Timestamp;
@@ -42,6 +43,9 @@ pub struct TeamChangeRecord {
     pub ends: Seq,
     pub at: Timestamp,
     pub by: ChangedBy,
+    /// The round of the objective that was open when it was made. It takes effect at once, so
+    /// the rest of that round runs with it.
+    pub round: Option<RoundNo>,
     pub change: TeamChanged,
     /// The revert that undid it.
     pub reverted_by: Option<Seq>,
@@ -277,11 +281,13 @@ impl ProjectState {
         {
             t.reverted_by = Some(s.seq);
         }
+        let round = self.open_round();
         self.team_history.push(TeamChangeRecord {
             seq: s.seq,
             ends: s.seq,
             at: s.at,
             by,
+            round,
             change: change.clone(),
             reverted_by: None,
         });
@@ -390,6 +396,7 @@ impl ProjectState {
                     .iter()
                     .any(|st| matches!(st, TeamStep::Join(_)))
             });
+        let round = self.open_round();
         self.team_history.push(TeamChangeRecord {
             seq: s.seq,
             ends: s.seq,
@@ -399,6 +406,7 @@ impl ProjectState {
             } else {
                 ChangedBy::Approved
             },
+            round,
             change: TeamChanged {
                 action: None,
                 signals: Vec::new(),
@@ -408,6 +416,12 @@ impl ProjectState {
             },
             reverted_by: None,
         });
+    }
+
+    fn open_round(&self) -> Option<RoundNo> {
+        self.latest_round()
+            .filter(|r| r.state == RoundState::Open)
+            .map(|r| r.round.number)
     }
 }
 

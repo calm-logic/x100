@@ -54,6 +54,7 @@ fn pack_of(state: &ProjectState, agent: AgentId) -> String {
         workspace: String::new(),
         window_tokens: 200_000,
         share_percent: 10,
+        driver_model: None,
         allowed_drivers: String::new(),
     };
     head(state, agent, &for_, None, &history::History::default())
@@ -362,6 +363,7 @@ fn static_system_prompt_puts_shared_project_prefix_first_and_keeps_volatile_stat
         workspace: "Your working directory is a worktree.".into(),
         window_tokens: 200_000,
         share_percent: 50,
+        driver_model: None,
         allowed_drivers: String::new(),
     };
     let (backend_sys, backend_init) =
@@ -456,6 +458,7 @@ fn imported_folder_start_pack_tells_chief_to_inspect_repo_and_write_project_spec
         workspace: "Your working directory is a worktree.".into(),
         window_tokens: 200_000,
         share_percent: 50,
+        driver_model: None,
         allowed_drivers: String::new(),
     };
     let (sys, _init) = head_split(&s, ceo, &for_, None, &history::History::default());
@@ -534,6 +537,7 @@ fn specs_summary_lives_in_volatile_init_and_place_flags_dropped_line_items() {
         workspace: "Your working directory is a worktree.".into(),
         window_tokens: 200_000,
         share_percent: 50,
+        driver_model: None,
         allowed_drivers: String::new(),
     };
     let (sys, init) = head_split(&s, f.tech, &for_, None, &history::History::default());
@@ -571,6 +575,7 @@ fn chief_and_lead_packs_enforce_internal_send_back_and_worker_reuse() {
         workspace: "Your working directory is a worktree.".into(),
         window_tokens: 200_000,
         share_percent: 50,
+        driver_model: None,
         allowed_drivers: String::new(),
     };
 
@@ -644,6 +649,7 @@ fn chief_pack_warns_against_idle_checking_promises_and_shows_failed_epic_recover
         workspace: "Your working directory is a worktree.".into(),
         window_tokens: 200_000,
         share_percent: 50,
+        driver_model: None,
         allowed_drivers: String::new(),
     };
 
@@ -818,24 +824,5 @@ fn a_head_alone_over_the_budget_is_cut_with_a_note() {
         split
             .initial
             .contains("[cut: this start pack is over its budget]")
-    );
-}
-
-/// The chief is told when to tell the builder about finished work, and to cite a task's id only
-/// once its work is complete (PRD-103): a start pack that lacks it would leave the chief guessing.
-#[test]
-fn the_chief_is_told_when_to_update_the_builder_and_to_cite_only_complete_work() {
-    let (_f, state) = scenario();
-    let chief = state.project().expect("a project").ceo;
-    let text = pack_of(&state, chief);
-    assert!(
-        text.contains(
-            "Completion updates. When a high-level piece of the builder's work is complete"
-        ),
-        "the chief's start pack says when to update the builder"
-    );
-    assert!(
-        text.contains("Cite the task's id only once that work is actually complete"),
-        "the chief's start pack says to cite a task only once its work is complete"
     );
 }

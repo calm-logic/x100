@@ -8,6 +8,7 @@ mod daemon;
 mod decision;
 mod homebox;
 mod integrations;
+mod objective;
 mod reflection;
 mod review;
 mod sandbox;
@@ -36,6 +37,7 @@ pub use daemon::DaemonSettingsView;
 pub use decision::{DecisionPart, DecisionPartModel};
 pub use homebox::{HomeboxModel, HomeboxPart};
 pub use integrations::{IntegrationsModel, IntegrationsPart};
+pub use objective::{ObjectiveModel, ObjectivePart};
 pub use reflection::{Reflected, ReflectionPart};
 pub use review::{ReviewModel, ReviewPart};
 pub use sandbox::{SandboxModel, SandboxPart};
@@ -264,6 +266,7 @@ pub struct SettingsView {
     integrations: Entity<IntegrationsPart>,
     homebox: Entity<HomeboxPart>,
     reflection: Entity<ReflectionPart>,
+    objective: Entity<ObjectivePart>,
     review: Entity<ReviewPart>,
     sandboxes: Entity<SandboxesPart>,
     access: Entity<AccessPart>,
@@ -299,6 +302,7 @@ impl SettingsView {
         let integrations = cx.new(|cx| IntegrationsPart::new(session.clone(), cx));
         let homebox = cx.new(|cx| HomeboxPart::new(session.clone(), project, cx));
         let reflection = cx.new(|cx| ReflectionPart::new(session.clone(), project, cx));
+        let objective = cx.new(|cx| ObjectivePart::new(session.clone(), project, cx));
         let review = cx.new(|cx| ReviewPart::new(session.clone(), project, cx));
         let sandboxes = cx.new(|cx| SandboxesPart::new(session.clone(), project, cx));
         let access = cx.new(|cx| AccessPart::new(session.clone(), project, cx));
@@ -318,6 +322,7 @@ impl SettingsView {
             integrations,
             homebox,
             reflection,
+            objective,
             review,
             sandboxes,
             access,
@@ -372,6 +377,10 @@ impl SettingsView {
 
     pub fn reflection(&self) -> &Entity<ReflectionPart> {
         &self.reflection
+    }
+
+    pub fn objective(&self) -> &Entity<ObjectivePart> {
+        &self.objective
     }
 
     pub fn review(&self) -> &Entity<ReviewPart> {
@@ -1327,6 +1336,7 @@ impl Render for SettingsView {
         page.child(ui::section_heading("project", "Project", None, None))
             .child(ui::card(project_rows))
             .child(self.review.clone())
+            .child(self.objective.clone())
             .child(ui::section_heading(
                 "harnesses",
                 "Harnesses",

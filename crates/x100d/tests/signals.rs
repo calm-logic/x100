@@ -1,4 +1,3 @@
-#![cfg(any())]
 //! R2 through the daemon as a child process, on the fake harness: a climb on a score that never
 //! moves, where the Tech lead sends its worker's first report back, round 3's stall starts a
 //! reflection by itself, and round 4 is reported failed. `scripts/save-stored-log.sh` keeps this

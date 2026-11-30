@@ -1,4 +1,5 @@
-//! Running check commands in a dedicated sandbox.
+//! Running the objective's command at a round's end, in a sandbox of its own that no agent's
+//! sandbox shares anything writable with.
 //!
 //! What keeps it out of the agents' reach, and the agents' code out of the builder's machine:
 //!
@@ -33,15 +34,16 @@ use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use x100_core::git::CommitId;
-#[cfg(any())]
 use x100_core::objective::{EvalFailure, EvalOutcome, Objective, RoundNo, read_output};
 use x100_core::review::LOG_BYTES;
 
+use x100_core::settings::DaemonSettings;
+
 use crate::processes::ProcessRegistry;
+use crate::sandbox::Sandboxes;
 
 /// What one run gave.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg(any())]
 pub(crate) struct Eval {
     pub commit: Option<CommitId>,
     pub outcome: EvalOutcome,
@@ -54,7 +56,6 @@ pub(crate) struct Eval {
 const OUTPUT_MAX: usize = 1 << 20;
 
 /// Where one run happens, and what it needs.
-#[cfg(any())]
 pub(crate) struct Run<'a> {
     pub project_dir: &'a Path,
     /// Made fresh for this run and removed after it.
@@ -77,7 +78,6 @@ pub(crate) struct Run<'a> {
 
 /// Runs the command on main as it is now. `took` is measured on `clock`, so a run on the fake clock
 /// records the same log every time.
-#[cfg(any())]
 pub(crate) async fn run(run: Run<'_>, clock: &dyn x100_core::Clock) -> Eval {
     let started = clock.now();
     let checkout = run.work.join("main");
@@ -187,7 +187,6 @@ impl Drop for Group<'_> {
     }
 }
 
-#[cfg(any())]
 async fn command(run: &Run<'_>, checkout: &Path) -> (EvalOutcome, Vec<String>) {
     let failed = |why: String| {
         (
@@ -246,7 +245,6 @@ pub(crate) fn inside(checkout: &Path, dir: &Path) -> Result<PathBuf, String> {
     Ok(resolved)
 }
 
-#[cfg(any())]
 async fn in_box(
     run: &Run<'_>,
     eval_box: &crate::sandbox::EvalBox,
@@ -468,7 +466,6 @@ impl Log {
 /// Scores round `round` if it is waiting for its score: runs the eval, then records the score, the
 /// next round and the chief's inbox items in one append. A round already scored is left as it is,
 /// so a second run, after a restart, records nothing twice.
-#[cfg(any())]
 pub(crate) async fn score(
     shared: Arc<crate::Shared>,
     ctx: Arc<crate::ctx::ProjectCtx>,

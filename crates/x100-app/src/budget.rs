@@ -7,9 +7,13 @@
 
 use std::time::Duration;
 
-use gpui::{Context, Entity, FontWeight, Subscription, Task, Window, div, prelude::*, px};
+use gpui::{
+    AnyElement, Context, Entity, FontWeight, Subscription, Task, Window, div, prelude::*, px,
+    relative,
+};
 use x100_client::Change;
 use x100_client::capacity::CapacityView;
+use x100_client::objective::{self, Rounds};
 use x100_core::fold::DaemonPart;
 use x100_core::fold::{BudgetLine, BudgetView, CacheSummary, ProjectPart, ProjectState};
 use x100_core::id::{AgentId, ProjectId};
@@ -29,6 +33,8 @@ pub struct BudgetModel {
     pub agents: Vec<(AgentId, String, Appearance)>,
     pub ceo: AgentId,
     pub capacity: CapacityView,
+    /// The objective's rounds, if the project has an objective.
+    pub rounds: Option<Rounds>,
 }
 
 /// How often the open tab asks for the machine's room.
@@ -48,6 +54,7 @@ impl BudgetModel {
             ceo,
             capacity: CapacityView::read(p, daemon, room),
             view,
+            rounds: Rounds::read(p),
             agents: agents
                 .into_iter()
                 .map(|a| (a.id, a.role.clone(), a.appearance))
@@ -338,7 +345,6 @@ const AT_BUDGET: &str = "Stopped at its budget";
 
 /// The objective's section: the best score so far, the round under way against its budget, the
 /// curve of the best score against spend, and the rounds, newest first.
-#[cfg(any())]
 pub fn rounds(r: &Rounds) -> AnyElement {
     let dim = |text: String| {
         div()
@@ -388,15 +394,12 @@ pub fn rounds(r: &Rounds) -> AnyElement {
         .into_any_element()
 }
 
-#[cfg(any())]
 const CURVE_HEIGHT: f32 = 170.;
 /// Room inside the plot's box, so a line at the top or bottom is not drawn on its rim.
-#[cfg(any())]
 const INSET: f32 = 10.;
 
 /// The best score so far as a step line against what was spent, with each round's own score as a
 /// dot. The arithmetic is the client's, the same as the terminal's.
-#[cfg(any())]
 fn curve(r: &Rounds) -> AnyElement {
     let Some(plot) = r.plot(1.0, 1.0) else {
         return div()
@@ -507,7 +510,6 @@ fn curve(r: &Rounds) -> AnyElement {
 }
 
 /// Column widths of the rounds' table; the summary takes what is left.
-#[cfg(any())]
 const COLUMNS: [(&str, f32); 7] = [
     ("Round", 56.),
     ("Ended", 160.),
@@ -518,7 +520,6 @@ const COLUMNS: [(&str, f32); 7] = [
     ("Eval", 56.),
 ];
 
-#[cfg(any())]
 fn table(r: &Rounds) -> impl IntoElement {
     let cells = |values: [String; 7], colour| {
         div().flex().gap(px(8.)).children(
@@ -659,6 +660,7 @@ impl Render for BudgetTab {
                     words::tokens(u.cache_write_short + u.cache_write_long),
                 ))),
         )
+        .children(m.rounds.as_ref().map(rounds))
         .child(prompt_cache(&v.cache))
         .child(capacity(&m.capacity))
         .child(section("Leads"))

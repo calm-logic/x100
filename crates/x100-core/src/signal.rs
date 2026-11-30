@@ -14,6 +14,7 @@ use crate::harness::ModelName;
 use crate::id::{AgentId, HarnessId, TaskId};
 use crate::job::Interval;
 use crate::memory::SkillRef;
+use crate::objective::RoundNo;
 use crate::time::Timestamp;
 
 /// The closed list of signals. Each says what made it in its comment.
@@ -39,6 +40,11 @@ pub enum SignalKind {
     SteeringComment,
     /// A completed report on work that changed pages, with a reason in place of a recording.
     NoEvidence,
+    /// A round scored worse than the round before it.
+    ScoreFell,
+    /// The best score did not improve over the last two scored rounds. Made at every such round,
+    /// with how long the plateau has lasted.
+    ScoreStalled,
     /// A task cost more than twice the median of earlier tasks done at the same effort by agents
     /// in the same position, once there are three of them.
     OverEffort,
@@ -46,10 +52,12 @@ pub enum SignalKind {
     HandedOff,
     /// A delegator accepted a report that was never sent back and never failed to merge.
     AcceptedFirstTime,
+    /// A round improved the best score.
+    ScoreRose,
 }
 
 impl SignalKind {
-    pub const ALL: [SignalKind; 11] = [
+    pub const ALL: [SignalKind; 14] = [
         SignalKind::SentBack,
         SignalKind::Redone,
         SignalKind::Failed,
@@ -58,14 +66,17 @@ impl SignalKind {
         SignalKind::Steered,
         SignalKind::SteeringComment,
         SignalKind::NoEvidence,
+        SignalKind::ScoreFell,
+        SignalKind::ScoreStalled,
         SignalKind::OverEffort,
         SignalKind::HandedOff,
         SignalKind::AcceptedFirstTime,
+        SignalKind::ScoreRose,
     ];
 
     /// Something went well, rather than badly.
     pub fn good(self) -> bool {
-        matches!(self, SignalKind::AcceptedFirstTime)
+        matches!(self, SignalKind::AcceptedFirstTime | SignalKind::ScoreRose)
     }
 
     /// Its name in words, for the builder and for the chief.
@@ -79,9 +90,12 @@ impl SignalKind {
             SignalKind::Steered => "steered by the builder",
             SignalKind::SteeringComment => "a steering comment from the builder",
             SignalKind::NoEvidence => "no evidence",
+            SignalKind::ScoreFell => "score fell",
+            SignalKind::ScoreStalled => "score stalled",
             SignalKind::OverEffort => "cost over its effort",
             SignalKind::HandedOff => "handed off after a crash",
             SignalKind::AcceptedFirstTime => "accepted first time",
+            SignalKind::ScoreRose => "score rose",
         }
     }
 }
@@ -121,17 +135,34 @@ pub struct Signal {
     /// The model and effort of that agent's latest driver doing its work then. For a handoff,
     /// the driver that failed.
     pub model: Option<ModelUse>,
+    pub round: Option<RoundNo>,
     /// What it says, in a line of at most [`SIGNAL_WORDS`] characters: the note it was sent back
     /// with, why it failed, the builder's words, the scores.
     pub words: String,
+    /// For a stalled score, how long the best has been flat and whether a reflection was told.
+    pub stall: Option<Stall>,
 }
 
 impl Signal {
     /// It is a reason for the chief to reflect by itself: anything but a stall a reflection was
     /// told of too recently for what it changed to show.
     pub fn fresh(&self) -> bool {
-        true
+        !self.stall.is_some_and(|s| s.repeat)
     }
+}
+
+/// How many scored rounds a stall needs, counted from the best score's last rise and again from
+/// the last reflection told of the stall.
+pub const STALL_ROUNDS: u32 = 2;
+
+/// A stalled score, as long as it has really lasted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Stall {
+    /// The scored rounds in a row, this one included, that have not improved the best score.
+    pub rounds: u32,
+    /// A reflection was told of this plateau fewer than [`STALL_ROUNDS`] scored rounds ago. The
+    /// score is still flat, so the signal is made, but it starts no reflection by itself.
+    pub repeat: bool,
 }
 
 /// The most characters a signal keeps of the words it cites.
@@ -153,6 +184,11 @@ pub struct Reflection {
 pub enum Trigger {
     /// The builder pressed Reflect now.
     Builder,
+    /// A round of the objective was scored.
+    RoundEnd { round: RoundNo },
+    /// A round was scored and the best score has not improved over two scored rounds, or over two
+    /// more since a reflection was last told of it.
+    Stalled { round: RoundNo },
     /// The chief's report on the builder's task was accepted and merged into main.
     Accepted { task: TaskId },
     /// The builder's schedule fired.
@@ -170,7 +206,11 @@ impl Trigger {
 /// before triggers existed reads as all of them off, which is what it meant then.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub struct ReflectionSettings {
-    /// When the chief's report on the builder's task is accepted.
+    /// When a round of the objective is scored.
+    pub at_round_end: bool,
+    /// When a round is scored and the best score has not improved over two scored rounds.
+    pub when_stalled: bool,
+    /// When the chief's report on the builder's task is accepted, outside an objective's rounds.
     pub after_accepted: bool,
     pub every: ReflectEvery,
     /// The chief applies the team changes its reflections call for, without the builder's
@@ -184,6 +224,8 @@ impl ReflectionSettings {
     /// A new project's: every trigger on that follows the work, and no schedule, since the work's
     /// own moments already cover a project that is being worked on.
     pub const NEW_PROJECT: ReflectionSettings = ReflectionSettings {
+        at_round_end: true,
+        when_stalled: true,
         after_accepted: true,
         every: ReflectEvery::Off,
         reshape_team: false,
@@ -191,12 +233,16 @@ impl ReflectionSettings {
 
     pub fn on(&self, trigger: AutoTrigger) -> bool {
         match trigger {
+            AutoTrigger::RoundEnd => self.at_round_end,
+            AutoTrigger::Stalled => self.when_stalled,
             AutoTrigger::Accepted => self.after_accepted,
         }
     }
 
     pub fn set(&mut self, trigger: AutoTrigger, on: bool) {
         match trigger {
+            AutoTrigger::RoundEnd => self.at_round_end = on,
+            AutoTrigger::Stalled => self.when_stalled = on,
             AutoTrigger::Accepted => self.after_accepted = on,
         }
     }
@@ -206,6 +252,8 @@ impl ReflectionSettings {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AutoTrigger {
+    RoundEnd,
+    Stalled,
     Accepted,
 }
 

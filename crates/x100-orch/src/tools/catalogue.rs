@@ -16,7 +16,8 @@ pub(crate) enum Tool {
     Schedule,
     CancelJob,
     RaiseTask,
-    ListPlannedTasks,
+    SearchTasks,
+    ReadTask,
     DiscardTask,
     StartTask,
     Comment,
@@ -97,7 +98,7 @@ pub(crate) const ON_MAIN: &str = "Your work is on the project's main branch now.
      inbox.";
 
 impl Tool {
-    pub const ALL: [Tool; 55] = [
+    pub const ALL: [Tool; 56] = [
         Tool::Delegate,
         Tool::Review,
         Tool::Report,
@@ -106,7 +107,8 @@ impl Tool {
         Tool::Schedule,
         Tool::CancelJob,
         Tool::RaiseTask,
-        Tool::ListPlannedTasks,
+        Tool::SearchTasks,
+        Tool::ReadTask,
         Tool::DiscardTask,
         Tool::StartTask,
         Tool::Comment,
@@ -165,7 +167,8 @@ impl Tool {
             ToolCall::Schedule { .. } => Tool::Schedule,
             ToolCall::CancelJob { .. } => Tool::CancelJob,
             ToolCall::RaiseTask { .. } => Tool::RaiseTask,
-            ToolCall::ListPlannedTasks {} => Tool::ListPlannedTasks,
+            ToolCall::SearchTasks { .. } => Tool::SearchTasks,
+            ToolCall::ReadTask { .. } => Tool::ReadTask,
             ToolCall::DiscardTask { .. } => Tool::DiscardTask,
             ToolCall::StartTask { .. } => Tool::StartTask,
             ToolCall::Comment { .. } => Tool::Comment,
@@ -230,7 +233,8 @@ impl Tool {
             Tool::Schedule => "schedule",
             Tool::CancelJob => "cancel_job",
             Tool::RaiseTask => "raise_task",
-            Tool::ListPlannedTasks => "list_planned_tasks",
+            Tool::SearchTasks => "search_tasks",
+            Tool::ReadTask => "read_task",
             Tool::DiscardTask => "discard_task",
             Tool::StartTask => "start_task",
             Tool::Comment => "comment",
@@ -338,7 +342,8 @@ impl Tool {
                 | Tool::ReadLog
                 | Tool::ListSecrets
                 | Tool::ListSpecDocs
-                | Tool::ListPlannedTasks
+                | Tool::SearchTasks
+                | Tool::ReadTask
                 | Tool::ClassifyBatch
                 | Tool::ReadSpecDoc
                 | Tool::ListCodebases
@@ -385,7 +390,9 @@ impl Tool {
                  urgent and background work later. Choose the models it runs on with `models`: \
                  an ordered list of model and effort pairs, one per harness you want used, from \
                  ALLOWED HARNESSES & MODELS; the task runs on the first that can and fails over \
-                 down the list. Leave it out and the daemon picks the cheapest that fits. Nothing \
+                 down the list. Without an eligible entry the daemon tries your model's tier for \
+                 child managers and a lower tier for leaf workers, choosing by price within each tier. \
+                 A new leaf's effort range defaults to Low through High. Nothing \
                  pins an agent to a model; only the builder's pick in the chat pins the chief. \
                  Link new delegated tasks to specific BRD, PRD \
                  or ADD line items with `spec_links` when applicable. Returns the task's id and \
@@ -465,14 +472,25 @@ impl Tool {
                  also link to specific spec line items. Workers do not raise tasks. Returns the \
                  new task's id."
             }
-            Tool::ListPlannedTasks => {
-                "List planned tasks in opening order. Each entry gives its stable roadmap number \
-                 (T-007), task id, title and parent id."
+            Tool::SearchTasks => {
+                "Find tasks in any state by words in their number, id, title, ask, comments or \
+                 linked specs, and by status, assignee (an id or a role), parent, spec (an id or \
+                 code such as PRD-105), or priority. Every filter is optional and they combine. \
+                 Returns the matches in opening order, each with its stable roadmap number (T-007), \
+                 id, title, status, parent and assignee, and how many matched in all. Use it to \
+                 check for a duplicate before you raise a task, and to find a planned task's \
+                 number and id before you discard it."
+            }
+            Tool::ReadTask => {
+                "Read one task by its id or number (T-007): what it asks, its status, owner and \
+                 requestor, progress, parent and subtasks, linked specs, its whole thread and \
+                 reports, and its files and evidence. Use it to coordinate on a task another \
+                 agent holds."
             }
             Tool::DiscardTask => {
                 "Managers only. Close a planned task and its planned descendants. The chief can \
                  discard anywhere, and other managers in a branch they hold or where they hand \
-                 out the task. Use `list_planned_tasks` for the id. Give a reason for the Log. \
+                 out the task. Use `search_tasks` for the id. Give a reason for the Log. \
                  The tasks leave the roadmap and keep their numbers and history."
             }
             Tool::StartTask => {
@@ -703,7 +721,9 @@ impl Tool {
                 "Managers only (chief, leads, and manager workers). Create a new worker under you \
                  without delegating a task right away. Set `manager: true` if this worker may \
                  create its own workers, raise tasks, delegate, and review reports; leave it \
-                 false for a non-manager worker. Set `max_concurrency` above 1 for a worker that \
+                 false for a non-manager worker, whose effort range defaults to Low through High. \
+                 Manager workers inherit your effort range by default. Set `max_concurrency` above 1 \
+                 for a worker that \
                  should run multiple parallel tasks in separate branches and sandboxes (for \
                  example, an Optimizer running competing strategies in parallel). Returns the new \
                  worker's id."

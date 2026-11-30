@@ -57,6 +57,8 @@ impl Arm {
         match self {
             Arm::Solo => None,
             Arm::Fixed => Some(ReflectionSettings {
+                at_round_end: false,
+                when_stalled: false,
                 after_accepted: false,
                 every: ReflectEvery::Off,
                 reshape_team: false,

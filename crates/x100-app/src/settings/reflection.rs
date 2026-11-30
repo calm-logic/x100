@@ -264,6 +264,24 @@ impl Render for ReflectionPart {
             .debug_selector(|| "trial-before-commit-meaning".to_owned())
             .into_any_element(),
             ui::row(
+                "help-reflect-round-end",
+                "At the end of each round",
+                Some(SharedString::from(
+                    "Once the objective's score for the round is in.",
+                )),
+                trigger_toggle(AutoTrigger::RoundEnd, "reflect-round-end", cx),
+            )
+            .into_any_element(),
+            ui::row(
+                "help-reflect-stalled",
+                "When the score stalls",
+                Some(SharedString::from(
+                    "The best score has not improved over two scored rounds.",
+                )),
+                trigger_toggle(AutoTrigger::Stalled, "reflect-stalled", cx),
+            )
+            .into_any_element(),
+            ui::row(
                 "help-reflect-accepted",
                 "After your task is accepted",
                 Some(SharedString::from(

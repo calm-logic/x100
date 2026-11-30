@@ -11,11 +11,11 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::score::read_output;
 use tokio::io::AsyncReadExt;
 use x100_core::effort::Effort;
 use x100_core::harness::ModelName;
 use x100_core::money::Money;
+use x100_core::objective::read_output;
 use x100_core::time::{Clock, FakeClock, Timestamp};
 use x100_drivers::claude::{ClaudeCode, ClaudeCodeConfig};
 use x100_drivers::fake::FakeHarness;
@@ -391,7 +391,7 @@ async fn eval(
             let failure = score
                 .is_none()
                 .then(|| "the eval's last line was not a number".to_owned());
-            (score, summary, failure)
+            (score.map(|s| s.get()), summary, failure)
         }
         Ok(Err(why)) => (None, Vec::new(), Some(why)),
         Err(_) => (None, Vec::new(), Some("the eval ran past its limit".into())),

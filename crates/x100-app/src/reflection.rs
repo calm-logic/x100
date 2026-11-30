@@ -418,6 +418,9 @@ impl SignalCard {
         if let Some(t) = s.task.and_then(|t| p.task(t)) {
             subtitle.push_str(&format!(" \u{b7} {}", t.task.title));
         }
+        if let Some(r) = s.round {
+            subtitle.push_str(&format!(" \u{b7} round {r}"));
+        }
         let mut kind = s.kind.words().to_owned();
         if let Some(first) = kind.get_mut(..1) {
             first.make_ascii_uppercase();

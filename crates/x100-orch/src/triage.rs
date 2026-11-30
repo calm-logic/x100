@@ -58,6 +58,7 @@ pub(crate) async fn route_turn(
     shared: &Arc<Shared>,
     ctx: &Arc<ProjectCtx>,
     agent: AgentId,
+    slot_task: Option<TaskId>,
     items: &[InboxItemId],
 ) -> Option<Effort> {
     if (shared.settings)().active_decision_model().is_none() || items.is_empty() {
@@ -70,7 +71,13 @@ pub(crate) async fn route_turn(
             let project = s.project()?;
             let record = s.agent(agent)?;
             // A task with its own list of models says the effort of each: nothing to choose.
-            if !x100_router::task_list(s, agent).is_empty() {
+            let current = s.current_task(agent).map(|t| t.task.id);
+            let task = x100_core::driver::acts_for(record.max_concurrency, slot_task, current);
+            if task
+                .and_then(|t| s.task(t))
+                .and_then(|t| t.state.assignment())
+                .is_some_and(|a| a.assignee == agent && !a.models.is_empty())
+            {
                 return None;
             }
             let range = project.team.effort(agent)?;

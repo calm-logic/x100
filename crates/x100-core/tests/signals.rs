@@ -1,6 +1,8 @@
 //! Each outcome signal is made by the events that make it and not by their near misses, a
 //! reflection's own task makes none, and a reflection covers the signals since the last one.
 
+use std::time::Duration;
+
 use x100_core::action::{ActionKind, AskMeAbout, ClassifiedBy, Decision, Request};
 use x100_core::agent::{Agent, Position};
 use x100_core::appearance::Appearance;
@@ -16,6 +18,10 @@ use x100_core::file::{ContentHash, FileRef};
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, CommentId, DriverId, FileId, TaskId};
 use x100_core::money::{Money, Percent};
+use x100_core::objective::{
+    Direction, EvalFailure, EvalOutcome, Objective, Round, RoundEnd, RoundEvent, RoundNo, Score,
+    Scored,
+};
 use x100_core::party::{Actor, Party};
 use x100_core::project::Settings;
 use x100_core::signal::{Reflection, Signal, SignalKind, Strength, Trigger};
@@ -524,7 +530,6 @@ fn failed_tasks_do_not_move_the_usual_cost() {
     assert!(p.of(SignalKind::OverEffort).is_empty());
 }
 
-#[cfg(any())]
 fn objective() -> Objective {
     Objective {
         command: "cat score".into(),
@@ -538,7 +543,6 @@ fn objective() -> Objective {
 }
 
 /// Opens round `n`, ends it and scores it `score`, with the best worked out as the daemon does.
-#[cfg(any())]
 fn round(p: &mut P, n: u32, score: Option<f64>) {
     let number = RoundNo(n);
     p.b.push(
@@ -588,7 +592,6 @@ fn round(p: &mut P, n: u32, score: Option<f64>) {
     );
 }
 
-#[cfg(any())]
 fn kinds_in(p: &P, n: u32) -> Vec<SignalKind> {
     p.state()
         .signals()
@@ -598,7 +601,6 @@ fn kinds_in(p: &P, n: u32) -> Vec<SignalKind> {
         .collect()
 }
 
-#[cfg(any())]
 #[test]
 fn a_score_rises_falls_and_stalls_over_rounds_and_a_failed_eval_improves_nothing() {
     let mut p = project();
@@ -931,6 +933,7 @@ fn the_builders_comment_on_an_upload_a_task_holds_steers_that_task() {
                 assignee: ceo,
                 effort: Effort::High,
                 models: vec![],
+                parent_tier: None,
                 handed_from: None,
             }),
         },

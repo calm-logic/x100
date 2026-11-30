@@ -25,7 +25,7 @@ use x100_core::capacity::Account;
 use x100_core::driver::Incompatible;
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::fold::{Project, ProjectState};
-use x100_core::harness::{HarnessModel, Login, ModelChoice, ModelName, ModelOffer, Tier};
+use x100_core::harness::{HarnessModel, Login, ModelName, ModelOffer, Tier};
 use x100_core::id::{AgentId, HarnessId, MachineId};
 use x100_core::ledger::{Budgets, Payer, Spend};
 use x100_core::money::{Percent, Price};
@@ -38,6 +38,7 @@ use crate::world::{Occupancy, World};
 pub(crate) struct Candidate<'a> {
     pub harness: HarnessId,
     pub model: &'a ModelName,
+    pub tier: Tier,
     pub effort: Effort,
     pub price: Option<&'a Price>,
     pub machine: MachineId,
@@ -49,7 +50,7 @@ pub(crate) struct Candidate<'a> {
 }
 
 impl Candidate<'_> {
-    fn of(&self) -> HarnessModel {
+    pub fn of(&self) -> HarnessModel {
         HarnessModel {
             harness: self.harness,
             model: self.model.clone(),
@@ -76,16 +77,6 @@ pub fn chat_pick(project: &ProjectState) -> (Option<ModelName>, Option<Effort>) 
         .project()
         .and_then(|p| p.chat_pick.clone())
         .map_or((None, None), |p| (p.model, p.effort))
-}
-
-/// The models and efforts `agent`'s current task is to run on, in the order its delegator wants
-/// them tried. Empty when it has no task or its delegator left the choice to the router.
-pub fn task_list(project: &ProjectState, agent: AgentId) -> Vec<ModelChoice> {
-    project
-        .current_task(agent)
-        .and_then(|t| t.state.assignment())
-        .map(|a| a.models.clone())
-        .unwrap_or_default()
 }
 
 /// The effort `agent`'s next turn needs: its current task's, which the delegator set and the
@@ -115,9 +106,6 @@ pub(crate) struct Ask<'a> {
     pub model: Option<ModelName>,
     /// Optional explicit effort requested by the builder for this turn (`None` = Auto).
     pub effort: Option<Effort>,
-    /// The models and efforts the agent's task is to run on, in order. Empty leaves the choice to
-    /// the router. The builder's pick for the chief comes first.
-    pub list: Vec<ModelChoice>,
 }
 
 impl<'a> Ask<'a> {
@@ -148,16 +136,19 @@ impl<'a> Ask<'a> {
             floor: None,
             model: None,
             effort: None,
-            list: Vec::new(),
         }
     }
 
-    /// Rule 7 alone, which does not depend on the driver. Project budgets stop every turn.
+    /// Rule 7 alone, which does not depend on the driver. A round of the objective that has
+    /// ended, or spent its budget, stops every turn until the next round opens, whoever pays.
     pub fn budget(&self) -> Result<(), Incompatible> {
         self.budgets
             .admits(&self.spend, self.payer)
             .map_err(Incompatible::Budget)?;
-        Ok(())
+        match self.world.project.round_stops() {
+            Some(round) => Err(Incompatible::RoundOver(round)),
+            None => Ok(()),
+        }
     }
 }
 
@@ -292,12 +283,6 @@ pub(crate) fn budget(ask: &Ask, _: &Candidate) -> Result<(), Incompatible> {
     ask.budget()
 }
 
-/// Whether a running driver on `(harness, model)` is what the agent's task asks for: any entry of
-/// its list, or anything when it has none. The builder's pick is checked on its own.
-pub(crate) fn on_list(ask: &Ask, harness: HarnessId, model: &ModelName) -> bool {
-    ask.model.is_some() || ask.list.is_empty() || ask.list.iter().any(|e| e.is(harness, model))
-}
-
 /// Every new driver this daemon could start: each level of each model of each harness it can
 /// start, on its machine, of a model at or above the tier floor. A model none of whose levels
 /// passes rule 1 is left out and named by rule 1's reason, the `bool`. One below the floor is
@@ -324,7 +309,6 @@ pub(crate) fn candidates<'a>(ask: &Ask<'a>) -> (Vec<Candidate<'a>>, bool) {
             no_level |= out.len() == before;
         }
     }
-    out.sort_by(|a, b| a.cost_key().cmp(&b.cost_key()));
     (out, no_level)
 }
 
@@ -342,6 +326,7 @@ fn levels<'a>(
         .map(|(effort, price)| Candidate {
             harness,
             model: &offer.model,
+            tier: offer.tier,
             effort: *effort,
             price: Some(price),
             machine: installed.machine,

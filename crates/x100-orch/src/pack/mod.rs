@@ -23,6 +23,7 @@ use std::fmt::Write as _;
 use x100_core::agent::Position;
 use x100_core::driver::StartReason;
 use x100_core::fold::ProjectState;
+use x100_core::harness::{ModelName, Tier};
 use x100_core::id::{AgentId, DriverId, TaskId};
 use x100_core::job::{JobState, ProjectJob};
 use x100_core::message::Route;
@@ -74,8 +75,9 @@ pub(crate) struct Pack {
     pub workspace: String,
     pub window_tokens: u64,
     pub share_percent: u8,
-    /// Allowed harnesses and models in this project, shown to the chief and leads so they can pin
-    /// an agent when asked.
+    /// The model on this driver and its tier as offered when it started.
+    pub driver_model: Option<(ModelName, Option<Tier>)>,
+    /// Allowed harnesses and models that a manager can use in a task's list.
     pub allowed_drivers: String,
 }
 
@@ -425,6 +427,11 @@ fn head_split(
         };
         let _ = write!(sys, "\nHOW YOU WORK:\n{}", guide::guide(position));
         let _ = write!(sys, "\nYOUR WORKING DIRECTORY:\n{}\n", for_.workspace);
+        if position == guide::Position::Ceo
+            && let Some(objective) = crate::rounds::standing(state)
+        {
+            let _ = write!(sys, "\nOBJECTIVE:\n{objective}\n");
+        }
         if let Some(check) = state
             .project()
             .and_then(|p| p.settings.review.check.as_ref())
@@ -527,6 +534,38 @@ fn head_split(
             }
         }
     }
+    let is_chief = state.project().is_some_and(|p| p.ceo == agent);
+    let is_manager = state.project().is_some_and(|p| p.team.is_manager(agent));
+    if is_manager {
+        if let Some((model, tier)) = &for_.driver_model {
+            if let Some(tier) = tier {
+                let leaf = x100_router::leaf_tier(*tier);
+                let _ = writeln!(
+                    init,
+                    "\nYour driver uses `{}` on the {} tier. Aim for your tier or a nearby tier \
+                     for child managers. The automatic target for your leaf workers is {}.",
+                    model.0,
+                    tier.name(),
+                    leaf.name(),
+                );
+            } else {
+                let _ = writeln!(
+                    init,
+                    "\nYour driver uses `{}`. Its tier is unavailable.",
+                    model.0
+                );
+            }
+        }
+        init.push_str(
+            "\nUse an explicit `delegate.models` list to choose stronger models for hard \
+             architecture, security, concurrency or merge work. Follow the builder's model \
+             instructions for that work. For example, specify Opus on every subtask if the \
+             builder asks for Opus for all subworkers. If asked for Opus for managers and \
+             Sonnet for leaves, put the corresponding model first on each task's list. Pass \
+             the instruction down to each manager. Include compatible entries on other allowed \
+             harnesses so the task can fail over.",
+        );
+    }
     if mem.index.trim().is_empty() {
         init.push_str("YOUR MEMORY: no notes yet.\n");
     } else {
@@ -539,8 +578,6 @@ fn head_split(
             "\nPROJECT SPECS (living documents about the project; use `read_spec` for full text):\n{specs_overview}"
         );
     }
-    let is_chief = state.project().is_some_and(|p| p.ceo == agent);
-    let is_manager = state.project().is_some_and(|p| p.team.is_manager(agent));
     if is_manager && !for_.allowed_drivers.trim().is_empty() {
         let _ = write!(
             init,

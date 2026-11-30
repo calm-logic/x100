@@ -14,12 +14,15 @@
 
 mod common;
 
+use std::path::PathBuf;
 use std::time::Duration;
 
 use common::*;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::job::{JobEvent, JobState, ProjectJob, ProjectRoutine};
+use x100_core::money::Money;
+use x100_core::objective::{Direction, Objective, RoundNo};
 use x100_core::party::Actor;
 use x100_core::project::SettingChange;
 use x100_core::signal::{AutoTrigger, ReflectEvery, ReflectionSettings, SignalKind, Trigger};
@@ -40,7 +43,6 @@ price = { input = 1.0, output = 5.0 }
 /// The chief reports each round's task at once, so each round's score is the eval's constant. Its
 /// reflection, which comes with the next round's task, is reported in the same turn; at round 4 it
 /// stops the climb by reporting that round failed, which merges nothing.
-#[cfg(any())]
 const ROUNDS: &str = r#"
 [[turn]]
 when = { input_contains = "A task for you: Round 4" }
@@ -160,7 +162,6 @@ fn seq_of(w: &World, kind: SignalKind) -> u64 {
         .0
 }
 
-#[cfg(any())]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_score_stalled_for_two_rounds_starts_a_reflection_with_the_signals_since_the_last() {
     let on = ReflectionSettings {
@@ -534,7 +535,6 @@ fn reflect_job(s: &ProjectState) -> Option<x100_core::time::Timestamp> {
 /// The chief reports each round's task at once. A reflection that comes with a round's task is
 /// reported in the same turn, which costs half as much again as a round's alone, so the
 /// reflections' share of the spend shows.
-#[cfg(any())]
 const CLIMB: &str = r#"
 [[turn]]
 when = { input_contains = "Reflection: " }
@@ -557,14 +557,12 @@ steps = [
 
 /// What the objective's command prints each round: the same, or one score until a round and
 /// another from it on.
-#[cfg(any())]
 enum Scores {
     Flat(u32),
     ChangesAt { round: u32, before: u32, after: u32 },
 }
 
 /// Climbs until round `upto` is scored, on `scores` read in `direction`, and returns the world.
-#[cfg(any())]
 async fn climb(
     reflection: ReflectionSettings,
     scores: Scores,
@@ -608,7 +606,6 @@ async fn climb(
 }
 
 /// The scores of the rounds up to `upto`, as the evals gave them.
-#[cfg(any())]
 fn scores(s: &ProjectState, upto: u32) -> Vec<f64> {
     (1..=upto)
         .map(|n| {
@@ -620,7 +617,6 @@ fn scores(s: &ProjectState, upto: u32) -> Vec<f64> {
 
 /// The reflections a round's score started, up to round `upto`, which are all decided once its
 /// score is in, since each starts in its score's own append; and any started by anything else.
-#[cfg(any())]
 fn started_up_to(s: &ProjectState, upto: u32) -> Vec<Trigger> {
     triggers(s)
         .into_iter()
@@ -631,17 +627,14 @@ fn started_up_to(s: &ProjectState, upto: u32) -> Vec<Trigger> {
         .collect()
 }
 
-#[cfg(any())]
 fn round_end(n: u32) -> Trigger {
     Trigger::RoundEnd { round: RoundNo(n) }
 }
 
-#[cfg(any())]
 fn stalled(n: u32) -> Trigger {
     Trigger::Stalled { round: RoundNo(n) }
 }
 
-#[cfg(any())]
 const WORK_TRIGGERS: ReflectionSettings = ReflectionSettings {
     at_round_end: true,
     when_stalled: true,
@@ -650,7 +643,6 @@ const WORK_TRIGGERS: ReflectionSettings = ReflectionSettings {
     reshape_team: false,
 };
 
-#[cfg(any())]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_flat_score_is_reflected_on_every_second_round_from_the_stall_not_every_round() {
     let w = climb(WORK_TRIGGERS, Scores::Flat(5), Direction::Higher, 10).await;
@@ -705,7 +697,6 @@ async fn a_flat_score_is_reflected_on_every_second_round_from_the_stall_not_ever
     w.finish().await;
 }
 
-#[cfg(any())]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_rise_starts_the_count_of_flat_rounds_again() {
     let w = climb(
@@ -738,7 +729,6 @@ async fn a_rise_starts_the_count_of_flat_rounds_again() {
     w.finish().await;
 }
 
-#[cfg(any())]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_lower_is_better_score_stalls_and_starts_again_the_same_way() {
     let w = climb(
@@ -771,7 +761,6 @@ async fn a_lower_is_better_score_stalls_and_starts_again_the_same_way() {
     w.finish().await;
 }
 
-#[cfg(any())]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_rounds_task_accepted_starts_no_reflection_so_the_stall_at_its_score_still_does() {
     let on = ReflectionSettings {
@@ -1534,7 +1523,6 @@ async fn stop_everything_on_the_chiefs_only_reflection_and_a_stop_then_a_pause_l
     w.finish().await;
 }
 
-#[cfg(any())]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stall_and_a_rounds_end_scored_in_a_pause_reach_the_next_reflection() {
     use x100_core::objective::RoundState;

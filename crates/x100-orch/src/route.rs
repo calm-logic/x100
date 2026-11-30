@@ -56,6 +56,7 @@ pub(crate) fn decide(
     shared: &Shared,
     ctx: &ProjectCtx,
     agent: AgentId,
+    slot_task: Option<TaskId>,
     warm: Option<Warm>,
     failed_on: Option<(Option<TaskId>, BTreeSet<HarnessModel>)>,
     in_flight: bool,
@@ -66,13 +67,14 @@ pub(crate) fn decide(
     let room = (shared.room)();
     shared.fleet.allocate(|occupancy| {
         let (decision, task) = ctx.store.log.with_state(|p| {
-            let task = p.current_task(agent).map(|t| t.task.id);
+            let concurrency = p.agent(agent).map_or(1, |a| a.max_concurrency);
+            let current = p.current_task(agent).map(|t| t.task.id);
+            let task = x100_core::driver::acts_for(concurrency, slot_task, current);
             let avoid = match &failed_on {
                 Some((on, avoid)) if *on == task => avoid.clone(),
                 _ => BTreeSet::new(),
             };
             let (model, effort) = turn_override(p, agent);
-            let effort = effort.or(advisory_effort);
             let decision = shared.daemon.with_state(|d| {
                 let world = World {
                     daemon: d,
@@ -84,12 +86,14 @@ pub(crate) fn decide(
                 };
                 let need = Need {
                     agent,
+                    task,
                     purpose: Purpose::Work,
                     warm,
                     avoid,
                     in_flight,
                     model,
                     effort,
+                    advisory_effort,
                 };
                 x100_router::choose(&world, &need).map(|decision| {
                     let slot = match &decision {
@@ -193,7 +197,9 @@ pub(crate) fn no_driver(
     };
     let again = match &a.state {
         AgentState::Working => false,
-        AgentState::Waiting(Waiting::ForDriver(old)) if *old != why => true,
+        AgentState::Waiting(Waiting::ForDriver(old)) if *old != why => {
+            DriverWait::of(old) != DriverWait::RoundEnd
+        }
         _ => return Vec::new(),
     };
     let wait = DriverWait::of(&why);
@@ -208,6 +214,10 @@ pub(crate) fn no_driver(
     // The round's end is the daemon's own and its score comes within the eval's time limit, after
     // which the next round lets the agent go on: nobody needs telling, and no deadline is set. One
     // left by an earlier reason of this wait goes too.
+    if wait == DriverWait::RoundEnd {
+        out.extend(cancelled(&set));
+        return out;
+    }
     let now = clock.now();
     let due = match wait {
         DriverWait::Queued { expected: Some(at) } => {
@@ -385,6 +395,7 @@ pub(crate) fn charged(
         return Vec::new();
     };
     let mut out = vec![(Actor::Daemon, ProjectEvent::Charged(billed.charge))];
+    out.extend(crate::rounds::ended_by_charge(state, cost));
     for reached in billed.reached {
         out.push((Actor::Daemon, ProjectEvent::BudgetReached(reached)));
         match reached {
@@ -394,11 +405,14 @@ pub(crate) fn charged(
                 }
             }
             BudgetReached::Project => {
+                let total = state.project().map_or(Money::ZERO, |p| p.settings.budget);
                 out.push(notice(
                     clock,
-                    "The project has reached its budget. Nothing new starts until the budget \
-                     is raised."
-                        .to_owned(),
+                    format!(
+                        "The project has reached its budget of {}. Nothing new starts until \
+                         the budget is raised.",
+                        crate::rounds::dollars(total)
+                    ),
                 ));
             }
             BudgetReached::Lab => {}
@@ -616,6 +630,9 @@ fn reasons(state: &ProjectState, daemon: &DaemonState, why: &[Incompatible]) -> 
                 "the disk has {free} free, below the {needed} that the floor and room for \
                  {builds} builds of this project need"
             ),
+            Incompatible::RoundOver(round) => format!(
+                "round {round} of the objective is over, and work resumes when its score is in"
+            ),
         })
         .collect();
     words.join("; ")
@@ -626,6 +643,7 @@ mod tests {
     use x100_core::agent::AgentState;
     use x100_core::event::Seq;
     use x100_core::fold::ProjectState;
+    use x100_core::objective::RoundNo;
     use x100_core::testing::fernleaf;
     use x100_core::time::{FakeClock, Timestamp};
 
@@ -646,7 +664,6 @@ mod tests {
         (state, agent)
     }
 
-    #[cfg(any())]
     fn told_or_deadline(events: &Events) -> (bool, bool) {
         let told = events.iter().any(|(_, e)| {
             matches!(
@@ -742,7 +759,6 @@ mod tests {
         assert!(deadlines(&started, agent).is_empty(), "its deadline is off");
     }
 
-    #[cfg(any())]
     #[test]
     fn a_wait_on_the_rounds_end_alone_tells_nobody_and_has_no_deadline() {
         let (state, agent) = working();
@@ -778,7 +794,6 @@ mod tests {
     }
 
     /// Applies `events` after what `state` holds, as the daemon's, at the clock's time.
-    #[cfg(any())]
     fn then(state: &mut ProjectState, clock: &FakeClock, events: Events) {
         for (by, event) in events {
             let seq = Seq(state.seq().map_or(1, |s| s.0 + 1));
@@ -789,7 +804,6 @@ mod tests {
         }
     }
 
-    #[cfg(any())]
     fn window_spent_until(at: Timestamp) -> Incompatible {
         Incompatible::Allowance {
             account: Account::Login(x100_core::harness::Login("builder@example.com".into())),
@@ -800,7 +814,6 @@ mod tests {
         }
     }
 
-    #[cfg(any())]
     fn deadlines_due(state: &ProjectState, agent: AgentId) -> Vec<Timestamp> {
         deadlines(state, agent)
             .into_iter()
@@ -808,7 +821,6 @@ mod tests {
             .collect()
     }
 
-    #[cfg(any())]
     #[test]
     fn a_queued_agent_whose_reasons_become_the_rounds_end_alone_loses_its_deadline_and_tells_nobody()
      {
@@ -894,7 +906,6 @@ mod tests {
         assert_eq!(told_to(&events), [], "a cool-off alone clears by itself");
     }
 
-    #[cfg(any())]
     #[test]
     fn a_reason_after_a_wait_on_the_rounds_end_alone_is_told_as_a_new_wait() {
         let (mut state, agent) = working();

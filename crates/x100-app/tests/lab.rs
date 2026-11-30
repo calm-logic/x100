@@ -347,7 +347,11 @@ fn trial_before_commit_and_reflect_now_reach_the_daemon_and_the_trials_show_on_t
             vcx.read(|cx| part.read(cx).triggers()) == Some(want)
         });
     };
-    for (when, control) in [(AutoTrigger::Accepted, "reflect-accepted")] {
+    for (when, control) in [
+        (AutoTrigger::RoundEnd, "reflect-round-end"),
+        (AutoTrigger::Stalled, "reflect-stalled"),
+        (AutoTrigger::Accepted, "reflect-accepted"),
+    ] {
         for on in [false, true] {
             want.set(when, on);
             set(&mut o, control, want);

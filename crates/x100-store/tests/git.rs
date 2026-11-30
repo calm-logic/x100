@@ -1070,21 +1070,21 @@ fn a_worktree_put_back_before_a_merge_names_what_committing_it_would_undo() {
     let _ = main;
 }
 
-/// A merge that deletes a file a merge before it added leaves a clean worktree that undoes
-/// nothing: the deletion is the branch's work, not a put-back (T-091, the Turns false positive).
+/// A sandbox whose tip does not follow the branch the daemon holds is refused by its import, and
+/// the undo check says that: it does not compare the worktree with the daemon's older tip, which
+/// still holds what the sandbox dropped (T-184).
 #[test]
-fn a_merge_that_deletes_a_file_leaves_a_clean_worktree_that_undoes_nothing() {
-    let (dir, git) = project_with_history();
-    let _main = dir.path();
+fn a_sandbox_tip_that_does_not_follow_its_branch_is_named_not_compared_with_the_old_tip() {
+    let (_dir, git) = project_with_history();
+    let project = git.project_dir().to_owned();
     let lead = git
-        .create_worktree(AgentId::from_u128(6), "x100/lead2", "main")
+        .create_worktree(AgentId::from_u128(4), "x100/lead", "main")
         .unwrap();
-    let first = git
-        .create_worktree(AgentId::from_u128(7), "x100/first2", "x100/lead2")
+    let worker = git
+        .create_worktree(AgentId::from_u128(5), "x100/worker", "x100/lead")
         .unwrap();
-    write(&first.join("migration.txt"), "the migration\n");
-    write(&first.join("script.py"), "print('drop')\n");
-    git.commit(&first, "x100: work of first").unwrap();
+    write(&worker.join("merged.txt"), "the worker's\n");
+    git.commit(&worker, "x100: work of worker").unwrap();
     sh(
         &lead,
         &[
@@ -1092,19 +1092,65 @@ fn a_merge_that_deletes_a_file_leaves_a_clean_worktree_that_undoes_nothing() {
             "--no-ff",
             "-q",
             "-m",
-            "x100: merge x100/first2",
-            "x100/first2",
+            "x100: merge x100/worker",
+            "x100/worker",
         ],
     );
-    let added = sh(&lead, &["rev-parse", "HEAD"]).trim().to_owned();
+    let daemon_tip = sh(&lead, &["rev-parse", "HEAD"]).trim().to_owned();
+    // The sandbox's own tip: main's tree on main, so it does not descend from the daemon's branch.
+    let main = sh(&project, &["rev-parse", "main"]).trim().to_owned();
+    let agent_tip = sh(
+        &project,
+        &[
+            "commit-tree",
+            "main^{tree}",
+            "-p",
+            &main,
+            "-m",
+            "the agent's own tip",
+        ],
+    )
+    .trim()
+    .to_owned();
+    let p = git.private_for(&lead, "x100/lead").unwrap();
+    write(&own_ref(&p), &format!("{agent_tip}\n"));
+    // The worktree holds main's files, as the sandbox that wrote that tip has them.
+    sh(&lead, &["read-tree", "-u", "--reset", "main"]);
 
-    // A later worker deletes both files, and the lead merges that deletion.
-    let second = git
-        .create_worktree(AgentId::from_u128(8), "x100/second2", "x100/lead2")
+    let err = git.undone_merges(&lead).unwrap_err().to_string();
+    assert!(
+        err.contains("does not follow"),
+        "the import refusal is named: {err}"
+    );
+    assert!(
+        !err.contains("as before"),
+        "the old tip's files are not named as undone: {err}"
+    );
+    assert_eq!(
+        sh(&project, &["rev-parse", "x100/lead"]).trim(),
+        daemon_tip,
+        "the daemon's branch stays where it was"
+    );
+    let err = git
+        .commit(&lead, "x100: work of lead")
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("does not follow"), "{err}");
+}
+
+/// A worktree that follows its branch commits after a merge deleted files: the deletion is the
+/// merge's own work, so nothing is named and the commit goes through (T-184).
+#[test]
+fn a_worktree_following_its_branch_commits_after_a_merge_deleted_files() {
+    let (_dir, git) = project_with_history();
+    let lead = git
+        .create_worktree(AgentId::from_u128(4), "x100/lead", "main")
         .unwrap();
-    fs::remove_file(second.join("migration.txt")).unwrap();
-    fs::remove_file(second.join("script.py")).unwrap();
-    git.commit(&second, "x100: work of second").unwrap();
+    let worker = git
+        .create_worktree(AgentId::from_u128(5), "x100/worker", "x100/lead")
+        .unwrap();
+    fs::remove_file(worker.join("src/old.rs")).unwrap();
+    git.commit(&worker, "x100: work of worker").unwrap();
     sh(
         &lead,
         &[
@@ -1112,19 +1158,18 @@ fn a_merge_that_deletes_a_file_leaves_a_clean_worktree_that_undoes_nothing() {
             "--no-ff",
             "-q",
             "-m",
-            "x100: merge x100/second2",
-            "x100/second2",
+            "x100: merge x100/worker",
+            "x100/worker",
         ],
     );
-    assert_ne!(sh(&lead, &["rev-parse", "HEAD"]).trim(), added);
-    assert_eq!(
-        sh(&lead, &["status", "--porcelain"]),
-        "",
-        "the worktree is clean"
-    );
+    let p = git.private_for(&lead, "x100/lead").unwrap();
+    commit_inside(&git, &lead, &p, "after.txt");
     assert_eq!(
         git.undone_merges(&lead).unwrap(),
         vec![],
-        "a clean worktree at a merge that deletes files undoes nothing"
+        "a deletion the merge made undoes nothing"
     );
+    git.commit(&lead, "x100: work of lead").unwrap();
+    assert!(!lead.join("src/old.rs").exists());
+    assert!(lead.join("after.txt").exists());
 }

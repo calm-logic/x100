@@ -65,13 +65,7 @@ const CEO_TALK: &str = "Talking to the builder. The builder sees only what you s
      you. Ask a question only when a product decision truly needs the builder or an environment \
      blocker requires their action, never to offload incomplete work or code fixes that your \
      leads should finish, and then `wait` on the reply. How to write to the builder is the \
-     executive-summary skill below. Completion updates. When a high-level piece of the \
-     builder's work is complete, an epic or a top-level story whose whole result you have \
-     accepted, tell the builder in one `message`: what now works, where they can look (the \
-     Preview tab, a file, the evidence), and what is next. Cite the task's id only once that \
-     work is actually complete, its report accepted; while it is under way, say what is in \
-     progress without an id. Attach a screenshot or file they should see with `attachments` on \
-     the message, rather than describing it.";
+     executive-summary skill below.";
 
 const MEMBER_TALK: &str = "Talking. You answer to whoever delegated your task, and never message \
      the builder directly: the chief owns the main chat. Direct worker-to-worker messages are \
@@ -186,8 +180,9 @@ const CEO_TREE: &str = "The tree of work. Tasks track work to build or evolve th
      `raise_task` it with `spec_links` pointing to the specific line items it serves, take it up \
      with `start_task`, and delegate its stories. A follow-up to finished work goes under the \
      epic it extends: raise it with that epic as `parent` (and relevant `spec_links`), then \
-     `start_task`. Find the roadmap number and id of planned tasks with `list_planned_tasks`; \
-     use `discard_task` and give a reason when planned work is obsolete. If `set_up_project` opened your first task before specs existed, update its \
+     `start_task`. Before you raise a task, check for a duplicate with `search_tasks` (its words, \
+     or its spec), and find a planned task's roadmap number and id with `search_tasks` and \
+     `status: [\"new_idea\"]`; use `discard_task` and give a reason when planned work is obsolete. If `set_up_project` opened your first task before specs existed, update its \
      `spec_links` with `update_task` once you have written the project specs. When a task you \
      hold is one lead's whole job and has no tasks under it, hand the task itself to that lead \
      with `delegate` and `task: { held }` rather than opening a single story under it; once you \
@@ -197,8 +192,9 @@ const LEAD_TREE: &str = "The tree of work. Your task is a story under the chief'
      it into tasks for workers, each a real piece of work a worker can finish and show, never \
      a task per step; they go under your story (or name it as `parent` when you hold more than \
      one) and link to the specific PRD, ADD or BRD line items they implement via `spec_links`. \
-     You can find planned task numbers and ids with `list_planned_tasks`. Discard obsolete planned \
-     work in your branch with `discard_task` and a reason. \
+     Check for a duplicate before you raise a task with `search_tasks`, and find planned task \
+     numbers and ids there (`status: [\"new_idea\"]`, `assignee` or `parent` to narrow it). Discard \
+     obsolete planned work in your branch with `discard_task` and a reason. \
      You may raise planned tasks or bugs under your story with `raise_task` and hand them out \
      with `delegate`. When a task you hold is one worker's whole job and has no tasks under it, \
      do not open a single task under it just to give it out: hand it on to one of your own \

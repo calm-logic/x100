@@ -210,6 +210,7 @@ pub fn page(c: &Ctx, ig: &crate::integrations::Integrations) -> Page {
     review(&mut page, s);
     sandboxes(&mut page, s);
     grants(&mut page, c.p);
+    objective(&mut page, c);
     page.blank()
         .heading("Harnesses x100 may use, with every model each offers");
     for h in c.d.harnesses() {
@@ -316,17 +317,22 @@ pub fn page(c: &Ctx, ig: &crate::integrations::Integrations) -> Page {
         DIM,
     );
     use x100_core::signal::AutoTrigger;
-    let when = AutoTrigger::Accepted;
-    page.row(
-        spans(vec![
-            span(
-                format!("  {} ", on(s.reflection.on(when))),
-                Default::default(),
-            ),
-            span("After your task is accepted", Default::default()),
-        ]),
-        Target::Setting(Setting::Reflect(when)),
-    );
+    for (when, label) in [
+        (AutoTrigger::RoundEnd, "At the end of each round"),
+        (AutoTrigger::Stalled, "When the score stalls"),
+        (AutoTrigger::Accepted, "After your task is accepted"),
+    ] {
+        page.row(
+            spans(vec![
+                span(
+                    format!("  {} ", on(s.reflection.on(when))),
+                    Default::default(),
+                ),
+                span(label, Default::default()),
+            ]),
+            Target::Setting(Setting::Reflect(when)),
+        );
+    }
     page.row(
         spans(vec![
             span(cell("  On a schedule", 28), Default::default()),
@@ -400,7 +406,6 @@ pub fn page(c: &Ctx, ig: &crate::integrations::Integrations) -> Page {
     page
 }
 
-#[cfg(any())]
 fn objective(page: &mut Page, c: &Ctx) {
     use x100_client::objective;
     page.blank().heading("Objective");

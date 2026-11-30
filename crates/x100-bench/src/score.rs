@@ -91,26 +91,7 @@ const SHOWN: &str = "e.getClientRects().length > 0";
 /// Scenarios played at once.
 pub const AT_ONCE: usize = 12;
 /// The daemon keeps this many `summary:` lines of an eval: the count, and the first failures.
-const SUMMARY_LINES: usize = 20;
-
-/// Reads scorer output in the benchmark, where team scoring is owned.
-pub(crate) fn read_output(stdout: &str) -> (Option<f64>, Vec<String>) {
-    let score = stdout
-        .lines()
-        .rev()
-        .map(str::trim)
-        .find(|line| !line.is_empty())
-        .and_then(|line| line.parse::<f64>().ok())
-        .filter(|score| score.is_finite());
-    let summary = stdout
-        .lines()
-        .filter_map(|line| line.strip_prefix("summary: "))
-        .map(|line| line.chars().filter(|c| !c.is_control()).take(200).collect())
-        .filter(|line: &String| !line.trim().is_empty())
-        .take(SUMMARY_LINES)
-        .collect();
-    (score, summary)
-}
+const SUMMARY_LINES: usize = x100_core::objective::SUMMARY_LINES;
 
 /// One scenario's result.
 #[derive(Debug, Clone, PartialEq, Eq)]

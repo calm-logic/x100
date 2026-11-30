@@ -45,6 +45,9 @@ pub(crate) fn started(
     given: Vec<InboxItemId>,
     refreshed: Vec<ProjectEvent>,
 ) -> Option<Events> {
+    if state.round_stops().is_some() {
+        return None;
+    }
     let mut out: Events = refreshed.into_iter().map(|e| (Actor::Daemon, e)).collect();
     // An agent that waited for a driver has found one only once its turn is written: said
     // earlier, a turn that then never started left it reading as working, with nothing to bring
@@ -476,7 +479,6 @@ mod tests {
     /// later by its driver's task, by which time another driver's charge may have spent the
     /// round. Read again at the write, the round's end holds the turn: nothing is written, and
     /// the driver tells its loop, which queues the agent for the next round.
-    #[cfg(any())]
     #[test]
     fn no_turn_starts_in_a_round_a_charge_has_ended() {
         use std::time::Duration;

@@ -1,9 +1,5 @@
 # x100 product spec
 
-**PRD-23 (2026-11-29):** Objective settings and daemon-owned round scoring are removed from
-projects. Team scoring belongs to `x100-bench`; ordinary project budgets, tasks, checks, evidence,
-waiting, usage and independent lab trials remain project features.
-
 What x100 does, feature by feature, and which features are in v1. Read it before changing behaviour.
 `ARCHITECTURE.md` says how x100 is built and `V1_PLAN.md` what was built first.
 
@@ -123,10 +119,9 @@ These are the product's behaviour, not suggestions. Other documents cite them by
    workers) or via the initial prompt of a delegated task. The builder interacts only via main chat or comments on
    tasks and specifications; standalone file comment threads are not created (evidence files share their task's
    thread).
-10. No agent is tied to a driver or a provider. The chief gives each agent a minimum and a maximum effort. Each
-    task runs on the cheapest driver the builder allows that meets the effort the task needs. The same lead may
-    be driven by Claude Code for one task and Codex for the next. If its driver fails mid-task, another one,
-    from any provider, carries on.
+10. No agent is tied to a driver or a provider. A task runs within its assignee's effort range. New leaf workers
+    default to Low through High when the chief supplies no range. Manager workers inherit their parent's range
+    by default. The router can choose a different harness for each task and switch providers after a failure.
 11. The chief can reshape the team after a piece of work: add a lead, fold one into another, or promote a worker
     to a lead.
 12. An agent acts when work is delegated to it, a message reaches it, or a job wakes it. It can wait for any of
@@ -196,7 +191,7 @@ Each item is tagged:
   warm period the router chooses. (PRD-13, PRD-83.)
 - **v1** The chief's messages to the builder are an executive summary: what it did and what it needs, with more
   only when asked or when the builder would clearly need it. This governs its messages to the builder only,
-  never its own work or its driver's output. **PRD-103 (2026-11-29).** When a high-level piece of the builder's work is complete (an epic, or a top-level story whose result the chief has accepted), the chief tells the builder in one message: what now works, where to look, and what is next. It cites the task's id only once that work is complete, and attaches what the builder should see. While the chief is working, the chat shows "Working for 3m 0s",
+  never its own work or its driver's output. While the chief is working, the chat shows "Working for 3m 0s",
   with the tasks opened since the builder last wrote (done of total) and how many agents have worked on them, the
   chief included. Under it one line names what the chief is doing now ("Read src/foo.rs", "Run tests",
   "Thinking"), with light running across it. Clicking that line lists every step of the turn, each with an icon
@@ -394,7 +389,9 @@ Each item is tagged:
   desktop app, terminal interface or protocol; the builder communicates through the project chat or comments, and
   the chief or leads organise the work into tasks. Workers do not raise tasks either: their own steps go to
   `update_task`, and bugs or follow-ups they discover go to their lead via `message`, `comment` or their `report`.
-- **v1** Use `list_planned_tasks` to find a planned task's roadmap number and id. The chief can
+- **v1** Use `search_tasks` with `status: ["new_idea"]` to find a planned task's roadmap number and id, and
+  `search_tasks` again to check for a duplicate before raising one: it filters by words, status, assignee, parent,
+  spec or priority, across every state. `read_task` reads one task in full by id or number. The chief can
   call `discard_task` anywhere, and other managers can discard tasks in a branch they hold or
   where they hand out the task. Discard the planned task and its planned descendants with a
   reason. They leave the roadmap, and the reason remains in the Log and task details. Numbers
@@ -711,12 +708,16 @@ say whether its teams climb better than a lone agent or a team that never change
 
 ### Drivers and handoff
 
-- **v1** x100 picks the driver for all work itself: the cheapest one the builder allows that meets the effort
-  the work needs. No agent is pinned to a harness or model. Two choices come first (owner, 2026-11-28, PRD-83):
-  the builder's pick in the chat, which the chief runs on, and the list of models a manager gives a task it hands
-  on (`delegate` `models`: ordered model and effort pairs, one per harness it wants used), which the task runs on
-  in order, failing over down the list when one runs out or fails and to the cheapest past its end. The Log says
-  for each driver whether the builder's pick, which entry of the task's list, or the router chose it.
+- **v1 (PRD-83)** The builder's model and effort pick in chat stays in force for the chief until the builder
+  changes it. Managers can give each task an ordered list of model and effort pairs with `delegate.models`.
+  Include an entry for another allowed harness so a task can fail over when the first runs out or fails.
+- **v1 (owner, 2026-11-29)** With no list or once it is exhausted, child managers target the delegator's model
+  tier. Leaves target Mid under a Top-tier manager and Small under a Mid- or Small-tier manager. The router
+  looks across every allowed harness for the cheapest eligible model at the target tier, then steps down one
+  tier at a time, then steps up to the nearest higher tier that fits. The Log explains the tier and any
+  fallback when a driver starts. For difficult architecture, security, concurrency or merge work, managers can
+  explicitly choose stronger models. The builder can ask for Opus on all subtasks, or for Opus on manager tasks
+  and Sonnet on leaf tasks. Managers apply that instruction with per-task lists and pass it to their managers.
 - **v1 (owner, 2026-11-17, asked 2026-11-14)** The chief's model and effort fit what the builder asked for.
   Before the chief's first turn, the decision model rates the builder's first message for difficulty, and the
   chief's model is chosen from those the harnesses the builder allows offer: the mid tier (Sonnet's class) at

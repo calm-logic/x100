@@ -5,6 +5,16 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **The undo check names a sandbox tip the daemon refused (T-184, 2026-11-29).** A commit that would
+  undo merged work is checked against the branch the daemon holds, after the sandbox's tip is taken. A tip
+  that does not follow that branch is refused by the import, and the check now returns that refusal rather
+  than comparing the worktree with the branch's older tip, which still held what the sandbox dropped. A
+  worktree that follows its branch still commits a merge's own deletions. Tests: x100-store `git`
+  `a_sandbox_tip_that_does_not_follow_its_branch_is_named_not_compared_with_the_old_tip` (fails before, passes
+  after) and `a_worktree_following_its_branch_commits_after_a_merge_deleted_files`. Store and orchestrator
+  suites: 358 passed, 0 failed, no skips. Full workspace on 5ea1e136 with X100_SKIP=browser,containers and
+  TMPDIR=/dev/shm: 1453 passed, 8 failed (environment: x100-app access ×2, bubblewrap ×3, x100d expose ×2,
+  x100d eval ×1), 18 ignored, 39 skipped (19 browser, 20 container). Not verified on macOS or Windows.
 - **Warm-driver stop and handoff (2026-11-29).** A stopped warm driver's slot stays reserved until
   the project loop receives its exit and prepares the successor's handoff. A wake during cleanup stays
   pending. The held-cleanup regression recorded Wake in all 20 baseline runs and Handoff in all 20
@@ -36,23 +46,25 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   `ToolCall` variant; fixtures not regenerated. Tests: x100d `attachments` (fails without the tool) and x100-orch
   `mcp` `read_file_gives_a_text_file_as_text_and_an_image_as_an_image`. Not verified on macOS.
 - **One-off migration of the driver pin (Core worker, tsk_01M8M0Q1VAPF87HY7S0CCTDPCT, 2026-11-29, reviewed by
-  Tech). Touches stored logs.** `python3 scripts/drop-driver-set.py <data dir>`, run with the daemon stopped and
-  first of the migrations. A project's log is the `events` table of `projects/<id>/store.sqlite`, not
+  Tech). Touches stored logs. Completed with the daemon stopped and first of the migrations; the executable
+  script and one-off test were then deleted under the owner's rule. A project's log is the `events` table of
+  `projects/<id>/store.sqlite`, not
   `events.jsonl`, which is only the fixtures' dump. In every project it replaces each `driver_set` event and each
   `set_driver` action's events in place with the new additive `ProjectEvent::Removed { migration, what }`, keeping every seq,
   time and actor, so citations of seqs stay exact. The Log names the migration date and what it removed.
-  The script keeps and lists inbox items, waits and driver records that refer to a removed action. A wait on
-  a removed decision ends at the daemon's next settle. The script refuses a held daemon or project lock and
-  an action link it cannot replay. A comment or other text quoting an action id is kept byte for byte.
-  It backs up each changed log to `store.sqlite.pre-driver-set` with
+  The migration kept and listed inbox items, waits and driver records that referred to a removed action. A wait on
+  a removed decision ended at the daemon's next settle. It refused a held daemon or project lock and
+  an action link it could not replay. A comment or other text quoting an action id was kept byte for byte.
+  It backed up each changed log to `store.sqlite.pre-driver-set` with
   sqlite's backup API and changes it in one transaction. The owner's
-  migration rule (decided 2026-11-29) is in AGENTS.md, CONTRIBUTING.md and ARCHITECTURE. Test: x100-store
-  `driver_set_migration`, on fernleaf with hand-written rows in the pre-PRD-83 shape (not written by that build):
-  today's build refuses them before, opens them after with the same state, and a second run changes nothing.
+  migration rule (decided 2026-11-29) is in AGENTS.md, CONTRIBUTING.md and ARCHITECTURE. Historical verification was
+  the x100-store `driver_set_migration` test on fernleaf with hand-written rows in the pre-PRD-83 shape (not written
+  by that build): today's build refused them before, opened them after with the same state, and a second run changed
+  nothing. The test source and executable migration were deleted after the builder ran them.
   Driver effort is checked at admission, using the chief's sticky chat pick as the override. Older starts
   admitted under the builder-message override still replay, as checked in `x100-core --test fold_replay`
   and the store migration test.
-  Not verified on macOS. The script is deleted in the next change after the builder has run it.
+  Not verified on macOS.
   During development, the Core worker's sandbox tokens appeared in its hosted model transcript. The builder
   confirmed the tokens are local to this machine and the planned restart retires them.
 - **A turn queued for a driver now starts once a driver is found or a wait ends (Router worker,

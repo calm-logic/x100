@@ -119,6 +119,8 @@ pub enum Then {
     DecisionKey(x100_core::decision::DecisionProvider),
     Agent(crate::agent_edits::AgentAsked),
     Integration(crate::integrations::Asked),
+    Objective(crate::objective_edits::Asked),
+    ClearObjective,
     RevertTeamChange(x100_core::event::Seq),
     /// A comment on a line of a task's merge, for the agent that wrote it.
     LineComment {

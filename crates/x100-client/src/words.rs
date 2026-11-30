@@ -431,6 +431,50 @@ pub fn moment(at: Timestamp) -> String {
     )
 }
 
+/// Which way an objective's score should go, as a phrase.
+pub fn direction(d: x100_core::objective::Direction) -> &'static str {
+    match d {
+        x100_core::objective::Direction::Higher => "higher is better",
+        x100_core::objective::Direction::Lower => "lower is better",
+    }
+}
+
+/// A score as the builder reads it: as printed, without a run of noise digits.
+pub fn score(s: x100_core::objective::Score) -> String {
+    let v = s.get();
+    if v.fract() == 0.0 && v.abs() < 1e15 {
+        format!("{v:.0}")
+    } else {
+        let text = format!("{v:.4}");
+        text.trim_end_matches('0').trim_end_matches('.').to_owned()
+    }
+}
+
+/// Why a round ended.
+pub fn round_end(end: &x100_core::objective::RoundEnd) -> &'static str {
+    match end {
+        x100_core::objective::RoundEnd::Reported { .. } => "the chief reported",
+        x100_core::objective::RoundEnd::Budget => "its budget was spent",
+        x100_core::objective::RoundEnd::Time => "its time ran out",
+    }
+}
+
+/// What a run of the objective's command gave.
+pub fn eval(outcome: &x100_core::objective::EvalOutcome) -> String {
+    use x100_core::objective::{EvalFailure, EvalOutcome};
+    match outcome {
+        EvalOutcome::Score(s) => score(*s),
+        EvalOutcome::Failed(EvalFailure::NoScore { exit: Some(code) }) => {
+            format!("no score (exit {code})")
+        }
+        EvalOutcome::Failed(EvalFailure::NoScore { exit: None }) => {
+            "no score (stopped by a signal)".into()
+        }
+        EvalOutcome::Failed(EvalFailure::TimedOut) => "timed out".into(),
+        EvalOutcome::Failed(EvalFailure::CouldNotRun { why }) => format!("could not run: {why}"),
+    }
+}
+
 /// A length of time, short: `45s`, `4m 5s`, `1h 30m`, and `<1s` for less than a second.
 pub fn duration(d: std::time::Duration) -> String {
     match d.as_secs() {
@@ -522,6 +566,8 @@ pub fn parse_duration(text: &str) -> Option<std::time::Duration> {
 pub fn auto_trigger(t: x100_core::signal::AutoTrigger) -> &'static str {
     use x100_core::signal::AutoTrigger as T;
     match t {
+        T::RoundEnd => "at the end of each round",
+        T::Stalled => "when the score stalls for two rounds",
         T::Accepted => "after the chief's report on your task is accepted",
     }
 }

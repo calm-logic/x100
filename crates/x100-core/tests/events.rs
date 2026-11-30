@@ -35,6 +35,10 @@ use x100_core::ledger::{BudgetReached, Charge, ChargeSource, CostBasis, Payer};
 use x100_core::memory::{NoteName, SkillName, SkillRef, SkillScope, SkillVersion};
 use x100_core::message::{Message, Route};
 use x100_core::money::{LongContext, Money, Percent, Price, Rates, Usage};
+use x100_core::objective::{
+    Direction, EvalFailure, EvalOutcome, Objective, Round, RoundEnd, RoundEvent, RoundNo, Score,
+    Scored,
+};
 use x100_core::party::{Actor, Party};
 use x100_core::process::{Exposed, Process, ProcessEnd, ProcessName};
 use x100_core::project::{Identity, SettingChange, Settings};
@@ -91,6 +95,7 @@ fn project_events() -> Vec<ProjectEvent> {
         assignee: agent(0),
         effort: Effort::High,
         models: vec![],
+        parent_tier: None,
         handed_from: None,
     };
     let wait = Wait {
@@ -139,7 +144,7 @@ fn project_events() -> Vec<ProjectEvent> {
         }),
         P::SettingChanged(SettingChange::RemoteRepo(true)),
         P::SettingChanged(SettingChange::Reflect {
-            when: x100_core::signal::AutoTrigger::Accepted,
+            when: x100_core::signal::AutoTrigger::Stalled,
             on: false,
         }),
         P::SettingChanged(SettingChange::ReflectEvery(
@@ -192,6 +197,7 @@ fn project_events() -> Vec<ProjectEvent> {
                     login: Login("/home/b/.claude".into()),
                 },
                 Incompatible::Budget(BudgetReached::Lead(agent(1))),
+                Incompatible::RoundOver(RoundNo(2)),
                 Incompatible::HarnessBlocked(HarnessId::from_u128(1)),
             ]),
         },
@@ -199,11 +205,16 @@ fn project_events() -> Vec<ProjectEvent> {
             agent: agent(1),
             event: AgentEvent::Delivered {
                 item: InboxItemId::from_u128(9),
-                what: InboxItem::Message {
-                    message: MessageId::from_u128(9),
-                },
+                what: InboxItem::Scored { round: RoundNo(1) },
             },
         },
+        P::JobScheduled(Job {
+            id: JobId::from_u128(9),
+            when: Schedule::Once { at: at(9_000) },
+            does: ProjectJob::Routine(x100_core::job::ProjectRoutine::RoundTime {
+                round: RoundNo(1),
+            }),
+        }),
         P::DriverStarted(Driver {
             id: DriverId::from_u128(2),
             agent: agent(1),
@@ -461,6 +472,7 @@ fn project_events() -> Vec<ProjectEvent> {
                 ask: "Run them.".into(),
                 effort: Effort::Low,
                 parent: Some(TaskId::from_u128(1)),
+                parent_tier: None,
             },
         }),
         P::Job {
@@ -653,11 +665,95 @@ fn project_events() -> Vec<ProjectEvent> {
             },
             outcome: UseOutcome::Refused(Refusal::HostNotAllowed),
         }),
+        P::ObjectiveSet {
+            objective: Objective {
+                command: "npm run eval".into(),
+                dir: "web".into(),
+                direction: Direction::Lower,
+                eval_limit: Duration::from_secs(600),
+                round_budget: Money::from_dollars(5),
+                round_time: Some(Duration::from_secs(3600)),
+                network: false,
+            },
+            hidden: "/data/projects/p/objective".into(),
+        },
+        P::RoundOpened(Round {
+            number: RoundNo(1),
+            budget: Money::from_dollars(5),
+            time: None,
+        }),
+        P::Round {
+            round: RoundNo(1),
+            event: RoundEvent::Ended(RoundEnd::Reported {
+                task: TaskId::from_u128(1),
+            }),
+        },
+        P::Round {
+            round: RoundNo(1),
+            event: RoundEvent::Ended(RoundEnd::Budget),
+        },
+        P::Round {
+            round: RoundNo(1),
+            event: RoundEvent::Ended(RoundEnd::Time),
+        },
+        P::Round {
+            round: RoundNo(1),
+            event: RoundEvent::Scored(Scored {
+                commit: Some(commit()),
+                outcome: EvalOutcome::Score(Score::new(0.75).unwrap()),
+                best: Score::new(0.5),
+                spent: Money::from_micros(1_500_000),
+                round_spent: Money::from_micros(700_000),
+                took: Duration::from_millis(4_200),
+                summary: vec!["failed: checkout".into()],
+            }),
+        },
+        P::Round {
+            round: RoundNo(1),
+            event: RoundEvent::Scored(Scored {
+                commit: None,
+                outcome: EvalOutcome::Failed(EvalFailure::NoScore { exit: Some(2) }),
+                best: None,
+                spent: Money::ZERO,
+                round_spent: Money::ZERO,
+                took: Duration::ZERO,
+                summary: vec![],
+            }),
+        },
+        P::Round {
+            round: RoundNo(1),
+            event: RoundEvent::Scored(Scored {
+                commit: None,
+                outcome: EvalOutcome::Failed(EvalFailure::CouldNotRun {
+                    why: "no git".into(),
+                }),
+                best: None,
+                spent: Money::ZERO,
+                round_spent: Money::ZERO,
+                took: Duration::ZERO,
+                summary: vec![],
+            }),
+        },
+        P::Round {
+            round: RoundNo(1),
+            event: RoundEvent::Scored(Scored {
+                commit: None,
+                outcome: EvalOutcome::Failed(EvalFailure::TimedOut),
+                best: None,
+                spent: Money::ZERO,
+                round_spent: Money::ZERO,
+                took: Duration::ZERO,
+                summary: vec![],
+            }),
+        },
+        P::Round {
+            round: RoundNo(1),
+            event: RoundEvent::Dropped,
+        },
+        P::ObjectiveCleared,
         P::ReflectionStarted(x100_core::signal::Reflection {
             task: TaskId::from_u128(1),
-            trigger: x100_core::signal::Trigger::Accepted {
-                task: TaskId::from_u128(3),
-            },
+            trigger: x100_core::signal::Trigger::Stalled { round: RoundNo(3) },
         }),
         P::Paused,
         P::Resumed,
@@ -1238,6 +1334,10 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::SkillCommitted { .. } => "SkillCommitted",
         P::MemoryCompacted { .. } => "MemoryCompacted",
         P::CredentialUsed(_) => "CredentialUsed",
+        P::ObjectiveSet { .. } => "ObjectiveSet",
+        P::ObjectiveCleared => "ObjectiveCleared",
+        P::RoundOpened(_) => "RoundOpened",
+        P::Round { .. } => "Round",
         P::ReflectionStarted(_) => "ReflectionStarted",
         P::Paused => "Paused",
         P::Resumed => "Resumed",
@@ -1315,7 +1415,7 @@ where
 
 #[test]
 fn every_project_event_round_trips() {
-    round_trip(&project_events(), project_variant, 70);
+    round_trip(&project_events(), project_variant, 74);
 }
 
 #[test]

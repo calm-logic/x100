@@ -10,6 +10,7 @@ use crate::effort::Effort;
 use crate::harness::HarnessModel;
 use crate::id::{AgentId, DriverId, JobId, TaskId, WaitId};
 use crate::machine::{MachineKind, Rejected};
+use crate::objective::RoundNo;
 use crate::party::Actor;
 use crate::time::Timestamp;
 
@@ -90,6 +91,9 @@ pub enum ProjectJob {
         /// job. `None` for a job an earlier build scheduled, whose tasks sit at the top.
         #[serde(default)]
         parent: Option<TaskId>,
+        /// The tier of the driver that scheduled this delegation.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parent_tier: Option<crate::harness::Tier>,
     },
     /// One of the daemon's own routines.
     Routine(ProjectRoutine),
@@ -104,6 +108,8 @@ pub enum ProjectRoutine {
     WaitDeadline { agent: AgentId, wait: WaitId },
     /// The agent's wait for a driver reached its deadline: its tasks are reported failed.
     DriverWaitDeadline { agent: AgentId },
+    /// A round of the objective reached its time limit and ends, if it is still open.
+    RoundTime { round: RoundNo },
     /// The builder's schedule for reflection: the chief reflects if there is anything new.
     Reflect,
 }

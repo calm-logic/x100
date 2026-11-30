@@ -72,6 +72,7 @@ pub fn incompatible(n: &Names, why: &Incompatible) -> String {
             "the disk has {free} free, under the {needed} that the floor and room for {builds} \
              builds of this project need"
         ),
+        Incompatible::RoundOver(round) => format!("round {round} is over until it is scored"),
     }
 }
 
@@ -121,6 +122,7 @@ pub(crate) fn unfit(u: Unfit) -> &'static str {
         Unfit::Allowance => "its login has used what this work may use of a usage window",
         Unfit::RangeNarrowed => "the effort range was narrowed",
         Unfit::EffortChanged => "the task needs more effort than it runs at",
+        Unfit::PreferredModel => "a model higher in the task's routing order fits",
         Unfit::OffTheList => "its task is to run on a list of models it is not on",
         Unfit::NotPicked => "the builder picked another model in the chat",
     }

@@ -4,7 +4,7 @@
 //!
 //! The seven machines are pure functions `next(&State, &Event) -> Result<State, Rejected>`:
 //! [`agent::next`], [`driver::next`], [`job::next`], [`action::next`], [`task::next`],
-//! [`trial::next`] for independent trials.
+//! [`trial::next`] and [`objective::next`] for a round.
 
 pub mod access;
 pub mod action;
@@ -25,6 +25,7 @@ pub mod event;
 pub mod evidence;
 pub mod file;
 pub mod fold;
+pub mod forge;
 pub mod git;
 pub mod harness;
 pub mod id;
@@ -36,6 +37,7 @@ pub mod machine;
 pub mod memory;
 pub mod message;
 pub mod money;
+pub mod objective;
 pub mod party;
 pub mod process;
 pub mod project;
@@ -46,6 +48,7 @@ pub mod settings;
 pub mod signal;
 pub mod spec;
 pub mod task;
+pub mod task_search;
 pub mod team;
 pub mod terminal;
 #[cfg(feature = "testing")]
