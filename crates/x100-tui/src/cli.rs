@@ -333,10 +333,11 @@ pub async fn run(client: Client, command: Command, remember: &Remember) -> Resul
         Command::Log {
             project,
             last,
+            raw,
             follow,
         } => {
             let id = project_for(&client, project, remember)?;
-            log(&client, id, last, follow).await
+            log(&client, id, last, raw, follow).await
         }
         Command::Chat { project, follow } => {
             let id = project_for(&client, project, remember)?;
@@ -377,6 +378,7 @@ async fn log(
     client: &Client,
     id: ProjectId,
     last: Option<usize>,
+    raw: bool,
     follow: Follow,
 ) -> Result<(), Stop> {
     let deadline = follow
@@ -392,7 +394,12 @@ async fn log(
             let Some(p) = s.projects.get(&id) else {
                 return Vec::new();
             };
-            logfeed::rows(events, p, &s.daemon, files)
+            let lines = if raw {
+                logfeed::raw_rows(events, p, &s.daemon, files)
+            } else {
+                logfeed::rows(events, p, &s.daemon, files)
+            };
+            lines
                 .into_iter()
                 .map(|r| {
                     (
