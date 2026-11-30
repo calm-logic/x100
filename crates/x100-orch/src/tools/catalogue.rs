@@ -446,7 +446,9 @@ impl Tool {
             Tool::Wait => {
                 "Stop working until something happens: the report on a task you delegated, a \
                  reply to a message you sent, a job firing, the decision on a held action, or the \
-                 merge of a task you accepted. If it has happened already, the wait is over at \
+                 merge of a task you accepted. A builder reply wait needs a question. A wait on \
+                 a status message is refused and you can carry on in the turn. If it has \
+                 happened already, the wait is over at \
                  once and its answer says what happened. \
                  Give your progress note on the task you hold, so whoever picks it up next knows \
                  where it stands. Anything new in your inbox wakes you too, and so does the \

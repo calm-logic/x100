@@ -94,3 +94,22 @@ as the builder's, as one from the app is: the two cannot be told apart there.
 - Methods the daemon has that no tool wraps yet: renaming and archiving a project, the objective, a lead's
   budget, an agent's effort range and looks, reverting a team change, memories, skills and trials, reflecting
   now, previews and deploys, taking back a path, and cancelling a job.
+
+The Log defaults to compact successful outcomes. `housekeeping=true` adds warm-period jobs,
+checkpoints, context reports, turn charges and branch refreshes; `raw=true` returns every event.
+Each compact row's `#sequence` is its stable reference. A later page may return that reference
+again with an increased cumulative count. Replace the earlier row. The `Next: log after=N`
+cursor always names the last raw event examined, even when the compact result is empty.
+Pages reconstruct the projection through that cursor, so reconnecting does not reset a count.
+
+`wait` returns new chat and new project inbox items since `after`, and one line counting changed
+Log outcomes. Set `raw=true` to include raw log rows. Its `until` conditions keep their existing
+meaning, including status-only chat observations. The normal `inbox` tool still lists all open items.
+
+Routine `wait` calls with no `after`, or with the current cursor, reuse the invocation snapshot
+and read only the new raw range, in batches of at most 500 events. An older explicit cursor reads
+the prefix through that cursor once, then the new range through the returned sequence, and folds
+the prefix to distinguish old inbox items from new ones. Compact `log` examines at most 500 new
+events per page and reconstructs the prefix through the page's last raw event. This costs a prefix
+read per compact page. Audit currently uses the same prefix validation. An ahead-of-log cursor,
+a missing prefix or a sequence gap is an error, never a successful partial projection.

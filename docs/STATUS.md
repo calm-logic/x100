@@ -12,6 +12,31 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   passes, 17 failures, 18 ignored tests and 39 browser or container skips. All 35 merge-review
   tests passed on rerun with a higher file descriptor limit. Eight failures across app access,
   bubblewrap, port exposure and eval networking remain. macOS and Windows were unverified.
+- **Status updates stay in chat (PRD-77 and T-121, 2026-11-30).** The builder inbox and the app and
+  terminal chat use the same test for a written chief question. A reply wait on a status is refused
+  within the chief's turn. Project attach closes unresolved legacy status waits, cancels their deadlines
+  and wakes the chief. Genuine questions, replies between agents and handed-on task report waits retain
+  their behavior. The integrated `cfdf3b90` passed Linux workspace build, Clippy and format and 524 focused
+  tests, with zero skips, failures or ignored tests in that focused run. The isolated workspace results,
+  including eight environment failures and 25 named skip markers, are on the task. Native desktop evidence
+  is `fil_01M8PEQQZBVAX5QEWPJKR1ZEAB`. The structured PRD-94 question marker passed in scratch integration.
+  macOS and Windows remain unverified.
+- **Compact Log outcomes (PRD-77, 2026-11-30).** The shared Log shows a rated outcome for a successful
+  low-risk action and shows a task comment once with its task number and rule. A 30-second window counts
+  same-agent, same-host reads across intervening successful writes. Each write keeps its method and path.
+  Held, denied, failed, Medium and High actions keep their lifecycle rows. The terminal's `x100 log --raw`
+  shows the underlying events. The App, terminal and builder MCP now share the Compact, housekeeping and
+  Audit selectors (T-182, `25a234bf`). MCP pages keep cumulative group references, and `wait` returns
+  deltas with an optional raw log. On Linux, 154 scoped tests passed with zero skips, including
+  20,000-event virtualization and the wrong-build reconnect regression, along with scoped Clippy and
+  format. The native recording is `fil_01M8PMVAQ0H05TVWC78GQY5DSK`. On a scripted fixture's fixed one-hour
+  interval, 232 baseline rows became 122 Compact rows, with 232 raw. The same measurement on this
+  project's own log is pending.
+  On Linux, workspace build, Clippy and format passed on `171a9c09`. The split workspace suite recorded
+  1,453 fully run passes, eight failures matching earlier environment diagnostics, 18 ignored and 25 named
+  skip or partial-skip markers in `cmt_01M8PH2RQR2K4JPZ944BXVZJDF`. All 37 benchmark tests ran, including
+  14 Chromium cases. Focused projection and terminal tests on `96efced6` passed 13 and 4 respectively.
+  The final Xvfb recording is `fil_01M8PFX1FPVTB5F3XKBGZJ10D6`. macOS and Windows remain unverified.
 - **The undo check names a sandbox tip the daemon refused (T-184, 2026-11-29).** A commit that would
   undo merged work is checked against the branch the daemon holds, after the sandbox's tip is taken. A tip
   that does not follow that branch is refused by the import, and the check now returns that refusal rather
