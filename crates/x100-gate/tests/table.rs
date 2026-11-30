@@ -370,13 +370,13 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
         (ToolCall::ListSpecDocs {}, "tool.recall"),
         (
             ToolCall::SearchTasks {
-                filter: x100_core::task_search::TaskFilter::default(),
+                filter: Default::default(),
             },
             "tool.recall",
         ),
         (
             ToolCall::ReadTask {
-                task: "T-004".into(),
+                task: "T-001".into(),
             },
             "tool.recall",
         ),
