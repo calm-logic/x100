@@ -290,6 +290,7 @@ pub async fn set_clock(hub: &Hub, p: SetClock) -> Result<Done, RpcError> {
     })?;
     fake.set(p.at)
         .map_err(|e| RpcError::new(ErrorCode::Rejected, e.to_string()))?;
+    hub.orch.reassess_logins().await;
     let job_error = |e: x100_jobs::Error| RpcError::new(ErrorCode::Internal, e.to_string());
     for (id, jobs) in hub.schedulers() {
         let fired = blocking(move || {

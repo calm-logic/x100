@@ -710,6 +710,18 @@ to finish, and three for the chief and the leads to review it and tell the build
 real login shows how much one turn of each kind uses (see `docs/STATUS.md`). A refusal names the window, how full
 it is, where this work stops and when the window resets, and the Log says it in those words.
 
+The router and manager start packs read the same availability projection for an offered harness and model.
+It reads local installation, credential binding, recorded block, model cooldown, and the usage windows that
+cover the model on its account. A reading at least ten minutes old is stale. Its hold lasts until the recorded
+reset or fallback. The scheduled reset releases that hold. Only a provider reading supplies fresh headroom.
+Usage reports that lift a routing threshold wake the project loops, as do effective window resets and cooldown
+ends. Unknown headroom permits the normal routing fallback. Explicit selections still pass compatibility.
+
+Once a minute the daemon checks the mounted login files of installed, blocked accounts allowed in open
+projects. It checks modification times only. A file changed since the refusal permits a retry on that
+account. Startup resumes this check, and the fake clock runs it when advanced. Changing a bound key permits
+a retry on harnesses using it. Credentials, quotas and cooldowns do not require a model call to check.
+
 **Queueing by priority.** A refusal with any capacity reason (a usage window, the machine's room, a machine's or a
 login's cap, a cool-off) means an allowed driver will fit once it clears, so the agent is queued: it waits for a
 driver with the reasons, and the time it is expected to start is the earliest reset among them ("when a driver

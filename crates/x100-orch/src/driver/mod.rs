@@ -639,8 +639,7 @@ impl Actor_ {
             DriverOutput::Usage(windows) => {
                 if let Some(harness) = self.record.as_ref().map(|r| r.harness) {
                     let shared = Arc::clone(&self.shared);
-                    blocking(move || route::usage_heard(&shared, harness, windows, None, None))
-                        .await;
+                    blocking(move || route::usage_heard(&shared, harness, windows)).await;
                 }
             }
             DriverOutput::TurnEnded(TurnEnd::Completed) => {
@@ -904,13 +903,23 @@ fn format_allowed_drivers(ctx: &ProjectCtx, shared: &Shared) -> String {
     if allowed.is_empty() {
         return String::new();
     }
+    let installed = shared.installed();
+    let now = shared.clock.now();
     shared.daemon.with_state(|d| {
         let mut lines = Vec::new();
         for h in d.harnesses().filter(|h| allowed.contains(&h.id)) {
             let models: Vec<_> = h
                 .models
                 .iter()
-                .map(|m| format!("{} ({})", m.model.0, m.tier.name()))
+                .map(|m| {
+                    let health = x100_router::availability(d, &installed, h.id, &m.model, now);
+                    format!(
+                        "{} ({}, {})",
+                        m.model.0,
+                        m.tier.name(),
+                        availability_text(&health)
+                    )
+                })
                 .collect();
             let provider = h
                 .kind
@@ -930,6 +939,54 @@ fn format_allowed_drivers(ctx: &ProjectCtx, shared: &Shared) -> String {
         }
         lines.join("\n")
     })
+}
+
+fn availability_text(health: &x100_router::Availability<'_>) -> String {
+    use x100_core::harness::ProviderFailure;
+    let mut facts = Vec::new();
+    if !health.installed {
+        facts.push("not installed".into());
+    }
+    if health.missing_credential {
+        facts.push("bound credential missing".into());
+    }
+    if let Some(block) = health.blocked {
+        facts.push(format!("blocked: {:?}", block.why));
+    }
+    if let Some(cool) = health.cooling {
+        let reason = match cool.why {
+            ProviderFailure::Outage { .. } => "provider outage",
+            ProviderFailure::RateLimited { .. } => "rate limited",
+            ProviderFailure::KeyRefused => "credential refused",
+            ProviderFailure::UsageLimit { .. } => "quota",
+        };
+        facts.push(format!(
+            "{reason}, retry in {}s",
+            cool.until.since(health.now).as_secs()
+        ));
+    }
+    for w in health.windows() {
+        if w.reset || w.clears_at(health.fallback) <= health.now {
+            facts.push(format!("{} expired, current usage unknown", w.window.name));
+            continue;
+        }
+        let freshness = if health.fresh(w) { "observed" } else { "stale" };
+        let expiry = if w.window.resets_at.is_some() && !w.backoff {
+            "reset"
+        } else {
+            "estimated expiry"
+        };
+        facts.push(format!(
+            "{} {freshness} {}% left, {expiry} in {}s",
+            w.window.name,
+            100 - w.window.used.value(),
+            w.clears_at(health.fallback).since(health.now).as_secs()
+        ));
+    }
+    if facts.is_empty() {
+        return "provider status unknown".into();
+    }
+    facts.join(", ")
 }
 
 #[cfg(test)]

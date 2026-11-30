@@ -25,6 +25,7 @@
 
 mod access;
 mod admit;
+mod availability;
 mod branches;
 mod builder;
 mod check;
@@ -827,20 +828,26 @@ impl Orchestrator {
     /// queued ones first by rank. Blocks on the store briefly.
     pub async fn daemon_job_fired(&self, job: Job<DaemonJob>) {
         let shared = Arc::clone(&self.shared);
-        blocking(move || {
+        let changed = blocking(move || {
+            let _writer = shared.daemon_jobs.writer();
             let now = shared.clock.now();
             let over = shared.daemon.with_state(|d| match &job.does {
                 DaemonJob::EndCoolOff(_) => x100_router::cool_off_over(d, &job),
                 DaemonJob::ResetWindow { .. } => x100_router::window_reset(d, &job, now),
             });
-            if let Some(event) = over
-                && let Err(e) = shared.daemon.append(Actor::Daemon, event)
-            {
-                eprintln!("x100: the end of a cool-off or a window could not be recorded: {e}");
+            match over.map(|e| shared.daemon.append(Actor::Daemon, e)) {
+                Some(Ok(_)) => true,
+                Some(Err(e)) => {
+                    eprintln!("x100: the end of a cool-off or a window could not be recorded: {e}");
+                    false
+                }
+                None => false,
             }
         })
         .await;
-        self.reconsider();
+        if changed {
+            self.reconsider();
+        }
     }
 
     /// The machine this daemon's drivers run on.
