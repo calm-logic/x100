@@ -45,6 +45,7 @@ pub mod review;
 pub mod sandbox;
 pub mod settings;
 pub mod signal;
+pub mod size;
 pub mod spec;
 pub mod task;
 pub mod task_search;

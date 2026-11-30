@@ -20,6 +20,7 @@ use crate::memory::{NoteName, SkillRef, SkillScope, SkillVersion};
 use crate::message::Route;
 use crate::money::Money;
 use crate::party::{Actor, Party};
+use crate::size::SizeChange;
 use crate::spec::SpecRevision;
 use crate::task::{self, Opening, Task, TaskEvent, TaskState, Verdict};
 use crate::time::Timestamp;
@@ -330,6 +331,11 @@ impl ProjectState {
                 progress: None,
                 handed_notes: BTreeMap::new(),
                 priority: Priority::Normal,
+                size: None,
+                sizes: Vec::new(),
+                turns: 0,
+                send_backs: 0,
+                done_at: None,
                 sent_back: None,
                 conflict: None,
                 merged: None,
@@ -409,6 +415,23 @@ impl ProjectState {
                 None => rec.progress = Some(p.clone()),
             },
             TaskEvent::PrioritySet(p) => rec.priority = *p,
+            TaskEvent::SizeSet { size, why } => {
+                let change = SizeChange {
+                    seq: s.seq,
+                    at: s.at,
+                    by: s.by,
+                    from: rec.size,
+                    to: *size,
+                    why: why.clone(),
+                };
+                rec.size = Some(*size);
+                rec.sizes.push(change.clone());
+                rec.thread.push(ThreadEntry {
+                    seq: s.seq,
+                    at: s.at,
+                    said: Said::Size(change),
+                });
+            }
             TaskEvent::SpecLinksSet(links) => rec.spec_links_override = Some(links.clone()),
             TaskEvent::SpecIdsSet(ids) => rec.spec_ids_override = Some(ids.clone()),
             TaskEvent::Delegated(a) => {
@@ -447,6 +470,7 @@ impl ProjectState {
             TaskEvent::Reviewed(Verdict::SendBack { note, .. }) => {
                 rec.sent_back = Some(note.clone());
                 rec.returns += 1;
+                rec.send_backs += 1;
             }
             // A handed task's discard closes only the hand-over: the task goes on.
             TaskEvent::Reviewed(Verdict::Discard { reason })
@@ -466,8 +490,12 @@ impl ProjectState {
             TaskEvent::Reopened { note } => {
                 rec.sent_back = Some(note.clone());
                 rec.returns += 1;
+                rec.done_at = None;
             }
             _ => {}
+        }
+        if matches!(next, TaskState::Done(..)) && !matches!(rec.state, TaskState::Done(..)) {
+            rec.done_at = Some(s.at);
         }
         if !matches!(next, TaskState::Promoting(..)) {
             rec.candidate = None;

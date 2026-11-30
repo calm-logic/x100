@@ -409,6 +409,18 @@ Each item is tagged:
   where they hand out the task. Discard the planned task and its planned descendants with a
   reason. They leave the roadmap, and the reason remains in the Log and task details. Numbers
   keep their original opening order, including discarded tasks.
+- **v1** A task may carry a **size** from 1 to 5 (PRD-115, owner request): an estimate of the amount of work, how
+  uncertain it is, the back-and-forth it will need and what it depends on. 1 is very simple (a contained change
+  with one obvious way to do it), 2 simple, 3 medium, 4 complex and 5 very complex, which is split into stories
+  before work starts; the five lines are written once, in `x100_core::size`, and the tool descriptions and the
+  chief's and leads' instructions quote them. Whoever raises or delegates a task sets its size (`raise_task` and
+  `delegate` take an optional `size`), and only its delegator, or the builder, changes it later: an agent with
+  `set_task_size`, the builder with the `tasks.set_size` call or MCP's `set_task_size`, each with a reason. A
+  change by anyone else is refused, and so is a number outside 1 to 5. Each set and change is an entry in the
+  task's timeline with who made it and why. The size shows next to the priority in the task lists of agents' start
+  packs, in MCP `tasks` and `task`, and in `read_task` and `search_tasks`; the desktop and terminal badge ("S3") is
+  built on the same record. Size is stored with what happened to the task (turns, send-backs, time to Done) so
+  routing and staffing can learn from it later; nothing reads it to decide anything yet.
 - **v1** Finished work comes with evidence. **Decided (owner, 2026-11-14).** Evidence items link directly to their
   task and optionally to the comment that posted them. A worker can post a comment with attached evidence and
   `request_review: true` (or attach evidence directly to `report`) in one atomic call so the task owner receives a

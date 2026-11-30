@@ -274,8 +274,10 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             task,
             effort,
             priority,
+            size,
             models,
-        } => work::delegate(&at, to, task, *effort, *priority, models),
+        } => work::delegate(&at, to, task, *effort, *priority, *size, models),
+        ToolCall::SetTaskSize { task, size, why } => work::set_size(&at, *task, *size, why),
         ToolCall::Review { task, verdict } => work::review(&at, *task, verdict),
         ToolCall::Report {
             task,
@@ -306,6 +308,7 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             spec_links,
             spec_ids,
             codebases,
+            size,
         } => {
             let links = crate::tree::combine_links(serves.as_ref(), spec_links);
             work::raise(
@@ -318,6 +321,7 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
                 &links,
                 spec_ids,
                 codebases,
+                *size,
             )
         }
         ToolCall::SearchTasks { filter } => curate::search(&at, filter),
@@ -795,6 +799,7 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
             Value::Object(m)
         }
         ToolCall::UpdateTask { task, .. } => json!({ "task": task }),
+        ToolCall::SetTaskSize { task, size, .. } => json!({ "task": task, "size": size.get() }),
         ToolCall::Message { .. } => json!({
             "message": events.iter().find_map(|e| match e {
                 ProjectEvent::MessageSent(m) => Some(m.id),

@@ -581,6 +581,15 @@ pub(crate) fn thread_lines(state: &ProjectState, thread: &[ThreadEntry], n: usiz
                 run.of.command,
                 run.outcome.words()
             )),
+            Said::Size(change) => Some(format!(
+                "- {} {}",
+                match change.by {
+                    x100_core::party::Actor::Builder => "The builder".to_owned(),
+                    x100_core::party::Actor::Agent(a) => who(state, Party::Agent(a)),
+                    x100_core::party::Actor::Daemon => "x100".to_owned(),
+                },
+                change.words()
+            )),
             Said::Remade(r) => Some(format!(
                 "- Its approved merge was {}",
                 r.words("what it merges into")

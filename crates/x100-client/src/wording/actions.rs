@@ -64,6 +64,9 @@ fn tool(n: &Names, call: &ToolCall) -> String {
             }
         },
         ToolCall::UpdateTask { task, .. } => format!("update {}", n.task(*task)),
+        ToolCall::SetTaskSize { task, size, .. } => {
+            format!("set the size of {} to {}", n.task(*task), size.words())
+        }
         ToolCall::ReadSpec { spec } => {
             format!("read the {}", words::spec_name(*spec).to_lowercase())
         }

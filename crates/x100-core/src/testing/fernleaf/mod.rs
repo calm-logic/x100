@@ -231,6 +231,7 @@ pub fn fernleaf() -> Fernleaf {
             spec_links: vec![],
             spec_ids: vec![],
             codebases: vec![],
+            size: None,
         };
         let task = Task {
             id: bug,

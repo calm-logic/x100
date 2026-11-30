@@ -17,9 +17,9 @@ pub(super) fn guide(position: Position) -> String {
         _ => String::new(),
     };
     let tree = match position {
-        Position::Ceo => CEO_TREE,
-        Position::Lead => LEAD_TREE,
-        Position::Worker => WORKER_TREE,
+        Position::Ceo => format!("{CEO_TREE}\n\n{}", sizing()),
+        Position::Lead => format!("{LEAD_TREE}\n\n{}", sizing()),
+        Position::Worker => WORKER_TREE.to_owned(),
     };
     format!(
         "{who}\n\n{TURNS}\n\n{talk}\n\n{set_up}{work}\n\n{tree}\n\n{COMMENTS}\n\n{SERVERS}\n\n{EVIDENCE}\n\n{task} {TASK} {report}\n\n{MEMORY}\n\n{IDS}\n"
@@ -31,6 +31,19 @@ pub(super) enum Position {
     Ceo,
     Lead,
     Worker,
+}
+
+/// What a manager is told about sizing the tasks it raises and hands out. The scale itself is
+/// core's ([`x100_core::size`]), so the tool descriptions and this say it in the same words.
+fn sizing() -> String {
+    format!(
+        "Sizing. When you `raise_task` or `delegate` a task, set its `size`. {} Use it to plan: \
+         split a size 5 task into stories before work starts, and give bigger tasks more effort \
+         or a stronger model. A task's size shows after its title in your task lists, next to its \
+         priority. Only the task's delegator or the builder changes it later, with \
+         `set_task_size` and a reason, and the change shows in the task's timeline.",
+        x100_core::size::guidance()
+    )
 }
 
 const CEO: &str = "You are the chief of this project in x100, a program that runs a team of AI \

@@ -27,6 +27,7 @@ use crate::money::{Money, Usage};
 use crate::party::Actor;
 use crate::process::{Exposed, ProcessName};
 use crate::signal::Reflection;
+use crate::size::{Size, SizeChange};
 use crate::spec::{SpecDocument, SpecRevision, Specification};
 use crate::task::{Progress, Report, Task, TaskState};
 use crate::time::Timestamp;
@@ -118,6 +119,21 @@ pub struct DriverRecord {
     pub task: Option<TaskId>,
 }
 
+/// A task's size with what it took, read from the fold and never stored: turns taken, send-backs
+/// and the time from opening to Done.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskOutcome {
+    pub task: TaskId,
+    /// The size it has now.
+    pub size: Option<Size>,
+    /// The size it was first given, which a later change may have moved.
+    pub first_size: Option<Size>,
+    pub turns: u32,
+    pub send_backs: u32,
+    /// From its opening to its last becoming Done; `None` while it is not Done.
+    pub time_to_done: Option<std::time::Duration>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskRecord {
     pub task: Task,
@@ -137,6 +153,24 @@ pub struct TaskRecord {
     pub handed_notes: BTreeMap<AgentId, Progress>,
     /// Its place in the queue when capacity is short, as its delegator marked it.
     pub priority: Priority,
+    /// Its estimated size from 1 to 5, as its raiser or delegator set it or as it was changed
+    /// since. A task nobody sized has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<Size>,
+    /// Every time its size was set or changed, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sizes: Vec<SizeChange>,
+    /// The turns its assignees took on it, counted when each turn started, handed-on work and
+    /// sent-back rounds included. What the size is later set against.
+    #[serde(default)]
+    pub turns: u32,
+    /// How many times its delegator sent it back with a note. Merge conflicts and the builder's
+    /// reopening are in `returns`, not here.
+    #[serde(default)]
+    pub send_backs: u32,
+    /// When it last became Done, so how long it took. Cleared when the builder reopens it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub done_at: Option<Timestamp>,
     /// The note of the last time it was sent back, while it is back in progress.
     pub sent_back: Option<String>,
     /// The conflict of the last failed merge, while it is back in progress.
@@ -182,6 +216,32 @@ pub struct TaskRecord {
 }
 
 impl TaskRecord {
+    /// What happened to this task, beside the size it was given: the read-only record routing and
+    /// staffing may learn from later. Nothing reads it to decide anything yet.
+    pub fn outcome(&self) -> TaskOutcome {
+        TaskOutcome {
+            task: self.task.id,
+            size: self.size,
+            first_size: self.sizes.first().map(|c| c.to),
+            turns: self.turns,
+            send_backs: self.send_backs,
+            time_to_done: self.done_at.map(|done| done.since(self.opened)),
+        }
+    }
+
+    /// The marks a task list shows after its title: what is not usual of its priority, and its
+    /// size, such as `urgent, S3`. Empty for a normal task nobody sized.
+    pub fn marks(&self) -> String {
+        let mut marks = Vec::new();
+        if !self.priority.is_normal() {
+            marks.push(self.priority.name().to_owned());
+        }
+        if let Some(size) = self.size {
+            marks.push(size.badge());
+        }
+        marks.join(", ")
+    }
+
     /// All spec sections and line items this task currently serves, deduplicated in order.
     pub fn spec_links(&self) -> Vec<crate::spec::SpecPart> {
         match &self.spec_links_override {

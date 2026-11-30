@@ -375,6 +375,13 @@ methods! {
     /// not waiting for the builder is `wrong_state`.
     CheckAgain, "merges.check_again", CheckAgain => Done, [NotFound, WrongState, Rejected];
 
+    /// The builder sets or changes a task's size, 1 to 5, and says why: the change is an event
+    /// by the builder and shows in the task's timeline. A size outside 1 to 5 is
+    /// `invalid_params`; an empty reason, or the size the task already has, is `rejected`; a task
+    /// that is Done or Discarded is `wrong_state`. The agents change a size with their
+    /// `set_task_size` tool, and only a task's delegator may.
+    ChangeTaskSize, "tasks.set_size", ChangeTaskSize => Done, [NotFound, WrongState, Rejected];
+
     /// Uploads a file's bytes (base64 in `data`) and records it. Returns the file with its hash, to
     /// attach to a message or a task.
     UploadFile, "files.upload", UploadFile => FileUploaded, [NotFound, TooLarge];

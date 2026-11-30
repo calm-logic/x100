@@ -299,6 +299,7 @@ fn delegate(to: Delegatee, effort: Effort) -> ToolCall {
         effort,
         priority: Default::default(),
         models: vec![],
+        size: None,
     }
 }
 
@@ -630,6 +631,7 @@ fn a_raised_task_is_delegated_only_while_nobody_holds_it() {
         effort: Effort::Low,
         priority: Default::default(),
         models: vec![],
+        size: None,
     };
     let after = s.folds(s.f.tech, &raised(s.f.bug));
     assert!(matches!(
@@ -895,6 +897,7 @@ fn specs_files_and_previews_follow_their_rules() {
         spec_links: vec![],
         spec_ids: vec![],
         codebases: vec![],
+        size: None,
     };
     assert!(
         s.refused(s.f.research, &raise(vec![]))
@@ -1430,6 +1433,7 @@ fn a_completed_report_waits_for_the_work_delegated_under_it() {
             spec_links: vec![],
             spec_ids: vec![],
             codebases: vec![],
+            size: None,
         },
     );
     assert!(
@@ -1630,6 +1634,7 @@ fn delegate_takes_an_ordered_list_of_models_checked_against_what_is_allowed() {
         effort: Effort::Medium,
         priority: Default::default(),
         models,
+        size: None,
     };
     let list = vec![on(opus(), Effort::High), on(gpt(), Effort::Medium)];
     let plan = call_with_daemon(s.f.tech, &with(list.clone())).expect("an allowed list");
@@ -2127,6 +2132,7 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
         effort: Effort::High,
         priority: Default::default(),
         models: vec![],
+        size: None,
     };
     s.state = s.settles(ceo, &story);
     let story = s
@@ -2152,6 +2158,7 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
         effort: Effort::High,
         priority: Default::default(),
         models: vec![],
+        size: None,
     };
     let hire = |role: &str, manager| Delegatee::NewWorker {
         role: role.into(),
@@ -2286,6 +2293,7 @@ fn a_wait_opened_after_a_report_below_a_hand_on_is_not_over() {
             effort: Effort::High,
             priority: Default::default(),
             models: vec![],
+            size: None,
         },
     );
     let story = s
@@ -2303,6 +2311,7 @@ fn a_wait_opened_after_a_report_below_a_hand_on_is_not_over() {
             effort: Effort::High,
             priority: Default::default(),
             models: vec![],
+            size: None,
         },
     );
     s.state = s.settles(

@@ -65,6 +65,7 @@ the server's own build answers again, the calls answer from it.
 | `comment` | Comments on a task, a specification, a legacy spec item, a file, or a line of a merge. |
 | `tasks` | Reads the task tree as the Tasks tab shows it. With any of `query`, `status`, `assignee`, `parent`, `spec`, `priority` or `limit`, lists the matching tasks in opening order with their roadmap numbers instead, across every state, using the same matching as the agents' `search_tasks`. |
 | `task` | Reads a task by its id or number (`T-004`): assignee, status, progress, thread, evidence and merge. The agents' `read_task` reads the same record. |
+| `set_task_size` | Sets or changes a task's size, 1 to 5, with the reason its timeline shows. `tasks` and `task` show the size next to the priority. |
 | `merge_diff` | Reads a page of a task's merge with the comments on its lines. |
 | `review_merge` | Approves a merge, sends it back with a note, or runs its check again. |
 | `files` | Lists the project's files and evidence. |

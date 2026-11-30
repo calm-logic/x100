@@ -58,7 +58,7 @@ steps = [
       { role = "Product", charter = "Product for Fernleaf.", effort = { min = "low", max = "high" }, budget = 8000000 },
       { role = "Marketing", charter = "Marketing for Fernleaf.", effort = { min = "low", max = "medium" }, budget = 5000000 },
     ] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the site", ask = "An Astro site with a waitlist.", attachments = [] } }, effort = "medium" } }, save = "site" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the site", ask = "An Astro site with a waitlist.", attachments = [] } }, effort = "medium", size = 3 } }, save = "site" },
   { call = { delegate = { to = { child = "{{team.Product}}" }, task = { new = { title = "Write the PRD", ask = "From the BRD.", attachments = [] } }, effort = "low" } }, save = "prd" },
   { call = { message = { to = "builder", body = "Forest greens or ocean blues?", attachments = [] } }, save = "question" },
   { call = { wait = { on = { reply = { message = "{{question.message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "BRD drafted, team formed. Waiting on the palette.", done = 15 } } } },
@@ -131,7 +131,7 @@ when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Which framework
 steps = [
   { call = { comment = { on = "{{input:On}}", body = "Astro with Tailwind.", in_reply_to = "{{input:Comment}}" } } },
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { raise_task = { title = "Check the mobile layout", ask = "The grid breaks under 400px.", attachments = [], parent = "{{input:Current task}}" } }, save = "idea" },
+  { call = { raise_task = { title = "Check the mobile layout", ask = "The grid breaks under 400px.", attachments = [], parent = "{{input:Current task}}", size = 1 } }, save = "idea" },
   { call = { delegate = { to = { child = "{{landing.agent}}" }, task = { raised = "{{idea.task}}" }, effort = "medium" } }, save = "mobile" },
   { call = { wait = { on = { report = "{{api.task}}" }, task = "{{input:Current task}}", progress = { note = "Landing page in; waiting on the API.", done = 50 } } } },
   { usage = { input = 1800, output = 400, cost_micros = 18000 } },

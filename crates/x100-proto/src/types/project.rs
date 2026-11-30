@@ -439,6 +439,17 @@ pub struct SendBackMerge {
     pub note: String,
 }
 
+/// The builder sets or changes a task's size.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangeTaskSize {
+    pub project: ProjectId,
+    pub task: TaskId,
+    /// From 1 to 5.
+    pub size: x100_core::size::Size,
+    /// Why, for the task's timeline.
+    pub why: String,
+}
+
 /// The builder runs a task's check once more.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CheckAgain {

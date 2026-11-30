@@ -609,6 +609,12 @@ fn head_split(
             let _ = writeln!(init, "Delegated by: {}", party(state, a.delegator));
             let _ = writeln!(init, "Effort: {:?}", a.effort);
         }
+        let _ = writeln!(
+            init,
+            "Priority: {}. Size: {}.",
+            t.priority.name(),
+            t.size.map_or("not set".to_owned(), |s| s.words()),
+        );
         init.push_str(&place(state, t.task.id));
         let _ = writeln!(
             init,
@@ -657,7 +663,13 @@ fn head_split(
                 .as_ref()
                 .map(|p| p.note.as_str())
                 .unwrap_or("no note");
-            let _ = writeln!(init, "- {}: {} ({note})", t.task.id, t.task.title);
+            let _ = writeln!(
+                init,
+                "- {}: {}{} ({note})",
+                t.task.id,
+                t.task.title,
+                marked(t)
+            );
         }
     }
     let recent = recent_tasks(state, agent);
@@ -814,6 +826,15 @@ fn specs_summary(state: &ProjectState) -> String {
     out
 }
 
+/// A task's marks after its title in a list: ` [urgent, S3]`, its priority when it is not normal
+/// and its size, or nothing for a normal task nobody sized.
+fn marked(t: &x100_core::fold::TaskRecord) -> String {
+    match t.marks() {
+        m if m.is_empty() => String::new(),
+        m => format!(" [{m}]"),
+    }
+}
+
 /// The tasks `agent` reported most recently, each with its report and the last progress note.
 fn recent_tasks(state: &ProjectState, agent: AgentId) -> String {
     let mut done: Vec<_> = state
@@ -838,9 +859,10 @@ fn recent_tasks(state: &ProjectState, agent: AgentId) -> String {
         };
         let _ = writeln!(
             out,
-            "- {} \"{}\", {}, {outcome}. Report: {}",
+            "- {} \"{}\"{}, {}, {outcome}. Report: {}",
             t.task.id,
             t.task.title,
+            marked(t),
             t.state.name(),
             report.summary
         );
@@ -896,8 +918,10 @@ fn epics(state: &ProjectState) -> String {
         };
         let _ = writeln!(
             out,
-            "Epic: {} ({}), {phase}{serves}",
-            t.task.id, t.task.title
+            "Epic: {} ({}){}, {phase}{serves}",
+            t.task.id,
+            t.task.title,
+            marked(t)
         );
     }
     out
@@ -1028,9 +1052,10 @@ fn open_business(state: &ProjectState, agent: AgentId) -> String {
         };
         let _ = writeln!(
             b,
-            "- Task {} \"{}\" delegated to {}{below}: {}",
+            "- Task {} \"{}\"{} delegated to {}{below}: {}",
             t.task.id,
             t.task.title,
+            marked(t),
             who(state, Party::Agent(given.assignee)),
             t.state.name()
         );

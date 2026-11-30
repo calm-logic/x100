@@ -262,6 +262,24 @@ impl Client {
         Ok(())
     }
 
+    /// Sets or changes a task's size, with the reason its timeline shows.
+    pub async fn set_task_size(
+        &self,
+        project: ProjectId,
+        task: TaskId,
+        size: x100_core::size::Size,
+        why: impl Into<String>,
+    ) -> Result<(), ClientError> {
+        self.request(x100_proto::ChangeTaskSize {
+            project,
+            task,
+            size,
+            why: why.into(),
+        })
+        .await?;
+        Ok(())
+    }
+
     /// Runs a check that could not run once more.
     pub async fn check_again(&self, project: ProjectId, task: TaskId) -> Result<(), ClientError> {
         self.request(x100_proto::CheckAgain { project, task })
