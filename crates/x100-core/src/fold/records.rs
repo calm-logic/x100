@@ -26,6 +26,7 @@ use crate::message::Message;
 use crate::money::{Money, Usage};
 use crate::party::Actor;
 use crate::process::{Exposed, ProcessName};
+use crate::scratchpad::Scratchpad;
 use crate::signal::Reflection;
 use crate::spec::{SpecDocument, SpecRevision, Specification};
 use crate::task::{Progress, Report, Task, TaskState};
@@ -77,6 +78,9 @@ pub struct AgentRecord {
     pub drivers: Vec<DriverId>,
     /// Each memory note and the commit that last wrote it.
     pub memories: BTreeMap<NoteName, CommitId>,
+    /// Its short-term memory, kept apart from the notes above.
+    #[serde(default, skip_serializing_if = "Scratchpad::is_empty")]
+    pub scratchpad: Scratchpad,
     pub skills: Vec<LoadedSkill>,
     /// Processes running in its sandbox, which outlive its drivers.
     pub processes: BTreeMap<ProcessName, RunningProcess>,

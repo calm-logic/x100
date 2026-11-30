@@ -2160,7 +2160,7 @@ Errors: not_found
 
 ### `memories.list`
 
-An agent's memory notes with their text.
+An agent's memory in its two tiers: its long-term notes with their text, and the entries of its scratchpad that have not expired.
 
 Params type `ListMemories`, result type `Memories`.
 
@@ -2185,6 +2185,16 @@ Errors: not_found
         40
       ],
       "written": 1794387601000
+    }
+  ],
+  "scratchpad": [
+    {
+      "expires": 1794992403000,
+      "id": 2,
+      "source": 41,
+      "text": "`make ship` needs the VPN on.",
+      "touched": 1794387603000,
+      "written": 1794387602000
     }
   ]
 }

@@ -19,6 +19,7 @@ use crate::job::Schedule;
 use crate::memory::{NoteName, SkillRef};
 use crate::money::Money;
 use crate::process::ProcessName;
+use crate::scratchpad::ScratchId;
 use crate::spec::{SpecKind, SpecPart, SpecStatus};
 use crate::task::{Progress, Verdict};
 use crate::team::{LeadSpec, TeamChange};
@@ -228,6 +229,36 @@ pub enum ToolCall {
     /// Find the agent's own notes by what they say, for the ones its index has no room to list.
     SearchNotes {
         query: String,
+    },
+    /// Write an entry in the agent's own scratchpad, its short-term memory. `ttl_hours` is how
+    /// long it counts, a week if left out.
+    ScratchWrite {
+        text: String,
+        #[serde(default)]
+        ttl_hours: Option<u32>,
+    },
+    /// Change an entry of the agent's own scratchpad: its text, how long it counts, or both.
+    ScratchUpdate {
+        entry: ScratchId,
+        #[serde(default)]
+        text: Option<String>,
+        #[serde(default)]
+        ttl_hours: Option<u32>,
+    },
+    /// Take entries out of a scratchpad: the agent's own, or a direct report's with `agent`.
+    ScratchPrune {
+        entries: Vec<ScratchId>,
+        #[serde(default)]
+        agent: Option<AgentId>,
+    },
+    /// Managers: copy an entry of a direct report's scratchpad into a long-term note of that
+    /// report, in one step, citing where it came from. `prune` takes the entry out afterwards.
+    Promote {
+        agent: AgentId,
+        entry: ScratchId,
+        note: NoteName,
+        #[serde(default)]
+        prune: bool,
     },
     /// Search the project's event log, where messages, tasks and reports are the ground truth that
     /// notes sit on. Any agent may.

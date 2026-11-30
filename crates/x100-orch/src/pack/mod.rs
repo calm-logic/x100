@@ -91,6 +91,8 @@ pub(crate) struct Pack {
     pub driver_model: Option<(ModelName, Option<Tier>)>,
     /// Allowed harnesses and models that a manager can use in a task's list.
     pub allowed_drivers: String,
+    /// The project's clock now, which decides which scratchpad entries have expired.
+    pub now: x100_core::time::Timestamp,
     /// The most characters the pack's volatile half may take whatever its window, after a model
     /// refused a prompt as too long ([`crate::driver::TooLong`]).
     pub cap: Option<usize>,
@@ -589,6 +591,21 @@ fn head_split(
         init.push_str("YOUR MEMORY: no notes yet.\n");
     } else {
         let _ = write!(init, "YOUR MEMORY:\n{}", mem.index);
+    }
+    // A section of its own, after long-term memory and headed so the two are not mistaken for
+    // each other: the scratchpad is short-term and expires, and the notes above are curated.
+    let scratch = x100_memory::excerpt(&a.scratchpad, for_.now);
+    if scratch.is_empty() {
+        init.push_str(
+            "\nYOUR SCRATCHPAD (short-term, apart from your memory above; empty: note what the \
+             next driver or a related task will want with `scratch_write`)\n",
+        );
+    } else {
+        let _ = write!(
+            init,
+            "\nYOUR SCRATCHPAD (short-term, apart from your memory above; entries expire; \
+             `scratch_update` and `scratch_prune` keep it true):\n{scratch}\n"
+        );
     }
     let specs_overview = specs_summary(state);
     if !specs_overview.is_empty() {

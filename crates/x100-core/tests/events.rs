@@ -43,6 +43,7 @@ use x100_core::party::{Actor, Party};
 use x100_core::process::{Exposed, Process, ProcessEnd, ProcessName};
 use x100_core::project::{Identity, SettingChange, Settings};
 use x100_core::rating::{ChiefRating, Difficulty, Rated};
+use x100_core::scratchpad::ScratchId;
 use x100_core::settings::DaemonSetting;
 use x100_core::spec::{SpecKind, SpecPart, SpecRevision, SpecStatus};
 use x100_core::task::{Assignment, Opening, Outcome, Report, Task, TaskEvent, TaskFailure};
@@ -606,6 +607,31 @@ fn project_events() -> Vec<ProjectEvent> {
             agent: agent(1),
             skill: skill(),
             version: SkillVersion(2),
+        },
+        P::ScratchWritten {
+            agent: agent(1),
+            entry: ScratchId(1),
+            text: "make ship needs the VPN".into(),
+            expires: Some(at(9_000)),
+        },
+        P::ScratchUpdated {
+            agent: agent(1),
+            entry: ScratchId(1),
+            text: "make ship needs no VPN".into(),
+            expires: None,
+        },
+        P::ScratchPruned {
+            agent: agent(1),
+            entries: vec![ScratchId(1), ScratchId(2)],
+        },
+        P::ScratchPromoted {
+            agent: agent(1),
+            entry: ScratchId(3),
+            source: Seq(41),
+            into: agent(1),
+            note: NoteName("quirks".into()),
+            commit: commit(),
+            pruned: true,
         },
         P::TrialProposed(Trial {
             id: TrialId::from_u128(1),
@@ -1329,6 +1355,10 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::MemoryWritten { .. } => "MemoryWritten",
         P::NoteRead { .. } => "NoteRead",
         P::SkillLoaded { .. } => "SkillLoaded",
+        P::ScratchWritten { .. } => "ScratchWritten",
+        P::ScratchUpdated { .. } => "ScratchUpdated",
+        P::ScratchPruned { .. } => "ScratchPruned",
+        P::ScratchPromoted { .. } => "ScratchPromoted",
         P::TrialProposed(_) => "TrialProposed",
         P::Trial { .. } => "Trial",
         P::SkillCommitted { .. } => "SkillCommitted",
@@ -1415,7 +1445,7 @@ where
 
 #[test]
 fn every_project_event_round_trips() {
-    round_trip(&project_events(), project_variant, 74);
+    round_trip(&project_events(), project_variant, 78);
 }
 
 #[test]

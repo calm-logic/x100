@@ -456,7 +456,8 @@ two parts so the provider's prompt cache stays hot across agents and restarts (R
   2. Agent-static sections: role name, agent id, position, effort range, charter, and team roster.
 - **Volatile initial context** (prepended once to the driver's first user turn, never frozen in the system
   prompt):
-  1. The agent's memory index and a compact summary of the project's written specs (headings and line items).
+  1. The agent's memory index, then its scratchpad excerpt in a section of its own (`YOUR SCRATCHPAD`, at most
+     2000 characters, ADD-34), and a compact summary of the project's written specs (headings and line items).
   2. The current task, its place in the task tree (the tasks above it and the spec sections or line items its
      branch serves), its progress note and the end of its thread. The chief also receives its latest epics and
      recent chat.
@@ -1209,7 +1210,7 @@ acts on one of the [API resources](#api-resources):
 | `/evidence/` & `/files/` | `read_file` (**proposed (Tech, 2026-11-29)**), `add_file`, `record_evidence`, `add_evidence` | | |
 | `/vault/` | `list_secrets` (placeholder refs only) | | |
 | Sandbox | `start_process`, `stop_process`, `request_access` | | |
-| `/memories/` & `/skills/` | `remember`, `read_note`, `search_notes`, `search_log`, `load_skill` | | `read_memories`, `read_log`, `propose_change` |
+| `/memories/` & `/skills/` | `remember`, `read_note`, `search_notes`, `search_log`, `load_skill`, `scratch_write`, `scratch_update`, `scratch_prune`, `read_memories` (its own, a manager's direct reports', the chief's anyone's) | `promote`, `scratch_prune` of a direct report's | `read_log`, `propose_change` |
 | `/workers/` | | `create_worker` | `form_team`, `set_effort`, `set_budget` |
 | `/integrations/` | | | `list_integrations`, `link_project`, `deploy` |
 
@@ -2982,6 +2983,42 @@ machine.
 - A skill or memory change committed without a trial has `trial: None` in its event. `skills.write` is the
   builder's way to write a skill to main.
 - Memory needs the project's code directory. Before the project is set up, the tools refuse.
+
+**As built (ADD-34, PRD-112): the scratchpad.** Memory has two tiers. The notes above are the long-term tier,
+curated by reflection. The scratchpad is the short-term tier and is not in a repository at all: it is folded from
+events, so the daemon records it like everything else and any driver, after a handoff or a restart, gets it by
+the fold.
+
+- Where it lives. `x100_core::scratchpad` holds the type and its rules, since the fold owns them; `AgentRecord`
+  has a `scratchpad` field, left out of a snapshot when empty. `x100-memory` renders it (`excerpt`,
+  `render_scratchpad`) and writes a promotion's note. Events: `ScratchWritten`, `ScratchUpdated`, `ScratchPruned`
+  and `ScratchPromoted`. Only the agent's own event writes or updates its entries (the fold refuses others'); the
+  fold takes entries out for a prune or a promotion that prunes. These are additive shapes, so no migration; the
+  `scratchpad` fixture saved from this build is in `crates/x100-store/tests/stored_logs/`.
+- Bounds, named in `x100_core::scratchpad`: `SCRATCH_ENTRIES` (24), `SCRATCH_ENTRY_CHARS` (1000),
+  `SCRATCH_TOTAL_CHARS` (8000), `SCRATCH_TTL_DEFAULT` (a week) and `SCRATCH_TTL_MAX` (30 days), all counted in
+  characters; and `x100_memory::EXCERPT_CHARS` (2000). An entry has a number that counts from 1 and is never
+  reused. A write is refused if the entry is empty or over its bound. One that does not fit is made room for by
+  the fold: first entries whose time has passed, then the entry touched longest ago, the new one never. The
+  tool's reply says which. An update moves an entry to the newest place, so it is the last dropped.
+- Expiry runs on the time the events carry, the project's clock, so the fake clock drives it in tests. An
+  expired entry stays in the record until a write makes room, and no reader shows it: the excerpt, the manager's
+  read and `memories.list` filter on `now`, and an update of one is refused.
+- The excerpt. The start pack's `YOUR SCRATCHPAD` section follows `YOUR MEMORY`, in the volatile initial context,
+  with the newest live entries first, one line each (`[3] text`, whitespace made single) and whole. It adds entries
+  while they fit in `EXCERPT_CHARS`; when it must leave some out it keeps 70 characters for a last line that counts
+  them, so the section never goes over its budget. The guidance that says what to note is a paragraph of the
+  static system prompt, and the tool descriptions say the same.
+- Who may do what. Any agent writes, updates, prunes and reads its own. `read_memories` is no longer the chief's
+  alone: it answers an agent about itself, a manager about its direct reports, and the chief about anyone, with
+  the notes under `# LONG-TERM NOTES` and the entries under `# SCRATCHPAD`. `promote` is for managers, on a direct
+  report's entry (the chief's, any agent's). It copies the entry into a note of that agent, whose body ends with
+  where it came from, cites the log event that last wrote the entry in the note's `sources`, and appends one
+  `ScratchPromoted` event naming the agent, the entry, that event, the note and its commit, and whether the entry
+  was pruned in the same append. It is the only way to long-term memory besides `remember` and reflection's
+  `propose_change`, which stays the way to rewrite or compact notes. The gate rules all four tools as routine.
+- Clients. `memories.list` answers with both tiers, and `x100_client::memory::memory_view` turns that into two
+  sections of the same row shape for the desktop app, the terminal and the builder's MCP server.
 
 ## Evals, trials and the lab
 

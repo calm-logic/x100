@@ -5,6 +5,17 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Worker scratchpad (T-215, PRD-112/ADD-34, 2026-11-30).** Every agent has a short-term scratchpad apart from its
+  long-term notes. It is folded from events (`ScratchWritten`, `ScratchUpdated`, `ScratchPruned`,
+  `ScratchPromoted`), so it survives a handoff and a restart. It holds at most 24 entries and 8000 characters, and
+  an entry lasts a week by default. The start pack shows a 2000-character excerpt as `YOUR SCRATCHPAD` after
+  `YOUR MEMORY`. Managers read a report's scratchpad with `read_memories` and `promote` an entry to a note, which
+  records its source. `memories.list` answers both tiers, and `x100_client::memory::memory_view` lays them out
+  as two sections. The event shapes are additive and need no migration; fixtures are at `stored_logs/9f2b6ed6`.
+  Tech's rerun of the merged tree, on Linux with X100_SKIP=browser,containers and no skips: fmt, workspace
+  Clippy, core, memory, gate, client, proto, orch, tui and mcp (896 passed, 1 ignored), stored_logs 8, and x100d
+  memory and protocol 19. The whole workspace, macOS and Windows were not verified. The desktop, terminal and
+  MCP views are the sibling task.
 - **"Prompt is too long" is its own failure (T-226, 2026-11-30).** A model refusing a prompt as longer than
   its window fails as `PromptTooLong` on Claude Code, Codex and Antigravity. It holds no login and cools nothing
   off. The next driver prefers a wider window or gets half the shortenable prompt, and after three refusals the

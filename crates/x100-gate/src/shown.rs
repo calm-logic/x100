@@ -255,6 +255,27 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
             shorten(target.shown(), 200)
         ),
         T::Remember { note, .. } => format!("Save the memory note {}", note.0),
+        T::ScratchWrite { text, .. } => {
+            format!("Note in its scratchpad: \"{}\"", shorten(text, 120))
+        }
+        T::ScratchUpdate { entry, .. } => format!("Update scratchpad entry {entry}"),
+        T::ScratchPrune { entries, agent: a } => {
+            let whose = a.map_or_else(
+                || "its own".to_owned(),
+                |a| format!("{}'s", agent(state, a)),
+            );
+            format!("Prune {} entries of {whose} scratchpad", entries.len())
+        }
+        T::Promote {
+            agent: a,
+            entry,
+            note,
+            ..
+        } => format!(
+            "Promote scratchpad entry {entry} of {} into the memory note {}",
+            agent(state, *a),
+            note.0
+        ),
         T::ReadNote { note } => format!("Read the memory note {}", note.0),
         T::SearchNotes { query } => format!("Search its notes for \"{}\"", shorten(query, 120)),
         T::SearchLog { query, .. } => {

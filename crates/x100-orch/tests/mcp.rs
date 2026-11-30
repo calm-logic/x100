@@ -62,11 +62,10 @@ fn endpoint(w: &World, driver: DriverId) -> ToolEndpoint {
 }
 
 /// Tools offered to the chief alone.
-const CEO_ONLY: [&str; 20] = [
+const CEO_ONLY: [&str; 19] = [
     "read_log",
     "start_task",
     "propose_change",
-    "read_memories",
     "form_team",
     "set_effort",
     "set_budget",
@@ -200,7 +199,21 @@ async fn two_drivers_reach_their_own_tools_over_http_at_once() {
     expected.sort();
     got.sort();
     assert_eq!(got, expected, "a lead gets every other tool the CEO gets");
-    assert_eq!(ceo_names.len(), 56, "every tool is offered to the CEO");
+    assert_eq!(ceo_names.len(), 60, "every tool is offered to the CEO");
+    // Memory in both tiers is every agent's, and a lead is a manager, so it promotes too.
+    for name in [
+        "read_memories",
+        "scratch_write",
+        "scratch_update",
+        "scratch_prune",
+        "promote",
+    ] {
+        assert!(ceo_names.contains(&name), "the CEO is offered {name}");
+        assert!(
+            lead_names.iter().any(|n| n == name),
+            "a lead is offered {name}"
+        );
+    }
     for name in ["search_tasks", "read_task", "discard_task"] {
         assert!(ceo_names.contains(&name), "the CEO is offered {name}");
     }

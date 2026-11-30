@@ -5,9 +5,18 @@
 //! names the work in a [`MemoryPlan`]. The desk runs it ([`crate::recall`]) before it appends, since
 //! the commit it makes goes into the event.
 
-use x100_core::event::Seq;
+use std::time::Duration;
+
+use serde_json::json;
+use x100_core::event::{ProjectEvent, Seq};
 use x100_core::id::AgentId;
 use x100_core::memory::{NoteName, SkillRef, SkillScope};
+use x100_core::party::Actor;
+use x100_core::scratchpad::{
+    SCRATCH_ENTRIES, SCRATCH_ENTRY_CHARS, SCRATCH_TOTAL_CHARS, SCRATCH_TTL_DEFAULT,
+    SCRATCH_TTL_MAX, ScratchEntry, ScratchId,
+};
+use x100_core::time::Timestamp;
 use x100_memory::Memory;
 
 use super::{At, Plan, Refusal};
@@ -35,8 +44,18 @@ pub(crate) enum MemoryPlan {
     LoadSkill {
         skill: SkillRef,
     },
+    /// `agent`'s long-term notes, read from its repository; its scratchpad is read from the folded
+    /// state when it runs.
     ReadMemories {
         agent: AgentId,
+    },
+    /// A manager's copy of `entry` of `agent`'s scratchpad into the long-term note `note` of the
+    /// same agent.
+    Promote {
+        agent: AgentId,
+        entry: ScratchEntry,
+        note: NoteName,
+        prune: bool,
     },
     SearchLog {
         query: String,
@@ -141,10 +160,214 @@ pub(crate) fn load_skill(at: &At, skill: &SkillRef) -> Result<Plan, Refusal> {
     }))
 }
 
+/// Whether the caller curates `agent`'s memory: a manager its direct reports', and the chief, which
+/// reflects on the whole team, anyone's.
+fn curates(at: &At, agent: AgentId) -> bool {
+    at.is_ceo() || at.is_my_child(agent)
+}
+
+/// Whose memory the caller reads: its own, and those it curates.
+fn reads_memory_of(at: &At, agent: AgentId) -> Result<(), Refusal> {
+    if agent == at.id() || curates(at, agent) {
+        Ok(())
+    } else {
+        Err(format!(
+            "you read your own memory and your direct reports', and {agent} is neither"
+        ))
+    }
+}
+
 pub(crate) fn read_memories(at: &At, agent: AgentId) -> Result<Plan, Refusal> {
     need_code_dir(at)?;
     at.live_agent(agent)?;
+    reads_memory_of(at, agent)?;
     Ok(plan(MemoryPlan::ReadMemories { agent }))
+}
+
+fn ttl(hours: Option<u32>) -> Result<Duration, Refusal> {
+    let Some(hours) = hours else {
+        return Ok(SCRATCH_TTL_DEFAULT);
+    };
+    let ttl = Duration::from_secs(u64::from(hours) * 3600);
+    if hours == 0 || ttl > SCRATCH_TTL_MAX {
+        return Err(format!(
+            "`ttl_hours` is from 1 to {}, not {hours}",
+            SCRATCH_TTL_MAX.as_secs() / 3600
+        ));
+    }
+    Ok(ttl)
+}
+
+fn scratch_events(at: &At, events: Vec<ProjectEvent>, reply: serde_json::Value) -> Plan {
+    Plan {
+        events: events
+            .into_iter()
+            .map(|e| (Actor::Agent(at.id()), e))
+            .collect(),
+        reply: Some(reply.to_string()),
+        ..Plan::default()
+    }
+}
+
+/// What the last write dropped, as the driver is told it.
+fn dropped(d: &x100_core::scratchpad::Dropped) -> serde_json::Value {
+    json!({
+        "expired": d.expired.iter().map(|i| i.0).collect::<Vec<_>>(),
+        "evicted": d.evicted.iter().map(|i| i.0).collect::<Vec<_>>(),
+    })
+}
+
+/// The scratchpad's bounds, so a driver that hit one knows them.
+fn bounds() -> serde_json::Value {
+    json!({
+        "entries": SCRATCH_ENTRIES,
+        "entry_chars": SCRATCH_ENTRY_CHARS,
+        "total_chars": SCRATCH_TOTAL_CHARS,
+    })
+}
+
+pub(crate) fn scratch_write(at: &At, text: &str, ttl_hours: Option<u32>) -> Result<Plan, Refusal> {
+    let ttl = ttl(ttl_hours)?;
+    let now = at.ctx.clock.now();
+    let expires = now + ttl;
+    let entry = at.me.scratchpad.next_id();
+    // The same write the fold makes, on a copy, so the reply can say what made room.
+    let gone = at
+        .me
+        .scratchpad
+        .clone()
+        .write(entry, text, now, Some(expires), Seq(0))
+        .map_err(|e| e.to_string())?;
+    Ok(scratch_events(
+        at,
+        vec![ProjectEvent::ScratchWritten {
+            agent: at.id(),
+            entry,
+            text: text.to_owned(),
+            expires: Some(expires),
+        }],
+        json!({
+            "entry": entry.0,
+            "expires": expires.as_millis(),
+            "dropped": dropped(&gone),
+            "bounds": bounds(),
+        }),
+    ))
+}
+
+pub(crate) fn scratch_update(
+    at: &At,
+    entry: ScratchId,
+    text: Option<&str>,
+    ttl_hours: Option<u32>,
+) -> Result<Plan, Refusal> {
+    if text.is_none() && ttl_hours.is_none() {
+        return Err("give the new `text`, a new `ttl_hours`, or both".into());
+    }
+    let now = at.ctx.clock.now();
+    let held = at
+        .me
+        .scratchpad
+        .live(now)
+        .find(|e| e.id == entry)
+        .ok_or_else(|| {
+            format!(
+                "there is no entry {entry} in your scratchpad, or it has expired: write it again"
+            )
+        })?;
+    let text = text.unwrap_or(&held.text).to_owned();
+    let expires = match ttl_hours {
+        Some(h) => Some(now + ttl(Some(h))?),
+        None => held.expires,
+    };
+    let gone = at
+        .me
+        .scratchpad
+        .clone()
+        .update(entry, &text, now, expires, Seq(0))
+        .map_err(|e| e.to_string())?;
+    Ok(scratch_events(
+        at,
+        vec![ProjectEvent::ScratchUpdated {
+            agent: at.id(),
+            entry,
+            text,
+            expires,
+        }],
+        json!({
+            "entry": entry.0,
+            "expires": expires.map(Timestamp::as_millis),
+            "dropped": dropped(&gone),
+        }),
+    ))
+}
+
+pub(crate) fn scratch_prune(
+    at: &At,
+    entries: &[ScratchId],
+    agent: Option<AgentId>,
+) -> Result<Plan, Refusal> {
+    let owner = agent.unwrap_or(at.id());
+    if owner != at.id() {
+        at.live_agent(owner)?;
+        if !curates(at, owner) {
+            return Err(format!(
+                "you prune your own scratchpad and your direct reports', and {owner} is not one"
+            ));
+        }
+    }
+    if entries.is_empty() {
+        return Err("name the entries to prune".into());
+    }
+    let mut left = at
+        .state
+        .agent(owner)
+        .map(|a| a.scratchpad.clone())
+        .unwrap_or_default();
+    left.prune(entries).map_err(|e| e.to_string())?;
+    let now = at.ctx.clock.now();
+    let mut named = entries.to_vec();
+    named.sort();
+    named.dedup();
+    Ok(scratch_events(
+        at,
+        vec![ProjectEvent::ScratchPruned {
+            agent: owner,
+            entries: named,
+        }],
+        json!({ "left": left.live(now).map(|e| e.id.0).collect::<Vec<_>>() }),
+    ))
+}
+
+pub(crate) fn promote(
+    at: &At,
+    agent: AgentId,
+    entry: ScratchId,
+    note: &NoteName,
+    prune: bool,
+) -> Result<Plan, Refusal> {
+    need_code_dir(at)?;
+    at.live_agent(agent)?;
+    if !curates(at, agent) {
+        return Err(format!(
+            "you promote entries of your direct reports' scratchpads, and {agent} is not one"
+        ));
+    }
+    let note = Memory::note_name(note).map_err(|e| e.to_string())?;
+    let now = at.ctx.clock.now();
+    let held = at
+        .state
+        .agent(agent)
+        .and_then(|a| a.scratchpad.live(now).find(|e| e.id == entry))
+        .ok_or_else(|| {
+            format!("{agent} has no entry {entry} in its scratchpad, or it has expired")
+        })?;
+    Ok(plan(MemoryPlan::Promote {
+        agent,
+        entry: held.clone(),
+        note,
+        prune,
+    }))
 }
 
 pub(crate) fn search_log(_at: &At, text: &str, limit: Option<u32>) -> Result<Plan, Refusal> {
