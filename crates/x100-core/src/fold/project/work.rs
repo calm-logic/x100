@@ -288,9 +288,21 @@ impl ProjectState {
         Ok(())
     }
 
-    /// Reading a note changes nothing in the state; the event is the record, for reflection.
-    pub(super) fn note_read(&mut self, agent: &AgentId) -> Result<(), Fail> {
-        self.agent_mut(*agent).map(drop)
+    /// Opening a note counts it, so reflection can see which notes are used.
+    pub(super) fn note_read(&mut self, agent: &AgentId, note: &NoteName) -> Result<(), Fail> {
+        self.agent_mut(*agent)?;
+        *self
+            .note_reads
+            .entry(*agent)
+            .or_default()
+            .entry(note.clone())
+            .or_default() += 1;
+        Ok(())
+    }
+
+    /// How many times `agent` has opened each of its notes, by name.
+    pub fn note_reads(&self, agent: AgentId) -> BTreeMap<NoteName, u64> {
+        self.note_reads.get(&agent).cloned().unwrap_or_default()
     }
 
     pub(super) fn task_opened(
@@ -414,7 +426,20 @@ impl ProjectState {
                 }
                 None => rec.progress = Some(p.clone()),
             },
-            TaskEvent::PrioritySet(p) => rec.priority = *p,
+            TaskEvent::PrioritySet(p) => {
+                if rec.priority != *p {
+                    rec.thread.push(ThreadEntry {
+                        seq: s.seq,
+                        at: s.at,
+                        said: Said::PriorityChanged {
+                            by: s.by,
+                            before: rec.priority,
+                            priority: *p,
+                        },
+                    });
+                    rec.priority = *p;
+                }
+            }
             TaskEvent::SpecLinksSet(links) => rec.spec_links_override = Some(links.clone()),
             TaskEvent::SpecIdsSet(ids) => rec.spec_ids_override = Some(ids.clone()),
             TaskEvent::Delegated(a) => {

@@ -110,8 +110,7 @@ pub struct Room {
     pub disk_total: ByteCount,
 }
 
-/// How a delegator marks a task's place in the queue when capacity is short. It orders the queue
-/// and changes no threshold.
+/// A task's work order and its rank when driver capacity is short. It changes no threshold.
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
 )]
@@ -127,5 +126,15 @@ pub enum Priority {
 impl Priority {
     pub fn is_normal(&self) -> bool {
         *self == Priority::Normal
+    }
+}
+
+impl fmt::Display for Priority {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Urgent => "urgent",
+            Self::Normal => "normal",
+            Self::Later => "later",
+        })
     }
 }

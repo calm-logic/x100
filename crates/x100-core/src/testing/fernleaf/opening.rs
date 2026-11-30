@@ -115,6 +115,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
     let brief = b.id(TaskId::new);
     b.turn(scratch, 30_000, |b| {
         let call = ToolCall::SetUpProject {
+            priority: crate::capacity::Priority::Normal,
             name: "Fernleaf".into(),
             intent: "A waitlist page for Fernleaf, a plant shop.".into(),
             brief: Some(brief_text.into()),

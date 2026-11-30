@@ -47,6 +47,7 @@ use crate::id::{
 };
 use crate::job::ProjectJob;
 use crate::ledger::{Budgets, Spend};
+use crate::memory::NoteName;
 use crate::money::Usage;
 use crate::objective::RoundNo;
 use crate::party::Actor;
@@ -162,6 +163,10 @@ pub struct ProjectState {
     pub(super) signals: Vec<crate::signal::Signal>,
     #[serde(default)]
     pub(super) reflections: Vec<ReflectionRecord>,
+    /// How many times each agent has opened each of its notes, which reflection reads to see what
+    /// is used. Counted from `NoteRead`, so a log written before it counts from the start.
+    #[serde(default)]
+    pub(super) note_reads: BTreeMap<AgentId, BTreeMap<NoteName, u64>>,
     #[serde(default)]
     pub(super) first_message: FirstMessage,
     /// The rating in force: the latest the chief had.
@@ -502,7 +507,7 @@ impl ProjectState {
                 note,
                 commit,
             } => self.memory_written(agent, note, commit, ch),
-            P::NoteRead { agent, .. } => self.note_read(agent),
+            P::NoteRead { agent, note, .. } => self.note_read(agent, note),
             P::SkillLoaded {
                 agent,
                 skill,

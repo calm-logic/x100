@@ -51,6 +51,22 @@ pub enum Refused {
 
 type Decided<T> = (Events, Result<T, Refused>);
 
+pub(crate) fn prioritize(
+    ctx: &ProjectCtx,
+    task: TaskId,
+    priority: x100_core::capacity::Priority,
+) -> Result<(), Refused> {
+    ctx.commit(|state, clock| {
+        if state.task(task).is_none() {
+            return refused(Refused::NotFound(format!("there is no task {task}")));
+        }
+        match crate::priority::change(state, clock, Party::Builder, task, priority) {
+            Ok(events) => (events, Ok(())),
+            Err(reason) => refused(Refused::Rejected(reason)),
+        }
+    })?
+}
+
 fn refused<T>(e: Refused) -> Decided<T> {
     (Vec::new(), Err(e))
 }

@@ -19,6 +19,7 @@ pub(crate) enum Tool {
     ListPlannedTasks,
     DiscardTask,
     StartTask,
+    Prioritize,
     Comment,
     UpdateTask,
     ReadSpec,
@@ -97,7 +98,7 @@ pub(crate) const ON_MAIN: &str = "Your work is on the project's main branch now.
      inbox.";
 
 impl Tool {
-    pub const ALL: [Tool; 55] = [
+    pub const ALL: [Tool; 56] = [
         Tool::Delegate,
         Tool::Review,
         Tool::Report,
@@ -109,6 +110,7 @@ impl Tool {
         Tool::ListPlannedTasks,
         Tool::DiscardTask,
         Tool::StartTask,
+        Tool::Prioritize,
         Tool::Comment,
         Tool::UpdateTask,
         Tool::ReadSpec,
@@ -168,6 +170,7 @@ impl Tool {
             ToolCall::ListPlannedTasks {} => Tool::ListPlannedTasks,
             ToolCall::DiscardTask { .. } => Tool::DiscardTask,
             ToolCall::StartTask { .. } => Tool::StartTask,
+            ToolCall::Prioritize { .. } => Tool::Prioritize,
             ToolCall::Comment { .. } => Tool::Comment,
             ToolCall::UpdateTask { .. } => Tool::UpdateTask,
             ToolCall::ReadSpec { .. } => Tool::ReadSpec,
@@ -233,6 +236,7 @@ impl Tool {
             Tool::ListPlannedTasks => "list_planned_tasks",
             Tool::DiscardTask => "discard_task",
             Tool::StartTask => "start_task",
+            Tool::Prioritize => "prioritize",
             Tool::Comment => "comment",
             Tool::UpdateTask => "update_task",
             Tool::ReadSpec => "read_spec",
@@ -314,6 +318,7 @@ impl Tool {
             self,
             Tool::RaiseTask
                 | Tool::DiscardTask
+                | Tool::Prioritize
                 | Tool::Delegate
                 | Tool::Review
                 | Tool::CreateWorker
@@ -476,6 +481,9 @@ impl Tool {
                  discard anywhere, and other managers in a branch they hold or where they hand \
                  out the task. Use `list_planned_tasks` for the id. Give a reason for the Log. \
                  The tasks leave the roadmap and keep their numbers and history."
+            }
+            Tool::Prioritize => {
+                "Change a task priority to urgent, normal or later. Only its delegator, a manager above its assignee, or the builder may change it. For a planned task, its creator may set its initial priority before taking it up. Each change reaches the assignee and stays in the task timeline. Use the priority field, not a request in prose."
             }
             Tool::StartTask => {
                 "Chief only. Take up a planned task as the builder's work: one at the top of the \
@@ -641,7 +649,7 @@ impl Tool {
                  builder or, on an imported existing folder, from inspecting the repository. On a \
                  brand-new project with no code yet, pass `brief` (what the builder asks for) so \
                  the first call creates the code directory, opens the builder's first task and \
-                 initializes the project; \
+                 initializes the project; set `priority` to urgent for an urgent first request. \
                  your work then continues on your next turn in the project's working directory. \
                  On an imported existing folder, pass `brief` only if the builder asked for \
                  specific work to execute right away; leave `brief` out when they only asked to \

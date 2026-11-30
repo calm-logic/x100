@@ -60,13 +60,16 @@ impl Loop {
             }
         };
         let ctx = Arc::clone(&self.ctx);
-        let (task, of) = blocking(move || {
+        let (task, of, acted) = blocking(move || {
             ctx.store.log.with_state(|s| {
                 let of = s.driver(driver).map(|d| HarnessModel {
                     harness: d.driver.harness,
                     model: d.driver.model.clone(),
                 });
-                (s.current_task(agent).map(|t| t.task.id), of)
+                // The task this driver acted for. An agent's last-opened task is not always its
+                // driver's: a reflection can be the driver's while the builder's task is open too.
+                let acted = s.driver(driver).and_then(|d| d.task);
+                (s.current_task(agent).map(|t| t.task.id), of, acted)
             })
         })
         .await;
@@ -100,7 +103,7 @@ impl Loop {
                 }
                 entry.1.insert(of);
             }
-            self.failed(agent, failed_at, failure).await;
+            self.failed(agent, acted, failed_at, failure).await;
         }
     }
 
@@ -158,7 +161,13 @@ impl Loop {
     /// Three failures in a row with no turn completed between: the agent stops trying until
     /// something new reaches it, and its task, if it has one, is reported failed to its delegator,
     /// with each failure.
-    async fn failed(&mut self, agent: AgentId, failed_at: Option<u64>, failure: Failure) {
+    async fn failed(
+        &mut self,
+        agent: AgentId,
+        acted: Option<TaskId>,
+        failed_at: Option<u64>,
+        failure: Failure,
+    ) {
         let failures = self.failures.entry(agent).or_default();
         failures.push(failure);
         if (failures.len() as u32) < FAILURES_BEFORE_GIVING_UP {
@@ -176,7 +185,14 @@ impl Loop {
         self.handoffs.remove(&agent);
         self.failed_on.remove(&agent);
         self.commit(move |s, clock| {
-            let Some(task) = s.current_task(agent).map(|t| t.task.id) else {
+            // The task the failing driver acted for, while it is still open: a reflection's failure
+            // ends the reflection, not the builder's task opened after it. Otherwise the agent's
+            // current task, as before.
+            let open = |t: &TaskId| s.agent(agent).is_some_and(|a| a.open_tasks.contains(t));
+            let Some(task) = acted
+                .filter(open)
+                .or_else(|| s.current_task(agent).map(|t| t.task.id))
+            else {
                 return Vec::new();
             };
             let summary = format!("Its drivers failed {} times in a row.", failures.len());

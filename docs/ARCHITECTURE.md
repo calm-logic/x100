@@ -249,13 +249,14 @@ turn and Warm between turns.
   accepts the work and it is merged, or discards it, the task is In progress again under that earlier
   assignment, so the agent that handed it on reports it to whoever gave it the task. Only that last merge
   ends the task.
-  - **proposed (2026-11-28)** Handing a task on, at any depth, takes no wait from anyone above. Every
-    delegator in the chain may `wait` on its report (`Assignment::delegated_by`), and an agent that handed it
-    on waits in it (`Assignment::handed_on_by`). A report goes to the delegator of the assignment it was made
-    under. So a `wait` on it ends only with the report that reaches the waiter: the worker's ends its hander's
-    wait, and the chief's ends only with the report of the lead it gave the task to, made once the work below
-    is accepted (`settle::reaches`). A send-back ends no wait; a wait opened after a report below is not over
-    until the report that comes to it.
+  - **built (2026-11-29)** Handing a task on, at any depth, takes no wait from anyone above. Every delegator
+    in the chain may `wait` on its report (`Assignment::delegated_by`), and an agent that handed it on waits in
+    it (`Assignment::handed_on_by`). A report goes to the delegator of the assignment it was made under. So a
+    `wait` on it ends only with the report that reaches the waiter: the worker's ends its hander's wait, and the
+    chief's ends only with the report of the lead it gave the task to, made once the work below is accepted
+    (`settle::reaches`). A send-back ends no wait; a wait opened after a report below is not over until the
+    report that comes to it. The whole-task wait refusal was checked against this hand-on chain and is not
+    reproduced by the current `handed_on_by` path.
   - **proposed (2026-11-28)** The task's progress note is its current assignee's, the account a driver that
     takes the work over resumes from. A note from an agent above, such as the one a delegator's `wait` in the
     task carries, is kept as that agent's own (`TaskRecord::handed_notes`). Handing the task on keeps the
@@ -1169,7 +1170,8 @@ acts on one of the [API resources](#api-resources):
 | Acts on | All workers (incl. non-managers) | Managers (Chief, Leads, `manager: true`) | Chief only |
 |---|---|---|---|
 | `/projects/` | `set_preview` | `update_project_settings` (Tier 1: name, intent, preview) | `set_up_project`, `initialize_project` |
-| `/tasks/` | `update_task`, `report`, `comment`, `list_planned_tasks` | `raise_task`, `discard_task`, `delegate`, `review` (`Accept`, `SendBack`, `Discard`) | `start_task` |
+| `/tasks/` | `update_task`, `report`, `comment`, `list_planned_tasks` | `raise_task`, `discard_task`, `delegate`, `review` (`Accept`, `SendBack`, `Discard`), `prioritize` | `start_task` |
+| `prioritize` | The builder, delegator, or a manager above the assignee sets urgent, normal or later priority. A planned task's creator or future delegator may set it before assignment. It leaves lifecycle state unchanged and records the actor and old/new values in its timeline, with a notice to the assignee. |
 | `/messages/` | | | `message` (Chief <-> Builder only; worker DMs disallowed) |
 | Waits & jobs | `wait`, `schedule` (Wake self), `cancel_job` | `schedule` (Wake/Delegate children) | |
 | `/specs/` | `read_spec`, `list_spec_docs`, `read_spec_doc` | | `write_spec`, `write_spec_doc`, `delete_spec_doc`, `upsert_spec`, `delete_spec`, `reorder_specs` |
@@ -1201,6 +1203,24 @@ the chief reshape its team and the change comes from a reflection (R3, see
 [The chief reshapes the team](#the-chief-reshapes-the-team)).
 
 ## The task tree and threads
+
+**Task priority (owner, 2026-11-29, PRD-95).** `ProjectState::ordered_tasks` sorts an agent's open tasks by
+priority descending, then by task opening sequence, so a shared clock or random id cannot break oldest-first
+order. Reflection stays beside ordinary work and does not preempt it, as before. The first ordinary task is
+current, and both the start pack and turn input show priorities. Turn input lists ids and priorities; full
+titles stay in the start pack and task-arrival items so the list cannot read as a fresh assignment. An
+urgent task's inbox text tells the agent to checkpoint other work before taking it up at the next turn.
+Existing driver queue ranking still uses task priority, with its ranking algorithm unchanged.
+
+`prioritize { task, priority }` is a manager tool. The builder uses `task.prioritize` (`PrioritizeTask`),
+also exposed as `prioritize` by the builder MCP server. Both use the same event planner: the builder, the
+delegator, or a manager above the assignee may change a priority. A planned task's creator may set it before
+assignment. The first builder task takes `set_up_project.priority`, defaulting to normal, so an urgent first
+request also opens an urgent task. `TaskEvent::PrioritySet` changes no lifecycle state, so it also works on
+planned, reported and finished tasks. The fold adds `Said::PriorityChanged` with actor and old/new values to
+the task thread. A change also delivers `InboxItem::PriorityChanged` to its assignee. Repeating the current
+value makes no change and sends no notice. The notification reaches the next turn without stopping a running
+turn.
 
 **decided (owner, 2026-11-14 and 2026-11-17)** Tasks are a tree the chief organises: epics, such as product
 surfaces, made of stories, each a flow. Every task is tied to the project's specs, directly or through a task
@@ -2915,7 +2935,10 @@ machine.
   once it is committed.
 - Tools: `remember` with the events a note cites, which must be in the log; `read_note`, `search_notes` and
   `search_log`, one low-risk gate row; `load_skill`. Each note read is a `NoteRead` event and each skill load a
-  `SkillLoaded` event. `search_log` covers messages, tasks, reports, progress notes and specs, not transcripts.
+  `SkillLoaded` event. `search_log` covers messages, tasks, reports, progress notes and specs, and the text each
+  agent wrote in its transcript, which it cites by agent and time, since a transcript line has no event number.
+  `read_memories` gives how many times each note was opened, counted from the `NoteRead` events, so reflection
+  sees which notes are used.
 - A start pack carries the note index, at most 4 KiB with the newest first, and the skills list, at most 6 KiB
   with only the always-loaded skills in full. Note bodies are never in a pack.
 - A skill or memory change committed without a trial has `trial: None` in its event. `skills.write` is the
@@ -3627,13 +3650,13 @@ Neither interface holds logic of its own beyond drawing and input.
 - The words for log events and an agent's output log live in `x100-client`, so both clients say the same thing.
   The mapping from state to rows is still written once per client.
 - The Log's lines are the exception: they are made in `x100-client::loglines`, which the app's Log tab, the
-  terminal's Log tab and `x100 log` share. A run of egress by one agent with one method to one host shows as one
-  line with a count, where the run began. Each request in it was let through without asking and carried out,
-  with no event by that agent and no step of another of its actions in between. A held, approved, denied or
-  failed action never folds and ends its agent's run. A run of one keeps its own lines, and an action still
-  under way shows its lines until it is carried out. A request recorded as one `RoutineEgress` event (see
-  [Gate](#gate)) and one recorded step by step join the same run. `x100 log` folds the history it reads at once;
-  with `-f` it folds within each read, since a printed line cannot change.
+  terminal's Log tab and `x100 log` share. A successful low-risk action is projected as one outcome line,
+  hiding its proposal, rating, allowance and completion steps; Medium and High ratings, and held, approved,
+  denied or failed actions retain their important rows. Repeated routine actions group by actor and action,
+  carrying across pages and appended batches. Events remain in the log, and `LogLines::raw_iter` exposes every
+  row for audit, so folding is only a presentation view. `x100 log` folds the history it reads at once; with
+  `-f` it folds within each read, since a printed line cannot change. `x100 log --raw` prints every event, one
+  line each, none folded or hidden, for audit.
 - Tabs: Chat, Held, Team, Specs, Tasks, Budget, Log, Preview, Settings (plus Infra when linked). An agent opens to any depth, with
   its agents, output, waits and jobs, notes, skills and trials. A terminal driver's screen is drawn through
   `vt100`, without its program's input box. A secret is typed masked and never drawn.

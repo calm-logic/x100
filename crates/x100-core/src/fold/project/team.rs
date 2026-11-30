@@ -289,9 +289,8 @@ impl ProjectState {
                 _ => {}
             }
         }
-        let (current, limit) = self.agents.get(&agent).map_or((None, 1), |a| {
-            (a.open_tasks.last().copied(), a.max_concurrency)
-        });
+        let current = self.current_task(agent).map(|t| t.task.id);
+        let limit = self.agents.get(&agent).map_or(1, |a| a.max_concurrency);
         let rec = self.drivers.get_mut(&id).ok_or(unknown(record))?;
         match event {
             DriverEvent::TurnStarted { .. } => {

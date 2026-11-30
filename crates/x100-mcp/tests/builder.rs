@@ -966,7 +966,63 @@ async fn the_terminal_and_mcp_list_the_same_waiting_items() {
     let _ = server.wait().await;
 }
 
-/// A chief that asks three things in a row, waiting on one, and says two things that ask nothing.
+/// The builder changes a planned task priority without reopening it and reads both changes.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_builder_changes_a_task_priority_and_reads_its_history_over_mcp() {
+    let Session {
+        daemon: _daemon,
+        mut server,
+        mcp,
+    } = session(SCRIPT).await;
+    call(
+        &mcp,
+        "new_project",
+        json!({ "message": "Build the MCP demo" }),
+    )
+    .await;
+    wait_for(&mcp, "inbox", "Blue or green?").await;
+    let tasks = call(&mcp, "tasks", json!({})).await;
+    let task = id_in(&tasks, "Demo page", "tsk_");
+    let answer = call(
+        &mcp,
+        "prioritize",
+        json!({ "task": task, "priority": "urgent" }),
+    )
+    .await;
+    assert!(answer.contains("priority to urgent"), "{answer}");
+    let history = call(&mcp, "task", json!({ "task": task })).await;
+    assert!(
+        history.contains("Changed priority from normal to urgent."),
+        "{history}"
+    );
+    let (bad, is_error) = try_call(
+        &mcp,
+        "prioritize",
+        json!({ "task": task, "priority": "highest" }),
+    )
+    .await;
+    assert!(is_error, "{bad}");
+    let answer = call(
+        &mcp,
+        "prioritize",
+        json!({ "task": task, "priority": "later" }),
+    )
+    .await;
+    assert!(answer.contains("priority to later"), "{answer}");
+    let history = call(&mcp, "task", json!({ "task": task })).await;
+    assert!(
+        history.contains("Changed priority from urgent to later."),
+        "{history}"
+    );
+    assert!(
+        history.find("normal to urgent").unwrap() < history.find("urgent to later").unwrap(),
+        "{history}"
+    );
+    mcp.cancel().await.unwrap();
+    let _ = server.wait().await;
+}
+
+/// A chief asks three things in a row, waiting on one, and says two things that ask nothing.
 const THREE: &str = r##"
 [harness]
 name = "fake-mcp-three"
@@ -1269,4 +1325,32 @@ async fn a_file_sent_over_mcp_reaches_the_chief_with_its_id() {
     );
     mcp.cancel().await.unwrap();
     let _ = server.wait().await;
+}
+
+/// The builder writes a shared skill over MCP as the terminal does. Without a project to write it
+/// to, the call is refused, and the tool is listed like the others.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_builder_can_write_a_skill_over_mcp() {
+    let Session {
+        mut daemon,
+        mut server,
+        mcp,
+    } = bare_session().await;
+    let tools = mcp.list_all_tools().await.expect("the tools are listed");
+    assert!(
+        tools.iter().any(|t| t.name == "write_skill"),
+        "no write_skill tool"
+    );
+    let skill = "---\nname: launch-check\ndescription: Checks a launch.\n---\n\nCheck it.\n";
+    let (text, is_error) = try_call(
+        &mcp,
+        "write_skill",
+        json!({ "name": "launch-check", "text": skill }),
+    )
+    .await;
+    assert!(is_error, "a skill needs a project: {text}");
+    assert!(text.contains("project"), "{text}");
+    drop(mcp);
+    daemon.stop();
+    let _ = server.kill().await;
 }

@@ -570,6 +570,14 @@ pub fn samples() -> Vec<Sample> {
             Done {},
         ),
         s(
+            PrioritizeTask {
+                project: prj,
+                task: tsk,
+                priority: x100_core::capacity::Priority::Urgent,
+            },
+            Done {},
+        ),
+        s(
             StartWorkAgain {
                 project: prj,
                 target: x100_core::control::StopTarget::Agent(agt),

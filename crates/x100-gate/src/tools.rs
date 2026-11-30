@@ -121,7 +121,8 @@ pub fn rule(
                 &rule::ROUTINE
             }
         }
-        T::Review { .. }
+        T::Prioritize { .. }
+        | T::Review { .. }
         | T::Report { .. }
         | T::Message { .. }
         | T::Wait { .. }
