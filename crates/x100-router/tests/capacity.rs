@@ -481,6 +481,20 @@ fn a_report_is_recorded_when_it_says_something_new_and_a_full_window_gets_its_re
     );
     apply(&mut d, START, moved);
     assert_eq!(scheduled_resets(&d), vec![START + 2 * HOUR]);
+    let freed = heard(
+        &d,
+        &account(),
+        vec![window("5-hour", 5, Some(2 * HOUR))],
+        None,
+        None,
+        later,
+        &mut job,
+    );
+    apply(&mut d, later, freed);
+    assert!(
+        scheduled_resets(&d).is_empty(),
+        "no second wake is due for the released hold"
+    );
 }
 
 #[test]
@@ -492,17 +506,18 @@ fn a_limit_spends_the_window_until_the_time_it_names_or_a_fallback() {
     let named = spent(
         &d,
         &account(),
+        &small().model,
         Some("7-day".into()),
         Some(START + 80 * HOUR),
         START,
     );
     assert_eq!(named, (window("7-day", 100, Some(80 * HOUR)), None));
     // Words that name no window: the fullest one that resets later is taken to be it.
-    let unnamed = spent(&d, &account(), None, None, START);
+    let unnamed = spent(&d, &account(), &small().model, None, None, START);
     assert_eq!(unnamed, (window("5-hour", 100, Some(2 * HOUR)), None));
     // Nothing known at all: held for the account's first backoff.
     let bare = daemon_reporting(vec![]);
-    let (fallback, backoff) = spent(&bare, &account(), None, None, START);
+    let (fallback, backoff) = spent(&bare, &account(), &small().model, None, None, START);
     assert_eq!(fallback.name, "limit");
     assert_eq!(fallback.resets_at, Some(START + x100_router::FIRST_HOLD));
     assert_eq!(backoff.map(|b| b.count), Some(1));
@@ -524,7 +539,7 @@ fn a_limit_with_no_reset_backs_off_from_two_minutes_doubling_to_the_fallback_unt
     let mut now = START;
     let mut n = 0;
     let mut hold = || {
-        let (window, backoff) = spent(&d, &account(), None, None, now);
+        let (window, backoff) = spent(&d, &account(), &small().model, None, None, now);
         n += 1;
         let events = heard(
             &d,
@@ -569,7 +584,7 @@ fn a_limit_with_no_reset_backs_off_from_two_minutes_doubling_to_the_fallback_unt
         None,
         "nothing to reset"
     );
-    let (_, after) = spent(&d, &account(), None, None, now);
+    let (_, after) = spent(&d, &account(), &small().model, None, None, now);
     assert_eq!(
         after.map(|b| (b.count, b.lasts)),
         Some((1, x100_router::FIRST_HOLD))
@@ -729,4 +744,57 @@ fn a_reflection_held_alone_queues_as_the_chiefs_work_and_waits_out_a_rounds_end(
         vec![Incompatible::RoundOver(RoundNo(1))],
         "no turn between a round's end and its score"
     );
+}
+
+#[test]
+fn a_changed_model_scope_is_news_even_at_the_same_usage_and_reset() {
+    let old = window("quota", 98, Some(HOUR));
+    let d = daemon_reporting(vec![old.clone()]);
+    let mut changed = old;
+    changed.models = Some([small().model].into());
+    let events = heard(&d, &account(), vec![changed], None, None, START, || {
+        JobId::from_u128(100)
+    });
+    assert!(
+        events
+            .iter()
+            .any(|(_, event)| matches!(event, DaemonEvent::UsageReported { .. }))
+    );
+}
+
+#[test]
+fn a_spent_scoped_window_stays_on_its_models_and_other_limits_do_not_borrow_it() {
+    let mut scoped = window("third-party", 95, Some(HOUR));
+    scoped.models = Some([small().model].into());
+    let d = daemon_reporting(vec![scoped.clone()]);
+    let (matched, _) = spent(&d, &account(), &small().model, None, None, START);
+    assert_eq!(matched.models, scoped.models);
+    let (other, retry) = spent(&d, &account(), &mid().model, None, None, START);
+    assert_eq!(other.name, "limit");
+    assert!(retry.is_some());
+}
+
+#[test]
+fn a_reset_allows_a_retry_without_supplying_a_fresh_headroom_reading() {
+    let mut d = daemon_reporting(vec![window("daily", 100, Some(HOUR))]);
+    let model = small().model;
+    let installed = installed();
+    let health = x100_router::availability(&d, &installed, CHEAP, &model, START);
+    let held = health.limiting_window(Percent::ALL).unwrap();
+    assert!(health.fresh(held));
+    let stale = x100_router::availability(&d, &installed, CHEAP, &model, START + HOUR / 2);
+    assert!(!stale.fresh(stale.limiting_window(Percent::ALL).unwrap()));
+    d.apply(&Envelope {
+        seq: Seq(d.seq().unwrap().0 + 1),
+        at: START + HOUR,
+        by: Actor::Daemon,
+        event: DaemonEvent::WindowReset {
+            account: account(),
+            window: "daily".into(),
+        },
+    })
+    .unwrap();
+    let health = x100_router::availability(&d, &installed, CHEAP, &model, START + HOUR);
+    assert!(health.limiting_window(Percent::ALL).is_none());
+    assert!(!health.fresh(health.windows().next().unwrap()));
 }
