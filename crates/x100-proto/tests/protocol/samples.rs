@@ -198,13 +198,6 @@ pub fn samples() -> Vec<Sample> {
             },
         ),
         s(
-            GetCursor {},
-            Cursor {
-                daemon: Some(Seq(12)),
-                projects: [(prj, Seq(42))].into(),
-            },
-        ),
-        s(
             Unsubscribe {
                 subscription: SubscriptionId(1),
             },

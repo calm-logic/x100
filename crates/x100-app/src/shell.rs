@@ -56,6 +56,8 @@ pub struct Shell {
     needs: Option<Entity<NeedsView>>,
     /// The daemon's own settings, made the first time they are opened.
     settings: Option<Entity<DaemonSettingsView>>,
+    /// The evidence viewer, made the first time something opens in it and kept while it is open.
+    viewer: Option<crate::viewer::View>,
     /// What to show once the project's views are drawn.
     pending: Option<Pending>,
     /// Whether the selected project had its first message when last drawn.
@@ -78,7 +80,10 @@ impl Shell {
     pub fn new(session: Entity<Session>, cx: &mut Context<Self>) -> Self {
         let sidebar = cx.new(|cx| Sidebar::new(session.clone(), cx));
         let subscription = cx.subscribe(&session, |this, _, event, cx| match event {
-            SessionEvent::Selected | SessionEvent::Needs | SessionEvent::Waiting => cx.notify(),
+            SessionEvent::Selected
+            | SessionEvent::Needs
+            | SessionEvent::Waiting
+            | SessionEvent::Viewer => cx.notify(),
             SessionEvent::Changed(Change::Project { project, changes })
                 if changes.parts.contains(&ProjectPart::Chat)
                     && Some(*project) == this.session.read(cx).selected() =>
@@ -107,6 +112,7 @@ impl Shell {
             start: None,
             needs: None,
             settings: None,
+            viewer: None,
             pending: None,
             started: false,
             drawn: None,
@@ -218,6 +224,11 @@ impl Shell {
         self.start.as_ref()
     }
 
+    /// The evidence viewer, while the session has something open in it.
+    pub fn viewer(&self) -> Option<&crate::viewer::View> {
+        self.viewer.as_ref()
+    }
+
     /// What needs the builder, once it has been opened.
     pub fn needs(&self) -> Option<&Entity<NeedsView>> {
         self.needs.as_ref()
@@ -296,6 +307,7 @@ impl Render for Shell {
         let session = self.session.read(cx);
         let aside = session.aside();
         let settings_open = session.settings_open();
+        let viewing = session.viewing().is_some();
         let selected = session.selected();
         let down = session.connection_notice();
         let instead = self.says(cx);
@@ -490,6 +502,22 @@ impl Render for Shell {
                 .clone()
         });
 
+        // The evidence viewer is made when something opens in it, and takes the keyboard then.
+        let fresh = viewing && self.viewer.is_none();
+        let viewer = viewing.then(|| {
+            let session = self.session.clone();
+            self.viewer
+                .get_or_insert_with(|| cx.new(|cx| crate::viewer::FullScreen::new(session, cx)))
+                .clone()
+        });
+        if !viewing {
+            self.viewer = None;
+        }
+        if fresh && let Some(v) = &viewer {
+            let handle = v.read(cx).focus_handle();
+            window.focus(&handle, cx);
+        }
+
         let sidebar_width = self.sidebar_width;
         let shell_bounds = self.shell_bounds.clone();
         let resizing_sidebar = self.resizing_sidebar.clone();
@@ -602,7 +630,8 @@ impl Render for Shell {
                                 ),
                         ),
                 )
-                .when_some(modal, |d, modal| d.child(modal)),
+                .when_some(modal, |d, modal| d.child(modal))
+                .when_some(viewer, |d, viewer| d.child(viewer)),
         )
     }
 }

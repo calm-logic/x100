@@ -34,6 +34,7 @@ pub mod paths;
 pub mod review;
 pub mod roadmap;
 /// What waits for the builder across every project, and which of it is new.
+pub mod viewer;
 pub mod waiting;
 /// How each event reads in the Log.
 pub mod wording;
@@ -41,7 +42,6 @@ pub mod wording;
 pub mod words;
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
@@ -52,8 +52,8 @@ use x100_core::id::{AgentId, DriverId, FileId, MessageId, ProjectId};
 use x100_core::terminal::{Chunk, TermPos};
 use x100_core::transcript::{Entry, Pos};
 use x100_proto::{
-    Bytes, Call, CreateProject, GetCursor, Method, Mismatch, ReadFile, RpcError, SendChat,
-    Snapshot, UploadFile,
+    Bytes, Call, CreateProject, Method, Mismatch, ReadFile, RpcError, SendChat, Snapshot,
+    UploadFile,
 };
 
 pub use stream::{Follow, TerminalStream, TranscriptStream};
@@ -202,8 +202,6 @@ pub(crate) struct Shared {
     /// Whether a session is up and following the daemon's logs, as the last
     /// [`Change::Connection`] said.
     pub connected: std::sync::atomic::AtomicBool,
-    /// Advances on each new connection so a cursor from an ended session cannot be reused.
-    pub session: AtomicU64,
 }
 
 pub(crate) enum Cmd {
@@ -290,7 +288,6 @@ impl Client {
             changes,
             mismatch: Mutex::new(None),
             connected: false.into(),
-            session: 0.into(),
         });
         let (cmds, rx) = mpsc::unbounded_channel();
         let (ready_tx, ready) = oneshot::channel();
@@ -358,9 +355,10 @@ impl Client {
 
     /// Why the state held is not the daemon's now, once a snapshot was held: the connection is
     /// down, or the daemon is now another build. `None` while it is followed, and before the
-    /// first snapshot, which [`Client::awaiting`] says. A live subscription may still be catching
-    /// up with writes that the daemon has acknowledged.
+    /// first snapshot, which [`Client::awaiting`] says. Every client reads this one answer, so
+    /// none answers from a snapshot the daemon has moved on from.
     pub fn stale(&self) -> Option<link::Stale> {
+        use std::sync::atomic::Ordering;
         let shared = &self.inner.shared;
         if !shared.have_snapshot.load(Ordering::SeqCst) || shared.connected.load(Ordering::SeqCst) {
             return None;
@@ -369,42 +367,6 @@ impl Client {
             Some(m) => link::Stale::OtherBuild(m),
             None => link::Stale::Lost,
         })
-    }
-
-    /// Waits for the held state to include the events already written when the daemon answers
-    /// this call. The limit covers the request and the wait for notifications together.
-    pub async fn catch_up(&self, limit: Duration) -> Result<(), ClientError> {
-        let shared = &self.inner.shared;
-        let session = shared.session.load(Ordering::SeqCst);
-        let connected = || {
-            shared.connected.load(Ordering::SeqCst)
-                && shared.session.load(Ordering::SeqCst) == session
-        };
-        let catch_up = async {
-            if !connected() {
-                return Err(ClientError::Disconnected);
-            }
-            let target = self.request(GetCursor {}).await?;
-            self.wait_for(limit, |s| {
-                if !connected() {
-                    return Some(Err(ClientError::Disconnected));
-                }
-                let daemon = s.daemon.seq();
-                let reached = daemon >= target.daemon
-                    && target.projects.iter().all(|(id, seq)| {
-                        s.projects.get(id).and_then(ProjectState::seq) >= Some(*seq)
-                            // A deletion after the sampled cursor can overtake the project's
-                            // last events. The daemon log has already accounted for them.
-                            || (daemon > target.daemon && s.daemon.project(*id).is_none())
-                    });
-                reached.then_some(Ok(()))
-            })
-            .await??;
-            connected().then_some(()).ok_or(ClientError::Disconnected)
-        };
-        tokio::time::timeout(limit, catch_up)
-            .await
-            .map_err(|_| ClientError::Timeout)?
     }
 
     /// Reads the held state: the daemon's and every project's.

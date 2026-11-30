@@ -8,6 +8,7 @@ use std::sync::Arc;
 use gpui::{Context, EventEmitter, Image, ImageFormat, RenderImage, SharedString, Task};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::oneshot;
+use x100_client::viewer::{self, Viewing};
 use x100_client::waiting::{self, Across, Item, Watch};
 use x100_client::{Change, Client, ClientError};
 use x100_core::fold::{DaemonState, ProjectPart, ProjectState};
@@ -24,6 +25,8 @@ pub enum SessionEvent {
     Needs,
     /// The window is still connecting, and what it says it waits for may have moved on.
     Waiting,
+    /// The evidence viewer opened, moved along its list, or closed.
+    Viewer,
 }
 
 /// How long the window says only "Connecting to the daemon…" before it says what it waits for.
@@ -110,6 +113,10 @@ pub struct Session {
     /// Items added since the builder last opened the list: the mark on the sidebar's row.
     unseen: usize,
     aside: Option<Aside>,
+    /// The evidence viewer's list and the item on show, while it is open over the window.
+    viewing: Option<Viewing>,
+    /// The ffmpeg tools on this machine, which play a video in the viewer. `None` without them.
+    video_tool: Option<crate::video::Tool>,
     /// Whether the system settings modal is open over the window.
     settings_open: bool,
     /// The window has the desktop's focus.
@@ -253,6 +260,8 @@ impl Session {
             needs: Vec::new(),
             unseen: 0,
             aside: None,
+            viewing: None,
+            video_tool: crate::video::installed(),
             settings_open: false,
             active: true,
             notifier,
@@ -434,6 +443,43 @@ impl Session {
         &self.sent
     }
 
+    /// The evidence viewer's list and the item on show, while it is open.
+    /// The ffmpeg tools that play a video here, if the machine has them.
+    pub fn video_tool(&self) -> Option<&crate::video::Tool> {
+        self.video_tool.as_ref()
+    }
+
+    /// Sets the video tools, so a test can show a machine without them.
+    pub fn set_video_tool(&mut self, tool: Option<crate::video::Tool>) {
+        self.video_tool = tool;
+    }
+
+    pub fn viewing(&self) -> Option<&Viewing> {
+        self.viewing.as_ref()
+    }
+
+    /// Opens the evidence viewer on `file` in `items`, the files of one thread. Nothing opens for
+    /// a file the list does not hold.
+    pub fn open_viewer(&mut self, items: Vec<viewer::Item>, file: FileId, cx: &mut Context<Self>) {
+        if let Some(v) = Viewing::open(items, file) {
+            self.viewing = Some(v);
+            cx.emit(SessionEvent::Viewer);
+        }
+    }
+
+    /// Moves the viewer along its list. It stays on the item at either end.
+    pub fn step_viewer(&mut self, by: isize, cx: &mut Context<Self>) {
+        if self.viewing.as_mut().is_some_and(|v| v.step(by)) {
+            cx.emit(SessionEvent::Viewer);
+        }
+    }
+
+    pub fn close_viewer(&mut self, cx: &mut Context<Self>) {
+        if self.viewing.take().is_some() {
+            cx.emit(SessionEvent::Viewer);
+        }
+    }
+
     pub fn open_needs(&mut self, cx: &mut Context<Self>) {
         self.aside = Some(Aside::Needs);
         self.settings_open = false;
@@ -539,6 +585,11 @@ impl Session {
             Some(Preview::Ready { still, .. }) => still.clone(),
             _ => None,
         }
+    }
+
+    /// Whether the file's bytes could not be read, so no preview will come.
+    pub fn preview_failed(&self, file: FileId) -> bool {
+        matches!(self.previews.get(&file), Some(Preview::Failed))
     }
 
     /// Keeps the bytes of a file just uploaded, so its preview needs no second read.

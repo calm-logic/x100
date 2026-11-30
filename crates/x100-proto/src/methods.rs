@@ -116,10 +116,6 @@ methods! {
     /// snapshot. A project created later is followed from its first event.
     Subscribe, "events.subscribe", Subscribe => Subscribed, [Rejected];
 
-    /// Reads the current sequence number of each open log so a subscriber can wait until
-    /// it has applied the events already written.
-    GetCursor, "events.cursor", GetCursor => Cursor, [];
-
     /// Ends a subscription, of events, of a transcript or of a terminal.
     Unsubscribe, "unsubscribe", Unsubscribe => Done, [UnknownSubscription];
 

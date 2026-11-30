@@ -364,18 +364,6 @@ impl Hub {
         });
     }
 
-    pub fn cursor(&self) -> Cursor {
-        let projects = self.projects();
-        Cursor {
-            daemon: self.log.last(),
-            projects: projects
-                .open
-                .iter()
-                .filter_map(|(id, store)| store.log.last().map(|seq| (*id, seq)))
-                .collect(),
-        }
-    }
-
     /// Registers an events subscription: a snapshot of every log and the stream after it, or the
     /// events after a cursor and the stream after those. Blocks on SQLite.
     pub fn register(&self, resume: Option<Cursor>) -> Result<Registered, RpcError> {

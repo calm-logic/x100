@@ -29,9 +29,6 @@ pub struct Cursor {
     pub projects: BTreeMap<ProjectId, Seq>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GetCursor {}
-
 /// The daemon's state and every project's, each as of its own sequence number, which `seq()` on the
 /// state reports.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]

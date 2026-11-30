@@ -252,27 +252,6 @@ Errors: rejected
 }
 ```
 
-### `events.cursor`
-
-Reads the current sequence number of each open log so a subscriber can wait until it has applied the events already written.
-
-Params type `GetCursor`, result type `Cursor`.
-
-Errors: none
-
-```json params
-{}
-```
-
-```json result
-{
-  "daemon": 12,
-  "projects": {
-    "prj_01M74XBRM00000000000000001": 42
-  }
-}
-```
-
 ### `unsubscribe`
 
 Ends a subscription, of events, of a transcript or of a terminal.

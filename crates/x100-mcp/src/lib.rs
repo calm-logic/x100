@@ -13,7 +13,6 @@ pub mod tools;
 mod view;
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
@@ -25,8 +24,6 @@ use tokio::sync::Mutex;
 use x100_client::{Client, ClientError, Options};
 
 use crate::tools::{Args, TOOLS};
-
-const CATCH_UP: Duration = Duration::from_secs(10);
 
 const INSTRUCTIONS: &str = "x100 runs teams of coding agents as an organisation, and you are its \
      builder: you talk to one chief per project, which plans the work, forms a team of leads and \
@@ -134,17 +131,6 @@ impl ServerHandler for Server {
                 .map(|s| s.says(x100_client::link::RESTART_MCP))
         };
         if let Some(why) = stale() {
-            return Ok(result(why, true));
-        }
-        // Tool arguments and answers can both depend on the snapshot. A live connection alone
-        // does not say it includes writes already acknowledged to other clients.
-        if let Err(error) = client.catch_up(CATCH_UP).await {
-            let why = stale().unwrap_or_else(|| match error {
-                ClientError::Disconnected => {
-                    x100_client::link::Stale::Lost.says(x100_client::link::RESTART_MCP)
-                }
-                other => format!("could not catch up with the daemon: {other}"),
-            });
             return Ok(result(why, true));
         }
         let answer = calls::call(&client, &self.daemon.confirms, spec.tool, &args).await;

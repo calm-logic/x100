@@ -44,9 +44,7 @@ No tool answers from what the server held before it lost the daemon. While the c
 daemon now runs another build, every call is refused with what is wrong and how to recover: a daemon that
 stopped is started again (`x100d`), and a daemon of another build means restarting the MCP server so it is the
 daemon's build. A call the connection went down under says so too, with what it had answered. Once a daemon of
-the server's own build answers again, each call waits for its subscription to include the changes the daemon
-has already written, including changes made by another client. If the server cannot catch up within ten seconds,
-the tool returns an error.
+the server's own build answers again, the calls answer from it.
 
 ## Tools
 
