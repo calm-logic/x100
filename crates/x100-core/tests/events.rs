@@ -961,6 +961,16 @@ fn project_events() -> Vec<ProjectEvent> {
                 merge_commit: Some(commit()),
             },
         },
+        P::PullRequestApproved {
+            pull_request: x100_core::id::PullRequestId::from_u128(1),
+            expected_revision: x100_core::event::Seq(1),
+            reviewer: x100_core::party::Party::Builder,
+            forge_actor: "reviewer".into(),
+            pair: x100_core::pull_request::ReviewedPair {
+                head: commit(),
+                target: commit(),
+            },
+        },
         P::PullRequestTargetSynced {
             pull_request: x100_core::id::PullRequestId::from_u128(1),
             expected_revision: x100_core::event::Seq(2),
@@ -1401,6 +1411,7 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::BranchCreated(_) => "BranchCreated",
         P::PullRequestPlanned(_) => "PullRequestPlanned",
         P::PullRequestObserved { .. } => "PullRequestObserved",
+        P::PullRequestApproved { .. } => "PullRequestApproved",
         P::PullRequestTargetSynced { .. } => "PullRequestTargetSynced",
         P::BranchUpdated { .. } => "BranchUpdated",
         P::CommitRecorded(_) => "CommitRecorded",
@@ -1463,7 +1474,7 @@ where
 
 #[test]
 fn every_project_event_round_trips() {
-    round_trip(&project_events(), project_variant, 77);
+    round_trip(&project_events(), project_variant, 78);
 }
 
 #[test]

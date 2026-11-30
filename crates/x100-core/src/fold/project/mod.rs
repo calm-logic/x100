@@ -547,6 +547,21 @@ impl ProjectState {
                 expected_revision,
                 observation,
             } => self.observe_pull_request(s, *pull_request, *expected_revision, observation, ch),
+            P::PullRequestApproved {
+                pull_request,
+                expected_revision,
+                reviewer,
+                forge_actor,
+                pair,
+            } => self.approve_pull_request(
+                s,
+                *pull_request,
+                *expected_revision,
+                *reviewer,
+                forge_actor,
+                pair,
+                ch,
+            ),
             P::PullRequestTargetSynced {
                 pull_request,
                 expected_revision,

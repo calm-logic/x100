@@ -594,6 +594,11 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             observation.number,
             observation.status.label()
         ),
+        P::PullRequestApproved {
+            pull_request,
+            forge_actor,
+            ..
+        } => format!("Pull request {pull_request} approved through forge account {forge_actor}"),
         P::PullRequestTargetSynced {
             pull_request,
             target_sync,

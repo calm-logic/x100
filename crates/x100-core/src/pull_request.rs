@@ -48,6 +48,8 @@ pub struct PullRequest {
     pub latest: Option<ReviewObservation>,
     pub revision: Seq,
     pub reviewed: Option<(Party, ReviewedPair)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reviewed_by_forge_actor: Option<String>,
     pub target_sync: TargetSync,
 }
 
@@ -100,10 +102,14 @@ impl PullRequest {
             .is_some_and(|(_, pair)| !pair.matches(next))
             || matches!(
                 next.status,
-                ReviewStatus::Draft | ReviewStatus::ChangesRequested | ReviewStatus::Closed
+                ReviewStatus::Draft
+                    | ReviewStatus::Open
+                    | ReviewStatus::ChangesRequested
+                    | ReviewStatus::Closed
             )
         {
             self.reviewed = None;
+            self.reviewed_by_forge_actor = None;
         }
         if next.status == ReviewStatus::Merged && self.target_sync == TargetSync::NotRequired {
             self.target_sync = TargetSync::Pending;

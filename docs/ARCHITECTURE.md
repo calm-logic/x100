@@ -3837,3 +3837,10 @@ binds the remote number. A number in one repository belongs to one local record.
 target sync names the local revision it read. A material observation adds one task thread entry at the event
 sequence. A remote timestamp change alone updates the cursor. An observed merge leaves a pending fast-forward
 of the local target, even after restart. The remote merge and the local sync each leave the task state alone.
+
+A confirmed approval records the authenticated forge account, the x100 reviewer and both commit IDs.
+The existing merge-review setting determines whether the builder or the assigner has authority. A change
+of source or target invalidates the approval, including when the forge still reports an approved status.
+Immediately before merging, the daemon rereads both commits. The merge request to the provider guards the
+source SHA. The target can advance between the reread and the provider's merge. Configured server-side
+branch protections and required checks apply to that final interval.

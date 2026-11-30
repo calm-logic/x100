@@ -75,6 +75,7 @@ impl ProjectState {
                 revision: s.seq,
                 latest: None,
                 reviewed: None,
+                reviewed_by_forge_actor: None,
                 target_sync: TargetSync::NotRequired,
             },
         );
@@ -129,6 +130,73 @@ impl ProjectState {
         }
         ch.part(ProjectPart::Tasks)
             .record(record)
+            .record(Record::Task(r.task));
+        Ok(())
+    }
+
+    /// Rechecked at mutation time, since both the assignment and the builder's gate can change.
+    pub fn pull_request_reviewer(
+        &self,
+        id: PullRequestId,
+    ) -> Result<crate::party::Party, &'static str> {
+        use crate::{party::Party, review::MergeInto, task::TaskState};
+        let pr = self.pull_request(id).ok_or("unknown pull request")?;
+        let task = self.task(pr.task).ok_or("missing task")?;
+        let TaskState::InReview(assignment, _) = &task.state else {
+            return Err("review requires a reported task");
+        };
+        let into = match assignment.delegator {
+            Party::Builder => MergeInto::Main,
+            Party::Agent(_) => MergeInto::Branch,
+        };
+        let settings = &self.project().ok_or("missing project")?.settings;
+        Ok(if settings.merge_review().holds(into) {
+            Party::Builder
+        } else {
+            assignment.delegator
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn approve_pull_request(
+        &mut self,
+        s: Stamp,
+        id: PullRequestId,
+        expected: Seq,
+        reviewer: crate::party::Party,
+        forge_actor: &str,
+        pair: &crate::pull_request::ReviewedPair,
+        ch: &mut Ch,
+    ) -> Result<(), Fail> {
+        daemon(s, id)?;
+        if self
+            .pull_request_reviewer(id)
+            .map_err(|why| invalid(id, why))?
+            != reviewer
+        {
+            return Err(invalid(id, "the reviewer lacks authority for this merge"));
+        }
+        let r = self
+            .pull_requests
+            .get_mut(&id)
+            .ok_or(unknown(Record::PullRequest(id)))?;
+        if expected != r.revision
+            || forge_actor.trim().is_empty()
+            || !r
+                .latest
+                .as_ref()
+                .is_some_and(|o| o.status == ReviewStatus::Approved && pair.matches(o))
+        {
+            return Err(invalid(
+                id,
+                "approval requires the confirmed current head and target",
+            ));
+        }
+        r.reviewed = Some((reviewer, pair.clone()));
+        r.reviewed_by_forge_actor = Some(forge_actor.to_owned());
+        r.revision = s.seq;
+        ch.part(ProjectPart::Tasks)
+            .record(Record::PullRequest(id))
             .record(Record::Task(r.task));
         Ok(())
     }

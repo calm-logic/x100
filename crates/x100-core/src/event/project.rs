@@ -300,6 +300,14 @@ pub enum ProjectEvent {
         expected_revision: super::Seq,
         observation: crate::forge::ReviewObservation,
     },
+    /// A confirmed forge approval and the person or agent who authorized it in x100.
+    PullRequestApproved {
+        pull_request: crate::id::PullRequestId,
+        expected_revision: crate::event::Seq,
+        reviewer: crate::party::Party,
+        forge_actor: String,
+        pair: crate::pull_request::ReviewedPair,
+    },
     PullRequestTargetSynced {
         pull_request: crate::id::PullRequestId,
         expected_revision: super::Seq,
