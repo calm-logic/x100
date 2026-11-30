@@ -25,7 +25,13 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   low-risk action and shows a task comment once with its task number and rule. A 30-second window counts
   same-agent, same-host reads across intervening successful writes. Each write keeps its method and path.
   Held, denied, failed, Medium and High actions keep their lifecycle rows. The terminal's `x100 log --raw`
-  shows the underlying events. The App, terminal and MCP switches and same-project measurement are pending.
+  shows the underlying events. The App, terminal and builder MCP now share the Compact, housekeeping and
+  Audit selectors (T-182, `25a234bf`). MCP pages keep cumulative group references, and `wait` returns
+  deltas with an optional raw log. On Linux, 154 scoped tests passed with zero skips, including
+  20,000-event virtualization and the wrong-build reconnect regression, along with scoped Clippy and
+  format. The native recording is `fil_01M8PMVAQ0H05TVWC78GQY5DSK`. On a scripted fixture's fixed one-hour
+  interval, 232 baseline rows became 122 Compact rows, with 232 raw. The same measurement on this
+  project's own log is pending.
   On Linux, workspace build, Clippy and format passed on `171a9c09`. The split workspace suite recorded
   1,453 fully run passes, eight failures matching earlier environment diagnostics, 18 ignored and 25 named
   skip or partial-skip markers in `cmt_01M8PH2RQR2K4JPZ944BXVZJDF`. All 37 benchmark tests ran, including
