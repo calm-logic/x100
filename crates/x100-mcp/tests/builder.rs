@@ -1150,14 +1150,23 @@ async fn a_daemon_gone_or_of_another_build_is_never_answered_from_the_last_snaps
         })
         .await
         .expect("resumed");
+    // Until the client has connected to this build, a call is refused: the connection is lost,
+    // or it still holds the other build's refusal from before the restart. Only that is waited
+    // through. A reply that answers from a snapshot fails at once, paused or not: the other
+    // client's resume is in the daemon, so a paused project is a stale answer.
     let deadline = Instant::now() + WAIT;
     let listed = loop {
         let (said, is_error) = try_call(&mcp, "projects", json!({})).await;
-        if !is_error && said.contains(&project) && !said.contains("paused") {
+        if !is_error {
+            assert!(
+                said.contains(&project) && !said.contains("paused"),
+                "answered from a snapshot the daemon has moved on from: {said}"
+            );
             break said;
         }
         assert!(
-            said.contains("The connection to the daemon is lost") || said.contains("paused"),
+            said.contains("The connection to the daemon is lost")
+                || said.contains("The daemon now runs another build"),
             "{said}"
         );
         assert!(
