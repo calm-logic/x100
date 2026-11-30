@@ -200,8 +200,8 @@ fn expected_team() -> BTreeMap<String, usize> {
         ),
         ("Chief > Research | Finds out why the score is flat. | lead EffortRange { min: Low, max: High } 5000000", 1),
         ("Chief > Tech | Raises the score. | lead EffortRange { min: Low, max: High } 20000000", 1),
-        ("Research > Writer | Adds a line. | worker None", 1),
-        ("Tech > Writer | Adds a line. | worker None", 3),
+        ("Research > Writer | Adds a line. | worker Some(EffortRange { min: Low, max: High })", 1),
+        ("Tech > Writer | Adds a line. | worker Some(EffortRange { min: Low, max: High })", 3),
     ]
     .map(|(line, n)| (line.to_owned(), n))
     .into()

@@ -5,7 +5,6 @@
 mod common;
 
 use common::*;
-use gpui::{Modifiers, MouseButton};
 use x100_app::chat::ActivityStep;
 use x100_core::transcript::{Entry, Item};
 
@@ -83,7 +82,7 @@ fn chief_thoughts_and_tool_calls_stream_into_chat_and_expand_on_click() {
     let steps = vcx.read(|cx| chat.read(cx).activity().turns[0].steps.clone());
     assert!(
         steps.iter().any(
-            |s| matches!(s, ActivityStep::Thought { text, .. } if text.contains("Examining the codebase"))
+            |s| matches!(s, ActivityStep::Thought { text } if text.contains("Examining the codebase"))
         ),
         "thought streamed: {steps:?}"
     );
@@ -278,34 +277,6 @@ fn a_long_live_list_scrolls_in_itself_follows_the_newest_and_folds_from_its_foot
         newest.bottom() <= list.bottom() + gpui::px(1.) && newest.top() >= list.top(),
         "the newest step {newest:?} is in view in {list:?}"
     );
-    vcx.simulate_mouse_move(newest.center(), None, gpui::Modifiers::none());
-    vcx.executor()
-        .advance_clock(std::time::Duration::from_millis(800));
-    pump_until(
-        &mut vcx,
-        "the newest step's local time shows on hover",
-        |vcx| bounds(vcx, "chat-activity-time-tip").is_some(),
-    );
-    let bar = bounds(&mut vcx, "chat-activity-live-scrollbar").expect("visible scrollbar");
-    let thumb = bounds(&mut vcx, "chat-activity-live-scrollbar-thumb").expect("scroll thumb");
-    assert!(
-        thumb.size.height < bar.size.height,
-        "overflow thumb is shorter than its track"
-    );
-    let before_drag = vcx.read(|cx| chat.read(cx).activity().turns[turn].scroll.offset().y);
-    vcx.simulate_mouse_down(thumb.center(), MouseButton::Left, Modifiers::none());
-    vcx.simulate_mouse_move(
-        gpui::point(thumb.center().x, bar.top() + gpui::px(2.)),
-        Some(MouseButton::Left),
-        Modifiers::none(),
-    );
-    vcx.simulate_mouse_up(thumb.center(), MouseButton::Left, Modifiers::none());
-    pump(&mut vcx);
-    let after_drag = vcx.read(|cx| chat.read(cx).activity().turns[turn].scroll.offset().y);
-    assert!(
-        after_drag > before_drag,
-        "dragging the thumb scrolls toward the top"
-    );
     let first = bounds(&mut vcx, step(0)).expect("first step");
     assert!(
         first.bottom() <= list.top(),
@@ -337,28 +308,6 @@ fn a_long_live_list_scrolls_in_itself_follows_the_newest_and_folds_from_its_foot
     assert!(
         (first.top() - list.top()).abs() < gpui::px(6.),
         "scrolled to the top: {first:?} in {list:?}"
-    );
-
-    // A non-final row keeps its exact viewport position while its detail opens below it and
-    // closes upward toward it, even in the overflowing list.
-    let anchored = bounds(&mut vcx, step(2)).expect("anchored non-final step");
-    click(&mut vcx, step(2));
-    pump_until(&mut vcx, "the non-final step opens", |vcx| {
-        bounds(vcx, sel(format!("chat-activity-step-detail-{turn}-2"))).is_some()
-    });
-    let anchored_open = bounds(&mut vcx, step(2)).expect("anchored open step");
-    assert!(
-        (anchored_open.top() - anchored.top()).abs() < gpui::px(1.),
-        "non-final row moved on expansion: {anchored:?} -> {anchored_open:?}"
-    );
-    click(&mut vcx, step(2));
-    pump_until(&mut vcx, "the non-final step closes", |vcx| {
-        bounds(vcx, sel(format!("chat-activity-step-detail-{turn}-2"))).is_none()
-    });
-    let anchored_closed = bounds(&mut vcx, step(2)).expect("anchored closed step");
-    assert!(
-        (anchored_closed.top() - anchored.top()).abs() < gpui::px(1.),
-        "non-final row moved on collapse: {anchored:?} -> {anchored_closed:?}"
     );
 
     // Hovering the failed step says why it failed; clicking it says so in its details.
@@ -413,34 +362,6 @@ fn a_long_live_list_scrolls_in_itself_follows_the_newest_and_folds_from_its_foot
     assert!(
         newest.bottom() <= list.bottom() + gpui::px(1.) && newest.top() >= list.top(),
         "the list follows the newest step {newest:?} in {list:?}"
-    );
-
-    // The actual latest row may move up to reveal its detail, then returns to the foot on
-    // collapse.
-    let latest_before = bounds(&mut vcx, step(45)).expect("latest row before expansion");
-    click(&mut vcx, step(45));
-    pump_until(&mut vcx, "the latest step opens", |vcx| {
-        bounds(vcx, sel(format!("chat-activity-step-detail-{turn}-45"))).is_some()
-    });
-    let latest_open = bounds(&mut vcx, step(45)).expect("latest row after expansion");
-    let latest_detail = bounds(
-        &mut vcx,
-        sel(format!("chat-activity-step-detail-{turn}-45")),
-    )
-    .expect("latest detail");
-    assert!(
-        latest_open.top() <= latest_before.top() + gpui::px(1.)
-            && latest_detail.bottom() <= list.bottom() + gpui::px(1.),
-        "latest row/detail are visible after expansion: row {latest_open:?}, detail {latest_detail:?}, list {list:?}"
-    );
-    click(&mut vcx, step(45));
-    pump_until(&mut vcx, "the latest step closes", |vcx| {
-        bounds(vcx, sel(format!("chat-activity-step-detail-{turn}-45"))).is_none()
-    });
-    let latest_closed = bounds(&mut vcx, step(45)).expect("latest row after collapse");
-    assert!(
-        (latest_closed.top() - latest_before.top()).abs() < gpui::px(1.),
-        "latest row did not return after collapse: {latest_before:?} -> {latest_closed:?}"
     );
     assert_eq!(bounds(&mut vcx, "composer-input"), Some(composer));
 

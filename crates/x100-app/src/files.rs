@@ -1,6 +1,6 @@
 //! Inline recording playback helper used in comment and task threads.
 
-use gpui::{AnyElement, Context, Entity, ObjectFit, Pixels, div, img, prelude::*};
+use gpui::{AnyElement, Context, Entity, ObjectFit, Pixels, div, img, prelude::*, px};
 use x100_core::id::{FileId, ProjectId};
 
 use crate::session::Session;
@@ -10,7 +10,7 @@ fn frame(height: Pixels) -> gpui::Div {
         .relative()
         .w_full()
         .h(height)
-        .rounded(crate::theme::px(8.))
+        .rounded(px(8.))
         .overflow_hidden()
         .bg(gpui::rgb(0x0a0a0b))
         .flex()

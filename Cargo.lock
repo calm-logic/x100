@@ -8935,7 +8935,6 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "image",
- "jiff",
  "log",
  "notify-rust",
  "pulldown-cmark",

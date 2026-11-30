@@ -1,13 +1,8 @@
 //! Colours, type and sizes, taken from the app mock on the marketing page. Dark only for now:
 //! theming is a later feature.
 
-use gpui::{Hsla, Pixels, Rgba, rgb, rgba};
+use gpui::{Hsla, Rgba, rgb, rgba};
 use x100_core::appearance::Hue;
-
-/// A layout pixel scaled by the app-wide browser-style zoom preference.
-pub fn px(value: f32) -> Pixels {
-    gpui::px(value * crate::zoom::factor())
-}
 
 /// The window behind everything.
 pub fn bg() -> Rgba {

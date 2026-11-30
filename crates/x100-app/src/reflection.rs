@@ -7,7 +7,7 @@
 //! agent, which the state says which of, with each arm's scores and why one was dropped or stopped.
 
 use crate::widgets;
-use gpui::{Context, Entity, FontWeight, SharedString, Subscription, Window, div, prelude::*};
+use gpui::{Context, Entity, FontWeight, SharedString, Subscription, Window, div, prelude::*, px};
 use x100_client::Change;
 use x100_core::fold::{ProjectPart, ProjectState, TrialRecord};
 use x100_core::id::{AgentId, ProjectId, TrialId};
@@ -268,31 +268,31 @@ fn card(title: String, subtitle: String, body: Option<AnyBody>) -> gpui::Div {
     div()
         .flex()
         .flex_col()
-        .gap(crate::theme::px(4.))
-        .p(crate::theme::px(10.))
-        .rounded(crate::theme::px(10.))
+        .gap(px(4.))
+        .p(px(10.))
+        .rounded(px(10.))
         .bg(theme::raised())
         .child(
             div()
                 .flex()
                 .items_baseline()
-                .gap(crate::theme::px(8.))
+                .gap(px(8.))
                 .child(
                     div()
-                        .text_size(crate::theme::px(theme::TEXT))
+                        .text_size(px(theme::TEXT))
                         .font_weight(FontWeight::MEDIUM)
                         .child(select::text(title)),
                 )
                 .child(
                     div()
-                        .text_size(crate::theme::px(theme::TINY))
+                        .text_size(px(theme::TINY))
                         .text_color(theme::muted())
                         .child(select::text(subtitle)),
                 ),
         )
         .children(body.map(|b| {
             div()
-                .text_size(crate::theme::px(theme::SMALL))
+                .text_size(px(theme::SMALL))
                 .text_color(theme::body())
                 .child(b.0)
         }))
@@ -302,7 +302,7 @@ struct AnyBody(gpui::AnyElement);
 
 fn empty(text: &'static str) -> impl IntoElement {
     div()
-        .text_size(crate::theme::px(theme::SMALL))
+        .text_size(px(theme::SMALL))
         .text_color(theme::dim())
         .child(text)
 }
@@ -604,7 +604,7 @@ impl Render for Reflection {
                     .debug_selector(move || format!("signal-{i}"))
                     .flex()
                     .flex_col()
-                    .gap(crate::theme::px(2.))
+                    .gap(px(2.))
                     .child(div().text_color(colour).child(select::text(s.kind.clone())))
                     .when(!s.words.is_empty(), |d| {
                         d.child(select::text(s.words.clone()))
@@ -664,7 +664,7 @@ impl Render for Reflection {
             div()
                 .flex()
                 .flex_col()
-                .gap(crate::theme::px(6.))
+                .gap(px(6.))
                 .child(head)
                 .when(open, |d| {
                     d.children(body)
@@ -677,7 +677,7 @@ impl Render for Reflection {
             .w_full()
             .flex()
             .flex_col()
-            .gap(crate::theme::px(2.))
+            .gap(px(2.))
             .children(sections)
     }
 }

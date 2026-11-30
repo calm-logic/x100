@@ -47,7 +47,6 @@ log = "0.4"
 # already holds this version.
 notify-rust = "4.19"
 env_logger = "0.11"
-jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 
 # The opening's window: Windows draws a frame, a border and a shadow round every window GPUI makes,
 # and turning them off is a call to the desktop window manager, which this crate makes safely.

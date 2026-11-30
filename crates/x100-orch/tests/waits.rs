@@ -473,6 +473,7 @@ steps = [
                     assignee: w.ceo,
                     effort: Effort::High,
                     models: vec![],
+                    parent_tier: None,
                     handed_from: None,
                 }),
             },

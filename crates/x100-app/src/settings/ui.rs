@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use gpui::{
     AnyElement, App, BoxShadow, ClickEvent, Context, Div, ElementId, Entity, FontWeight,
-    MouseButton, MouseDownEvent, Rgba, SharedString, Stateful, Window, div, point, prelude::*,
+    MouseButton, MouseDownEvent, Rgba, SharedString, Stateful, Window, div, point, prelude::*, px,
 };
 
 use crate::input::TextInput;
@@ -22,20 +22,20 @@ struct HelpTooltip(SharedString);
 impl Render for HelpTooltip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
-            .max_w(crate::theme::px(320.))
-            .px(crate::theme::px(10.))
-            .py(crate::theme::px(7.))
-            .rounded(crate::theme::px(8.))
+            .max_w(px(320.))
+            .px(px(10.))
+            .py(px(7.))
+            .rounded(px(8.))
             .bg(theme::raised())
             .shadow(vec![BoxShadow {
                 color: gpui::hsla(0., 0., 0., 0.55),
-                offset: point(crate::theme::px(0.), crate::theme::px(6.)),
-                blur_radius: crate::theme::px(18.),
-                spread_radius: crate::theme::px(0.),
+                offset: point(px(0.), px(6.)),
+                blur_radius: px(18.),
+                spread_radius: px(0.),
                 inset: false,
             }])
-            .text_size(crate::theme::px(theme::TINY))
-            .line_height(crate::theme::px(16.))
+            .text_size(px(theme::TINY))
+            .line_height(px(16.))
             .text_color(theme::body())
             .child(self.0.clone())
     }
@@ -46,13 +46,13 @@ pub fn help_icon(id: impl Into<ElementId>, tip: impl Into<SharedString>) -> Stat
     let tip: SharedString = tip.into();
     widgets::clickable(id)
         .flex_none()
-        .size(crate::theme::px(15.))
+        .size(px(15.))
         .rounded_full()
         .flex()
         .items_center()
         .justify_center()
-        .text_size(crate::theme::px(10.))
-        .line_height(crate::theme::px(10.))
+        .text_size(px(10.))
+        .line_height(px(10.))
         .tooltip_show_delay(Duration::from_millis(120))
         .tooltip(move |_, cx| cx.new(|_| HelpTooltip(tip.clone())).into())
         .child("?")
@@ -70,17 +70,17 @@ pub fn section_heading(
         .flex()
         .items_center()
         .justify_between()
-        .gap(crate::theme::px(8.))
-        .pt(crate::theme::px(14.))
-        .pb(crate::theme::px(5.))
+        .gap(px(8.))
+        .pt(px(14.))
+        .pb(px(5.))
         .child(
             div()
                 .flex()
                 .items_center()
-                .gap(crate::theme::px(6.))
+                .gap(px(6.))
                 .child(
                     div()
-                        .text_size(crate::theme::px(theme::SMALL))
+                        .text_size(px(theme::SMALL))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(theme::body())
                         .child(select::text(title.into())),
@@ -97,9 +97,9 @@ pub fn card(rows: Vec<AnyElement>) -> Div {
     div()
         .flex()
         .flex_col()
-        .rounded(crate::theme::px(8.))
+        .rounded(px(8.))
         .bg(theme::raised())
-        .px(crate::theme::px(12.))
+        .px(px(12.))
         .children(rows)
 }
 
@@ -126,18 +126,18 @@ pub fn row_colored(
         .flex()
         .items_center()
         .justify_between()
-        .gap(crate::theme::px(12.))
-        .py(crate::theme::px(7.))
-        .min_h(crate::theme::px(34.))
+        .gap(px(12.))
+        .py(px(7.))
+        .min_h(px(34.))
         .child(
             div()
                 .flex_none()
                 .flex()
                 .items_center()
-                .gap(crate::theme::px(6.))
+                .gap(px(6.))
                 .child(
                     div()
-                        .text_size(crate::theme::px(theme::TEXT))
+                        .text_size(px(theme::TEXT))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(color)
                         .whitespace_nowrap()
@@ -152,7 +152,7 @@ pub fn row_colored(
                 .flex()
                 .items_center()
                 .justify_end()
-                .gap(crate::theme::px(6.))
+                .gap(px(6.))
                 .child(control),
         )
 }
@@ -163,7 +163,7 @@ pub fn value_text(text: impl Into<SharedString>, color: Rgba) -> Div {
         .flex_1()
         .min_w_0()
         .text_right()
-        .text_size(crate::theme::px(theme::SMALL))
+        .text_size(px(theme::SMALL))
         .text_color(color)
         .child(select::text(text.into()))
 }
@@ -172,10 +172,10 @@ pub fn value_text(text: impl Into<SharedString>, color: Rgba) -> Div {
 pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
     widgets::clickable(id)
         .flex_none()
-        .px(crate::theme::px(8.))
-        .py(crate::theme::px(3.))
-        .rounded(crate::theme::px(6.))
-        .text_size(crate::theme::px(theme::SMALL))
+        .px(px(8.))
+        .py(px(3.))
+        .rounded(px(6.))
+        .text_size(px(theme::SMALL))
         .whitespace_nowrap()
         .child(label.into())
 }
@@ -185,11 +185,11 @@ pub fn primary_button(id: impl Into<ElementId>, label: impl Into<SharedString>) 
     div()
         .id(id)
         .flex_none()
-        .px(crate::theme::px(10.))
-        .py(crate::theme::px(3.))
-        .rounded(crate::theme::px(6.))
+        .px(px(10.))
+        .py(px(3.))
+        .rounded(px(6.))
         .bg(gpui::rgba(0xffffff18))
-        .text_size(crate::theme::px(theme::SMALL))
+        .text_size(px(theme::SMALL))
         .font_weight(FontWeight::MEDIUM)
         .text_color(theme::text())
         .whitespace_nowrap()
@@ -202,10 +202,10 @@ pub fn primary_button(id: impl Into<ElementId>, label: impl Into<SharedString>) 
 pub fn danger_button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
     widgets::clickable(id)
         .flex_none()
-        .px(crate::theme::px(8.))
-        .py(crate::theme::px(3.))
-        .rounded(crate::theme::px(6.))
-        .text_size(crate::theme::px(theme::SMALL))
+        .px(px(8.))
+        .py(px(3.))
+        .rounded(px(6.))
+        .text_size(px(theme::SMALL))
         .text_color(theme::error())
         .whitespace_nowrap()
         .child(label.into())
@@ -215,13 +215,13 @@ pub fn danger_button(id: impl Into<ElementId>, label: impl Into<SharedString>) -
 pub fn icon_button(id: impl Into<ElementId>, glyph: &'static str) -> Stateful<Div> {
     widgets::clickable(id)
         .flex_none()
-        .size(crate::theme::px(24.))
-        .rounded(crate::theme::px(6.))
+        .size(px(24.))
+        .rounded(px(6.))
         .flex()
         .items_center()
         .justify_center()
-        .text_size(crate::theme::px(theme::TEXT))
-        .line_height(crate::theme::px(14.))
+        .text_size(px(theme::TEXT))
+        .line_height(px(14.))
         .child(glyph)
 }
 
@@ -229,11 +229,11 @@ pub fn icon_button(id: impl Into<ElementId>, glyph: &'static str) -> Stateful<Di
 pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, on: bool) -> Stateful<Div> {
     widgets::clickable_active(id, on)
         .flex_none()
-        .px(crate::theme::px(8.))
-        .py(crate::theme::px(2.))
-        .rounded(crate::theme::px(5.))
+        .px(px(8.))
+        .py(px(2.))
+        .rounded(px(5.))
         .when(on, |d| d.bg(theme::selected()))
-        .text_size(crate::theme::px(theme::TINY))
+        .text_size(px(theme::TINY))
         .whitespace_nowrap()
         .child(label.into())
 }
@@ -257,17 +257,17 @@ pub fn toggle(id: impl Into<ElementId>, on: bool, danger: bool) -> Stateful<Div>
     div()
         .id(id)
         .flex_none()
-        .w(crate::theme::px(32.))
-        .h(crate::theme::px(18.))
+        .w(px(32.))
+        .h(px(18.))
         .rounded_full()
-        .p(crate::theme::px(2.))
+        .p(px(2.))
         .bg(track)
         .flex()
         .items_center()
         .when(on, |d| d.justify_end())
         .when(!on, |d| d.justify_start())
         .cursor_pointer()
-        .child(div().size(crate::theme::px(14.)).rounded_full().bg(knob))
+        .child(div().size(px(14.)).rounded_full().bg(knob))
 }
 
 /// A compact monochrome checkbox for opt-in confirmation scopes.
@@ -275,8 +275,8 @@ pub fn checkbox(id: impl Into<ElementId>, checked: bool) -> Stateful<Div> {
     div()
         .id(id)
         .flex_none()
-        .size(crate::theme::px(16.))
-        .rounded(crate::theme::px(4.))
+        .size(px(16.))
+        .rounded(px(4.))
         .border_1()
         .border_color(if checked {
             theme::text()
@@ -292,7 +292,7 @@ pub fn checkbox(id: impl Into<ElementId>, checked: bool) -> Stateful<Div> {
         .items_center()
         .justify_center()
         .cursor_pointer()
-        .text_size(crate::theme::px(11.))
+        .text_size(px(11.))
         .font_weight(FontWeight::BOLD)
         .text_color(theme::bg())
         .when(checked, |d| d.child("\u{2713}"))
@@ -300,7 +300,7 @@ pub fn checkbox(id: impl Into<ElementId>, checked: bool) -> Stateful<Div> {
 
 /// A crisp vector settings cog icon (used beside row toggles on hover).
 pub fn cog_icon(size: f32) -> impl IntoElement {
-    div().flex_none().size(crate::theme::px(size)).child(
+    div().flex_none().size(px(size)).child(
         gpui::canvas(
             |_, _, _| (),
             |bounds: gpui::Bounds<gpui::Pixels>, (), window, _| {
@@ -308,16 +308,13 @@ pub fn cog_icon(size: f32) -> impl IntoElement {
                 let cx = f32::from(bounds.origin.x) + s * 0.5;
                 let cy = f32::from(bounds.origin.y) + s * 0.5;
                 let colour = theme::muted();
-                let stroke = crate::theme::px((s * 0.095).clamp(1.1, 1.5));
+                let stroke = px((s * 0.095).clamp(1.1, 1.5));
 
                 let r_inner = s * 0.15;
                 let inner_pts: Vec<_> = (0..16)
                     .map(|i| {
                         let a = i as f32 * std::f32::consts::TAU / 16.;
-                        point(
-                            crate::theme::px(cx + r_inner * a.cos()),
-                            crate::theme::px(cy + r_inner * a.sin()),
-                        )
+                        point(px(cx + r_inner * a.cos()), px(cy + r_inner * a.sin()))
                     })
                     .collect();
                 let mut inner = gpui::PathBuilder::stroke(stroke);
@@ -330,10 +327,7 @@ pub fn cog_icon(size: f32) -> impl IntoElement {
                 let body_pts: Vec<_> = (0..24)
                     .map(|i| {
                         let a = i as f32 * std::f32::consts::TAU / 24.;
-                        point(
-                            crate::theme::px(cx + r_body * a.cos()),
-                            crate::theme::px(cy + r_body * a.sin()),
-                        )
+                        point(px(cx + r_body * a.cos()), px(cy + r_body * a.sin()))
                     })
                     .collect();
                 let mut body = gpui::PathBuilder::stroke(stroke);
@@ -345,16 +339,9 @@ pub fn cog_icon(size: f32) -> impl IntoElement {
                 let r_tip = s * 0.44;
                 for i in 0..8 {
                     let a = i as f32 * std::f32::consts::FRAC_PI_4;
-                    let mut tooth =
-                        gpui::PathBuilder::stroke(crate::theme::px((s * 0.11).clamp(1.2, 1.7)));
-                    tooth.move_to(point(
-                        crate::theme::px(cx + r_body * a.cos()),
-                        crate::theme::px(cy + r_body * a.sin()),
-                    ));
-                    tooth.line_to(point(
-                        crate::theme::px(cx + r_tip * a.cos()),
-                        crate::theme::px(cy + r_tip * a.sin()),
-                    ));
+                    let mut tooth = gpui::PathBuilder::stroke(px((s * 0.11).clamp(1.2, 1.7)));
+                    tooth.move_to(point(px(cx + r_body * a.cos()), px(cy + r_body * a.sin())));
+                    tooth.line_to(point(px(cx + r_tip * a.cos()), px(cy + r_tip * a.sin())));
                     if let Ok(path) = tooth.build() {
                         window.paint_path(path, colour);
                     }
@@ -369,13 +356,13 @@ pub fn cog_icon(size: f32) -> impl IntoElement {
 pub fn input_box(selector: String, width: Option<f32>, input: Entity<TextInput>) -> Div {
     let base = div()
         .debug_selector(move || selector.clone())
-        .px(crate::theme::px(8.))
-        .py(crate::theme::px(3.))
-        .rounded(crate::theme::px(6.))
+        .px(px(8.))
+        .py(px(3.))
+        .rounded(px(6.))
         .bg(theme::bg())
         .child(input);
     match width {
-        Some(w) => base.w(crate::theme::px(w)).flex_none(),
+        Some(w) => base.w(px(w)).flex_none(),
         None => base.flex_1().min_w_0(),
     }
 }
@@ -406,16 +393,16 @@ pub fn folder_picker(
     let picker_btn = widgets::clickable(id)
         .debug_selector(move || selector.clone())
         .flex_none()
-        .min_w(crate::theme::px(min_width))
-        .max_w(crate::theme::px(300.))
-        .px(crate::theme::px(8.))
-        .py(crate::theme::px(3.))
-        .rounded(crate::theme::px(6.))
+        .min_w(px(min_width))
+        .max_w(px(300.))
+        .px(px(8.))
+        .py(px(3.))
+        .rounded(px(6.))
         .flex()
         .items_center()
         .justify_between()
-        .gap(crate::theme::px(8.))
-        .text_size(crate::theme::px(theme::SMALL))
+        .gap(px(8.))
+        .text_size(px(theme::SMALL))
         .on_click(on_pick)
         .child(
             div()
@@ -430,7 +417,7 @@ pub fn folder_picker(
         .child(
             div()
                 .flex_none()
-                .text_size(crate::theme::px(theme::TINY))
+                .text_size(px(theme::TINY))
                 .text_color(theme::body())
                 .child("Browse…"),
         );
@@ -438,7 +425,7 @@ pub fn folder_picker(
         .flex()
         .items_center()
         .justify_end()
-        .gap(crate::theme::px(4.))
+        .gap(px(4.))
         .child(picker_btn)
         .when_some(on_clear.filter(|_| has_value), |d, (clear_sel, handler)| {
             d.child(
@@ -465,11 +452,11 @@ pub fn path_list_picker(
         .flex_wrap()
         .items_center()
         .justify_end()
-        .gap(crate::theme::px(5.))
+        .gap(px(5.))
         .when(paths.is_empty(), |d| {
             d.child(
                 div()
-                    .text_size(crate::theme::px(theme::SMALL))
+                    .text_size(px(theme::SMALL))
                     .text_color(theme::dim())
                     .child("None"),
             )
@@ -480,16 +467,16 @@ pub fn path_list_picker(
             let on_remove = on_remove.clone();
             div()
                 .flex_none()
-                .max_w(crate::theme::px(260.))
-                .pl(crate::theme::px(8.))
-                .pr(crate::theme::px(4.))
-                .py(crate::theme::px(2.))
-                .rounded(crate::theme::px(5.))
+                .max_w(px(260.))
+                .pl(px(8.))
+                .pr(px(4.))
+                .py(px(2.))
+                .rounded(px(5.))
                 .bg(theme::bg())
                 .flex()
                 .items_center()
-                .gap(crate::theme::px(5.))
-                .text_size(crate::theme::px(theme::TINY))
+                .gap(px(5.))
+                .text_size(px(theme::TINY))
                 .text_color(theme::body())
                 .child(
                     div()
@@ -503,7 +490,7 @@ pub fn path_list_picker(
                     widgets::clickable(ElementId::Name(remove_sel.clone().into()))
                         .debug_selector(move || remove_sel.clone())
                         .flex_none()
-                        .px(crate::theme::px(2.))
+                        .px(px(2.))
                         .on_click(move |ev, window, cx| on_remove(i, ev, window, cx))
                         .child("\u{00d7}"),
                 )
@@ -533,19 +520,19 @@ pub fn dropdown_option(
         .flex()
         .items_center()
         .justify_between()
-        .gap(crate::theme::px(10.))
-        .px(crate::theme::px(8.))
-        .py(crate::theme::px(5.))
-        .rounded(crate::theme::px(5.))
-        .text_size(crate::theme::px(theme::SMALL))
+        .gap(px(10.))
+        .px(px(8.))
+        .py(px(5.))
+        .rounded(px(5.))
+        .text_size(px(theme::SMALL))
         .whitespace_nowrap()
         .when(selected, |d| d.bg(theme::selected()))
         .on_click(on_click)
         .child(label.into())
         .child(
             div()
-                .w(crate::theme::px(12.))
-                .text_size(crate::theme::px(theme::TINY))
+                .w(px(12.))
+                .text_size(px(theme::TINY))
                 .child(if selected { "\u{2713}" } else { "" }),
         )
         .into_any_element()
@@ -570,51 +557,47 @@ pub fn dropdown(
     let trigger = widgets::clickable_active(id, open)
         .debug_selector(move || selector.clone())
         .flex_none()
-        .min_w(crate::theme::px(min_width))
-        .px(crate::theme::px(8.))
-        .py(crate::theme::px(3.))
-        .rounded(crate::theme::px(6.))
+        .min_w(px(min_width))
+        .px(px(8.))
+        .py(px(3.))
+        .rounded(px(6.))
         .when(open, |d| d.bg(theme::selected()))
         .flex()
         .items_center()
         .justify_between()
-        .gap(crate::theme::px(8.))
-        .text_size(crate::theme::px(theme::SMALL))
+        .gap(px(8.))
+        .text_size(px(theme::SMALL))
         .whitespace_nowrap()
         .when(!open, |d| d.on_mouse_down(MouseButton::Left, on_open))
         .child(label.into())
-        .child(
-            div()
-                .text_size(crate::theme::px(theme::TINY))
-                .child("\u{25be}"),
-        );
+        .child(div().text_size(px(theme::TINY)).child("\u{25be}"));
     div().relative().flex_none().child(trigger).when(open, |d| {
         d.child(
             div()
                 .absolute()
                 .top_full()
                 .right_0()
-                .pt(crate::theme::px(4.))
+                .pt(px(4.))
                 .child(gpui::deferred(
                     gpui::anchored()
                         .anchor(gpui::Anchor::TopRight)
-                        .snap_to_window_with_margin(crate::theme::px(8.))
+                        .snap_to_window_with_margin(px(8.))
                         .child(
                             div()
                                 .occlude()
                                 .on_mouse_down_out(on_close)
-                                .min_w(crate::theme::px(menu_min_w))
-                                .p(crate::theme::px(4.))
+                                .min_w(px(menu_min_w))
+                                .p(px(4.))
                                 .flex()
                                 .flex_col()
-                                .gap(crate::theme::px(2.))
-                                .rounded(crate::theme::px(8.))
+                                .gap(px(2.))
+                                .rounded(px(8.))
                                 .bg(theme::raised())
                                 .shadow(vec![BoxShadow {
                                     color: gpui::hsla(0., 0., 0., 0.6),
-                                    offset: point(crate::theme::px(0.), crate::theme::px(8.)),
-                                    blur_radius: crate::theme::px(24.),
-                                    spread_radius: crate::theme::px(0.),
+                                    offset: point(px(0.), px(8.)),
+                                    blur_radius: px(24.),
+                                    spread_radius: px(0.),
                                     inset: false,
                                 }])
                                 .children(items),

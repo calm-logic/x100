@@ -119,10 +119,9 @@ These are the product's behaviour, not suggestions. Other documents cite them by
    workers) or via the initial prompt of a delegated task. The builder interacts only via main chat or comments on
    tasks and specifications; standalone file comment threads are not created (evidence files share their task's
    thread).
-10. No agent is tied to a driver or a provider. The chief gives each agent a minimum and a maximum effort. Each
-    task runs on the cheapest driver the builder allows that meets the effort the task needs. The same lead may
-    be driven by Claude Code for one task and Codex for the next. If its driver fails mid-task, another one,
-    from any provider, carries on.
+10. No agent is tied to a driver or a provider. A task runs within its assignee's effort range. New leaf workers
+    default to Low through High when the chief supplies no range. Manager workers inherit their parent's range
+    by default. The router can choose a different harness for each task and switch providers after a failure.
 11. The chief can reshape the team after a piece of work: add a lead, fold one into another, or promote a worker
     to a lead.
 12. An agent acts when work is delegated to it, a message reaches it, or a job wakes it. It can wait for any of
@@ -139,11 +138,6 @@ Each item is tagged:
 ### The app window
 
 - **v1** A native desktop window with three areas: a projects sidebar, a chat with the chief, and a main panel.
-- **v1 (owner, 2026-11-29, PRD-101)** The desktop app has browser-style text and layout zoom. `Ctrl` on
-  Linux and Windows, or `Command` on macOS, with `=` or `+` zooms in, `-` zooms out, and `0` resets to
-  100%; keypad equivalents work too. Each step is 10 percentage points, clamped to 70% through 200%.
-  These shortcuts are handled before the focused editor, composer, tab or terminal, so they never insert
-  text or send a terminal command. The preference is local to the app and survives reopening it.
 - **v1** With no project open, the window shows the chief and a box to write in. There is no form. Sending the
   first message creates the project and opens the main panel. The project shows as "Untitled" until the chief
   names it. A small control starts a project on a folder that already exists.
@@ -205,8 +199,7 @@ Each item is tagged:
   once: a command whose description already opens with it reads "Run the tests", never "Run Run the tests". A
   step that failed is in red; hovering it says why, and clicking it shows the error first. An expanded list shows
   about 25 steps and scrolls inside itself past that, so the box to write in stays where it is; while steps
-  arrive it follows the newest, unless the builder has scrolled up in it. Overflow shows a slim draggable scrollbar at
-  the right edge, and hovering a step shows its recorded time in the builder's local 12-hour clock. A button at its foot, above the box,
+  arrive it follows the newest, unless the builder has scrolled up in it. A button at its foot, above the box,
   folds it. Completed turns that performed work stay inline as a clickable summary line. A report that is simply done reads as the chief's
   answer, with no label over it; a failed report or one that asks something says so above it. A task or agent id
   in the chief's message is shown as the task's title or the agent's role, in colour, and clicking it opens it.
@@ -396,7 +389,9 @@ Each item is tagged:
   desktop app, terminal interface or protocol; the builder communicates through the project chat or comments, and
   the chief or leads organise the work into tasks. Workers do not raise tasks either: their own steps go to
   `update_task`, and bugs or follow-ups they discover go to their lead via `message`, `comment` or their `report`.
-- **v1** Use `list_planned_tasks` to find a planned task's roadmap number and id. The chief can
+- **v1** Use `search_tasks` with `status: ["new_idea"]` to find a planned task's roadmap number and id, and
+  `search_tasks` again to check for a duplicate before raising one: it filters by words, status, assignee, parent,
+  spec or priority, across every state. `read_task` reads one task in full by id or number. The chief can
   call `discard_task` anywhere, and other managers can discard tasks in a branch they hold or
   where they hand out the task. Discard the planned task and its planned descendants with a
   reason. They leave the roadmap, and the reason remains in the Log and task details. Numbers
@@ -444,13 +439,6 @@ Each item is tagged:
   inline as looping GIF cards inside their task thread (with their first frame decoded and shown immediately while
   remaining frames decode, **decided**, owner, 2026-11-17, as part of R6b), and commenting on evidence shares the
   task's thread.
-- **v1** One full-screen viewer opens every evidence file: a recording's card or media in a thread, a file's name, and
-  a file's own thread. It darkens the window, shows the item at full size with a caption (what it is, its task and
-  who made it), and closes with Esc, a click outside the panel or ×. The arrow keys go through the files of the same
-  thread and stop at either end. A GIF plays on its own. Text and logs show as scrollable monospace. Save writes the
-  file to a folder the builder picks and reveals it there. The desktop app has no video player or GIF frame stepping,
-  so a video is shown by name with Save. The list and caption come from `x100-client::viewer`, which the other clients
-  can share.
 - **later** Automatic retention for old recordings (7, 30 or 90 days).
 
 ### Budget
@@ -720,12 +708,16 @@ say whether its teams climb better than a lone agent or a team that never change
 
 ### Drivers and handoff
 
-- **v1** x100 picks the driver for all work itself: the cheapest one the builder allows that meets the effort
-  the work needs. No agent is pinned to a harness or model. Two choices come first (owner, 2026-11-28, PRD-83):
-  the builder's pick in the chat, which the chief runs on, and the list of models a manager gives a task it hands
-  on (`delegate` `models`: ordered model and effort pairs, one per harness it wants used), which the task runs on
-  in order, failing over down the list when one runs out or fails and to the cheapest past its end. The Log says
-  for each driver whether the builder's pick, which entry of the task's list, or the router chose it.
+- **v1 (PRD-83)** The builder's model and effort pick in chat stays in force for the chief until the builder
+  changes it. Managers can give each task an ordered list of model and effort pairs with `delegate.models`.
+  Include an entry for another allowed harness so a task can fail over when the first runs out or fails.
+- **v1 (owner, 2026-11-29)** With no list or once it is exhausted, child managers target the delegator's model
+  tier. Leaves target Mid under a Top-tier manager and Small under a Mid- or Small-tier manager. The router
+  looks across every allowed harness for the cheapest eligible model at the target tier, then steps down one
+  tier at a time, then steps up to the nearest higher tier that fits. The Log explains the tier and any
+  fallback when a driver starts. For difficult architecture, security, concurrency or merge work, managers can
+  explicitly choose stronger models. The builder can ask for Opus on all subtasks, or for Opus on manager tasks
+  and Sonnet on leaf tasks. Managers apply that instruction with per-task lists and pass it to their managers.
 - **v1 (owner, 2026-11-17, asked 2026-11-14)** The chief's model and effort fit what the builder asked for.
   Before the chief's first turn, the decision model rates the builder's first message for difficulty, and the
   chief's model is chosen from those the harnesses the builder allows offer: the mid tier (Sonnet's class) at

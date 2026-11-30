@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, ElementId, FontStyle, FontWeight, HighlightStyle, Hsla, SharedString,
-    StrikethroughStyle, UnderlineStyle, Window, div, prelude::*,
+    StrikethroughStyle, UnderlineStyle, Window, div, prelude::*, px,
 };
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use x100_core::id::{AgentId, CommentId, EvidenceId, FileId, MessageId, SpecId, TaskId};
@@ -160,7 +160,7 @@ impl Builder<'_> {
                 s,
                 HighlightStyle {
                     strikethrough: Some(StrikethroughStyle {
-                        thickness: crate::theme::px(1.),
+                        thickness: px(1.),
                         color: None,
                     }),
                     ..Default::default()
@@ -173,7 +173,7 @@ impl Builder<'_> {
                     HighlightStyle {
                         color: Some(theme::link().into()),
                         underline: Some(UnderlineStyle {
-                            thickness: crate::theme::px(1.),
+                            thickness: px(1.),
                             color: Some(theme::link().into()),
                             wavy: false,
                         }),
@@ -213,7 +213,7 @@ impl Builder<'_> {
                             color: Some(named.color),
                             font_weight: Some(FontWeight::MEDIUM),
                             underline: Some(UnderlineStyle {
-                                thickness: crate::theme::px(1.),
+                                thickness: px(1.),
                                 color: Some(named.color.opacity(0.45)),
                                 wavy: false,
                             }),
@@ -443,12 +443,12 @@ impl Markdown {
         div()
             .flex()
             .flex_col()
-            .gap(crate::theme::px(6.))
+            .gap(px(6.))
             .children(self.blocks.iter().map(|block| -> AnyElement {
                 match block {
                     Block::Heading(level, body) => div()
-                        .mt(crate::theme::px(4.))
-                        .text_size(crate::theme::px(match level {
+                        .mt(px(4.))
+                        .text_size(px(match level {
                             1 => 20.,
                             2 => 17.5,
                             _ => 15.5,
@@ -461,7 +461,7 @@ impl Markdown {
                         .child(inline(next(), body, on_ref.as_ref()))
                         .into_any_element(),
                     Block::Quote(body) => div()
-                        .pl(crate::theme::px(10.))
+                        .pl(px(10.))
                         .text_color(theme::muted())
                         .child(inline(next(), body, on_ref.as_ref()))
                         .into_any_element(),
@@ -476,11 +476,11 @@ impl Markdown {
                         render_item(idx, *depth, marker, body, body_el)
                     }
                     Block::Code(text) => div()
-                        .p(crate::theme::px(8.))
-                        .rounded(crate::theme::px(8.))
+                        .p(px(8.))
+                        .rounded(px(8.))
                         .bg(theme::raised())
                         .font_family(theme::MONO)
-                        .text_size(crate::theme::px(theme::SMALL))
+                        .text_size(px(theme::SMALL))
                         .text_color(theme::text())
                         .child(select::text(text.clone()))
                         .into_any_element(),
@@ -490,12 +490,7 @@ impl Markdown {
                                 .flex()
                                 .when(header, |d| d.font_weight(FontWeight::BOLD))
                                 .children(cells.into_iter().map(|c| {
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .px(crate::theme::px(8.))
-                                        .py(crate::theme::px(4.))
-                                        .child(c)
+                                    div().flex_1().min_w_0().px(px(8.)).py(px(4.)).child(c)
                                 }))
                         };
                         let head = head
@@ -506,7 +501,7 @@ impl Markdown {
                             .flex()
                             .flex_col()
                             .bg(theme::raised())
-                            .rounded(crate::theme::px(6.))
+                            .rounded(px(6.))
                             .child(row(head, true));
                         for cells in rows {
                             table = table.child(row(
@@ -519,10 +514,7 @@ impl Markdown {
                         }
                         table.into_any_element()
                     }
-                    Block::Rule => div()
-                        .h(crate::theme::px(1.))
-                        .bg(theme::line())
-                        .into_any_element(),
+                    Block::Rule => div().h(px(1.)).bg(theme::line()).into_any_element(),
                 }
             }))
             .into_any_element()
@@ -532,12 +524,12 @@ impl Markdown {
 fn list_item(_: usize, depth: usize, marker: &str, _: &Inline, body: AnyElement) -> AnyElement {
     div()
         .flex()
-        .pl(crate::theme::px(14. * depth as f32))
-        .gap(crate::theme::px(6.))
+        .pl(px(14. * depth as f32))
+        .gap(px(6.))
         .child(
             div()
                 .flex_none()
-                .min_w(crate::theme::px(14.))
+                .min_w(px(14.))
                 .text_color(theme::muted())
                 .child(select::text(marker.to_owned())),
         )

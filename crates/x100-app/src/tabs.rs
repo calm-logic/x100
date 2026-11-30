@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use gpui::{
     AnyView, Bounds, BoxShadow, Context, Entity, PathBuilder, Pixels, SharedString, Subscription,
-    Window, canvas, div, point, prelude::*,
+    Window, canvas, div, point, prelude::*, px,
 };
 use x100_client::Change;
 use x100_core::fold::ProjectPart;
@@ -89,18 +89,18 @@ struct PauseTooltip(SharedString);
 impl Render for PauseTooltip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
-            .px(crate::theme::px(9.))
-            .py(crate::theme::px(5.))
-            .rounded(crate::theme::px(7.))
+            .px(px(9.))
+            .py(px(5.))
+            .rounded(px(7.))
             .bg(theme::raised())
             .shadow(vec![BoxShadow {
                 color: gpui::hsla(0., 0., 0., 0.55),
-                offset: point(crate::theme::px(0.), crate::theme::px(4.)),
-                blur_radius: crate::theme::px(14.),
-                spread_radius: crate::theme::px(0.),
+                offset: point(px(0.), px(4.)),
+                blur_radius: px(14.),
+                spread_radius: px(0.),
                 inset: false,
             }])
-            .text_size(crate::theme::px(theme::TINY))
+            .text_size(px(theme::TINY))
             .text_color(theme::body())
             .child(self.0.clone())
     }
@@ -109,7 +109,7 @@ impl Render for PauseTooltip {
 /// Crisp pause (two vertical bars) or resume (play triangle) icon drawn in vector paths.
 fn pause_icon(paused: bool) -> impl IntoElement {
     let colour = if paused { theme::ask() } else { theme::text() };
-    div().flex_none().size(crate::theme::px(14.)).child(
+    div().flex_none().size(px(14.)).child(
         canvas(
             |_, _, _| (),
             move |bounds: Bounds<Pixels>, (), window, _| {
@@ -117,18 +117,9 @@ fn pause_icon(paused: bool) -> impl IntoElement {
                 let o = bounds.origin;
                 if paused {
                     let pts = [
-                        point(
-                            o.x + crate::theme::px(s * 0.28),
-                            o.y + crate::theme::px(s * 0.16),
-                        ),
-                        point(
-                            o.x + crate::theme::px(s * 0.84),
-                            o.y + crate::theme::px(s * 0.50),
-                        ),
-                        point(
-                            o.x + crate::theme::px(s * 0.28),
-                            o.y + crate::theme::px(s * 0.84),
-                        ),
+                        point(o.x + px(s * 0.28), o.y + px(s * 0.16)),
+                        point(o.x + px(s * 0.84), o.y + px(s * 0.50)),
+                        point(o.x + px(s * 0.28), o.y + px(s * 0.84)),
                     ];
                     let mut tri = PathBuilder::fill();
                     tri.add_polygon(&pts, true);
@@ -136,16 +127,12 @@ fn pause_icon(paused: bool) -> impl IntoElement {
                         window.paint_path(path, colour);
                     }
                 } else {
-                    let bw = crate::theme::px(s * 0.22);
-                    let bh = crate::theme::px(s * 0.68);
-                    let top = o.y + crate::theme::px(s * 0.16);
+                    let bw = px(s * 0.22);
+                    let bh = px(s * 0.68);
+                    let top = o.y + px(s * 0.16);
                     for left in [0.22, 0.56] {
-                        let b = Bounds::new(
-                            point(o.x + crate::theme::px(s * left), top),
-                            gpui::size(bw, bh),
-                        );
-                        window
-                            .paint_quad(gpui::fill(b, colour).corner_radii(crate::theme::px(1.5)));
+                        let b = Bounds::new(point(o.x + px(s * left), top), gpui::size(bw, bh));
+                        window.paint_quad(gpui::fill(b, colour).corner_radii(px(1.5)));
                     }
                 }
             },
@@ -426,10 +413,10 @@ impl Render for MainPanel {
                 .debug_selector(move || format!("tab-{}", tab.name()))
                 .relative()
                 .flex_none()
-                .px(crate::theme::px(10.))
-                .py(crate::theme::px(5.))
-                .rounded(crate::theme::px(7.))
-                .text_size(crate::theme::px(theme::TEXT))
+                .px(px(10.))
+                .py(px(5.))
+                .rounded(px(7.))
+                .text_size(px(theme::TEXT))
                 .when(tab == open, |d| d.bg(theme::selected()))
                 .on_click(cx.listener(move |this, _, _, cx| this.open(tab, cx)))
                 .child(name)
@@ -437,8 +424,8 @@ impl Render for MainPanel {
                     d.child(
                         widgets::dot(5., theme::live())
                             .absolute()
-                            .right(crate::theme::px(3.))
-                            .top(crate::theme::px(4.)),
+                            .right(px(3.))
+                            .top(px(4.)),
                     )
                 })
         });
@@ -456,9 +443,9 @@ impl Render for MainPanel {
                 div()
                     .flex_none()
                     .flex()
-                    .gap(crate::theme::px(2.))
-                    .px(crate::theme::px(10.))
-                    .py(crate::theme::px(8.))
+                    .gap(px(2.))
+                    .px(px(10.))
+                    .py(px(8.))
                     .items_center()
                     .children(tabs)
                     .child(div().flex_1())
@@ -466,8 +453,8 @@ impl Render for MainPanel {
                     .when(paused, |d| {
                         d.child(
                             div()
-                                .mr(crate::theme::px(4.))
-                                .text_size(crate::theme::px(theme::SMALL))
+                                .mr(px(4.))
+                                .text_size(px(theme::SMALL))
                                 .text_color(theme::ask())
                                 .child("Paused: no turn starts"),
                         )
@@ -476,8 +463,8 @@ impl Render for MainPanel {
                         widgets::clickable_active("pause", paused)
                             .debug_selector(|| "pause".into())
                             .flex_none()
-                            .size(crate::theme::px(28.))
-                            .rounded(crate::theme::px(7.))
+                            .size(px(28.))
+                            .rounded(px(7.))
                             .flex()
                             .items_center()
                             .justify_center()

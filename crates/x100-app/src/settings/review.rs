@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use gpui::{Context, Entity, SharedString, Subscription, Task, Window, div, prelude::*};
+use gpui::{Context, Entity, SharedString, Subscription, Task, Window, div, prelude::*, px};
 use x100_client::{Change, words};
 use x100_core::fold::ProjectPart;
 use x100_core::id::ProjectId;
@@ -453,8 +453,8 @@ impl Render for ReviewPart {
                     .flex()
                     .items_center()
                     .justify_end()
-                    .gap(crate::theme::px(6.))
-                    .py(crate::theme::px(7.))
+                    .gap(px(6.))
+                    .py(px(7.))
                     .children(self.outcome.as_ref().map(notice::line))
                     .when(set, |d| {
                         d.child(

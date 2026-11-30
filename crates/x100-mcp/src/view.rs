@@ -14,6 +14,7 @@ use x100_core::fold::{ChatItem, DaemonState, ProjectState, WaitingKind};
 use x100_core::id::{AgentId, FileId, ProjectId, SpecDocId, TaskId};
 use x100_core::message::Route;
 use x100_core::party::Party;
+use x100_core::task_search::{self, TaskStatus};
 use x100_core::transcript::{Item, TurnEnd};
 use x100_proto::{PositionedEntry, Snapshot};
 
@@ -456,6 +457,44 @@ pub fn tasks(p: &ProjectState, finished: bool) -> String {
     }
     if let Some(w) = map.finished_words() {
         let _ = writeln!(out, "({w})");
+    }
+    out
+}
+
+/// The matches of a task search, one line each in opening order, with how many there were.
+pub fn found_tasks(p: &ProjectState, found: &task_search::Search<'_>) -> String {
+    if found.matches.is_empty() {
+        return "No tasks match.".into();
+    }
+    let mut out = String::new();
+    for m in &found.matches {
+        let assignee = m
+            .task
+            .state
+            .assignment()
+            .map(|a| {
+                let role = p.agent(a.assignee).map_or("unknown", |r| r.role.as_str());
+                format!("  {role} {}", a.assignee)
+            })
+            .unwrap_or_default();
+        let _ = writeln!(
+            out,
+            "{}  {}  {}  {}{assignee}",
+            m.code(),
+            m.task.task.id,
+            TaskStatus::of(&m.task.state).name(),
+            m.task.task.title,
+        );
+    }
+    if found.total > found.matches.len() {
+        let _ = writeln!(
+            out,
+            "{} matches; the first {} are listed. Narrow the filter or raise `limit`.",
+            found.total,
+            found.matches.len()
+        );
+    } else {
+        let _ = writeln!(out, "{} matches.", found.total);
     }
     out
 }

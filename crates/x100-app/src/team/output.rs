@@ -14,7 +14,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use gpui::{
     AnyElement, Context, Entity, FollowMode, FontWeight, ListAlignment, ListState, SharedString,
-    StyleRefinement, Subscription, Task, Window, div, list, prelude::*,
+    StyleRefinement, Subscription, Task, Window, div, list, prelude::*, px,
 };
 use x100_client::chrome::Chrome;
 use x100_client::{Change, ClientError};
@@ -163,8 +163,7 @@ impl AgentOutput {
         });
         // Measured whole, sessions put in above included: unmeasured ones count as no height,
         // and a scroll up would stop at the top of the last one measured, short of the oldest.
-        let list =
-            ListState::new(0, ListAlignment::Bottom, crate::theme::px(OVERDRAW)).measure_all();
+        let list = ListState::new(0, ListAlignment::Bottom, px(OVERDRAW)).measure_all();
         list.set_follow_mode(FollowMode::Tail);
         // At the top seam the next older sessions go in above. Not from inside the handler: the
         // list is mid-scroll there, and putting items in would borrow it again.
@@ -696,16 +695,16 @@ fn inline_driver_banner(i: usize, m: &InlineMarker) -> AnyElement {
         .w_full()
         .flex()
         .items_center()
-        .gap(crate::theme::px(8.))
-        .px(crate::theme::px(10.))
-        .py(crate::theme::px(6.))
+        .gap(px(8.))
+        .px(px(10.))
+        .py(px(6.))
         .font_family(theme::MONO)
-        .text_size(crate::theme::px(theme::TINY))
+        .text_size(px(theme::TINY))
         .child(
             div()
                 .flex_none()
-                .w(crate::theme::px(14.))
-                .h(crate::theme::px(1.))
+                .w(px(14.))
+                .h(px(1.))
                 .bg(gpui::rgba(0x38bdf866)),
         )
         .child(
@@ -726,9 +725,9 @@ fn inline_driver_banner(i: usize, m: &InlineMarker) -> AnyElement {
             d.child(
                 div()
                     .flex_none()
-                    .px(crate::theme::px(5.))
-                    .py(crate::theme::px(1.))
-                    .rounded(crate::theme::px(4.))
+                    .px(px(5.))
+                    .py(px(1.))
+                    .rounded(px(4.))
                     .bg(theme::raised())
                     .text_color(effort_colour)
                     .child(select::label(m.effort.clone())),
@@ -747,8 +746,8 @@ fn inline_driver_banner(i: usize, m: &InlineMarker) -> AnyElement {
         .child(
             div()
                 .flex_1()
-                .min_w(crate::theme::px(12.))
-                .h(crate::theme::px(1.))
+                .min_w(px(12.))
+                .h(px(1.))
                 .bg(gpui::rgba(0x38bdf844)),
         )
         .into_any_element()
@@ -804,9 +803,9 @@ impl Render for AgentOutput {
                         .absolute()
                         .top_0()
                         .left_0()
-                        .p(crate::theme::px(14.))
+                        .p(px(14.))
                         .font_family(theme::MONO)
-                        .text_size(crate::theme::px(theme::SMALL))
+                        .text_size(px(theme::SMALL))
                         .text_color(theme::dim())
                         .child("No driver has worked for this agent yet."),
                 )
@@ -814,16 +813,12 @@ impl Render for AgentOutput {
             // Scrolled up, the way back to the newest output.
             .when(behind, |d| {
                 d.child(
-                    div()
-                        .absolute()
-                        .bottom(crate::theme::px(12.))
-                        .right(crate::theme::px(16.))
-                        .child(
-                            widgets::round_button("latest-output", "\u{2193}")
-                                .debug_selector(|| "latest-output".into())
-                                .bg(theme::raised())
-                                .on_click(cx.listener(|this, _, _, cx| this.scroll_to_latest(cx))),
-                        ),
+                    div().absolute().bottom(px(12.)).right(px(16.)).child(
+                        widgets::round_button("latest-output", "\u{2193}")
+                            .debug_selector(|| "latest-output".into())
+                            .bg(theme::raised())
+                            .on_click(cx.listener(|this, _, _, cx| this.scroll_to_latest(cx))),
+                    ),
                 )
             })
     }

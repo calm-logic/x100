@@ -51,6 +51,7 @@ pub(crate) fn fired(
             ask,
             effort,
             parent,
+            parent_tier,
         } => {
             let still_its = team.parent(*to) == Some(*scheduled_by) && !team.is_retired(*to);
             if let (true, Some(range)) = (still_its, team.effort(*to)) {
@@ -73,6 +74,7 @@ pub(crate) fn fired(
                     assignee: *to,
                     effort: range.clamp(*effort),
                     models: vec![],
+                    parent_tier: *parent_tier,
                     handed_from: None,
                 });
                 out.push((

@@ -10,7 +10,7 @@ use std::rc::Rc;
 use gpui::{
     Bounds, Context, CursorStyle, DispatchPhase, Entity, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, Pixels, StyleRefinement, Subscription, Window, canvas, div,
-    prelude::*, relative,
+    prelude::*, px, relative,
 };
 use x100_client::Change;
 use x100_core::fold::ProjectPart;
@@ -56,8 +56,6 @@ pub struct Shell {
     needs: Option<Entity<NeedsView>>,
     /// The daemon's own settings, made the first time they are opened.
     settings: Option<Entity<DaemonSettingsView>>,
-    /// The evidence viewer, made the first time something opens in it and kept while it is open.
-    viewer: Option<crate::viewer::View>,
     /// What to show once the project's views are drawn.
     pending: Option<Pending>,
     /// Whether the selected project had its first message when last drawn.
@@ -80,10 +78,7 @@ impl Shell {
     pub fn new(session: Entity<Session>, cx: &mut Context<Self>) -> Self {
         let sidebar = cx.new(|cx| Sidebar::new(session.clone(), cx));
         let subscription = cx.subscribe(&session, |this, _, event, cx| match event {
-            SessionEvent::Selected
-            | SessionEvent::Needs
-            | SessionEvent::Waiting
-            | SessionEvent::Viewer => cx.notify(),
+            SessionEvent::Selected | SessionEvent::Needs | SessionEvent::Waiting => cx.notify(),
             SessionEvent::Changed(Change::Project { project, changes })
                 if changes.parts.contains(&ProjectPart::Chat)
                     && Some(*project) == this.session.read(cx).selected() =>
@@ -112,7 +107,6 @@ impl Shell {
             start: None,
             needs: None,
             settings: None,
-            viewer: None,
             pending: None,
             started: false,
             drawn: None,
@@ -302,7 +296,6 @@ impl Render for Shell {
         let session = self.session.read(cx);
         let aside = session.aside();
         let settings_open = session.settings_open();
-        let viewing = session.viewing().is_some();
         let selected = session.selected();
         let down = session.connection_notice();
         let instead = self.says(cx);
@@ -377,14 +370,10 @@ impl Render for Shell {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .p(crate::theme::px(32.))
-                    .text_size(crate::theme::px(theme::ROW_TEXT))
+                    .p(px(32.))
+                    .text_size(px(theme::ROW_TEXT))
                     .text_color(theme::muted())
-                    .child(
-                        div()
-                            .max_w(crate::theme::px(560.))
-                            .child(select::text(text)),
-                    ),
+                    .child(div().max_w(px(560.)).child(select::text(text))),
             ),
             _ if aside == Some(Aside::Needs) => {
                 let session = self.session.clone();
@@ -477,15 +466,15 @@ impl Render for Shell {
                         .top_0()
                         .bottom_0()
                         .left(relative(share))
-                        .ml(crate::theme::px(-4.))
-                        .w(crate::theme::px(8.))
+                        .ml(px(-4.))
+                        .w(px(8.))
                         .cursor(CursorStyle::ResizeColumn)
                         .flex()
                         .justify_center()
                         .on_mouse_down(MouseButton::Left, cx.listener(Self::on_divider_down))
                         .child(
                             div()
-                                .w(crate::theme::px(2.))
+                                .w(px(2.))
                                 .h_full()
                                 .when(is_resizing, |d| d.bg(theme::muted()))
                                 .group_hover("chat-resize", |s| s.bg(gpui::rgba(0xffffff44))),
@@ -500,22 +489,6 @@ impl Render for Shell {
                 .get_or_insert_with(|| cx.new(|cx| DaemonSettingsView::new(session, shell, cx)))
                 .clone()
         });
-
-        // The evidence viewer is made when something opens in it, and takes the keyboard then.
-        let fresh = viewing && self.viewer.is_none();
-        let viewer = viewing.then(|| {
-            let session = self.session.clone();
-            self.viewer
-                .get_or_insert_with(|| cx.new(|cx| crate::viewer::FullScreen::new(session, cx)))
-                .clone()
-        });
-        if !viewing {
-            self.viewer = None;
-        }
-        if fresh && let Some(v) = &viewer {
-            let handle = v.read(cx).focus_handle();
-            window.focus(&handle, cx);
-        }
 
         let sidebar_width = self.sidebar_width;
         let shell_bounds = self.shell_bounds.clone();
@@ -537,10 +510,10 @@ impl Render for Shell {
                         div()
                             .debug_selector(|| "connection-notice".into())
                             .flex_none()
-                            .px(crate::theme::px(14.))
-                            .py(crate::theme::px(6.))
+                            .px(px(14.))
+                            .py(px(6.))
                             .bg(gpui::rgb(0x2a1f10))
-                            .text_size(crate::theme::px(theme::SMALL))
+                            .text_size(px(theme::SMALL))
                             .text_color(theme::ask())
                             .child(select::text(down)),
                     )
@@ -554,7 +527,7 @@ impl Render for Shell {
                         .child(
                             div()
                                 .debug_selector(|| "sidebar-panel".into())
-                                .w(crate::theme::px(sidebar_width))
+                                .w(px(sidebar_width))
                                 .flex_none()
                                 .h_full()
                                 .child(self.sidebar.clone()),
@@ -609,8 +582,8 @@ impl Render for Shell {
                                 .absolute()
                                 .top_0()
                                 .bottom_0()
-                                .left(crate::theme::px(sidebar_width - 4.))
-                                .w(crate::theme::px(8.))
+                                .left(px(sidebar_width - 4.))
+                                .w(px(8.))
                                 .cursor(CursorStyle::ResizeColumn)
                                 .flex()
                                 .justify_center()
@@ -620,7 +593,7 @@ impl Render for Shell {
                                 )
                                 .child(
                                     div()
-                                        .w(crate::theme::px(2.))
+                                        .w(px(2.))
                                         .h_full()
                                         .when(is_resizing_sidebar, |d| d.bg(theme::muted()))
                                         .group_hover("sidebar-resize", |s| {
@@ -629,8 +602,7 @@ impl Render for Shell {
                                 ),
                         ),
                 )
-                .when_some(modal, |d, modal| d.child(modal))
-                .when_some(viewer, |d, viewer| d.child(viewer)),
+                .when_some(modal, |d, modal| d.child(modal)),
         )
     }
 }

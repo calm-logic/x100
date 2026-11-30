@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use gpui::{
-    Context, Entity, EventEmitter, Focusable, Global, Subscription, Window, div, prelude::*,
+    Context, Entity, EventEmitter, Focusable, Global, Subscription, Window, div, prelude::*, px,
 };
 use x100_client::paths::{self, Entry};
 use x100_core::id::ProjectId;
@@ -148,14 +148,14 @@ fn entry_row(
     widgets::clickable(id)
         .flex()
         .items_center()
-        .gap(crate::theme::px(6.))
-        .px(crate::theme::px(8.))
-        .py(crate::theme::px(3.))
-        .rounded(crate::theme::px(5.))
-        .text_size(crate::theme::px(theme::SMALL))
+        .gap(px(6.))
+        .px(px(8.))
+        .py(px(3.))
+        .rounded(px(5.))
+        .text_size(px(theme::SMALL))
         .child(
             div()
-                .w(crate::theme::px(14.))
+                .w(px(14.))
                 .child(if folder { "\u{25b8}" } else { "\u{00b7}" }),
         )
         .child(
@@ -187,29 +187,29 @@ impl Render for Picker {
                     .when(more > 0, |d| {
                         d.child(
                             div()
-                                .px(crate::theme::px(8.))
-                                .text_size(crate::theme::px(theme::TINY))
+                                .px(px(8.))
+                                .text_size(px(theme::TINY))
                                 .text_color(theme::dim())
                                 .child(format!("and {more} more: type a name to narrow")),
                         )
                     })
             }
             Err(e) => div()
-                .px(crate::theme::px(8.))
-                .text_size(crate::theme::px(theme::TINY))
+                .px(px(8.))
+                .text_size(px(theme::TINY))
                 .text_color(theme::error())
                 .child(e.clone()),
         };
         div()
             .id("picker")
             .debug_selector(|| "picker".into())
-            .max_h(crate::theme::px(360.))
+            .max_h(px(360.))
             .overflow_y_scroll()
             .flex()
             .flex_col()
-            .gap(crate::theme::px(6.))
-            .p(crate::theme::px(10.))
-            .rounded(crate::theme::px(10.))
+            .gap(px(6.))
+            .p(px(10.))
+            .rounded(px(10.))
             .bg(theme::raised())
             .child(
                 div()
@@ -218,7 +218,7 @@ impl Render for Picker {
                     .justify_between()
                     .child(
                         div()
-                            .text_size(crate::theme::px(theme::TINY))
+                            .text_size(px(theme::TINY))
                             .text_color(theme::muted())
                             .child(
                                 "Name a file or a folder with @: every agent of the project can \
@@ -237,10 +237,10 @@ impl Render for Picker {
                     div()
                         .flex()
                         .flex_wrap()
-                        .gap(crate::theme::px(6.))
+                        .gap(px(6.))
                         .child(
                             div()
-                                .text_size(crate::theme::px(theme::TINY))
+                                .text_size(px(theme::TINY))
                                 .text_color(theme::dim())
                                 .child("Granted"),
                         )
@@ -257,9 +257,9 @@ impl Render for Picker {
             .child(
                 div()
                     .debug_selector(|| "pick-path".into())
-                    .px(crate::theme::px(8.))
-                    .py(crate::theme::px(5.))
-                    .rounded(crate::theme::px(6.))
+                    .px(px(8.))
+                    .py(px(5.))
+                    .rounded(px(6.))
                     .bg(theme::bg())
                     .child(self.field.clone()),
             )
@@ -267,7 +267,7 @@ impl Render for Picker {
                 div()
                     .flex()
                     .flex_wrap()
-                    .gap(crate::theme::px(6.))
+                    .gap(px(6.))
                     .when_some(parent, |d, up| {
                         d.child(
                             widgets::button("pick-up", "Up")

@@ -12,7 +12,7 @@ use std::collections::HashMap;
 
 use gpui::{
     Context, Entity, ScrollStrategy, Subscription, UniformListScrollHandle, Window, div,
-    prelude::*, uniform_list,
+    prelude::*, px, uniform_list,
 };
 use x100_client::Change;
 use x100_client::loglines::{LogLines, Row};
@@ -259,19 +259,19 @@ impl LogView {
 
 fn row(l: &Row, look: Option<Appearance>) -> gpui::Div {
     div()
-        .h(crate::theme::px(ROW_HEIGHT))
+        .h(px(ROW_HEIGHT))
         .w_full()
         .flex()
         .items_center()
-        .gap(crate::theme::px(12.))
-        .px(crate::theme::px(16.))
-        .text_size(crate::theme::px(theme::TEXT))
+        .gap(px(12.))
+        .px(px(16.))
+        .text_size(px(theme::TEXT))
         .child(
             div()
                 .flex_none()
-                .w(crate::theme::px(104.))
+                .w(px(104.))
                 .font_family(theme::MONO)
-                .text_size(crate::theme::px(theme::TINY))
+                .text_size(px(theme::TINY))
                 .text_color(theme::dim())
                 .child(select::text(l.at.clone())),
         )
@@ -300,8 +300,8 @@ impl Render for LogView {
         let count = self.lines.len();
         let body = if count == 0 {
             div()
-                .p(crate::theme::px(24.))
-                .text_size(crate::theme::px(theme::TEXT))
+                .p(px(24.))
+                .text_size(px(theme::TEXT))
                 .text_color(theme::dim())
                 .child("Nothing has happened yet. Every action by every agent is listed here.")
                 .into_any_element()
@@ -335,12 +335,7 @@ impl Render for LogView {
             .flex()
             .flex_col()
             .when_some(self.error.as_ref(), |d, e| {
-                d.child(
-                    div()
-                        .px(crate::theme::px(16.))
-                        .py(crate::theme::px(8.))
-                        .child(notice::line(e)),
-                )
+                d.child(div().px(px(16.)).py(px(8.)).child(notice::line(e)))
             })
             .child(div().flex_1().min_h_0().child(body))
     }

@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use gpui::{Image, ImageFormat, IntoElement, ObjectFit, Styled, StyledImage, img};
+use gpui::{Image, ImageFormat, IntoElement, ObjectFit, Styled, StyledImage, img, px};
 
 /// What a step in the chief's activity did, which picks its icon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,7 +92,7 @@ fn image(paths: &'static str) -> Arc<Image> {
 fn icon(paths: &'static str, size: f32) -> impl IntoElement {
     img(image(paths))
         .flex_none()
-        .size(crate::theme::px(size))
+        .size(px(size))
         .object_fit(ObjectFit::Contain)
 }
 

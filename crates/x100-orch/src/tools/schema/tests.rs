@@ -6,6 +6,7 @@
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use x100_core::capacity::Priority;
 use x100_core::comment::Target as CommentTarget;
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::Seq;
@@ -20,6 +21,7 @@ use x100_core::party::Party;
 use x100_core::process::ProcessName;
 use x100_core::spec::{SpecKind, SpecPart, SpecStatus};
 use x100_core::task::{Progress, Verdict};
+use x100_core::task_search::{TaskFilter, TaskStatus};
 use x100_core::team::{LeadSpec, TeamChange};
 use x100_core::time::Timestamp;
 use x100_core::tool::{
@@ -250,7 +252,25 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
         Tool::CancelJob => vec![ToolCall::CancelJob {
             job: JobId::from_u128(5),
         }],
-        Tool::ListPlannedTasks => vec![ToolCall::ListPlannedTasks {}],
+        Tool::SearchTasks => vec![
+            ToolCall::SearchTasks {
+                filter: TaskFilter {
+                    query: Some("roadmap".into()),
+                    status: vec![TaskStatus::NewIdea],
+                    assignee: Some("Tech".into()),
+                    parent: Some("T-001".into()),
+                    spec: Some("PRD-105".into()),
+                    priority: Some(Priority::Urgent),
+                    limit: Some(5),
+                },
+            },
+            ToolCall::SearchTasks {
+                filter: TaskFilter::default(),
+            },
+        ],
+        Tool::ReadTask => vec![ToolCall::ReadTask {
+            task: "T-004".into(),
+        }],
         Tool::DiscardTask => vec![ToolCall::DiscardTask {
             task,
             reason: "Superseded".into(),

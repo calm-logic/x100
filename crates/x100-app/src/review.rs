@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 
 use gpui::{
     Context, Entity, EventEmitter, FontWeight, ListAlignment, ListState, SharedString,
-    Subscription, Window, div, list, prelude::*,
+    Subscription, Window, div, list, prelude::*, px,
 };
 use x100_client::Change;
 use x100_client::review::{Review, Row, rows, summary, wrap};
@@ -97,7 +97,7 @@ impl ReviewView {
             page: 0,
             rows: Vec::new(),
             parsed: Default::default(),
-            list: ListState::new(0, ListAlignment::Top, crate::theme::px(600.)),
+            list: ListState::new(0, ListAlignment::Top, px(600.)),
             line: None,
             columns: COLUMNS_BEFORE_LAYOUT,
             whole: BTreeSet::new(),
@@ -148,20 +148,13 @@ impl ReviewView {
     /// the pane less the two line numbers, the mark and the padding.
     fn columns(&self, window: &Window) -> Option<usize> {
         let width = self.list.viewport_bounds().size.width;
-        if width <= crate::theme::px(0.) {
+        if width <= px(0.) {
             return None;
         }
         let ts = window.text_system();
         let font = ts.resolve_font(&gpui::font(theme::MONO));
-        let advance = ts
-            .advance(font, crate::theme::px(theme::SMALL), 'm')
-            .ok()?
-            .width;
-        (advance > crate::theme::px(0.)).then(|| {
-            ((width - crate::theme::px(LINE_INSET)) / advance)
-                .floor()
-                .max(8.) as usize
-        })
+        let advance = ts.advance(font, px(theme::SMALL), 'm').ok()?.width;
+        (advance > px(0.)).then(|| ((width - px(LINE_INSET)) / advance).floor().max(8.) as usize)
     }
 
     fn candidate(&self, cx: &Context<Self>) -> Option<String> {
@@ -354,7 +347,7 @@ impl ReviewView {
         let mono = || {
             div()
                 .font_family(theme::MONO)
-                .text_size(crate::theme::px(theme::SMALL))
+                .text_size(px(theme::SMALL))
                 .whitespace_nowrap()
         };
         match row {
@@ -365,41 +358,41 @@ impl ReviewView {
                 note,
             } => div()
                 .w_full()
-                .pt(crate::theme::px(14.))
-                .pb(crate::theme::px(6.))
-                .px(crate::theme::px(14.))
+                .pt(px(14.))
+                .pb(px(6.))
+                .px(px(14.))
                 .flex()
                 .flex_col()
-                .gap(crate::theme::px(3.))
+                .gap(px(3.))
                 .child(
                     div()
                         .flex()
-                        .gap(crate::theme::px(10.))
+                        .gap(px(10.))
                         .items_baseline()
                         .child(
                             div()
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_size(crate::theme::px(theme::TEXT))
+                                .text_size(px(theme::TEXT))
                                 .text_color(theme::text())
                                 .child(select::text(path)),
                         )
                         .child(
                             div()
-                                .text_size(crate::theme::px(theme::TINY))
+                                .text_size(px(theme::TINY))
                                 .text_color(theme::muted())
                                 .child(select::text(format!("{status} \u{b7} {counts}"))),
                         ),
                 )
                 .children(note.map(|n| {
                     div()
-                        .text_size(crate::theme::px(theme::TINY))
+                        .text_size(px(theme::TINY))
                         .text_color(theme::dim())
                         .child(select::text(n))
                 }))
                 .into_any_element(),
             Row::Hunk { header } => mono()
-                .px(crate::theme::px(14.))
-                .py(crate::theme::px(2.))
+                .px(px(14.))
+                .py(px(2.))
                 .text_color(theme::dim())
                 .bg(gpui::rgb(0x141418))
                 .child(select::text(header))
@@ -424,7 +417,7 @@ impl ReviewView {
                 let number = |n: Option<u32>| {
                     div()
                         .flex_none()
-                        .w(crate::theme::px(42.))
+                        .w(px(42.))
                         .text_color(theme::dim())
                         .child(n.map(|n| n.to_string()).unwrap_or_default())
                 };
@@ -448,7 +441,7 @@ impl ReviewView {
                             .flex()
                             .child(number(old.filter(|_| first)))
                             .child(number(new.filter(|_| first)))
-                            .child(div().flex_none().w(crate::theme::px(14.)).child(if first {
+                            .child(div().flex_none().w(px(14.)).child(if first {
                                 mark
                             } else {
                                 " "
@@ -462,7 +455,7 @@ impl ReviewView {
                     .w_full()
                     .flex()
                     .flex_col()
-                    .px(crate::theme::px(14.))
+                    .px(px(14.))
                     .bg(if picked { theme::selected() } else { bg })
                     .text_color(theme::body())
                     .children(rows);
@@ -489,10 +482,10 @@ impl ReviewView {
                         widgets::clickable(("review-show-all", i))
                             .debug_selector(move || more_selector.clone())
                             .w_full()
-                            .pl(crate::theme::px(LINE_INSET))
-                            .py(crate::theme::px(2.))
+                            .pl(px(LINE_INSET))
+                            .py(px(2.))
                             .bg(bg)
-                            .text_size(crate::theme::px(theme::TINY))
+                            .text_size(px(theme::TINY))
                             .child(format!("Show all: {hidden} more characters"))
                             .on_click(
                                 cx.listener(move |this, _, _, cx| this.show_all(key.clone(), cx)),
@@ -507,24 +500,24 @@ impl ReviewView {
                 moved,
             } => div()
                 .w_full()
-                .pl(crate::theme::px(112.))
-                .pr(crate::theme::px(14.))
-                .py(crate::theme::px(4.))
+                .pl(px(112.))
+                .pr(px(14.))
+                .py(px(4.))
                 .child(
                     div()
                         .debug_selector(|| "review-comment".into())
                         .flex()
                         .flex_col()
-                        .gap(crate::theme::px(2.))
-                        .px(crate::theme::px(10.))
-                        .py(crate::theme::px(6.))
-                        .rounded(crate::theme::px(10.))
+                        .gap(px(2.))
+                        .px(px(10.))
+                        .py(px(6.))
+                        .rounded(px(10.))
                         .bg(if mine { theme::mine() } else { theme::theirs() })
-                        .text_size(crate::theme::px(theme::TEXT))
+                        .text_size(px(theme::TEXT))
                         .text_color(theme::text())
                         .child(
                             div()
-                                .text_size(crate::theme::px(theme::TINY))
+                                .text_size(px(theme::TINY))
                                 .text_color(theme::muted())
                                 .child(select::text(match &moved {
                                     Some(m) => format!("{who} \u{b7} {m}"),
@@ -547,8 +540,8 @@ const COLUMNS_BEFORE_LAYOUT: usize = 60;
 /// A heading in the side column.
 fn head(text: &'static str) -> gpui::Div {
     div()
-        .pt(crate::theme::px(10.))
-        .text_size(crate::theme::px(theme::TINY))
+        .pt(px(10.))
+        .text_size(px(theme::TINY))
         .font_weight(FontWeight::MEDIUM)
         .text_color(theme::dim())
         .child(text.to_uppercase())
@@ -559,9 +552,9 @@ fn input_box(id: &'static str, input: &Entity<TextInput>) -> gpui::Stateful<gpui
         .id(id)
         .debug_selector(move || id.into())
         .w_full()
-        .px(crate::theme::px(10.))
-        .py(crate::theme::px(7.))
-        .rounded(crate::theme::px(10.))
+        .px(px(10.))
+        .py(px(7.))
+        .rounded(px(10.))
         .bg(gpui::rgb(0x18181a))
         .cursor_text()
         .child(input.clone())
@@ -582,11 +575,11 @@ impl Render for ReviewView {
         let Some(m) = self.model.clone() else {
             return div()
                 .size_full()
-                .p(crate::theme::px(18.))
+                .p(px(18.))
                 .flex()
                 .flex_col()
-                .gap(crate::theme::px(10.))
-                .text_size(crate::theme::px(theme::TEXT))
+                .gap(px(10.))
+                .text_size(px(theme::TEXT))
                 .text_color(theme::dim())
                 .child("This merge is not waiting any more: it landed or went back.")
                 .child(
@@ -608,16 +601,16 @@ impl Render for ReviewView {
                 .debug_selector(move || format!("review-check-{i}"))
                 .flex()
                 .flex_col()
-                .gap(crate::theme::px(4.))
-                .px(crate::theme::px(10.))
-                .py(crate::theme::px(8.))
-                .rounded(crate::theme::px(10.))
+                .gap(px(4.))
+                .px(px(10.))
+                .py(px(8.))
+                .rounded(px(10.))
                 .bg(theme::raised())
                 .child(
                     div()
                         .flex()
-                        .gap(crate::theme::px(6.))
-                        .text_size(crate::theme::px(theme::SMALL))
+                        .gap(px(6.))
+                        .text_size(px(theme::SMALL))
                         .child(widgets::dot(
                             7.,
                             if c.passed {
@@ -637,12 +630,12 @@ impl Render for ReviewView {
                 .when(!tail.is_empty(), |d| {
                     d.child(
                         div()
-                            .px(crate::theme::px(8.))
-                            .py(crate::theme::px(6.))
-                            .rounded(crate::theme::px(6.))
+                            .px(px(8.))
+                            .py(px(6.))
+                            .rounded(px(6.))
                             .bg(gpui::rgb(0x111113))
                             .font_family(theme::MONO)
-                            .text_size(crate::theme::px(theme::TINY))
+                            .text_size(px(theme::TINY))
                             .text_color(theme::muted())
                             .children(tail.into_iter().rev().map(|l| div().child(select::text(l)))),
                     )
@@ -651,7 +644,7 @@ impl Render for ReviewView {
                     d.child(
                         div()
                             .debug_selector(move || format!("review-check-log-{i}"))
-                            .text_size(crate::theme::px(theme::TINY))
+                            .text_size(px(theme::TINY))
                             .text_color(theme::dim())
                             .child(select::text(format!(
                                 "The whole of it is {name}, in Files."
@@ -666,8 +659,8 @@ impl Render for ReviewView {
                     div()
                         .flex()
                         .items_center()
-                        .gap(crate::theme::px(8.))
-                        .text_size(crate::theme::px(theme::SMALL))
+                        .gap(px(8.))
+                        .text_size(px(theme::SMALL))
                         .text_color(theme::muted())
                         .child(
                             div()
@@ -688,12 +681,12 @@ impl Render for ReviewView {
                         .into_any_element()
                 }
                 Some(Err(why)) => div()
-                    .text_size(crate::theme::px(theme::SMALL))
+                    .text_size(px(theme::SMALL))
                     .text_color(theme::dim())
                     .child(why.clone())
                     .into_any_element(),
                 None => div()
-                    .text_size(crate::theme::px(theme::SMALL))
+                    .text_size(px(theme::SMALL))
                     .text_color(theme::dim())
                     .child("Reading the diff\u{2026}")
                     .into_any_element(),
@@ -708,19 +701,19 @@ impl Render for ReviewView {
         });
         let side = div()
             .flex_none()
-            .w(crate::theme::px(340.))
+            .w(px(340.))
             .h_full()
             .id("review-side")
             .overflow_y_scroll()
             .flex()
             .flex_col()
-            .gap(crate::theme::px(8.))
-            .p(crate::theme::px(14.))
+            .gap(px(8.))
+            .p(px(14.))
             .child(head("Checks"))
             .when(m.checks.is_empty(), |d| {
                 d.child(
                     div()
-                        .text_size(crate::theme::px(theme::SMALL))
+                        .text_size(px(theme::SMALL))
                         .text_color(theme::dim())
                         .child("No check ran on this merge."),
                 )
@@ -729,7 +722,7 @@ impl Render for ReviewView {
             .child(head("Evidence"))
             .child(
                 div()
-                    .text_size(crate::theme::px(theme::SMALL))
+                    .text_size(px(theme::SMALL))
                     .text_color(theme::body())
                     .children(if m.evidence.is_empty() {
                         vec![div().text_color(theme::dim()).child("No recording.")]
@@ -744,11 +737,11 @@ impl Render for ReviewView {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(crate::theme::px(4.))
+                    .gap(px(4.))
                     .child(head("The report"))
                     .child(
                         div()
-                            .text_size(crate::theme::px(theme::SMALL))
+                            .text_size(px(theme::SMALL))
                             .text_color(theme::body())
                             .child(select::text(r)),
                     )
@@ -758,7 +751,7 @@ impl Render for ReviewView {
                     .child(
                         div()
                             .debug_selector(|| "review-picked".into())
-                            .text_size(crate::theme::px(theme::TINY))
+                            .text_size(px(theme::TINY))
                             .text_color(theme::muted())
                             .child(words),
                     )
@@ -778,7 +771,7 @@ impl Render for ReviewView {
         let actions = div()
             .flex()
             .items_center()
-            .gap(crate::theme::px(8.))
+            .gap(px(8.))
             .when(m.held.is_some(), |d| {
                 d.child(
                     glass::primary("review-approve", "Approve")
@@ -816,20 +809,20 @@ impl Render for ReviewView {
                     .flex_none()
                     .flex()
                     .items_center()
-                    .gap(crate::theme::px(12.))
-                    .px(crate::theme::px(16.))
-                    .py(crate::theme::px(10.))
+                    .gap(px(12.))
+                    .px(px(16.))
+                    .py(px(10.))
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .flex()
                             .flex_col()
-                            .gap(crate::theme::px(2.))
+                            .gap(px(2.))
                             .child(
                                 div()
                                     .debug_selector(|| "review-title".into())
-                                    .text_size(crate::theme::px(theme::ROW_TEXT))
+                                    .text_size(px(theme::ROW_TEXT))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(theme::text())
                                     .child(format!("Review \u{b7} {}", m.title)),
@@ -837,7 +830,7 @@ impl Render for ReviewView {
                             .child(
                                 div()
                                     .debug_selector(|| "review-status".into())
-                                    .text_size(crate::theme::px(theme::TINY))
+                                    .text_size(px(theme::TINY))
                                     .text_color(theme::ask())
                                     .child(m.status.clone()),
                             ),
@@ -852,13 +845,7 @@ impl Render for ReviewView {
                         .h_full()
                         .flex()
                         .flex_col()
-                        .child(
-                            div()
-                                .flex_none()
-                                .px(crate::theme::px(14.))
-                                .py(crate::theme::px(8.))
-                                .child(page_bar),
-                        )
+                        .child(div().flex_none().px(px(14.)).py(px(8.)).child(page_bar))
                         .child(
                             div()
                                 .flex_1()

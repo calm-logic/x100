@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     Bounds, Corners, Hsla, Pixels, Window, canvas, hsla, linear_color_stop, linear_gradient, point,
-    prelude::*, quad, size,
+    prelude::*, px, quad, size,
 };
 
 use crate::glass::bezier;
@@ -37,7 +37,7 @@ fn lerp(a: f32, b: f32, k: f32) -> f32 {
 }
 
 fn mix(a: Bounds<Pixels>, b: Bounds<Pixels>, k: f32) -> Bounds<Pixels> {
-    let l = |x: Pixels, y: Pixels| crate::theme::px(lerp(f32::from(x), f32::from(y), k));
+    let l = |x: Pixels, y: Pixels| px(lerp(f32::from(x), f32::from(y), k));
     Bounds::from_corners(
         point(l(a.left(), b.left()), l(a.top(), b.top())),
         point(l(a.right(), b.right()), l(a.bottom(), b.bottom())),
@@ -68,7 +68,7 @@ pub fn overlay(started: Instant) -> impl IntoElement {
 /// One frame at `t` from 0 to 1, the box at `boxed`.
 pub fn paint(window: &mut Window, boxed: Bounds<Pixels>, t: f32) {
     let view = window.viewport_size();
-    let whole = Bounds::new(point(crate::theme::px(0.), crate::theme::px(0.)), view);
+    let whole = Bounds::new(point(px(0.), px(0.)), view);
 
     // The window rises from black behind the glass.
     let veil = 1. - phase(t, 0.45, 0.95);
@@ -80,12 +80,12 @@ pub fn paint(window: &mut Window, boxed: Bounds<Pixels>, t: f32) {
     // A rim leaves the box and grows to the window's edges, fading as it reaches them.
     let reach = phase(t, 0.3, 0.85);
     if reach > 0. && reach < 1. {
-        let rim = mix(boxed, whole.dilate(crate::theme::px(-1.)), reach);
+        let rim = mix(boxed, whole.dilate(px(-1.)), reach);
         window.paint_quad(quad(
             rim,
-            Corners::all(crate::theme::px(lerp(BOX_RADIUS, 10., reach))),
+            Corners::all(px(lerp(BOX_RADIUS, 10., reach))),
             theme::transparent(),
-            crate::theme::px(1.5),
+            px(1.5),
             white(0.55 * (1. - reach)),
             Default::default(),
         ));
@@ -98,19 +98,12 @@ pub fn paint(window: &mut Window, boxed: Bounds<Pixels>, t: f32) {
     let d = 88. * lerp(0.55, 1., bezier(0.34, 1.56, 0.64, 1., born.min(1.)));
     let wobble = (t * 22.).sin() * 0.09 * (1. - spread) * born;
     let orb = Bounds::new(
-        boxed.center()
-            - point(
-                crate::theme::px(d * (1. + wobble) / 2.),
-                crate::theme::px(d * (1. - wobble) / 2.),
-            ),
-        size(
-            crate::theme::px(d * (1. + wobble)),
-            crate::theme::px(d * (1. - wobble)),
-        ),
+        boxed.center() - point(px(d * (1. + wobble) / 2.), px(d * (1. - wobble) / 2.)),
+        size(px(d * (1. + wobble)), px(d * (1. - wobble))),
     );
     let shape = mix(orb, boxed, spread);
     let short = f32::from(shape.size.height.min(shape.size.width));
-    let radius = crate::theme::px(lerp(short / 2., BOX_RADIUS, spread).min(short / 2.));
+    let radius = px(lerp(short / 2., BOX_RADIUS, spread).min(short / 2.));
     let solid = 1. - phase(t, 0.62, 1.);
     if solid <= 0. {
         return;
@@ -121,9 +114,9 @@ pub fn paint(window: &mut Window, boxed: Bounds<Pixels>, t: f32) {
         corners,
         &[gpui::BoxShadow {
             color: white(0.28 * solid * (1. - spread * 0.6)),
-            offset: point(crate::theme::px(0.), crate::theme::px(0.)),
-            blur_radius: crate::theme::px(lerp(30., 22., spread)),
-            spread_radius: crate::theme::px(0.),
+            offset: point(px(0.), px(0.)),
+            blur_radius: px(lerp(30., 22., spread)),
+            spread_radius: px(0.),
             inset: false,
         }],
     );
@@ -140,7 +133,7 @@ pub fn paint(window: &mut Window, boxed: Bounds<Pixels>, t: f32) {
         shape,
         corners,
         fill,
-        crate::theme::px(0.),
+        px(0.),
         theme::transparent(),
         Default::default(),
     ));
@@ -150,16 +143,16 @@ pub fn paint(window: &mut Window, boxed: Bounds<Pixels>, t: f32) {
         &[
             gpui::BoxShadow {
                 color: white(0.18 * solid * glassy.max(0.3)),
-                offset: point(crate::theme::px(0.), crate::theme::px(0.)),
-                blur_radius: crate::theme::px(lerp(26., 14., spread)),
-                spread_radius: crate::theme::px(0.),
+                offset: point(px(0.), px(0.)),
+                blur_radius: px(lerp(26., 14., spread)),
+                spread_radius: px(0.),
                 inset: true,
             },
             gpui::BoxShadow {
                 color: white(0.9 * solid * glassy),
-                offset: point(crate::theme::px(0.), crate::theme::px(1.5)),
-                blur_radius: crate::theme::px(0.),
-                spread_radius: crate::theme::px(0.),
+                offset: point(px(0.), px(1.5)),
+                blur_radius: px(0.),
+                spread_radius: px(0.),
                 inset: true,
             },
         ],
@@ -177,9 +170,9 @@ pub fn paint(window: &mut Window, boxed: Bounds<Pixels>, t: f32) {
             Corners::all(r),
             &[gpui::BoxShadow {
                 color: white(0.3 * glassy * glassy * solid),
-                offset: point(crate::theme::px(0.), crate::theme::px(0.)),
+                offset: point(px(0.), px(0.)),
                 blur_radius: h * 0.08,
-                spread_radius: crate::theme::px(0.),
+                spread_radius: px(0.),
                 inset: false,
             }],
         );
@@ -188,7 +181,7 @@ pub fn paint(window: &mut Window, boxed: Bounds<Pixels>, t: f32) {
         shape,
         corners,
         theme::transparent(),
-        crate::theme::px(1.),
+        px(1.),
         white(lerp(0.75, 0.3, spread) * solid),
         Default::default(),
     ));

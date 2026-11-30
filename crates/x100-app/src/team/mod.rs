@@ -18,7 +18,7 @@ use std::rc::Rc;
 use gpui::{
     AnyElement, Bounds, Context, CursorStyle, DispatchPhase, Entity, Focusable, FontWeight,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, StyleRefinement,
-    Subscription, Window, canvas, div, prelude::*, relative,
+    Subscription, Window, canvas, div, prelude::*, px, relative,
 };
 use x100_client::Change;
 use x100_core::fold::{ProjectPart, ProjectState};
@@ -369,10 +369,10 @@ impl TeamView {
             .flex()
             .items_center()
             .flex_wrap()
-            .gap(crate::theme::px(4.))
-            .px(crate::theme::px(16.))
-            .py(crate::theme::px(10.))
-            .text_size(crate::theme::px(theme::SMALL))
+            .gap(px(4.))
+            .px(px(16.))
+            .py(px(10.))
+            .text_size(px(theme::SMALL))
             .text_color(theme::dim());
 
         for (i, (agent, role, look)) in above.into_iter().enumerate() {
@@ -384,13 +384,13 @@ impl TeamView {
             bar = bar.child(
                 widgets::clickable(("crumb", i))
                     .debug_selector(move || format!("crumb-{i}"))
-                    .px(crate::theme::px(7.))
-                    .py(crate::theme::px(3.))
-                    .rounded(crate::theme::px(6.))
+                    .px(px(7.))
+                    .py(px(3.))
+                    .rounded(px(6.))
                     .on_click(cx.listener(move |this, _, _, cx| this.open(target, cx)))
                     .flex()
                     .items_center()
-                    .gap(crate::theme::px(5.))
+                    .gap(px(5.))
                     .child(face::face(14., look))
                     .child(role),
             );
@@ -399,8 +399,8 @@ impl TeamView {
         if let Some(name) = current_name {
             bar = bar.child("\u{203a}").child(
                 div()
-                    .px(crate::theme::px(6.))
-                    .py(crate::theme::px(3.))
+                    .px(px(6.))
+                    .py(px(3.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme::text())
                     .child(select::label(name)),
@@ -422,10 +422,10 @@ impl TeamView {
             .unwrap_or_default();
         div()
             .w_full()
-            .max_w(crate::theme::px(460.))
+            .max_w(px(460.))
             .flex()
             .flex_col()
-            .gap(crate::theme::px(8.))
+            .gap(px(8.))
             .children(self.listed.iter().zip(names).map(|(agent, name)| {
                 // The wrapper is part of this view, so tests find a row by name even while the
                 // row itself is reused from its cache.
@@ -433,11 +433,9 @@ impl TeamView {
                     .w_full()
                     .debug_selector(move || format!("agent-{name}"))
                     .child(
-                        self.rows[agent].clone().cached(
-                            StyleRefinement::default()
-                                .w_full()
-                                .h(crate::theme::px(row::ROW_HEIGHT)),
-                        ),
+                        self.rows[agent]
+                            .clone()
+                            .cached(StyleRefinement::default().w_full().h(px(row::ROW_HEIGHT))),
                     )
             }))
             .into_any_element()
@@ -458,9 +456,9 @@ impl TeamView {
             .flex_col()
             .items_center()
             .justify_center()
-            .gap(crate::theme::px(18.))
-            .px(crate::theme::px(16.))
-            .py(crate::theme::px(14.))
+            .gap(px(18.))
+            .px(px(16.))
+            .py(px(14.))
             .children(self.header.clone().map(|h| {
                 div()
                     .relative()
@@ -470,14 +468,9 @@ impl TeamView {
                     .items_center()
                     .child(h)
                     .children(picker.map(|p| {
-                        div()
-                            .absolute()
-                            .top(crate::theme::px(88.))
-                            .child(gpui::deferred(
-                                gpui::anchored()
-                                    .snap_to_window_with_margin(crate::theme::px(8.))
-                                    .child(p),
-                            ))
+                        div().absolute().top(px(88.)).child(gpui::deferred(
+                            gpui::anchored().snap_to_window_with_margin(px(8.)).child(p),
+                        ))
                     }))
             }))
             .when(!self.listed.is_empty(), |d| d.child(self.rows_list(cx)))
@@ -496,18 +489,18 @@ impl TeamView {
         widgets::clickable("terminal-strip")
             .debug_selector(|| "terminal-strip".into())
             .flex_none()
-            .h(crate::theme::px(STRIP_HEIGHT))
+            .h(px(STRIP_HEIGHT))
             .w_full()
-            .px(crate::theme::px(14.))
+            .px(px(14.))
             .bg(theme::raised())
             .flex()
             .items_center()
-            .gap(crate::theme::px(8.))
+            .gap(px(8.))
             .on_click(cx.listener(|this, _, _, cx| this.toggle_terminal(cx)))
             .child(
                 div()
                     .flex_none()
-                    .text_size(crate::theme::px(theme::TINY))
+                    .text_size(px(theme::TINY))
                     .child("\u{25cc}"),
             )
             .child(
@@ -518,16 +511,15 @@ impl TeamView {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
-                    .text_size(crate::theme::px(theme::SMALL))
+                    .text_size(px(theme::SMALL))
                     .when(!has_thought, |d| d.text_color(theme::body()))
                     .child(select::label(summary)),
             )
-            .child(
-                div()
-                    .flex_none()
-                    .text_size(crate::theme::px(theme::TINY))
-                    .child(if open { "\u{25be}" } else { "\u{25b4}" }),
-            )
+            .child(div().flex_none().text_size(px(theme::TINY)).child(if open {
+                "\u{25be}"
+            } else {
+                "\u{25b4}"
+            }))
             .into_any_element()
     }
 
@@ -564,8 +556,8 @@ impl TeamView {
                     .w_full()
                     .max_h(relative(0.4))
                     .bg(theme::bg())
-                    .px(crate::theme::px(16.))
-                    .py(crate::theme::px(8.))
+                    .px(px(16.))
+                    .py(px(8.))
                     .overflow_y_scroll()
                     .child(r)
             }))
@@ -589,15 +581,15 @@ impl TeamView {
                 .left_0()
                 .right_0()
                 .top(relative(1. - self.terminal_share))
-                .mt(crate::theme::px(-4.))
-                .h(crate::theme::px(8.))
+                .mt(px(-4.))
+                .h(px(8.))
                 .cursor(CursorStyle::ResizeRow)
                 .flex()
                 .items_center()
                 .on_mouse_down(MouseButton::Left, cx.listener(Self::on_divider_down))
                 .child(
                     div()
-                        .h(crate::theme::px(2.))
+                        .h(px(2.))
                         .w_full()
                         .when(is_resizing, |d| d.bg(theme::muted()))
                         .group_hover("terminal-resize", |s| s.bg(gpui::rgba(0xffffff44))),
@@ -610,15 +602,15 @@ impl TeamView {
                 .absolute()
                 .left_0()
                 .right_0()
-                .bottom(crate::theme::px(STRIP_HEIGHT - 4.))
-                .h(crate::theme::px(8.))
+                .bottom(px(STRIP_HEIGHT - 4.))
+                .h(px(8.))
                 .cursor(CursorStyle::ResizeRow)
                 .flex()
                 .items_center()
                 .on_mouse_down(MouseButton::Left, cx.listener(Self::on_divider_down))
                 .child(
                     div()
-                        .h(crate::theme::px(2.))
+                        .h(px(2.))
                         .w_full()
                         .when(is_resizing, |d| d.bg(theme::muted()))
                         .group_hover("terminal-resize", |s| s.bg(gpui::rgba(0xffffff44))),

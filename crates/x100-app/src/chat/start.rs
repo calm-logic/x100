@@ -4,7 +4,7 @@
 
 use std::time::Instant;
 
-use gpui::{Context, Entity, MouseButton, Window, div, prelude::*};
+use gpui::{Context, Entity, MouseButton, Window, div, prelude::*, px};
 
 use super::{Composer, Target, first_run, opening};
 use crate::select;
@@ -115,11 +115,11 @@ impl StartView {
 
     fn folder_control(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let line = div()
-            .mt(crate::theme::px(10.))
+            .mt(px(10.))
             .flex()
             .items_center()
-            .gap(crate::theme::px(8.))
-            .text_size(crate::theme::px(theme::TINY))
+            .gap(px(8.))
+            .text_size(px(theme::TINY))
             .text_color(theme::dim());
         if self.choosing_folder {
             return line

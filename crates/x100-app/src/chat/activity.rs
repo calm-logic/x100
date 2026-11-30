@@ -9,12 +9,7 @@
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use gpui::{
-    AnimationExt, AnyElement, FontWeight, MouseButton, MouseDownEvent, ScrollHandle, SharedString,
-    div, point, prelude::*,
-};
-use std::cell::Cell;
-use std::rc::Rc;
+use gpui::{AnimationExt, AnyElement, FontWeight, SharedString, div, prelude::*, px};
 use x100_core::time::Timestamp;
 use x100_core::transcript::{Entry, Item};
 
@@ -41,13 +36,9 @@ const STEP_GAP: f32 = 4.;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ActivityStep {
     Thought {
-        /// When this thought first arrived in the transcript.
-        at: Timestamp,
         text: String,
     },
     Tool {
-        /// When the tool call arrived in the transcript.
-        at: Timestamp,
         call: String,
         verb: String,
         target: String,
@@ -80,8 +71,6 @@ pub struct TurnActivity {
     /// Where the expanded list is scrolled to. It scrolls inside itself past
     /// [`VISIBLE_STEPS`] steps, and follows the newest step until the builder scrolls up.
     pub scroll: gpui::ScrollHandle,
-    /// One render must not re-follow the foot while a non-final row is opening or closing.
-    suppress_follow: Cell<bool>,
 }
 
 impl TurnActivity {
@@ -94,7 +83,6 @@ impl TurnActivity {
             expanded: false,
             expanded_steps: BTreeSet::new(),
             scroll: gpui::ScrollHandle::new(),
-            suppress_follow: Cell::new(false),
         }
     }
 
@@ -167,11 +155,10 @@ impl ActivityFeed {
                     return false;
                 }
                 let turn = self.active_turn(entry.at);
-                if let Some(ActivityStep::Thought { text: prev, .. }) = turn.steps.last_mut() {
+                if let Some(ActivityStep::Thought { text: prev }) = turn.steps.last_mut() {
                     append_thought(prev, text);
                 } else {
                     turn.steps.push(ActivityStep::Thought {
-                        at: entry.at,
                         text: text.trim_start().to_owned(),
                     });
                 }
@@ -182,7 +169,6 @@ impl ActivityFeed {
                 let (verb, target, command, description, formatted) =
                     describe_tool_call(name, input);
                 turn.steps.push(ActivityStep::Tool {
-                    at: entry.at,
                     call: call.clone(),
                     verb,
                     target,
@@ -278,28 +264,9 @@ impl ActivityFeed {
     pub fn toggle_step(&mut self, turn_index: usize, step_index: usize) {
         if let Some(turn) = self.turns.get_mut(turn_index)
             && step_index < turn.steps.len()
+            && !turn.expanded_steps.remove(&step_index)
         {
-            let was_at_foot = at_foot(&turn.scroll);
-            let was_open = turn.expanded_steps.remove(&step_index);
-            let final_step = step_index + 1 == turn.steps.len();
-            if final_step {
-                if was_open {
-                    // The final row may have moved up to reveal its detail. On collapse, return
-                    // to the foot so the row comes back to its original position.
-                    turn.scroll.scroll_to_bottom();
-                } else {
-                    // GPUI applies this after the newly expanded child has been laid out, moving
-                    // the final row up only as much as needed to reveal its detail.
-                    turn.scroll.scroll_to_item(step_index);
-                }
-            } else {
-                // Expanding a non-final row must not let the normal foot-follow shift its viewport
-                // position. The list keeps its old offset while the detail grows below the row.
-                turn.suppress_follow.set(was_at_foot);
-            }
-            if !was_open {
-                turn.expanded_steps.insert(step_index);
-            }
+            turn.expanded_steps.insert(step_index);
         }
     }
 
@@ -391,8 +358,8 @@ fn working_header(elapsed: Duration, summary: WorkSummary) -> AnyElement {
     div()
         .flex()
         .items_center()
-        .gap(crate::theme::px(6.))
-        .text_size(crate::theme::px(theme::SMALL))
+        .gap(px(6.))
+        .text_size(px(theme::SMALL))
         .child(
             div()
                 .font_weight(FontWeight::MEDIUM)
@@ -405,7 +372,7 @@ fn working_header(elapsed: Duration, summary: WorkSummary) -> AnyElement {
                     .debug_selector(|| "chat-activity-summary".into())
                     .flex()
                     .items_center()
-                    .gap(crate::theme::px(4.))
+                    .gap(px(4.))
                     .text_color(theme::muted())
                     .child(select::label(format!(
                         "· {} / {} {}, {}",
@@ -468,10 +435,10 @@ fn current_line(
         .cursor_pointer()
         .flex()
         .items_center()
-        .gap(crate::theme::px(8.))
-        .py(crate::theme::px(1.))
-        .text_size(crate::theme::px(theme::SMALL))
-        .line_height(crate::theme::px(18.))
+        .gap(px(8.))
+        .py(px(1.))
+        .text_size(px(theme::SMALL))
+        .line_height(px(18.))
         .on_click(on_click)
         .child(icons::step(kind, 14.))
         .child(
@@ -491,22 +458,10 @@ pub fn list_height(steps: usize) -> f32 {
     steps as f32 * STEP_ROW + steps.saturating_sub(1) as f32 * STEP_GAP
 }
 
-/// Formats a transcript timestamp in the builder's local clock, with no leading zero on the hour.
-pub fn format_step_time(at: Timestamp) -> String {
-    let Ok(at) =
-        jiff::Timestamp::from_millisecond(i64::try_from(at.as_millis()).unwrap_or(i64::MAX))
-    else {
-        return "unknown time".to_owned();
-    };
-    at.to_zoned(jiff::tz::TimeZone::system())
-        .strftime("%-I:%M %P")
-        .to_string()
-}
-
 /// Whether a list is scrolled to its foot, as it was last laid out. One never laid out, or too
 /// short to scroll, is.
 fn at_foot(scroll: &gpui::ScrollHandle) -> bool {
-    -scroll.offset().y >= scroll.max_offset().y - crate::theme::px(1.)
+    -scroll.offset().y >= scroll.max_offset().y - px(1.)
 }
 
 /// The icon-button under an expanded list that folds it, so a long list folds without scrolling
@@ -519,102 +474,14 @@ fn fold_button(
         .debug_selector(move || selector.clone())
         .flex_none()
         .self_start()
-        .size(crate::theme::px(22.))
-        .rounded(crate::theme::px(6.))
+        .size(px(22.))
+        .rounded(px(6.))
         .flex()
         .items_center()
         .justify_center()
         .tooltip(|_, cx| cx.new(|_| Tip("Fold the steps".into(), None)).into())
         .on_click(on_click)
         .child(icons::fold(14.))
-        .into_any_element()
-}
-
-/// Moves a scroll handle to the point represented by a scrollbar track position.
-fn scroll_to_track(scroll: &ScrollHandle, y: gpui::Pixels) {
-    let bounds = scroll.bounds();
-    let max = f32::from(scroll.max_offset().y);
-    let height = f32::from(bounds.size.height);
-    if max <= 0. || height <= 0. {
-        return;
-    }
-    let content = height + max;
-    let thumb = (height * height / content).clamp(24., height);
-    let travel = (height - thumb).max(0.);
-    let local = (f32::from(y - bounds.top()) - thumb / 2.).clamp(0., travel);
-    let fraction = if travel == 0. { 0. } else { local / travel };
-    scroll.set_offset(point(
-        crate::theme::px(0.),
-        crate::theme::px(-max * fraction),
-    ));
-}
-
-/// A visible, draggable scrollbar for an expanded activity list. GPUI's scroll container handles
-/// wheel input; this control makes the position discoverable and provides a precise drag target.
-fn scrollbar(scroll: &ScrollHandle, selector: String) -> AnyElement {
-    let bounds = scroll.bounds();
-    let max = f32::from(scroll.max_offset().y);
-    let height = f32::from(bounds.size.height);
-    let content = height + max;
-    let thumb_height = if max > 0. && height > 0. {
-        (height * height / content).clamp(24., height)
-    } else {
-        height
-    };
-    let travel = (height - thumb_height).max(0.);
-    let fraction = if max > 0. {
-        (-f32::from(scroll.offset().y) / max).clamp(0., 1.)
-    } else {
-        0.
-    };
-    let thumb_top = travel * fraction;
-    let active = Rc::new(Cell::new(false));
-    let scroll_for_drag = scroll.clone();
-    let active_for_drag = active.clone();
-    let selector_for_drag = selector.clone();
-    div()
-        .id(gpui::ElementId::Name(selector.clone().into()))
-        .debug_selector(move || selector.clone())
-        .absolute()
-        .top_0()
-        .right_0()
-        .h_full()
-        .w(crate::theme::px(8.))
-        .rounded(crate::theme::px(4.))
-        .bg(theme::line())
-        .child(
-            div()
-                .id(gpui::ElementId::Name(
-                    format!("{selector_for_drag}-thumb").into(),
-                ))
-                .debug_selector(move || format!("{selector_for_drag}-thumb"))
-                .absolute()
-                .top(crate::theme::px(thumb_top))
-                .right_0()
-                .w(crate::theme::px(8.))
-                .h(crate::theme::px(thumb_height))
-                .rounded(crate::theme::px(4.))
-                .bg(theme::muted()),
-        )
-        .on_mouse_down(MouseButton::Left, move |event: &MouseDownEvent, _, cx| {
-            active_for_drag.set(true);
-            scroll_to_track(&scroll_for_drag, event.position.y);
-            cx.refresh_windows();
-        })
-        .on_mouse_move({
-            let active = active.clone();
-            let scroll = scroll.clone();
-            move |event, _, cx| {
-                if active.get() && event.pressed_button == Some(MouseButton::Left) {
-                    scroll_to_track(&scroll, event.position.y);
-                    cx.refresh_windows();
-                }
-            }
-        })
-        .on_mouse_up(MouseButton::Left, {
-            let active = active.clone();
-            move |_, _, _| active.set(false)
-        })
         .into_any_element()
 }
 
@@ -626,22 +493,22 @@ impl Render for Tip {
         let selector = self.1;
         div()
             .when_some(selector, |d, s| d.debug_selector(move || s.into()))
-            .max_w(crate::theme::px(520.))
-            .px(crate::theme::px(9.))
-            .py(crate::theme::px(5.))
-            .rounded(crate::theme::px(7.))
+            .max_w(px(520.))
+            .px(px(9.))
+            .py(px(5.))
+            .rounded(px(7.))
             .bg(theme::raised())
             .border_1()
             .border_color(theme::line())
             .shadow(vec![gpui::BoxShadow {
                 color: gpui::hsla(0., 0., 0., 0.55),
-                offset: gpui::point(crate::theme::px(0.), crate::theme::px(4.)),
-                blur_radius: crate::theme::px(14.),
-                spread_radius: crate::theme::px(0.),
+                offset: gpui::point(px(0.), px(4.)),
+                blur_radius: px(14.),
+                spread_radius: px(0.),
                 inset: false,
             }])
-            .text_size(crate::theme::px(theme::TINY))
-            .line_height(crate::theme::px(15.))
+            .text_size(px(theme::TINY))
+            .line_height(px(15.))
             .text_color(theme::body())
             .child(self.0.clone())
     }
@@ -694,7 +561,7 @@ pub fn render_turn(
                 format!("Worked for {elapsed} · {steps}")
             };
             div()
-                .text_size(crate::theme::px(theme::SMALL))
+                .text_size(px(theme::SMALL))
                 .child(select::label(words))
                 .into_any_element()
         }
@@ -704,7 +571,7 @@ pub fn render_turn(
         let last = turn.steps.len() - 1;
         // Follow the newest step while the list is at its foot; once the builder scrolls up it
         // stays where they put it, until they scroll back down.
-        if !turn.suppress_follow.take() && at_foot(&turn.scroll) {
+        if at_foot(&turn.scroll) {
             turn.scroll.scroll_to_bottom();
         }
         let list_id = format!("{selector}-steps");
@@ -714,19 +581,18 @@ pub fn render_turn(
             div()
                 .flex()
                 .flex_col()
-                .gap(crate::theme::px(2.))
+                .gap(px(2.))
                 .child(
                     div()
                         .id(gpui::ElementId::Name(list_id.into()))
                         .debug_selector(|| "chat-activity-details".into())
-                        .mt(crate::theme::px(4.))
-                        .max_h(crate::theme::px(list_height(VISIBLE_STEPS)))
+                        .mt(px(4.))
+                        .max_h(px(list_height(VISIBLE_STEPS)))
                         .overflow_y_scroll()
                         .track_scroll(&turn.scroll)
                         .flex()
                         .flex_col()
-                        .pr(crate::theme::px(10.))
-                        .gap(crate::theme::px(STEP_GAP))
+                        .gap(px(STEP_GAP))
                         .children(turn.steps.iter().enumerate().map(|(i, step)| {
                             let step_open = turn.expanded_steps.contains(&i);
                             let toggle = on_toggle_step.clone();
@@ -744,9 +610,6 @@ pub fn render_turn(
                             )
                         })),
                 )
-                .when(turn.steps.len() > VISIBLE_STEPS, |d| {
-                    d.child(scrollbar(&turn.scroll, format!("{selector}-scrollbar")))
-                })
                 .child(fold_button(fold_selector, fold_toggle))
                 .into_any_element(),
         )
@@ -763,17 +626,17 @@ pub fn render_turn(
         .w_full()
         .max_w(gpui::relative(0.96))
         .self_start()
-        .py(crate::theme::px(4.))
+        .py(px(4.))
         .flex()
         .flex_col()
-        .gap(crate::theme::px(2.))
+        .gap(px(2.))
         .child(
             crate::widgets::clickable_active(
                 gpui::ElementId::Name(header_selector.clone().into()),
                 live.is_some(),
             )
             .debug_selector(move || header_selector.clone())
-            .py(crate::theme::px(2.))
+            .py(px(2.))
             .on_click(on_toggle_turn)
             .child(header),
         )
@@ -793,14 +656,14 @@ pub fn render_starting(
         .w_full()
         .max_w(gpui::relative(0.96))
         .self_start()
-        .py(crate::theme::px(4.))
+        .py(px(4.))
         .flex()
         .flex_col()
-        .gap(crate::theme::px(2.))
+        .gap(px(2.))
         .child(
             crate::widgets::clickable_active("chat-activity-live-header", true)
                 .debug_selector(|| "chat-activity-live-header".into())
-                .py(crate::theme::px(2.))
+                .py(px(2.))
                 .on_click(on_toggle.clone())
                 .child(working_header(working_since.elapsed(), summary)),
         )
@@ -815,7 +678,7 @@ pub fn render_starting(
 /// Whether a step has extra detail worth expanding beyond its single-line summary.
 fn step_has_detail(step: &ActivityStep) -> bool {
     match step {
-        ActivityStep::Thought { at: _, text } => {
+        ActivityStep::Thought { text } => {
             let trimmed = text.trim();
             trimmed.contains('\n') || trimmed.chars().count() > SUMMARY_CHARS
         }
@@ -850,8 +713,7 @@ fn render_step_item(
     let expandable = step_has_detail(step);
 
     match step {
-        ActivityStep::Thought { at, text } => {
-            let time: SharedString = format_step_time(*at).into();
+        ActivityStep::Thought { text } => {
             let line = single_line(text, SUMMARY_CHARS);
             let row = if expandable {
                 crate::widgets::clickable_active(
@@ -867,11 +729,11 @@ fn render_step_item(
             .debug_selector(move || sel.clone())
             .flex()
             .items_center()
-            .gap(crate::theme::px(8.))
-            .py(crate::theme::px(1.))
-            .rounded(crate::theme::px(4.))
-            .text_size(crate::theme::px(theme::SMALL))
-            .line_height(crate::theme::px(18.))
+            .gap(px(8.))
+            .py(px(1.))
+            .rounded(px(4.))
+            .text_size(px(theme::SMALL))
+            .line_height(px(18.))
             .child(icons::step(StepKind::Think, 14.))
             .child(
                 div()
@@ -892,31 +754,27 @@ fn render_step_item(
                 d.child(
                     div()
                         .flex_none()
-                        .text_size(crate::theme::px(theme::TINY))
+                        .text_size(px(theme::TINY))
                         .child(if expanded { "▾" } else { "▸" }),
                 )
             });
 
-            crate::widgets::clickable(format!("chat-activity-time-{turn_idx}-{step_idx}"))
-                .tooltip(move |_, cx| {
-                    cx.new(|_| Tip(time.clone(), Some("chat-activity-time-tip")))
-                        .into()
-                })
+            div()
                 .flex()
                 .flex_col()
-                .gap(crate::theme::px(4.))
+                .gap(px(4.))
                 .child(row)
                 .when(expanded && expandable, |d| {
                     d.child(
                         div()
                             .debug_selector(move || detail_sel.clone())
-                            .ml(crate::theme::px(22.))
-                            .px(crate::theme::px(8.))
-                            .py(crate::theme::px(6.))
-                            .rounded(crate::theme::px(6.))
+                            .ml(px(22.))
+                            .px(px(8.))
+                            .py(px(6.))
+                            .rounded(px(6.))
                             .bg(theme::raised())
-                            .text_size(crate::theme::px(theme::SMALL))
-                            .line_height(crate::theme::px(18.))
+                            .text_size(px(theme::SMALL))
+                            .line_height(px(18.))
                             .text_color(theme::body())
                             .child(select::text(SharedString::from(text.trim().to_owned()))),
                     )
@@ -924,7 +782,6 @@ fn render_step_item(
                 .into_any_element()
         }
         ActivityStep::Tool {
-            at,
             verb,
             target,
             command,
@@ -934,15 +791,9 @@ fn render_step_item(
             error,
             ..
         } => {
-            let time: SharedString = format_step_time(*at).into();
             let label = words::step(verb, target);
             let is_error = error.is_some();
-            let error_text = error.as_deref().map(failure);
-            // The failed-step tooltip owns the hover surface, so include the recorded time in
-            // that tooltip too. Successful steps use the outer time tooltip below.
-            let why = error_text
-                .as_ref()
-                .map(|text| format!("{text} · {}", format_step_time(*at)));
+            let why = error.as_deref().map(failure);
             let row = if expandable {
                 crate::widgets::clickable_active(
                     gpui::ElementId::Name(sel.clone().into()),
@@ -957,11 +808,11 @@ fn render_step_item(
             .debug_selector(move || sel.clone())
             .flex()
             .items_center()
-            .gap(crate::theme::px(8.))
-            .py(crate::theme::px(1.))
-            .rounded(crate::theme::px(4.))
-            .text_size(crate::theme::px(theme::SMALL))
-            .line_height(crate::theme::px(18.))
+            .gap(px(8.))
+            .py(px(1.))
+            .rounded(px(4.))
+            .text_size(px(theme::SMALL))
+            .line_height(px(18.))
             .when_some(why.clone(), |d, why| {
                 let tip: SharedString = why.into();
                 d.tooltip(move |_, cx| {
@@ -998,7 +849,7 @@ fn render_step_item(
                 d.child(
                     div()
                         .flex_none()
-                        .text_size(crate::theme::px(theme::TINY))
+                        .text_size(px(theme::TINY))
                         .child(if expanded { "▾" } else { "▸" }),
                 )
             });
@@ -1018,33 +869,29 @@ fn render_step_item(
             };
             let error_sel = format!("chat-activity-step-error-{turn_idx}-{step_idx}");
 
-            crate::widgets::clickable(format!("chat-activity-time-{turn_idx}-{step_idx}"))
-                .tooltip(move |_, cx| {
-                    cx.new(|_| Tip(time.clone(), Some("chat-activity-time-tip")))
-                        .into()
-                })
+            div()
                 .flex()
                 .flex_col()
-                .gap(crate::theme::px(4.))
+                .gap(px(4.))
                 .child(row)
                 .when(expanded && expandable, |d| {
                     d.child(
                         div()
                             .debug_selector(move || detail_sel.clone())
-                            .ml(crate::theme::px(22.))
-                            .px(crate::theme::px(8.))
-                            .py(crate::theme::px(6.))
-                            .rounded(crate::theme::px(6.))
+                            .ml(px(22.))
+                            .px(px(8.))
+                            .py(px(6.))
+                            .rounded(px(6.))
                             .bg(theme::raised())
                             .flex()
                             .flex_col()
-                            .gap(crate::theme::px(6.))
-                            .when_some(error_text, |box_div, why| {
+                            .gap(px(6.))
+                            .when_some(why, |box_div, why| {
                                 box_div.child(
                                     div()
                                         .debug_selector(move || error_sel.clone())
-                                        .text_size(crate::theme::px(theme::SMALL))
-                                        .line_height(crate::theme::px(18.))
+                                        .text_size(px(theme::SMALL))
+                                        .line_height(px(18.))
                                         .text_color(theme::error())
                                         .child(select::text(why)),
                                 )
@@ -1053,8 +900,8 @@ fn render_step_item(
                                 box_div.child(
                                     div()
                                         .font_family(theme::MONO)
-                                        .text_size(crate::theme::px(theme::TINY))
-                                        .line_height(crate::theme::px(16.))
+                                        .text_size(px(theme::TINY))
+                                        .line_height(px(16.))
                                         .text_color(theme::text())
                                         .child(select::text(cmd)),
                                 )
@@ -1063,8 +910,8 @@ fn render_step_item(
                                 box_div.child(
                                     div()
                                         .font_family(theme::MONO)
-                                        .text_size(crate::theme::px(theme::TINY))
-                                        .line_height(crate::theme::px(15.))
+                                        .text_size(px(theme::TINY))
+                                        .line_height(px(15.))
                                         .text_color(theme::muted())
                                         .child(select::text(input_text)),
                                 )
@@ -1073,8 +920,8 @@ fn render_step_item(
                                 box_div.child(
                                     div()
                                         .font_family(theme::MONO)
-                                        .text_size(crate::theme::px(theme::TINY))
-                                        .line_height(crate::theme::px(15.))
+                                        .text_size(px(theme::TINY))
+                                        .line_height(px(15.))
                                         .text_color(if is_error {
                                             theme::error()
                                         } else {
@@ -1517,7 +1364,6 @@ mod tests {
         assert_eq!(
             turn.steps[1],
             ActivityStep::Tool {
-                at: Timestamp::from_millis(1200),
                 call: "c1".into(),
                 verb: "Read".into(),
                 target: "src/main.rs".into(),
@@ -1528,21 +1374,6 @@ mod tests {
                 done: true,
                 error: None,
             }
-        );
-    }
-
-    #[test]
-    fn step_times_use_a_local_twelve_hour_clock() {
-        let shown = format_step_time(Timestamp::from_millis(1_900_000_000_000));
-        let (hour, minute_and_meridiem) = shown.split_once(':').expect("hour and minute");
-        let hour = hour.parse::<u8>().expect("numeric hour");
-        assert!(
-            (1..=12).contains(&hour),
-            "hour is not 12-hour form: {shown}"
-        );
-        assert!(
-            minute_and_meridiem.ends_with(" am") || minute_and_meridiem.ends_with(" pm"),
-            "time has no local meridiem: {shown}"
         );
     }
 

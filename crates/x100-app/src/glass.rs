@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     AnyElement, App, Bounds, BoxShadow, ClickEvent, Corners, ElementId, Hsla, MouseButton, Pixels,
-    Point, RenderImage, SharedString, Window, canvas, div, hsla, point, prelude::*, quad, size,
+    Point, RenderImage, SharedString, Window, canvas, div, hsla, point, prelude::*, px, quad, size,
 };
 
 use crate::theme;
@@ -194,10 +194,10 @@ fn squash(t: f32) -> (f32, f32) {
 fn shadow(color: Hsla, x: f32, y: f32, css_blur: f32, inset: bool) -> BoxShadow {
     BoxShadow {
         color,
-        offset: point(crate::theme::px(x), crate::theme::px(y)),
+        offset: point(px(x), px(y)),
         // GPUI's blur radius is the Gaussian's spread, which is half of CSS's.
-        blur_radius: crate::theme::px(css_blur / 2.),
-        spread_radius: crate::theme::px(0.),
+        blur_radius: px(css_blur / 2.),
+        spread_radius: px(0.),
         inset,
     }
 }
@@ -318,7 +318,7 @@ impl Glass {
             bounds.size.width * sx * grow,
             bounds.size.height * sy * grow,
         );
-        let centre = bounds.center() - point(crate::theme::px(0.), crate::theme::px(lift));
+        let centre = bounds.center() - point(px(0.), px(lift));
         let rect = Bounds::new(centre - point(w / 2., h / 2.), size(w, h));
         let corners = Corners::all(w.min(h) / 2.);
         let s = kind.shadows[0].lerp(kind.shadows[1], shade);
@@ -363,7 +363,7 @@ impl Glass {
             rect,
             corners,
             theme::transparent(),
-            crate::theme::px(1.),
+            px(1.),
             white(s.rim),
             Default::default(),
         ));
@@ -509,7 +509,7 @@ impl RenderOnce for Primary {
         // The label carries a second selector, so a test can tell this widget drew the action.
         let content = div()
             .relative()
-            .top(crate::theme::px(-lift))
+            .top(px(-lift))
             .when_some(selector.clone(), |d, s| {
                 d.debug_selector(move || format!("primary-{s}"))
             })
@@ -523,19 +523,14 @@ impl RenderOnce for Primary {
             .relative()
             .flex_none()
             .when(is_icon, |d| {
-                d.size(crate::theme::px(28.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
+                d.size(px(28.)).flex().items_center().justify_center()
             })
-            .when(!is_icon, |d| {
-                d.px(crate::theme::px(PAD.0)).py(crate::theme::px(PAD.1))
-            })
+            .when(!is_icon, |d| d.px(px(PAD.0)).py(px(PAD.1)))
             .rounded_full()
             .cursor_pointer()
-            .text_size(crate::theme::px(theme::SMALL))
+            .text_size(px(theme::SMALL))
             // The browser's normal line for 12px text, so the pill is the mock's 26px tall.
-            .line_height(crate::theme::px(14.))
+            .line_height(px(14.))
             .font_weight(gpui::FontWeight::MEDIUM)
             .text_color(theme::text())
             .child(glass)
@@ -684,8 +679,8 @@ impl RenderOnce for Segments {
             .id(self.id)
             .relative()
             .flex()
-            .p(crate::theme::px(3.))
-            .gap(crate::theme::px(2.))
+            .p(px(3.))
+            .gap(px(2.))
             .rounded_full()
             .bg(theme::raised())
             .child(glass)
@@ -745,18 +740,10 @@ mod tests {
         let t0 = Instant::now();
         let at = |ms: u64| t0 + Duration::from_millis(ms);
         for ms in [0, 50, 100, 150, 200, 250, 400] {
-            g.moved(
-                point(crate::theme::px(10.), crate::theme::px(10.)),
-                false,
-                at(ms),
-            );
+            g.moved(point(px(10.), px(10.)), false, at(ms));
         }
         assert_eq!(g.rings.len(), 3, "rings at 0, 200 and 400 ms");
-        g.moved(
-            point(crate::theme::px(10.), crate::theme::px(10.)),
-            true,
-            at(1000),
-        );
+        g.moved(point(px(10.), px(10.)), true, at(1000));
         assert_eq!(g.rings.len(), 3, "no rings under reduced motion");
     }
 
@@ -764,13 +751,9 @@ mod tests {
     fn a_press_squeezes_and_sends_a_big_ring_unless_motion_is_reduced() {
         let mut g = Glass::default();
         let now = Instant::now();
-        g.pressed(point(crate::theme::px(5.), crate::theme::px(5.)), true, now);
+        g.pressed(point(px(5.), px(5.)), true, now);
         assert!(g.press.is_none() && g.rings.is_empty());
-        g.pressed(
-            point(crate::theme::px(5.), crate::theme::px(5.)),
-            false,
-            now,
-        );
+        g.pressed(point(px(5.), px(5.)), false, now);
         assert!(g.press.is_some());
         assert!(g.rings.iter().any(|(_, _, big)| *big));
     }

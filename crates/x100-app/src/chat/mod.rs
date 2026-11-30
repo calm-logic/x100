@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     AnyElement, Context, Entity, FontWeight, ScrollHandle, SharedString, Subscription, Task,
-    WeakEntity, Window, div, prelude::*,
+    WeakEntity, Window, div, prelude::*, px,
 };
 use x100_client::Change;
 use x100_client::review::{self, Card};
@@ -137,10 +137,7 @@ impl ChatView {
         let subscription = cx.subscribe(&session, |this, _, event, cx| match event {
             SessionEvent::Changed(change) => this.changed(change, cx),
             SessionEvent::Preview => cx.notify(),
-            SessionEvent::Selected
-            | SessionEvent::Needs
-            | SessionEvent::Waiting
-            | SessionEvent::Viewer => {}
+            SessionEvent::Selected | SessionEvent::Needs | SessionEvent::Waiting => {}
         });
         let mut view = Self {
             session,
@@ -364,10 +361,10 @@ impl ChatView {
             .collect();
         Some(
             div()
-                .mt(crate::theme::px(6.))
+                .mt(px(6.))
                 .flex()
                 .flex_wrap()
-                .gap(crate::theme::px(6.))
+                .gap(px(6.))
                 .children(previews)
                 .into_any_element(),
         )
@@ -406,18 +403,18 @@ impl ChatView {
             div()
                 .flex_none()
                 .max_w(gpui::relative(0.92))
-                .px(crate::theme::px(11.))
-                .py(crate::theme::px(8.))
-                .rounded(crate::theme::px(14.))
-                .text_size(crate::theme::px(theme::TEXT))
-                .line_height(crate::theme::px(18.))
+                .px(px(11.))
+                .py(px(8.))
+                .rounded(px(14.))
+                .text_size(px(theme::TEXT))
+                .line_height(px(18.))
         };
         match line {
             Line::Mine { body, files, .. } => {
                 let files = self.files(&files, cx);
                 bubble()
                     .self_end()
-                    .rounded_br(crate::theme::px(4.))
+                    .rounded_br(px(4.))
                     .bg(theme::mine())
                     .text_color(theme::text())
                     .child(select::text(body))
@@ -436,7 +433,7 @@ impl ChatView {
                 let composer = self.composer.clone();
                 bubble()
                     .self_start()
-                    .rounded_bl(crate::theme::px(4.))
+                    .rounded_bl(px(4.))
                     .bg(theme::theirs())
                     .text_color(theme::text())
                     .child(text)
@@ -449,12 +446,12 @@ impl ChatView {
                         |d, id| {
                             d.child(
                                 div()
-                                    .mt(crate::theme::px(8.))
+                                    .mt(px(8.))
                                     .flex()
                                     .items_center()
                                     .justify_between()
-                                    .gap(crate::theme::px(10.))
-                                    .text_size(crate::theme::px(theme::TINY))
+                                    .gap(px(10.))
+                                    .text_size(px(theme::TINY))
                                     .text_color(theme::ask())
                                     .child(select::text("Waiting for your answer"))
                                     .child(
@@ -473,8 +470,8 @@ impl ChatView {
                     .when(question == Question::Answered, |d| {
                         d.child(
                             div()
-                                .mt(crate::theme::px(6.))
-                                .text_size(crate::theme::px(theme::TINY))
+                                .mt(px(6.))
+                                .text_size(px(theme::TINY))
                                 .text_color(theme::dim())
                                 .child(select::text("Answered")),
                         )
@@ -497,7 +494,7 @@ impl ChatView {
                 let text = self.markdown(seq, &summary, cx);
                 bubble()
                     .self_start()
-                    .rounded_bl(crate::theme::px(4.))
+                    .rounded_bl(px(4.))
                     .bg(theme::theirs())
                     .text_color(theme::text())
                     // A report that is simply done reads as the chief's answer; one that failed
@@ -505,8 +502,8 @@ impl ChatView {
                     .when(card != Card::Done, |d| {
                         d.child(
                             div()
-                                .mb(crate::theme::px(4.))
-                                .text_size(crate::theme::px(theme::TINY))
+                                .mb(px(4.))
+                                .text_size(px(theme::TINY))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .debug_selector(|| "report-card".into())
                                 .text_color(match card {
@@ -537,11 +534,11 @@ fn first_run(
         .flex_col()
         .items_center()
         .justify_center()
-        .p(crate::theme::px(20.))
+        .p(px(20.))
         .child(
             div()
                 .relative()
-                .w(crate::theme::px(600.))
+                .w(px(600.))
                 .max_w_full()
                 .child(composer)
                 .children(over),
@@ -561,7 +558,7 @@ impl Render for ChatView {
         // A new message always brings the chat to its foot. Anything else that grows it, a step
         // of the chief's or a list opened under the last line, keeps it there only while the
         // builder has not scrolled up to read.
-        let at_foot = -self.scroll.offset().y >= self.scroll.max_offset().y - crate::theme::px(1.);
+        let at_foot = -self.scroll.offset().y >= self.scroll.max_offset().y - px(1.);
         let new_line = lines.len() != self.lines;
         self.lines = lines.len();
         if new_line || at_foot {
@@ -642,14 +639,14 @@ impl Render for ChatView {
             .child(
                 div()
                     .flex_none()
-                    .px(crate::theme::px(16.))
-                    .py(crate::theme::px(12.))
-                    .text_size(crate::theme::px(theme::TEXT))
+                    .px(px(16.))
+                    .py(px(12.))
+                    .text_size(px(theme::TEXT))
                     .text_color(theme::muted())
                     .child(
                         div()
                             .flex()
-                            .gap(crate::theme::px(4.))
+                            .gap(px(4.))
                             .child(
                                 div()
                                     .font_weight(FontWeight::SEMIBOLD)
@@ -672,21 +669,16 @@ impl Render for ChatView {
                     .track_scroll(&self.scroll)
                     .flex()
                     .flex_col()
-                    .gap(crate::theme::px(8.))
-                    .px(crate::theme::px(16.))
-                    .py(crate::theme::px(14.))
+                    .gap(px(8.))
+                    .px(px(16.))
+                    .py(px(14.))
                     // Few messages sit at the bottom, by the box, as in any chat.
                     .child(div().flex_1())
                     .children(elements)
                     .children(live_block),
             )
             .child(self.held.clone())
-            .child(
-                div()
-                    .flex_none()
-                    .p(crate::theme::px(14.))
-                    .child(self.composer.clone()),
-            )
+            .child(div().flex_none().p(px(14.)).child(self.composer.clone()))
             .into_any_element()
     }
 }
