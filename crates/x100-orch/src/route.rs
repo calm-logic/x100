@@ -48,7 +48,11 @@ pub(crate) enum Planned {
     },
 }
 
-/// What the agent's next turn runs on, and the task it will be on. `failed_on` is the task the
+/// What the agent's next turn runs on, and the task it will be on, judged at `now`. The caller
+/// gives every agent it puts to the router in one pass the same `now`: a window's reset or a
+/// cool-off's end that the clock passes meanwhile counts from the next pass for all of them, not
+/// for the ones judged after it. Otherwise one ranked low is started before one ranked above it
+/// that was judged a moment earlier. `failed_on` is the task the
 /// agent's drivers last failed on, or none if it had none, and their harnesses and models, which
 /// a new driver for the same task, or for none, avoids. Blocks.
 #[allow(clippy::too_many_arguments)]
@@ -62,9 +66,9 @@ pub(crate) fn decide(
     too_long: Option<(Option<TaskId>, crate::driver::TooLong)>,
     in_flight: bool,
     advisory_effort: Option<x100_core::effort::Effort>,
+    now: x100_core::time::Timestamp,
 ) -> (Result<Planned, Vec<Incompatible>>, Option<TaskId>) {
     let installed = shared.installed();
-    let now = shared.clock.now();
     let room = (shared.room)();
     shared.fleet.allocate(|occupancy| {
         let (decision, task) = ctx.store.log.with_state(|p| {

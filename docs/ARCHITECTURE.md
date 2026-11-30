@@ -731,7 +731,11 @@ queued agents first, in rank order:
 5. The longest waiting first.
 
 A turn is decided one at a time and each start takes its room, so a reset starts queued work in that order up to
-the caps, not all at once. The order holds within a project. Across projects, room goes to whichever project's
+the caps, not all at once. A pass of the loop judges every agent it walks at one time, read once when the pass
+begins, so a window's reset or a cool-off's end that the clock passes meanwhile counts from the next pass, which
+the job's `reconsider()` starts after its event is appended, for all of them alike. Judged each on a clock of its
+own, Urgent could be found out of room just before the reset and Normal in room just after it, and Normal would
+start first. The order holds within a project. Across projects, room goes to whichever project's
 loop asks first; a shared queue in the fleet that reserves freed room for a higher-ranked agent of another project
 is **proposed** and not built.
 
