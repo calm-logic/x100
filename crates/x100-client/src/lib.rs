@@ -26,6 +26,8 @@ pub mod history;
 pub mod link;
 /// An agent's transcript as log text, and the words for its drivers.
 pub mod loglines;
+/// An agent's memory in its two tiers, long-term notes and the scratchpad, as separate sections.
+pub mod memory;
 /// The objective's rounds, its curve and its form, as both interfaces show them.
 pub mod objective;
 pub mod output_log;

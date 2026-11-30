@@ -435,7 +435,8 @@ methods! {
     /// The start pack a driver was given.
     ReadStartPack, "drivers.start_pack", ReadStartPack => StartPack, [NotFound];
 
-    /// An agent's memory notes with their text.
+    /// An agent's memory in its two tiers: its long-term notes with their text, and the entries of its
+    /// scratchpad that have not expired.
     ListMemories, "memories.list", ListMemories => Memories, [NotFound];
 
     /// Skills with their text: shared ones, or one scope's.

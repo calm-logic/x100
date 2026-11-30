@@ -42,7 +42,8 @@ Follow [Getting started](README.md#getting-started) in the README: rustup, a few
   When your change alters the shape of a stored event, a transcript entry, a terminal chunk or the daemon's log,
   commit it, then run `scripts/save-stored-log.sh` on that commit with a clean tree. Add the new
   `crates/x100-store/tests/stored_logs/<commit>/` directory, and delete the fixtures your build can no longer
-  read, in a follow-up commit of the same pull request. The script replaces this machine's paths and stops if
+  read, in a follow-up commit of the same pull request. `X100_FIXTURES="memory scratchpad"` limits it to
+  the named scenarios when the change touches only some events. The script replaces this machine's paths and stops if
   anything in the fixtures still names it; read the fixtures before you commit them all the same.
 
   The planned-task migration ran on both live projects and its script was retired. When upgrading an older

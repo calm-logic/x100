@@ -25,6 +25,7 @@ use x100_core::memory::{NoteName, SkillName, SkillRef, SkillScope, SkillVersion}
 use x100_core::money::{Money, Percent};
 use x100_core::party::Party;
 use x100_core::project::{SettingChange, Settings};
+use x100_core::scratchpad::ScratchId;
 use x100_core::settings::DaemonSetting;
 use x100_core::terminal::{Chunk, ChunkKind, TermPos};
 use x100_core::testing::fernleaf;
@@ -770,6 +771,14 @@ pub fn samples() -> Vec<Sample> {
                     written: Timestamp::from_millis(1_794_387_601_000),
                     sources: vec![Seq(12), Seq(40)],
                     body: "Deploys go through `make ship`.".into(),
+                }],
+                scratchpad: vec![ScratchNote {
+                    id: ScratchId(2),
+                    text: "`make ship` needs the VPN on.".into(),
+                    written: Timestamp::from_millis(1_794_387_602_000),
+                    touched: Timestamp::from_millis(1_794_387_603_000),
+                    expires: Some(Timestamp::from_millis(1_794_992_403_000)),
+                    source: Seq(41),
                 }],
             },
         ),

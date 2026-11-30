@@ -2,6 +2,8 @@
 //! removed recording, a report's removed evidence, a comment on a removed file, and a spec section
 //! a later revision dropped.
 
+use std::time::Duration;
+
 use x100_core::comment::{Comment, Target};
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::evidence::{Evidence, Shown};
@@ -56,6 +58,7 @@ fn pack_of(state: &ProjectState, agent: AgentId) -> String {
         share_percent: 10,
         driver_model: None,
         allowed_drivers: String::new(),
+        now: x100_core::time::Timestamp::from_millis(0),
     };
     head(state, agent, &for_, None, &history::History::default())
 }
@@ -365,6 +368,7 @@ fn static_system_prompt_puts_shared_project_prefix_first_and_keeps_volatile_stat
         share_percent: 50,
         driver_model: None,
         allowed_drivers: String::new(),
+        now: x100_core::time::Timestamp::from_millis(0),
     };
     let (backend_sys, backend_init) =
         head_split(&s, f.backend, &for_, None, &history::History::default());
@@ -460,6 +464,7 @@ fn imported_folder_start_pack_tells_chief_to_inspect_repo_and_write_project_spec
         share_percent: 50,
         driver_model: None,
         allowed_drivers: String::new(),
+        now: x100_core::time::Timestamp::from_millis(0),
     };
     let (sys, _init) = head_split(&s, ceo, &for_, None, &history::History::default());
     assert!(
@@ -539,6 +544,7 @@ fn specs_summary_lives_in_volatile_init_and_place_flags_dropped_line_items() {
         share_percent: 50,
         driver_model: None,
         allowed_drivers: String::new(),
+        now: x100_core::time::Timestamp::from_millis(0),
     };
     let (sys, init) = head_split(&s, f.tech, &for_, None, &history::History::default());
     assert!(
@@ -577,6 +583,7 @@ fn chief_and_lead_packs_enforce_internal_send_back_and_worker_reuse() {
         share_percent: 50,
         driver_model: None,
         allowed_drivers: String::new(),
+        now: x100_core::time::Timestamp::from_millis(0),
     };
 
     // Chief's guide tells it to send incomplete or failing work back to leads across as many
@@ -651,6 +658,7 @@ fn chief_pack_warns_against_idle_checking_promises_and_shows_failed_epic_recover
         share_percent: 50,
         driver_model: None,
         allowed_drivers: String::new(),
+        now: x100_core::time::Timestamp::from_millis(0),
     };
 
     // Fail the chief's top-level builder task into InReview.
@@ -825,4 +833,143 @@ fn a_head_alone_over_the_budget_is_cut_with_a_note() {
             .initial
             .contains("[cut: this start pack is over its budget]")
     );
+}
+
+fn scratch(state: &mut ProjectState, f: &Fernleaf, entry: u32, text: &str, ttl: Option<Duration>) {
+    let at = f.log.last().unwrap().at;
+    push(
+        state,
+        f,
+        Actor::Agent(f.backend),
+        ProjectEvent::ScratchWritten {
+            agent: f.backend,
+            entry: x100_core::scratchpad::ScratchId(entry),
+            text: text.into(),
+            expires: ttl.map(|t| at + t),
+        },
+    );
+}
+
+/// The `(system, initial)` halves of the backend worker's pack with the clock at `now`.
+fn pack_split_at(
+    state: &ProjectState,
+    f: &Fernleaf,
+    now: x100_core::time::Timestamp,
+) -> (String, String) {
+    let for_ = Pack {
+        why: StartReason::Wake,
+        workspace: String::new(),
+        window_tokens: 200_000,
+        share_percent: 10,
+        driver_model: None,
+        allowed_drivers: String::new(),
+        now,
+    };
+    head_split(state, f.backend, &for_, None, &history::History::default())
+}
+
+/// The scratchpad's section of a pack: from its heading to the blank line or the next section.
+fn scratch_section(initial: &str) -> &str {
+    let from = initial
+        .find("YOUR SCRATCHPAD (")
+        .expect("a scratchpad section");
+    let rest = &initial[from..];
+    rest.find("\n\n").map_or(rest, |end| &rest[..end])
+}
+
+#[test]
+fn the_scratchpad_has_its_own_section_after_long_term_memory() {
+    let (f, mut s) = scenario();
+    let now = f.log.last().unwrap().at;
+    scratch(&mut s, &f, 1, "tests live in crates/*/tests", None);
+    scratch(&mut s, &f, 2, "the build\n  needs  the VPN", None);
+    let (system, initial) = pack_split_at(&s, &f, now);
+    assert_eq!(
+        scratch_section(&initial),
+        "YOUR SCRATCHPAD (short-term, apart from your memory above; entries expire; \
+         `scratch_update` and `scratch_prune` keep it true):\n\
+         [2] the build needs the VPN\n[1] tests live in crates/*/tests"
+    );
+    let memory = initial.find("YOUR MEMORY:").expect("long-term memory");
+    let scratchpad = initial.find("YOUR SCRATCHPAD (").unwrap();
+    assert!(
+        memory < scratchpad,
+        "the scratchpad follows memory:\n{initial}"
+    );
+    assert!(
+        !initial[memory..scratchpad].contains("the build needs the VPN"),
+        "no scratchpad entry is inside the memory section"
+    );
+    // The volatile excerpt stays out of the cached prefix; the guidance that says how to use it
+    // is in it.
+    assert!(!system.contains("the build needs the VPN"), "{system}");
+    assert!(
+        system.contains("Scratchpad. YOUR SCRATCHPAD below is your short-term memory"),
+        "{system}"
+    );
+    for what in [
+        "a key discovery, a gotcha, a map of the files and symbols that matter, a build or \
+         test quirk, the context of the task",
+        "`scratch_write`",
+        "`scratch_update`",
+        "`scratch_prune`",
+    ] {
+        assert!(system.contains(what), "the guide says {what}");
+    }
+}
+
+#[test]
+fn an_empty_scratchpad_still_has_its_section_and_says_how_to_use_it() {
+    let (f, s) = scenario();
+    let (_, initial) = pack_split_at(&s, &f, f.log.last().unwrap().at);
+    assert_eq!(
+        scratch_section(&initial),
+        "YOUR SCRATCHPAD (short-term, apart from your memory above; empty: note what the next \
+         driver or a related task will want with `scratch_write`)"
+    );
+}
+
+#[test]
+fn an_expired_entry_leaves_the_pack_at_its_time_on_the_clock() {
+    let (f, mut s) = scenario();
+    let t = f.log.last().unwrap().at;
+    scratch(
+        &mut s,
+        &f,
+        1,
+        "short lived",
+        Some(Duration::from_secs(3600)),
+    );
+    scratch(&mut s, &f, 2, "stays", None);
+    let hour = Duration::from_secs(3600);
+    let (_, before) = pack_split_at(&s, &f, t + hour - Duration::from_millis(1));
+    assert!(scratch_section(&before).ends_with("[2] stays\n[1] short lived"));
+    let (_, at) = pack_split_at(&s, &f, t + hour);
+    assert!(
+        scratch_section(&at).ends_with(":\n[2] stays"),
+        "{}",
+        scratch_section(&at)
+    );
+}
+
+#[test]
+fn a_full_scratchpad_is_trimmed_to_the_excerpt_budget_oldest_first() {
+    let (f, mut s) = scenario();
+    let now = f.log.last().unwrap().at;
+    for i in 1..=8u32 {
+        scratch(&mut s, &f, i, &format!("{i}{}", "z".repeat(999)), None);
+    }
+    let (_, initial) = pack_split_at(&s, &f, now);
+    let section = scratch_section(&initial);
+    let (heading, excerpt) = section.split_once(":\n").expect("heading and excerpt");
+    assert!(heading.starts_with("YOUR SCRATCHPAD ("));
+    assert!(excerpt.chars().count() <= x100_memory::EXCERPT_CHARS);
+    assert_eq!(
+        excerpt.lines().map(|l| &l[..3]).collect::<Vec<_>>(),
+        ["[8]", "(+7"],
+        "one whole entry fits with the note of what was left out"
+    );
+    assert!(excerpt.ends_with(
+        "(+7 older entries not shown: `read_memories` with your own id lists them all)"
+    ));
 }

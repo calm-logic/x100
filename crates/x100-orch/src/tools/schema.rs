@@ -427,6 +427,56 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 ),
             )],
         ),
+        Tool::ScratchWrite => object(
+            &[(
+                "text",
+                text("The entry: one fact or map, at most 1000 characters."),
+            )],
+            &[(
+                "ttl_hours",
+                count("How long it lasts, in hours from now: 168 if left out, at most 720."),
+            )],
+        ),
+        Tool::ScratchUpdate => object(
+            &[("entry", count("The entry's number."))],
+            &[
+                ("text", text("The entry's new text.")),
+                (
+                    "ttl_hours",
+                    count("How long it lasts from now, in hours: at most 720."),
+                ),
+            ],
+        ),
+        Tool::ScratchPrune => object(
+            &[(
+                "entries",
+                array(count("An entry's number."), "The entries to take out."),
+            )],
+            &[(
+                "agent",
+                id(
+                    AgentId::PREFIX,
+                    "A direct report whose scratchpad it is; yours if left out.",
+                ),
+            )],
+        ),
+        Tool::Promote => object(
+            &[
+                (
+                    "agent",
+                    id(AgentId::PREFIX, "The direct report whose entry it is."),
+                ),
+                ("entry", count("The entry's number.")),
+                (
+                    "note",
+                    text("The long-term note's name, which a note of that name is replaced by."),
+                ),
+            ],
+            &[(
+                "prune",
+                json!({ "type": "boolean", "description": "Take the entry out of the scratchpad afterwards." }),
+            )],
+        ),
         Tool::ReadNote => object(
             &[("note", text("The note's name, as the index lists it."))],
             &[],

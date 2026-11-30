@@ -272,6 +272,37 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
         ),
         (ToolCall::ReadMemories { agent: f.backend }, "tool.routine"),
         (
+            ToolCall::ScratchWrite {
+                text: "the build needs the VPN".into(),
+                ttl_hours: None,
+            },
+            "tool.routine",
+        ),
+        (
+            ToolCall::ScratchUpdate {
+                entry: x100_core::scratchpad::ScratchId(1),
+                text: Some("the build needs no VPN".into()),
+                ttl_hours: Some(2),
+            },
+            "tool.routine",
+        ),
+        (
+            ToolCall::ScratchPrune {
+                entries: vec![x100_core::scratchpad::ScratchId(1)],
+                agent: Some(f.backend),
+            },
+            "tool.routine",
+        ),
+        (
+            ToolCall::Promote {
+                agent: f.backend,
+                entry: x100_core::scratchpad::ScratchId(1),
+                note: x100_core::memory::NoteName("quirks".into()),
+                prune: true,
+            },
+            "tool.routine",
+        ),
+        (
             ToolCall::ProposeChange(Proposal::Trial {
                 change: x100_core::trial::TrialChange::CompactMemory {
                     agent: f.tech,
@@ -550,6 +581,10 @@ fn variant_index(call: &ToolCall) -> usize {
         ToolCall::SearchTasks { .. } => 56,
         ToolCall::ReadTask { .. } => 58,
         ToolCall::DiscardTask { .. } => 57,
+        ToolCall::ScratchWrite { .. } => 59,
+        ToolCall::ScratchUpdate { .. } => 60,
+        ToolCall::ScratchPrune { .. } => 61,
+        ToolCall::Promote { .. } => 62,
     }
 }
 
@@ -561,7 +596,7 @@ fn every_tool_variant_has_a_rule() {
     seen.sort_unstable();
     assert_eq!(
         seen,
-        (0..59).collect::<Vec<_>>(),
+        (0..63).collect::<Vec<_>>(),
         "a case per variant and kind of proposal"
     );
     for (call, expected) in calls {

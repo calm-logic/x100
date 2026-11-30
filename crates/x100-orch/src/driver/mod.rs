@@ -486,6 +486,7 @@ impl Actor_ {
                 share_percent: share,
                 driver_model,
                 allowed_drivers,
+                now: ctx.clock.now(),
             };
             crate::recall::ensure_shared(&ctx);
             pack::build_split(&ctx.store, ctx.git().as_ref(), agent, &pack)

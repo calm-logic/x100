@@ -19,6 +19,7 @@ use x100_core::memory::{NoteName, SkillName, SkillRef, SkillScope};
 use x100_core::money::{Money, Percent};
 use x100_core::party::Party;
 use x100_core::process::ProcessName;
+use x100_core::scratchpad::ScratchId;
 use x100_core::spec::{SpecKind, SpecPart, SpecStatus};
 use x100_core::task::{Progress, Verdict};
 use x100_core::task_search::{TaskFilter, TaskStatus};
@@ -733,6 +734,25 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
             note: NoteName("stack".into()),
             body: "We use Vite.".into(),
             sources: vec![Seq(3), Seq(9)],
+        }],
+        Tool::ScratchWrite => vec![ToolCall::ScratchWrite {
+            text: "cargo test -p x100-core needs no network".into(),
+            ttl_hours: Some(24),
+        }],
+        Tool::ScratchUpdate => vec![ToolCall::ScratchUpdate {
+            entry: ScratchId(2),
+            text: Some("it does need the registry".into()),
+            ttl_hours: None,
+        }],
+        Tool::ScratchPrune => vec![ToolCall::ScratchPrune {
+            entries: vec![ScratchId(1), ScratchId(2)],
+            agent: Some(agent(2)),
+        }],
+        Tool::Promote => vec![ToolCall::Promote {
+            agent: agent(2),
+            entry: ScratchId(3),
+            note: NoteName("test-quirks".into()),
+            prune: true,
         }],
         Tool::ReadNote => vec![ToolCall::ReadNote {
             note: NoteName("stack".into()),
