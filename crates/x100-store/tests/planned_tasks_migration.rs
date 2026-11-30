@@ -200,3 +200,47 @@ fn a_daemon_holding_the_data_directory_refuses_the_migration_and_nothing_changes
     assert_eq!(rows(&db), before, "a refused run changes nothing");
     assert!(!db.with_file_name("store.sqlite.pre-planned-tasks").exists());
 }
+
+/// A copy an interrupted run left behind, whole or part: a zero-byte file, and the first bytes of
+/// a real copy. The script must not take either for the copy. It copies again, from the log, which
+/// it has not yet changed, and only then rewrites the log (T-185, the retry hole).
+#[test]
+fn an_incomplete_copy_left_by_an_interrupted_run_is_replaced_before_the_log_changes() {
+    let Some(python) = available::installed("python3") else {
+        return;
+    };
+    for (name, partial) in [("zero-byte", false), ("truncated", true)] {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("x100");
+        std::fs::create_dir_all(&data).unwrap();
+        fixture::restore(Path::new(FIXTURE), &data);
+        let db = project_db(&data);
+        let before = rows(&db);
+        let backup = db.with_file_name("store.sqlite.pre-planned-tasks");
+        if partial {
+            let whole = std::fs::read(&db).unwrap();
+            std::fs::write(&backup, &whole[..whole.len().min(100)]).unwrap();
+        } else {
+            std::fs::write(&backup, b"").unwrap();
+        }
+
+        let out = run(&python, &data);
+        assert_eq!(out.status.code(), Some(0), "{name}: {}", said(&out));
+        assert_eq!(
+            rows(&backup),
+            before,
+            "{name}: the copy is complete and keeps the log as it was"
+        );
+        assert!(
+            !db.with_file_name("store.sqlite.pre-planned-tasks.tmp")
+                .exists(),
+            "{name}: no temporary copy is left behind"
+        );
+        assert!(
+            rows(&db)
+                .iter()
+                .any(|r| r.3.contains("search_tasks") && !r.3.contains("list_planned_tasks")),
+            "{name}: the log was migrated after the copy was complete"
+        );
+    }
+}

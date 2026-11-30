@@ -22,7 +22,8 @@ ran before it on the logs that had a driver pin, has been removed from main sinc
 
 (`$X100_DATA_DIR`, or `$XDG_DATA_HOME/x100`, if the daemon uses one of those.) It refuses while a
 daemon holds the data directory or any project in it, taking the lock the daemon takes. Before it
-changes a project it copies the database beside it, as
+changes a project it copies the database beside it (through a temporary file, so an interrupted
+copy is never mistaken for the copy), as
 `projects/<id>/store.sqlite.pre-planned-tasks`, and it changes the rows in one SQLite transaction,
 so a crash leaves the old log whole. Run twice, the second run changes nothing.
 
@@ -108,6 +109,43 @@ def project_name(conn):
     return name or "not named yet"
 
 
+def complete_copy(path, events):
+    """Whether `path` is a readable copy of a log with `events` events, which passes SQLite's own
+    check. A zero-byte or truncated file is not."""
+    try:
+        copy = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        try:
+            ok = copy.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+            count = copy.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+            return ok and count == events
+        finally:
+            copy.close()
+    except sqlite3.Error:
+        return False
+
+
+def publish_copy(conn, backup, events):
+    """Copies the log to a temporary sibling and renames it to `backup` only once it checks out,
+    so `backup` is never a partial copy. A failed copy removes the temporary file and changes
+    nothing."""
+    tmp = backup + ".tmp"
+    if os.path.exists(tmp):
+        os.remove(tmp)
+    try:
+        copy = sqlite3.connect(tmp)
+        try:
+            conn.backup(copy)
+        finally:
+            copy.close()
+        if not complete_copy(tmp, events):
+            raise Refused(f"the copy of the log to {tmp} did not check out; nothing was changed")
+        os.replace(tmp, backup)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
+
+
 def migrate(project_dir):
     db = os.path.join(project_dir, DATABASE)
     held = locked(os.path.join(project_dir, "store.lock"))
@@ -123,12 +161,14 @@ def migrate(project_dir):
                 print(f"{label}: no list_planned_tasks call, {total} events kept as they were")
                 return 0
             backup = os.path.join(project_dir, BACKUP)
-            if os.path.exists(backup):
+            if os.path.exists(backup) and complete_copy(backup, total):
                 print(f"{label}: keeping the copy made before, {backup}")
             else:
-                copy = sqlite3.connect(backup)
-                conn.backup(copy)
-                copy.close()
+                if os.path.exists(backup):
+                    # Left by an interrupted run. The log has not been rewritten, because a
+                    # rewrite only follows a complete copy, so the log is still the one to copy.
+                    print(f"{label}: the copy made before is incomplete, copying again: {backup}")
+                publish_copy(conn, backup, total)
             conn.execute("BEGIN IMMEDIATE")
             for seq, text in replace:
                 conn.execute("UPDATE events SET event = ? WHERE seq = ?", (text, seq))
