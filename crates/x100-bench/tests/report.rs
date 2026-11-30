@@ -12,6 +12,7 @@ use x100_bench::task::{Task, Waits, dollars};
 fn row(round: u32, spent: f64, score: Option<f64>, best: f64, ended: RoundEnding) -> RoundRow {
     RoundRow {
         round,
+        checkpoint: None,
         ended,
         scored: ended != RoundEnding::Open,
         spent: dollars(spent),

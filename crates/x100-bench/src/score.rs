@@ -1,4 +1,4 @@
-//! Playing a suite against an app: `x100-bench score`, the objective's command.
+//! Playing a suite against an app: `x100-bench score`, the runner-owned scorer.
 //!
 //! It runs inside the eval's sandbox, which shows the suite (as `X100_HIDDEN`), the copy of main,
 //! the browser's directory and this program, and no network but loopback. Each scenario gets a
@@ -91,7 +91,43 @@ const SHOWN: &str = "e.getClientRects().length > 0";
 /// Scenarios played at once.
 pub const AT_ONCE: usize = 12;
 /// The daemon keeps this many `summary:` lines of an eval: the count, and the first failures.
-const SUMMARY_LINES: usize = x100_core::objective::SUMMARY_LINES;
+/// The public summary is part of the benchmark record, not a project Objective event.
+pub const SUMMARY_LINES: usize = 19;
+const SUMMARY_CHARS: usize = 200;
+
+/// Parses scorer output without depending on x100-core's project scoring types.
+pub fn read_output(stdout: &str) -> (Option<f64>, Vec<String>) {
+    let score = stdout
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .and_then(|line| line.parse::<f64>().ok())
+        .filter(|score| score.is_finite());
+    let summary = stdout
+        .lines()
+        .filter_map(|line| line.strip_prefix("summary: "))
+        .map(|line| {
+            line.chars()
+                .filter(|c| !c.is_control() && !is_format(*c))
+                .take(SUMMARY_CHARS)
+                .collect::<String>()
+                .trim()
+                .to_owned()
+        })
+        .filter(|line| !line.is_empty())
+        .take(SUMMARY_LINES)
+        .collect();
+    (score, summary)
+}
+
+fn is_format(c: char) -> bool {
+    matches!(c as u32, 0x00AD | 0x0600..=0x0605 | 0x061C | 0x06DD | 0x070F
+        | 0x0890..=0x0891 | 0x08E2 | 0x180E | 0x200B..=0x200F | 0x202A..=0x202E
+        | 0x2060..=0x2064 | 0x2066..=0x206F | 0xFEFF | 0xFFF9..=0xFFFB | 0x110BD
+        | 0x110CD | 0x13430..=0x1343F | 0x1BCA0..=0x1BCA3 | 0x1D173..=0x1D17A
+        | 0xE0001 | 0xE0020..=0xE007F)
+}
 
 /// One scenario's result.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -697,7 +733,7 @@ mod tests {
         assert_eq!(lines.last(), Some(&"25"));
         assert_eq!(
             lines.iter().filter(|l| l.starts_with("summary: ")).count(),
-            20
+            19
         );
         assert_eq!(lines[1], "summary: failed: flow 0");
         assert!(

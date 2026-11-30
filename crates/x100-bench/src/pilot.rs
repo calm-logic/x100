@@ -220,6 +220,7 @@ mod tests {
                 .enumerate()
                 .map(|(i, (e, spent))| RoundRow {
                     round: i as u32 + 1,
+                    checkpoint: None,
                     ended: *e,
                     scored: *e != RoundEnding::Open,
                     spent: dollars(*spent * (i as f64 + 1.0)),

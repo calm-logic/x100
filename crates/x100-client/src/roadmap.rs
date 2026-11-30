@@ -328,20 +328,7 @@ impl Walk<'_> {
                 .collect(),
             part: t.task.part.clone().unwrap_or_else(|| "-".into()),
             raised_by: party(p, t.task.raised_by),
-            serves: t
-                .spec_links()
-                .iter()
-                .map(SpecPart::short_label)
-                .chain(t.spec_ids().iter().filter_map(|id| {
-                    let spec = p.spec_entity(*id)?;
-                    Some(
-                        spec.spec
-                            .code
-                            .clone()
-                            .unwrap_or_else(|| spec.spec.title.clone()),
-                    )
-                }))
-                .collect(),
+            serves: t.spec_links().iter().map(SpecPart::short_label).collect(),
             workers,
             below: (rollup.below > 0).then_some(Below {
                 tasks: rollup.below,

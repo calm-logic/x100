@@ -6,6 +6,9 @@ platforms. This is the orchestrator's recommendation of 2026-11-17, written at t
 milestones that build it. Track A's runner and its first task, the product build, are built by R4: see
 [The runner, as built in R4](#the-runner-as-built-in-r4). Nothing has been run on a real provider.
 
+The implementation of the benchmark runner and its scoring records serves PRD-23. Team scores are benchmark
+records owned by `x100-bench`; they are not project Objective state or daemon events.
+
 The mission, in the owner's words, has two parts:
 
 1. Allow a developer to effectively manage an x100 agentic fleet, per project.
@@ -132,14 +135,14 @@ carries across projects once that exists.
 
 None of this exists yet. It is the same work as closing the learning loop.
 
-1. **A project objective.** An eval command the daemon runs outside the sandboxes, whose result is an event and
-   shows in the app as a curve.
-2. **Rounds.** A boundary at which work is merged, the eval runs and the chief is woken with the result.
-3. **Reflection without a button.** The chief reflects at each round and when a score stalls. Built by R2, with
-   the outcome signals it reflects on.
-4. **The chief applies team changes itself** in a project that allows it. Today each is held for the builder.
-5. **A round's budget,** so one round cannot spend the run.
-6. **A runner** that drives each arm from the operator script and collects scores and usage. Built by R4.
+1. **A runner-owned scorer.** The runner evaluates an exact project-main checkpoint outside the agents' sandboxes;
+   the score and public summary stay in the bench result, not the project log.
+2. **Rounds.** A boundary at which ordinary work is merged, the runner scores the checkpoint and sends the chief the
+   next benchmark prompt.
+3. **Stall signals.** The runner compares the new score with the best so far and tells the next chief turn when work
+   has stalled. Team reshaping remains an ordinary project action, subject to the operator script.
+4. **A round's budget,** so one round cannot spend the run.
+5. **A runner** that drives each arm from the operator script and collects scores and usage. Built by R4.
 
 ## The runner, as built in R4
 
@@ -160,13 +163,18 @@ none of the daemon's internals.
   for the pilot (`--attach SOCKET`), since that daemon holds the credential the operator connected.
 - **The project.** The runner copies the task's starting state into the run's directory and creates the project
   on it, with the arm's settings. It sends the brief as the operator's first message. Once the chief has set the
-  project up, the runner pauses the project, sets the objective, copies the suite into the objective's hidden
-  directory and resumes. The pause makes every arm start the same way: the chief holds the brief's task when
-  round 1 opens, and no round can end before the suite is in place.
-- **The objective.** The command is the runner's own copy of itself, `x100-bench score`, given the hidden
-  directory, the copy of main and the browser. The daemon shows that copy and the browser's directory to every
-  sandbox through its `sandbox_programs` setting, so the eval can run them; agents see them too, which gives them
-  a browser and a program that holds nothing of the suite (a test checks the copy for a line of the suite).
+  project up, the runner copies the suite into its own private run directory. It watches ordinary merges on
+  `main`, pauses the project while each exact commit is exported and scored, then resumes and sends the next
+  benchmark prompt. The pause makes every arm start the same way: the chief holds the brief's task when round 1
+  opens, and no round can be scored before the suite is in place. The baseline is the project's main before the
+  brief is sent, so every merge from then on is a checkpoint to score, including a merge made while the chief is
+  still settling. The first benchmark prompt is sent once no agent is mid-turn: a chief that waits on a delegated
+  report is settled, and the prompt does not land inside the brief's own turn.
+- **The scorer.** The runner's own copy of itself, `x100-bench score`, is given the private suite, the exported
+  checkpoint and the browser. The daemon shows that copy and the browser's directory to every sandbox through its
+  `sandbox_programs` setting, so the eval can run them; agents see them too, which gives them a browser and a
+  program that holds nothing of the suite (a test checks the copy for a line of the suite). Team scores are
+  runner-owned rows containing the exact checkpoint, spend, score and bounded public summary.
 - **What ends a run, each named in its result.** *Budget*: the project's budget is reached, no agent is at work
   and no round waits for its score. A turn running when the budget is reached finishes, as R1 lets it. *Idle*:
   nothing ran and nothing happened for a while (ten seconds on the fake clock, thirty minutes on a real
@@ -209,7 +217,7 @@ follow the approval level, and at "High risk only" none does, so the numbers are
 is set so that a later build's reading of an unset rule cannot change a run, and the run's `result.json` records
 it. None waits because nobody reads a merge in a run: the operator's script would answer each one unread, which
 would add acts and waiting to the x100 arms and no judgement, and solo has no merge to hold. No check command is
-set because the score is the objective's eval alone, and a check would be a second gate the task does not
+set because the score is the runner-owned scorer alone, and a check would be a second gate the benchmark does not
 define.
 
 | Arm | What runs | Settings that differ |
@@ -332,7 +340,7 @@ else a Chromium that Playwright downloaded. Without one it says what to install.
 ### The suite is out of reach
 
 During an x100 run the suite is in two places: the task's directory in the repository, which no sandbox shows,
-and the objective's hidden directory in the daemon's data directory, which only the eval's sandbox shows (R1).
+and the runner's private hidden directory in the run directory, which only the eval's sandbox shows (R1).
 For solo, its copy is in the run's directory, readable by the builder's user alone, and shown only to each
 round's eval sandbox. A test runs, as the chief of an x100 arm and as the solo agent, a probe that reads each of
 those paths, searches every disk its sandbox shows for the suite's files by name and for a line of a scenario's
