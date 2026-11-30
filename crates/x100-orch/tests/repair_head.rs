@@ -4,6 +4,7 @@ mod common;
 use common::*;
 use std::fs;
 use std::process::Command;
+use x100_core::driver::DriverState;
 use x100_core::transcript::Item;
 
 const SCRIPT: &str = r#"
@@ -23,7 +24,8 @@ steps=[
 [[turn]]
 when={input_contains="Delegate the check"}
 steps=[
- {call={delegate={to={child="{{input:Tech id}}"},task={new={title="Check",ask="Inspect the checkout.",attachments=[]}},effort="medium"}}}
+ {call={delegate={to={child="{{input:Tech id}}"},task={new={title="Check",ask="Inspect the checkout.",attachments=[]}},effort="medium"}},save="check"},
+ {call={wait={task="{{input:Current task}}",on={report="{{check.task}}"},progress={note="Waiting for the checkout check."}}}}
 ]
 [[turn]]
 when={start_pack_contains="ROLE: Tech",input_contains="refs/heads/saved-topic"}
@@ -33,7 +35,7 @@ steps=[{text="Received the checkout repair note."}]
 #[tokio::test(flavor = "multi_thread")]
 async fn cold_driver_receives_the_unresolved_head_note_and_keeps_its_work() {
     let w = World::new(Setup::new(SCRIPT)).await;
-    w.send("Form the team").await;
+    w.say("Form the team").await;
     w.until("Tech joins", |s| s.agents().any(|a| a.role == "Tech"))
         .await;
     let agent = w.agent("Tech");
@@ -54,13 +56,21 @@ async fn cold_driver_receives_the_unresolved_head_note_and_keeps_its_work() {
     fs::write(work.join("pending"), b"uncommitted").unwrap();
     w.send(&format!("Delegate the check\nTech id: {agent}"))
         .await;
-    w.settle().await;
-    let received=w.store.transcripts.read(agent,None,1000).unwrap().into_iter().any(|(_,e)| matches!(e.item,Item::Text{text} if text.contains("Received the checkout repair note.")));
-    assert!(
-        received,
-        "the cold driver received the note: {}",
-        w.summary()
-    );
+    let received = || {
+        w.store.transcripts.read(agent, None, 1000).unwrap().into_iter().any(|(_, e)| {
+            matches!(e.item, Item::Text { text } if text.contains("Received the checkout repair note."))
+        })
+    };
+    w.until(
+        "the cold driver receives the repair note or fails to start",
+        |s| {
+            received()
+                || s.drivers()
+                    .any(|d| d.driver.agent == agent && matches!(d.state, DriverState::Failed(_)))
+        },
+    )
+    .await;
+    assert!(received(), "{}", w.summary());
     assert_eq!(git.resolve(&branch).unwrap(), head);
     assert_eq!(fs::read(work.join("pending")).unwrap(), b"uncommitted");
     assert_eq!(git.current_branch(&work).unwrap(), "saved-topic");

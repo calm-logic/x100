@@ -1201,9 +1201,45 @@ fn an_unresolvable_worktree_head_names_the_path_ref_and_expected_branch_before_c
                 && err.contains(branch),
             "{err}"
         );
-        assert!(!err.contains("diff-tree"), "{err}");
+        assert_eq!(
+            git.commit(&path, "daemon commit").unwrap_err().to_string(),
+            err
+        );
+        assert_eq!(
+            git.checkpoint(&path, "repair").unwrap_err().to_string(),
+            err
+        );
         assert_eq!(sh(dir.path(), &["rev-parse", branch]), own);
         assert_eq!(files_of(&path), before);
         assert_eq!(sh(&path, &["symbolic-ref", "HEAD"]).trim(), topic);
     }
+}
+
+#[test]
+fn preparing_a_repair_sandbox_keeps_the_private_topic_and_missing_registered_ref() {
+    let (dir, git) = project_with_history();
+    let branch = "x100/lead";
+    let path = git
+        .create_worktree(AgentId::from_u128(1), branch, "main")
+        .unwrap();
+    let private = git.private_for(&path, branch).unwrap();
+    let tip = sh(&path, &["rev-parse", "HEAD"]);
+    let topic = "refs/heads/saved-topic";
+    let saved = private.common.join(topic);
+    write(&saved, &tip);
+    sh(&path, &["symbolic-ref", "HEAD", topic]);
+    fs::remove_file(own_ref(&private)).unwrap();
+    sh(
+        dir.path(),
+        &["update-ref", "-d", &format!("refs/heads/{branch}")],
+    );
+    let refs = sh(dir.path(), &["show-ref"]);
+    let refreshed = git.private_for(&path, branch).unwrap();
+    assert_eq!(
+        fs::read_to_string(refreshed.common.join(topic)).unwrap(),
+        tip
+    );
+    assert!(!own_ref(&refreshed).exists());
+    assert_eq!(sh(dir.path(), &["show-ref"]), refs);
+    assert_eq!(sh(&path, &["symbolic-ref", "HEAD"]).trim(), topic);
 }

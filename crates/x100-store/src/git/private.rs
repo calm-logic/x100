@@ -266,9 +266,11 @@ impl Git {
         ] {
             write_new(&dir.join(name), &text)?;
         }
-        let seen = self.sync_in();
+        // A repair turn must see the private refs exactly as its previous driver left them.
+        let repairing = self.unresolved_head(worktree, &branch)?.is_some();
         let own = own_ref(&dir, &branch);
-        let taken = seen.0.iter().any(|(d, _, _)| d == &dir) || read_ref(&own).is_none();
+        let taken = (!repairing && self.sync_in().0.iter().any(|(d, _, _)| d == &dir))
+            || read_ref(&own).is_none();
         if taken {
             let name = format!("refs/heads/{branch}");
             let tip = run_raw(
@@ -278,9 +280,7 @@ impl Git {
             )?;
             if tip.status.success() {
                 write_new(&own, &String::from_utf8_lossy(&tip.stdout))?;
-            } else if tip.status.code() != Some(1)
-                || self.unresolved_head(worktree, &branch)?.is_none()
-            {
+            } else if tip.status.code() != Some(1) || !repairing {
                 return Err(Error::Git {
                     args: format!("rev-parse --verify {name}"),
                     said: super::said(&tip),
