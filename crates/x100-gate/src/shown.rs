@@ -224,6 +224,12 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
             format!("Comment on {on}: {}", shorten(body, 200))
         }
         T::UpdateTask { task, .. } => format!("Update the progress of {}", title(state, *task)),
+        T::SetTaskSize { task, size, why } => format!(
+            "Set the size of {} to {}: {}",
+            title(state, *task),
+            size.words(),
+            shorten(why, 160)
+        ),
         T::ReadSpec { spec } => format!("Read the {spec:?} document"),
         T::WriteSpec { spec, .. } => format!("Write the {spec:?} document"),
         T::ReadFile { file } => match state.file(*file) {

@@ -128,4 +128,13 @@ impl Priority {
     pub fn is_normal(&self) -> bool {
         *self == Priority::Normal
     }
+
+    /// As agents and the builder read it: "urgent", "normal" or "later".
+    pub fn name(self) -> &'static str {
+        match self {
+            Priority::Urgent => "urgent",
+            Priority::Normal => "normal",
+            Priority::Later => "later",
+        }
+    }
 }

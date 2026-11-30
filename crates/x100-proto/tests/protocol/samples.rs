@@ -656,6 +656,15 @@ pub fn samples() -> Vec<Sample> {
             Done {},
         ),
         s(
+            ChangeTaskSize {
+                project: prj,
+                task: tsk,
+                size: x100_core::size::Size::new(4).unwrap(),
+                why: "The check is slow and two areas are touched.".into(),
+            },
+            Done {},
+        ),
+        s(
             UploadFile {
                 project: prj,
                 name: "sketch.png".into(),

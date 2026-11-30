@@ -1121,6 +1121,13 @@ fn task_event(n: &Names, task: TaskId, event: &TaskEvent) -> String {
         TaskEvent::PrioritySet(p) => {
             format!("Marked {title} {} in the queue", words::priority(*p))
         }
+        TaskEvent::SizeSet { size, why } => {
+            format!(
+                "Set the size of {title} to {}: {}",
+                size.words(),
+                snippet(why)
+            )
+        }
         TaskEvent::SpecLinksSet(links) => {
             if links.is_empty() {
                 format!("Cleared the spec links on {title}")

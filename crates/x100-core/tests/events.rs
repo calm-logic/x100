@@ -505,6 +505,7 @@ fn project_events() -> Vec<ProjectEvent> {
                     effort: Effort::Medium,
                     priority: Default::default(),
                     models: vec![],
+                    size: None,
                 },
             },
         }),

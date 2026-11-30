@@ -84,6 +84,7 @@ pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
         Call::ReadMergeDiff(p) => out(chat::merge_diff(hub, p).await),
         Call::SendBackMerge(p) => out(chat::send_back(hub, p).await),
         Call::CheckAgain(p) => out(chat::check_again(hub, p).await),
+        Call::ChangeTaskSize(p) => out(chat::set_task_size(hub, p).await),
         Call::UploadFile(p) => out(files::upload(hub, p).await),
         Call::ReadFile(p) => out(files::read(hub, p).await),
         Call::RemoveFile(p) => out(files::remove(hub, p).await),

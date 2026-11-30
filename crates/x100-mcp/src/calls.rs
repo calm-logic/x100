@@ -87,6 +87,7 @@ pub async fn call(
             let task = task_id(p, a.needed("task"))?;
             view::task(p, task).ok_or_else(|| format!("no task {task}"))
         }),
+        Tool::SetTaskSize => set_task_size(c, a).await,
         Tool::MergeDiff => {
             let id = project(c, a)?;
             let task = read(c, a, |p, _| task_id(p, a.needed("task")))?;
@@ -711,6 +712,18 @@ async fn review_merge(c: &Client, a: &Args) -> Result<String, String> {
             Ok(format!("The check on the merge of {task} runs again."))
         }
     }
+}
+
+async fn set_task_size(c: &Client, a: &Args) -> Result<String, String> {
+    let id = project(c, a)?;
+    let task = read(c, a, |p, _| task_id(p, a.needed("task")))?;
+    let size = x100_core::size::Size::try_from(
+        i64::try_from(a.number("size").ok_or("`set_task_size` needs `size`")?).unwrap_or(i64::MAX),
+    )
+    .map_err(|e| e.to_string())?;
+    let why = a.needed("why");
+    c.set_task_size(id, task, size, why).await.map_err(failed)?;
+    Ok(format!("Set the size of {task} to {}.", size.words()))
 }
 
 fn is_text(media_type: &str, data: &[u8]) -> bool {

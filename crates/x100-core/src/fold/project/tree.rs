@@ -8,7 +8,7 @@ use crate::file::FileRef;
 use crate::fold::records::TaskRecord;
 use crate::fold::{Corrupt, Fail, Record, unknown};
 use crate::id::{AgentId, FileId, TaskId};
-use crate::party::Party;
+use crate::party::{Actor, Party};
 use crate::task::{Level, Outcome, Phase, TaskState};
 
 /// How a branch of the tree stands, counted over the task and everything under it.
@@ -284,5 +284,57 @@ impl ProjectState {
             matches!(self.tasks.get(&t).map(|r| &r.state),
                 Some(TaskState::InProgress(a)) if a.assignee == agent)
         })
+    }
+
+    /// Whether `by` may set or change `task`'s size, and why not when it may not. The builder may
+    /// while the task is open. An agent may only if it delegated the task (or handed it on), or,
+    /// for a task nobody holds yet, if it raised it or holds the work above it. Everyone else is
+    /// refused, the task's own assignee included: an estimate is the delegator's to give.
+    pub fn size_authority(&self, task: TaskId, by: Actor) -> Result<(), String> {
+        let rec = self
+            .tasks
+            .get(&task)
+            .ok_or_else(|| format!("there is no task {task}"))?;
+        match &rec.state {
+            TaskState::Done(..) => {
+                return Err(format!(
+                    "task {task} is Done: its size is the estimate it was worked to"
+                ));
+            }
+            TaskState::Discarded => {
+                return Err(format!(
+                    "task {task} is Discarded: it has no size to change"
+                ));
+            }
+            _ => {}
+        }
+        let me = match by {
+            Actor::Builder => return Ok(()),
+            Actor::Daemon => return Err("the daemon does not size tasks".to_owned()),
+            Actor::Agent(me) => me,
+        };
+        let may = match rec.state.assignment() {
+            Some(a) => a.delegated_by(Party::Agent(me)),
+            None => {
+                rec.task.raised_by == Party::Agent(me)
+                    || rec.task.parent.is_some_and(|p| self.holds_branch(me, p))
+            }
+        };
+        if may {
+            Ok(())
+        } else {
+            Err(format!(
+                "you did not delegate task {task}: only its delegator or the builder changes its \
+                 size. Say in a comment on the task what you think its size should be"
+            ))
+        }
+    }
+
+    /// What happened to each task beside its size, oldest task first. Read-only: nothing in
+    /// x100 decides from it yet.
+    pub fn outcomes(&self) -> Vec<crate::fold::records::TaskOutcome> {
+        let mut all: Vec<_> = self.tasks.values().collect();
+        all.sort_by_key(|t| t.seq);
+        all.into_iter().map(|t| t.outcome()).collect()
     }
 }

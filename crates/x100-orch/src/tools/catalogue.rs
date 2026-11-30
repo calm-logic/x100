@@ -68,6 +68,7 @@ pub(crate) enum Tool {
     UpsertEnvironment,
     AddEvidence,
     ClassifyBatch,
+    SetTaskSize,
 }
 
 /// What the CEO is told once its call has set the project up and opened a task.
@@ -102,7 +103,7 @@ pub(crate) const ON_MAIN: &str = "Your work is on the project's main branch now.
      inbox.";
 
 impl Tool {
-    pub const ALL: [Tool; 60] = [
+    pub const ALL: [Tool; 61] = [
         Tool::Delegate,
         Tool::Review,
         Tool::Report,
@@ -163,6 +164,7 @@ impl Tool {
         Tool::UpsertEnvironment,
         Tool::AddEvidence,
         Tool::ClassifyBatch,
+        Tool::SetTaskSize,
     ];
 
     pub fn of(call: &ToolCall) -> Tool {
@@ -227,6 +229,7 @@ impl Tool {
             ToolCall::UpsertEnvironment { .. } => Tool::UpsertEnvironment,
             ToolCall::AddEvidence { .. } => Tool::AddEvidence,
             ToolCall::ClassifyBatch { .. } => Tool::ClassifyBatch,
+            ToolCall::SetTaskSize { .. } => Tool::SetTaskSize,
         }
     }
 
@@ -251,6 +254,7 @@ impl Tool {
             Tool::StartTask => "start_task",
             Tool::Comment => "comment",
             Tool::UpdateTask => "update_task",
+            Tool::SetTaskSize => "set_task_size",
             Tool::ReadSpec => "read_spec",
             Tool::WriteSpec => "write_spec",
             Tool::ReadFile => "read_file",
@@ -333,6 +337,7 @@ impl Tool {
             self,
             Tool::RaiseTask
                 | Tool::DiscardTask
+                | Tool::SetTaskSize
                 | Tool::Delegate
                 | Tool::Review
                 | Tool::CreateWorker
@@ -387,7 +392,22 @@ impl Tool {
         Ok(call)
     }
 
-    pub fn description(self) -> &'static str {
+    /// What the tool does, as the model reads it. The three tools that take a size end with the
+    /// scale, which [`x100_core::size`] holds, so the wording is the same in each and in the
+    /// agents' instructions.
+    pub fn description(self) -> std::borrow::Cow<'static, str> {
+        use std::borrow::Cow;
+        match self {
+            Tool::Delegate | Tool::RaiseTask | Tool::SetTaskSize => Cow::Owned(format!(
+                "{} {}",
+                self.base_description(),
+                x100_core::size::guidance()
+            )),
+            _ => Cow::Borrowed(self.base_description()),
+        }
+    }
+
+    fn base_description(self) -> &'static str {
         match self {
             Tool::Delegate => {
                 "Give a task to one of your own agents (`child`), or start a new worker \
@@ -403,7 +423,7 @@ impl Tool {
                  help with `message`, not with this. The task's effort is clamped into the \
                  assignee's range. When the logins' usage or the machine runs short, work is \
                  queued, and `priority` orders the queue: mark what the builder is waiting on \
-                 urgent and background work later. Choose the models it runs on with `models`: \
+                 urgent and background work later. Give the task its `size` when you delegate it. Choose the models it runs on with `models`: \
                  an ordered list of model and effort pairs, one per harness you want used, from \
                  ALLOWED HARNESSES & MODELS; the task runs on the first that can and fails over \
                  down the list. Without an eligible entry the daemon tries your model's tier for \
@@ -487,8 +507,8 @@ impl Tool {
                  epic or story. Put it under the task it belongs to with `parent`. Only the chief \
                  puts work at the top of the tree, linking it to one or more specific sections or \
                  line items of the project's specs via `spec_links` (or `serves`); subtasks may \
-                 also link to specific spec line items. Workers do not raise tasks. Returns the \
-                 new task's id."
+                 also link to specific spec line items. Give it a `size` as you write it down. \
+                 Workers do not raise tasks. Returns the new task's id."
             }
             Tool::SearchTasks => {
                 "Find tasks in any state by words in their number, id, title, ask, comments or \
@@ -527,6 +547,13 @@ impl Tool {
                  task completed for review in one call so the task owner gets a single \
                  notification with everything ready. Answer a comment there with `in_reply_to`. \
                  Returns the comment's id (and any created evidence ids)."
+            }
+            Tool::SetTaskSize => {
+                "Chief and leads only. Change the size, 1 to 5, of a task you delegated, or of a \
+                 task you raised and have not handed out, and say why in `why`: the change shows \
+                 in the task's timeline with your name. Only the task's delegator and the builder \
+                 may change it; anyone else comments on the task. A size 5 is split into stories \
+                 before work starts. Returns the task's id."
             }
             Tool::UpdateTask => {
                 "Bring the progress note of a task you hold up to date: what is done, what is \
