@@ -153,6 +153,7 @@ impl Git {
         let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
         self.synced(|seen| {
             self.refused(worktree, seen)?;
+            self.require_resolved_head(worktree)?;
             self.head_is_own(worktree)?;
             self.take_index(worktree)?;
             self.commit_now(worktree, message)
