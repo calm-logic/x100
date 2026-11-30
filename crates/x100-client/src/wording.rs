@@ -187,9 +187,10 @@ pub(crate) fn successful_action(
         }
         request => format!("Completed{times}: {}", self::request(n, request)),
     };
+    let (rating, reason) = rating(rated);
     Line {
         who: n.agent(action.agent),
-        text: with_rating(outcome, rated),
+        text: format!("{outcome} ({rating}). {reason}"),
     }
 }
 
@@ -202,17 +203,32 @@ pub(crate) fn rated_task_comment(
     rated: &Classification,
 ) -> String {
     let reference = number.map_or_else(|| task.to_string(), x100_core::task::task_code);
-    let on = format!("{reference} {}", n.task(task));
-    with_rating(comment_text(comment, n, Some(on)), rated)
+    let (rating, reason) = rating(rated);
+    let on = format!("{reference} {} ({rating})", n.task(task));
+    format!("{} · {reason}", comment_text(comment, n, Some(on)))
 }
 
-fn with_rating(outcome: String, rated: &Classification) -> String {
+fn rating(rated: &Classification) -> (String, &str) {
     let risk = words::risk(rated.risk).to_lowercase();
-    let by = match rated.by {
-        ClassifiedBy::Rules => "rule",
-        ClassifiedBy::Classifier(_) => "classifier",
-    };
-    format!("{outcome} ({risk}, by {by}). {}", rated.why)
+    if rated.by != ClassifiedBy::Rules {
+        return (format!("{risk}, by classifier"), &rated.why);
+    }
+
+    // The gate stores the rule id in brackets at the end of its reason, with optional request
+    // detail after the id. Put that id beside the risk, before a client truncates the line.
+    if let Some((reason, tag)) = rated.why.split_once(" [")
+        && let Some(tag) = tag.strip_suffix(']')
+    {
+        let id = tag.split_once(": ").map_or(tag, |(id, _)| id);
+        if id.contains('.')
+            && id
+                .bytes()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'.' || c == b'_')
+        {
+            return (format!("{risk}, by rule [{id}]"), reason);
+        }
+    }
+    (format!("{risk}, by rule"), &rated.why)
 }
 
 /// The line for one event of a project's log.

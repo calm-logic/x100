@@ -640,8 +640,8 @@ fn the_same_read_under_two_rules_keeps_both_ratings() {
     }
     let shown = log.shown();
     assert_eq!(shown.len(), 2, "{shown:?}");
-    assert!(shown[0].contains("low risk, by rule). Recorded by the proxy. [egress.provider]"));
-    assert!(shown[1].contains("low risk, by rule). Registry read. [egress.registry_read]"));
+    assert!(shown[0].contains("low risk, by rule [egress.provider]). Recorded by the proxy."));
+    assert!(shown[1].contains("low risk, by rule [egress.registry_read]). Registry read."));
 }
 
 #[test]
@@ -708,7 +708,7 @@ fn a_task_comments_own_row_is_the_rated_outcome_even_across_pages() {
         [
             format!("You: Commented on “{title}”: {body}"),
             format!(
-                "Chief: Commented on T-{number:03} “{title}”: {body} (low risk, by rule). Routine project work. [tool.routine]"
+                "Chief: Commented on T-{number:03} “{title}” (low risk, by rule [tool.routine]): {body} · Routine project work."
             ),
         ]
     );

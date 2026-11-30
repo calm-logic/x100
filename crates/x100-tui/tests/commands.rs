@@ -105,6 +105,22 @@ fn a_pipeline_makes_a_project_talks_to_its_ceo_and_reads_the_log() {
     let want = *seqs.last().unwrap();
     assert!(want >= settled, "{want} < {settled}");
     assert_eq!(seqs, (1..=want).collect::<Vec<_>>());
+    // Product's tool call posted this comment. The actual comment is the only visible outcome,
+    // with its task reference and gate rule. The raw command still shows the action lifecycle.
+    let compact = out(&x100(&run, &["log", "--project", &id, "--all"]));
+    let comment = compact
+        .lines()
+        .find(|line| line.contains("Which framework is the site on?"))
+        .expect("the original comment is visible");
+    assert!(comment.contains("\tProduct\tCommented on T-"), "{comment}");
+    assert!(
+        comment.contains("low risk, by rule") && comment.contains("[tool.routine]"),
+        "{comment}"
+    );
+    assert!(!compact.contains("Completed: comment on") && !compact.contains("wants to comment on"));
+    assert!(log.contains("Product wants to comment on") && log.contains("Carried out: comment on"));
+    assert!(log.contains("Which framework is the site on?"));
+
     // `-n` takes the newest few of the audit log, still oldest first.
     let few = out(&x100(&run, &["log", "--project", &id, "-n", "3", "--raw"]));
     let few: Vec<u64> = few
@@ -185,26 +201,6 @@ fn a_pipeline_makes_a_project_talks_to_its_ceo_and_reads_the_log() {
         .expect("the daemon holds it");
     assert_eq!(m.message.body, "Forest greens");
     assert!(m.message.in_reply_to.is_some(), "it answered the question");
-
-    // Product's tool call posted this comment. The actual comment is the only visible outcome,
-    // with its task reference and gate rule. The raw command still shows the action lifecycle.
-    run.settle(project);
-    let compact = out(&x100(&run, &["log", "--project", &id, "--all"]));
-    let audit = out(&x100(&run, &["log", "--project", &id, "--all", "--raw"]));
-    let comment = compact
-        .lines()
-        .find(|line| line.contains("Which framework is the site on?"))
-        .expect("the original comment is visible");
-    assert!(comment.contains("\tProduct\tCommented on T-"), "{comment}");
-    assert!(
-        comment.contains("low risk, by rule") && comment.contains("[tool.routine]"),
-        "{comment}"
-    );
-    assert!(!compact.contains("Completed: comment on") && !compact.contains("wants to comment on"));
-    assert!(
-        audit.contains("Product wants to comment on") && audit.contains("Carried out: comment on")
-    );
-    assert!(audit.contains("Which framework is the site on?"));
 
     // Following prints what happens after it started: comments posted while it runs are its lines.
     let mut follower = Command::new(X100)
