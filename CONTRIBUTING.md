@@ -37,7 +37,7 @@ Follow [Getting started](README.md#getting-started) in the README: rustup, a few
   each says its place in the order among the migrations not yet run. A row of the log is never deleted, since
   its sequence numbers must run on with no gap and other events cite them: a migration replaces it in place with
   `{"removed":{"migration":"<its date>","what":…}}`, an event that changes nothing and that the Log shows as
-  "Removed by the migration of <its date>: …". The migrations not yet run go in this order, each one's docstring saying its place: `scripts/migrate-planned-tasks.py`, then `scripts/merge-recording-evidence.py`, on a stopped daemon. The task-states migration, when it is written, follows this one and reads `recording_added`. `scripts/drop-driver-set.py` was run by the owner and removed. A migration refuses a log an earlier one has not run on.
+  "Removed by the migration of <its date>: …".
   `cargo test -p x100-store --test stored_logs` replays the fixtures in `crates/x100-store/tests/stored_logs/`.
   When your change alters the shape of a stored event, a transcript entry, a terminal chunk or the daemon's log,
   commit it, then run `scripts/save-stored-log.sh` on that commit with a clean tree. Add the new

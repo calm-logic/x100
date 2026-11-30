@@ -9,11 +9,11 @@ use x100_core::appearance::Appearance;
 use x100_core::comment::{Comment, Said, Target, answered};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{Envelope, ProjectEvent, Seq};
-use x100_core::evidence::{EvidenceItem, EvidenceKind, Shown};
+use x100_core::evidence::{Evidence, Shown};
 use x100_core::file::{ContentHash, FileRef};
 use x100_core::fold::{Corrupt, ProjectState};
 use x100_core::git::CommitId;
-use x100_core::id::{AgentId, CommentId, EnvironmentId, EvidenceId, FileId, TaskId};
+use x100_core::id::{AgentId, CommentId, FileId, TaskId};
 use x100_core::money::{Money, Percent};
 use x100_core::party::{Actor, Party};
 use x100_core::project::Settings;
@@ -449,44 +449,24 @@ fn assignment(delegator: Party, assignee: AgentId) -> Assignment {
     }
 }
 
-/// The file a browser recording of `task` makes, and the evidence item that says what it is.
-fn recording_file(id: FileId) -> FileRef {
-    FileRef {
-        id,
+#[test]
+fn a_thread_holds_comments_recordings_and_reports_in_order() {
+    let mut log = branch();
+    let gif = FileId::from_u128(50);
+    log.push(ProjectEvent::FileAdded(FileRef {
+        id: gif,
         name: "ui.gif".into(),
         media_type: "image/gif".into(),
         size: 10,
         hash: ContentHash("h".into()),
         added_by: Party::Agent(WORKER),
         attached_to: None,
-    }
-}
-
-fn recording(id: EvidenceId, file: FileId, task: TaskId) -> EvidenceItem {
-    EvidenceItem {
-        id,
-        task,
-        comment: None,
-        captured_on: EnvironmentId::local(),
-        by: Party::Agent(WORKER),
-        kind: EvidenceKind::BrowserRecording {
+        evidence: Some(Evidence {
+            task: STEP,
             of: "index.html".into(),
             steps: vec![],
-        },
-        file: Some(file),
-        summary: "Recorded index.html, 0 frames".into(),
-    }
-}
-
-#[test]
-fn a_thread_holds_comments_recordings_and_reports_in_order() {
-    let mut log = branch();
-    let gif = FileId::from_u128(50);
-    let item = recording(EvidenceId::from_u128(50), gif, STEP);
-    log.push(ProjectEvent::RecordingAdded {
-        file: recording_file(gif),
-        evidence: item.clone(),
-    });
+        }),
+    }));
     log.push(comment(1, Target::Task(STEP), Party::Builder, None));
     log.push(comment(
         2,
@@ -500,6 +480,7 @@ fn a_thread_holds_comments_recordings_and_reports_in_order() {
     let kinds: Vec<_> = thread
         .iter()
         .map(|e| match &e.said {
+            Said::Evidence { file, .. } => format!("evidence {file}"),
             Said::EvidenceItem { evidence, .. } => format!("evidence_item {evidence}"),
             Said::Comment(c) => format!("comment {}", c.body),
             Said::Report { by, report } => format!("report by {by}: {}", report.summary),
@@ -510,7 +491,7 @@ fn a_thread_holds_comments_recordings_and_reports_in_order() {
     assert_eq!(
         kinds,
         [
-            format!("evidence_item {}", item.id),
+            format!("evidence {gif}"),
             "comment Comment 1".into(),
             "comment Comment 2".into(),
             format!("report by {WORKER}: The UI is in."),
@@ -536,11 +517,20 @@ fn a_thread_holds_comments_recordings_and_reports_in_order() {
 fn a_removed_recording_leaves_its_tasks_thread_and_every_count_above_it() {
     let mut log = branch();
     let gif = FileId::from_u128(50);
-    let item = recording(EvidenceId::from_u128(50), gif, STEP);
-    log.push(ProjectEvent::RecordingAdded {
-        file: recording_file(gif),
-        evidence: item.clone(),
-    });
+    log.push(ProjectEvent::FileAdded(FileRef {
+        id: gif,
+        name: "ui.gif".into(),
+        media_type: "image/gif".into(),
+        size: 10,
+        hash: ContentHash("h".into()),
+        added_by: Party::Agent(WORKER),
+        attached_to: None,
+        evidence: Some(Evidence {
+            task: STEP,
+            of: "index.html".into(),
+            steps: vec![],
+        }),
+    }));
     log.push(comment(1, Target::Task(STEP), Party::Builder, None));
     log.push(comment(2, Target::File(gif), Party::Builder, None));
     assert_eq!(log.state.rollup(STORY).unwrap().evidence_below, 1);
@@ -550,7 +540,7 @@ fn a_removed_recording_leaves_its_tasks_thread_and_every_count_above_it() {
     assert!(
         thread
             .iter()
-            .all(|e| !matches!(e.said, Said::EvidenceItem { .. })),
+            .all(|e| !matches!(e.said, Said::Evidence { .. })),
         "the recording is gone from its task's thread: {thread:?}"
     );
     assert_eq!(thread.len(), 1, "the comment on the task stays");

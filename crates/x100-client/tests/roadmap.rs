@@ -12,11 +12,11 @@ use x100_core::comment::{Comment, Target};
 use x100_core::control::{Stop, StopTarget};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{Envelope, ProjectEvent, Seq};
-use x100_core::evidence::{EvidenceItem, EvidenceKind, Shown};
+use x100_core::evidence::{Evidence, Shown};
 use x100_core::file::{ContentHash, FileRef};
 use x100_core::fold::ProjectState;
 use x100_core::git::CommitId;
-use x100_core::id::{AgentId, CommentId, EnvironmentId, EvidenceId, FileId, TaskId};
+use x100_core::id::{AgentId, CommentId, FileId, TaskId};
 use x100_core::money::{Money, Percent};
 use x100_core::party::{Actor, Party};
 use x100_core::project::Settings;
@@ -223,30 +223,20 @@ fn every_status() -> Log {
     log.open(FAILING, "Failing story", Some(SITE), Some(TECH));
     log.report(FAILING, failed());
     log.open(FORM, "Form story", Some(SITE), Some(TECH));
-    log.push(ProjectEvent::RecordingAdded {
-        file: FileRef {
-            id: RECORDING,
-            name: "form.gif".into(),
-            media_type: "image/gif".into(),
-            size: 10,
-            hash: ContentHash("sha256:form".into()),
-            added_by: Party::Agent(TECH),
-            attached_to: None,
-        },
-        evidence: EvidenceItem {
-            id: EvidenceId::from_u128(0x4f4d),
+    log.push(ProjectEvent::FileAdded(FileRef {
+        id: RECORDING,
+        name: "form.gif".into(),
+        media_type: "image/gif".into(),
+        size: 10,
+        hash: ContentHash("sha256:form".into()),
+        added_by: Party::Agent(TECH),
+        attached_to: None,
+        evidence: Some(Evidence {
             task: FORM,
-            comment: None,
-            captured_on: EnvironmentId::local(),
-            by: Party::Agent(TECH),
-            kind: EvidenceKind::BrowserRecording {
-                of: "index.html".into(),
-                steps: vec![],
-            },
-            file: Some(RECORDING),
-            summary: "Recorded index.html, 0 frames.".into(),
-        },
-    });
+            of: "index.html".into(),
+            steps: vec![],
+        }),
+    }));
     log.finish(FORM);
     log.comment(
         1,
@@ -691,5 +681,58 @@ fn spec_items_list_numbered_lettered_and_bulleted_points_with_threads() {
         after
             .iter()
             .any(|r| r.target == prd1 && r.removed && r.comments == 2)
+    );
+}
+
+#[test]
+fn a_task_linked_to_a_first_class_spec_by_id_shows_the_spec_in_its_row() {
+    use x100_core::id::{SpecDocId, SpecId};
+    use x100_core::spec::{SpecDocument, SpecStatus, Specification};
+    let mut log = Log::new();
+    let doc = SpecDocId::from_u128(4001);
+    log.push(ProjectEvent::SpecDocumentWritten(SpecDocument {
+        id: doc,
+        title: "Architecture".into(),
+        description: "Core architecture specs".into(),
+        status: SpecStatus::Draft,
+        author: CHIEF,
+        revision: 1,
+    }));
+    let spec = SpecId::from_u128(4002);
+    log.push(ProjectEvent::SpecificationWritten(Specification {
+        id: spec,
+        doc,
+        code: Some("ARCH-7".into()),
+        title: "Event log".into(),
+        body: "All state derives from events.".into(),
+        category: "Storage".into(),
+        subcategory: None,
+        order: 0,
+        status: SpecStatus::Approved,
+        author: CHIEF,
+        revision: 1,
+    }));
+    let id = TaskId::from_u128(4003);
+    log.push(ProjectEvent::TaskOpened {
+        task: Task {
+            id,
+            title: "Log the events".into(),
+            ask: "Keep the log.".into(),
+            part: None,
+            raised_by: Party::Agent(CHIEF),
+            attachments: vec![],
+            parent: None,
+            serves: None,
+            also_serves: vec![],
+            spec_ids: vec![spec],
+            codebases: vec![],
+        },
+        opening: Opening::Raised,
+    });
+    let map = Roadmap::read(&log.state, &Folding::default());
+    assert!(
+        row(&map, id).serves.iter().any(|s| s == "ARCH-7"),
+        "the Tasks row names the spec it serves: {:?}",
+        row(&map, id).serves
     );
 }

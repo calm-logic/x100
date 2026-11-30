@@ -158,8 +158,8 @@ pub(crate) fn post_with_options(
     // thread; standalone file comments are refused.
     let on = match on {
         Target::File(f) => match state.file(f) {
-            Some(_) => match state.evidence_of_file(f) {
-                Some(ev) if state.task(ev.item.task).is_some() => Target::Task(ev.item.task),
+            Some(rec) => match &rec.file.evidence {
+                Some(ev) if state.task(ev.task).is_some() => Target::Task(ev.task),
                 _ => {
                     return Err(
                         "comments are only allowed on tasks and specifications, not standalone files"
@@ -179,7 +179,7 @@ pub(crate) fn post_with_options(
                 found.key()
             } else if let Ok(found) = rec.spec.resolve_item(None, &item) {
                 found.key()
-            } else if rec.threads.contains_key(&item) {
+            } else if state.spec_item_of(spec, &item).is_some() {
                 // Keep replies working on an existing thread even if a later revision removed
                 // the item from the spec body.
                 item

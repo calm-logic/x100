@@ -89,6 +89,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
             hash: ContentHash("sha256:sketch".into()),
             added_by: Party::Builder,
             attached_to: Some(brief_message),
+            evidence: None,
         }),
     );
     b.push(

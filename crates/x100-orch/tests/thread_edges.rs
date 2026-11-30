@@ -214,6 +214,7 @@ async fn a_comment_whose_owner_retired_goes_up_the_team_and_one_on_an_upload_to_
                 hash: ContentHash("sha256:logo".into()),
                 added_by: Party::Builder,
                 attached_to: None,
+                evidence: None,
             }),
         )
         .unwrap();

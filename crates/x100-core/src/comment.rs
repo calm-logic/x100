@@ -183,8 +183,12 @@ pub struct ThreadEntry {
 #[serde(rename_all = "snake_case")]
 pub enum Said {
     Comment(Comment),
-    /// Evidence of the task's work: a recording, or a screenshot, log or metric, linked to the task
-    /// and the environment it was captured on.
+    /// A recording of the task's work. The file is the record; this places it in the thread.
+    Evidence {
+        file: FileId,
+        by: Party,
+    },
+    /// A first-class evidence item linked to the task and the environment it was captured on.
     EvidenceItem {
         evidence: EvidenceId,
         by: Party,

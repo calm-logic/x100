@@ -68,10 +68,9 @@ pub(crate) async fn finish(
                     hash,
                     added_by: Party::Agent(agent),
                     attached_to: None,
+                    evidence: Some(job.evidence.clone()),
                 };
-                let evidence = new_id(w.clock(), EvidenceId::new);
                 let reply = json!({
-                    "evidence": evidence,
                     "file": file.id,
                     "name": file.name,
                     "frames": recording.frames,
@@ -79,8 +78,9 @@ pub(crate) async fn finish(
                              Report the task when its work is done.",
                 })
                 .to_string();
+                let file_id = file.id;
                 let item = EvidenceItem {
-                    id: evidence,
+                    id: new_id(w.clock(), EvidenceId::new),
                     task: job.evidence.task,
                     comment: None,
                     captured_on: EnvironmentId::local(),
@@ -89,16 +89,11 @@ pub(crate) async fn finish(
                         of: job.evidence.of.clone(),
                         steps: job.evidence.steps.clone(),
                     },
-                    file: Some(file.id),
-                    summary: job.evidence.summary(recording.frames),
+                    file: Some(file_id),
+                    summary: format!("Recorded {} ({} frames)", job.evidence.of, recording.frames),
                 };
-                events.push((
-                    Actor::Agent(agent),
-                    ProjectEvent::RecordingAdded {
-                        file,
-                        evidence: item,
-                    },
-                ));
+                events.push((Actor::Agent(agent), ProjectEvent::FileAdded(file)));
+                events.push((Actor::Agent(agent), ProjectEvent::EvidenceRecorded(item)));
                 events.push(gate::finished(action.id, None));
                 Ok(reply)
             }
