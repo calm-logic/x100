@@ -283,3 +283,38 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod hidden_page_tests {
+    use super::*;
+    #[test]
+    fn a_hidden_page_reads_older_outcomes_but_audit_keeps_the_page() {
+        let f = x100_core::testing::fernleaf();
+        let p = ProjectState::fold(&f.log).unwrap();
+        let mut feed = LogFeed::default();
+        let events = (1000..1200)
+            .rev()
+            .map(|seq| Envelope {
+                seq: Seq(seq),
+                at: x100_core::time::Timestamp::from_millis(seq),
+                by: x100_core::party::Actor::Daemon,
+                event: ProjectEvent::Checkpointed {
+                    agent: f.ceo,
+                    commit: x100_core::testing::commit("checkpoint"),
+                },
+            })
+            .collect();
+        feed.ingest(Read::First, events, &p, &DaemonState::default());
+        assert_eq!(
+            feed.next_read(Some(Seq(1199)), false),
+            Some(Read::Before(Seq(1000)))
+        );
+        feed.failed();
+        feed.audit = true;
+        assert_eq!(
+            feed.lines.view(x100_client::loglines::View::Audit).len(),
+            PAGE as usize
+        );
+        assert_eq!(feed.next_read(Some(Seq(1199)), false), None);
+    }
+}
