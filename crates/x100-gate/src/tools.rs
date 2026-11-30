@@ -138,6 +138,10 @@ pub fn rule(
         | T::LoadSkill { .. }
         | T::StopProcess { .. }
         | T::Remember { .. }
+        | T::ScratchWrite { .. }
+        | T::ScratchUpdate { .. }
+        | T::ScratchPrune { .. }
+        | T::Promote { .. }
         | T::ReadLog { .. }
         | T::ReadMemories { .. }
         | T::SetUpProject { .. }

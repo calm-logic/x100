@@ -165,6 +165,7 @@ mod tests {
                 sources: vec![],
                 body: "Deploys go through `make ship`.\n\nNever by hand.".into(),
             }],
+            scratchpad: Vec::new(),
         };
         let text = memories(&ctx(&p, &d), &Some(Ok(notes))).plain();
         assert!(text.contains("Deploys · written 11 Nov 09:00:00"), "{text}");

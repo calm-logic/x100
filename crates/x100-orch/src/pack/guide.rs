@@ -22,7 +22,7 @@ pub(super) fn guide(position: Position) -> String {
         Position::Worker => WORKER_TREE,
     };
     format!(
-        "{who}\n\n{TURNS}\n\n{talk}\n\n{set_up}{work}\n\n{tree}\n\n{COMMENTS}\n\n{SERVERS}\n\n{EVIDENCE}\n\n{task} {TASK} {report}\n\n{MEMORY}\n\n{IDS}\n"
+        "{who}\n\n{TURNS}\n\n{talk}\n\n{set_up}{work}\n\n{tree}\n\n{COMMENTS}\n\n{SERVERS}\n\n{EVIDENCE}\n\n{task} {TASK} {report}\n\n{MEMORY}\n\n{SCRATCHPAD}\n\n{IDS}\n"
     )
 }
 
@@ -275,6 +275,15 @@ const MEMORY: &str = "Memory. YOUR MEMORY below indexes the notes you wrote in e
      context is replaced when your driver is: what a message or a report told you that your task's \
      progress note does not hold survives only as a note. Skills are listed below; \
      `load_skill` reads one when the work is what it describes.";
+
+const SCRATCHPAD: &str = "Scratchpad. YOUR SCRATCHPAD below is your short-term memory, kept apart \
+     from your long-term notes: entries expire, and your manager can read it and promote what \
+     deserves to last. Use `scratch_write` as you work, in a line or two, for whatever will help \
+     the next driver of yours or a related task: a key discovery, a gotcha, a map of the files \
+     and symbols that matter, a build or test quirk, the context of the task. Keep it true: \
+     `scratch_update` an entry that changed and `scratch_prune` one that no longer holds. It is \
+     small on purpose (the oldest entry makes room for a new one), so put what must last in a \
+     note with `remember`, and what must be done in your progress note.";
 
 const IDS: &str = "Ids. Use only ids you were given: here, in a turn's input or in a tool's \
      result. Never make one up.";

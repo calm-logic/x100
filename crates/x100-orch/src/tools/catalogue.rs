@@ -32,6 +32,10 @@ pub(crate) enum Tool {
     StopProcess,
     RecordEvidence,
     Remember,
+    ScratchWrite,
+    ScratchUpdate,
+    ScratchPrune,
+    Promote,
     ReadNote,
     SearchNotes,
     SearchLog,
@@ -98,7 +102,7 @@ pub(crate) const ON_MAIN: &str = "Your work is on the project's main branch now.
      inbox.";
 
 impl Tool {
-    pub const ALL: [Tool; 56] = [
+    pub const ALL: [Tool; 60] = [
         Tool::Delegate,
         Tool::Review,
         Tool::Report,
@@ -123,6 +127,10 @@ impl Tool {
         Tool::StopProcess,
         Tool::RecordEvidence,
         Tool::Remember,
+        Tool::ScratchWrite,
+        Tool::ScratchUpdate,
+        Tool::ScratchPrune,
+        Tool::Promote,
         Tool::ReadNote,
         Tool::SearchNotes,
         Tool::SearchLog,
@@ -183,6 +191,10 @@ impl Tool {
             ToolCall::StopProcess { .. } => Tool::StopProcess,
             ToolCall::RecordEvidence { .. } => Tool::RecordEvidence,
             ToolCall::Remember { .. } => Tool::Remember,
+            ToolCall::ScratchWrite { .. } => Tool::ScratchWrite,
+            ToolCall::ScratchUpdate { .. } => Tool::ScratchUpdate,
+            ToolCall::ScratchPrune { .. } => Tool::ScratchPrune,
+            ToolCall::Promote { .. } => Tool::Promote,
             ToolCall::ReadNote { .. } => Tool::ReadNote,
             ToolCall::SearchNotes { .. } => Tool::SearchNotes,
             ToolCall::SearchLog { .. } => Tool::SearchLog,
@@ -249,6 +261,10 @@ impl Tool {
             Tool::StopProcess => "stop_process",
             Tool::RecordEvidence => "record_evidence",
             Tool::Remember => "remember",
+            Tool::ScratchWrite => "scratch_write",
+            Tool::ScratchUpdate => "scratch_update",
+            Tool::ScratchPrune => "scratch_prune",
+            Tool::Promote => "promote",
             Tool::ReadNote => "read_note",
             Tool::SearchNotes => "search_notes",
             Tool::SearchLog => "search_log",
@@ -300,7 +316,6 @@ impl Tool {
                 | Tool::SetEffort
                 | Tool::SetBudget
                 | Tool::ReadLog
-                | Tool::ReadMemories
                 | Tool::ProposeChange
                 | Tool::SetUpProject
                 | Tool::InitializeProject
@@ -324,6 +339,7 @@ impl Tool {
                 | Tool::UpdateProjectSettings
                 | Tool::AddCodebase
                 | Tool::UpsertEnvironment
+                | Tool::Promote
         )
     }
 
@@ -586,14 +602,44 @@ impl Tool {
                  returns the file's id and name, or which step failed and why."
             }
             Tool::Remember => {
-                "Write a note to your memory, which every later driver of yours can read. Memory \
-                 is for what you will need again and cannot get back from the project's files or \
+                "Write a note to your long-term memory, which every later driver of yours can \
+                 read and which reflection curates. Notes are for what you will need again and cannot get back from the project's files or \
                  its log: what was decided and why, what you learned about how this project works, \
                  what the builder said they want. Name the note for what it is about and write \
                  it so someone who has lost your context can use it; quote decisions and terms \
                  word for word. `sources` are the log events it comes from, as the numbers \
                  `search_log` shows, so it can be checked against what happened. A note with the \
-                 same name is replaced. Returns the note's name and the commit that holds it."
+                 same name is replaced. For what only helps while the work lasts, use \
+                 `scratch_write`. Returns the note's name and the commit that holds it."
+            }
+            Tool::ScratchWrite => {
+                "Write an entry in your scratchpad: short-term memory that outlives your driver \
+                 and that your manager can read. Note what will help the next driver or a related \
+                 task: a key discovery, a gotcha, a map of the files and symbols that matter, a \
+                 build or test quirk, the context of the task. One fact or map to an entry, at \
+                 most 1000 characters. The scratchpad keeps 24 entries and 8000 characters, and \
+                 drops the one you touched longest ago to make room. An entry lasts `ttl_hours`, \
+                 168 (a week) if left out and 720 at most. For a lesson that should last past this \
+                 work, use `remember`. Returns the entry's number and any entries dropped."
+            }
+            Tool::ScratchUpdate => {
+                "Change an entry of your scratchpad: its `text`, how long it lasts (`ttl_hours` \
+                 from now), or both. Keep entries true by updating them rather than adding ones \
+                 that contradict them. An updated entry is the newest, so it is the last dropped. \
+                 An entry that has expired is gone: write it again. Returns the entry."
+            }
+            Tool::ScratchPrune => {
+                "Take entries out of a scratchpad once they are obsolete, so what is left is true. \
+                 Your own, or with `agent` a direct report's (any agent's for the chief), for managers. Returns what is left."
+            }
+            Tool::Promote => {
+                "Managers only (the chief, for any agent). Copy an entry of a direct report's \
+                 scratchpad into its long-term notes as the note `note`, in one step, for a discovery or a gotcha that \
+                 should outlast the work. Read the scratchpad first with `read_memories`. The \
+                 note says where it came from: the report, the entry and the log event that wrote \
+                 it. `prune` takes the entry out of the scratchpad afterwards. Reflection's \
+                 `propose_change` stays the way to rewrite or compact notes. Returns the note and \
+                 its commit."
             }
             Tool::ReadNote => {
                 "Read one of your own notes, listed in the memory index of your start pack. Read \
@@ -635,8 +681,10 @@ impl Tool {
                  notes are checked against."
             }
             Tool::ReadMemories => {
-                "Chief only, for reflection. Read all of an agent's notes, with the events each cites. \
-                 This does not count as the agent reading them."
+                "Read an agent's memory in its two tiers: its long-term notes, with the events each \
+                 cites, and its scratchpad, with each entry's number, time and the log event that \
+                 wrote it. For yourself, a direct report (any agent, for the chief), for review \
+                 and reflection. This does not count as the agent reading them."
             }
             Tool::ProposeChange => {
                 "Chief only, for reflection. One of three. `trial`: a change to a skill (an edit or \

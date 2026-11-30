@@ -43,6 +43,7 @@ pub mod project;
 pub mod rating;
 pub mod review;
 pub mod sandbox;
+pub mod scratchpad;
 pub mod settings;
 pub mod signal;
 pub mod spec;

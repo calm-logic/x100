@@ -97,6 +97,7 @@ fn memories(w: &World) -> Memories {
             note("stack.md", "We build on SQLite.", vec![Seq(2), Seq(5)]),
             note("auth.md", "Sessions live in KV.", vec![]),
         ],
+        scratchpad: Vec::new(),
     }
 }
 
@@ -146,7 +147,11 @@ async fn serve(listener: UnixListener, w: Arc<World>, asked: Arc<Mutex<Vec<Strin
                 }
                 Call::ListMemories(_) => send(ok(
                     id,
-                    serde_json::to_value(Memories { notes: vec![] }).unwrap(),
+                    serde_json::to_value(Memories {
+                        notes: vec![],
+                        scratchpad: vec![],
+                    })
+                    .unwrap(),
                 )),
                 Call::ListSkills(_) => send(ok(id, serde_json::to_value(skills(&w)).unwrap())),
                 Call::ListTrials(_) => {

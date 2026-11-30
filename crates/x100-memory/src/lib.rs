@@ -25,6 +25,7 @@ mod format;
 mod git;
 mod notes;
 mod repo;
+mod scratchpad;
 mod skills;
 mod trial;
 
@@ -36,6 +37,7 @@ use x100_core::memory::{NoteName, SkillScope};
 pub use error::{Error, Result};
 pub use notes::{Note, NoteChange, NoteHit};
 pub use repo::Target;
+pub use scratchpad::{EXCERPT_CHARS, excerpt, render as render_scratchpad};
 pub use skills::{EXECUTIVE_SUMMARY, Seeded, Skill, builtin_section};
 pub use trial::Size;
 

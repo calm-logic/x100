@@ -63,7 +63,8 @@ fn memory_calls_refuse_what_the_state_alone_rules_out() {
         limit: None,
     };
     assert!(s.refused(s.f.tech, &empty).contains("no words"));
-    // Another agent's skill is not for loading, and only the CEO reads others' memories.
+    // Another agent's skill is not for loading, and an agent reads only its own memory and its
+    // direct reports'.
     let other = ToolCall::LoadSkill {
         skill: x100_core::memory::SkillRef {
             scope: x100_core::memory::SkillScope::Agent(s.f.backend),
@@ -72,7 +73,7 @@ fn memory_calls_refuse_what_the_state_alone_rules_out() {
     };
     assert!(s.refused(s.f.tech, &other).contains("belongs to"));
     let read = ToolCall::ReadMemories { agent: s.f.tech };
-    assert!(s.refused(s.f.backend, &read).contains("only the chief"));
+    assert!(s.refused(s.f.backend, &read).contains("neither"));
     assert!(s.call(s.f.ceo, &read).is_ok());
 }
 

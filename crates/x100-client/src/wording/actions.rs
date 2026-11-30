@@ -162,6 +162,25 @@ fn tool(n: &Names, call: &ToolCall) -> String {
             format!("record {} running at {}", n.task(*task), target.shown())
         }
         ToolCall::Remember { note, .. } => format!("write the memory note {}", note.0),
+        ToolCall::ScratchWrite { text, .. } => {
+            format!("note in its scratchpad: {}", quote(text))
+        }
+        ToolCall::ScratchUpdate { entry, .. } => format!("update scratchpad entry {entry}"),
+        ToolCall::ScratchPrune { entries, agent } => match agent {
+            Some(a) => format!(
+                "prune {} scratchpad entries of {}",
+                entries.len(),
+                n.agent(*a)
+            ),
+            None => format!("prune {} of its scratchpad entries", entries.len()),
+        },
+        ToolCall::Promote {
+            agent, entry, note, ..
+        } => format!(
+            "promote scratchpad entry {entry} of {} to the memory note {}",
+            n.agent(*agent),
+            note.0
+        ),
         ToolCall::ReadNote { note } => format!("read the memory note {}", note.0),
         ToolCall::SearchNotes { query } => format!("search its notes for {}", quote(query)),
         ToolCall::SearchLog { query, .. } => format!("search the log for {}", quote(query)),

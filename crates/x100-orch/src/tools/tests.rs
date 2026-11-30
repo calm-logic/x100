@@ -987,6 +987,7 @@ mod evidence;
 mod memory;
 mod reflect;
 mod reshape;
+mod scratchpad;
 mod search;
 mod spec_curation;
 mod spec_refs;
