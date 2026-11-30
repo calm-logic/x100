@@ -5,20 +5,17 @@
 mod common;
 
 use common::*;
-use x100_core::action::{ActionState, Request};
 use x100_core::agent::{AgentEvent, AgentState, Waiting};
 use x100_core::driver::{DriverEvent, DriverState, EndReason, StopReason};
 use x100_core::effort::Effort;
 use x100_core::event::ProjectEvent;
-use x100_core::id::{InboxItemId, JobId, MessageId, TaskId, WaitId};
+use x100_core::id::{InboxItemId, TaskId};
 use x100_core::inbox::InboxItem;
-use x100_core::job::{Job, JobState, ProjectJob, ProjectRoutine, Schedule};
-use x100_core::message::{Message, Route};
+use x100_core::job::{JobState, ProjectJob, ProjectRoutine};
 use x100_core::party::{Actor, Party};
 use x100_core::task::{Assignment, Opening, TaskState};
-use x100_core::tool::ToolCall;
 use x100_core::transcript::{Item, TurnEnd};
-use x100_core::wait::{Wait, WaitEnd, WaitOn};
+use x100_core::wait::WaitEnd;
 
 const HEADER: &str = r#"
 [harness]
@@ -34,179 +31,6 @@ price = { input = 1.0, output = 5.0 }
 
 fn script(turns: &str) -> String {
     format!("{HEADER}\n{turns}")
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn the_chief_keeps_its_turn_after_a_status_wait_refusal_and_can_wait_on_a_question() {
-    let script = script(
-        r#"
-[[turn]]
-when = { input_contains = "Review checkout" }
-steps = [
-  { call = { message = { to = "builder", body = "I discarded the old task.", attachments = [] } }, save = "status" },
-  { call = { wait = { on = { reply = { message = "{{status.message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Waiting on status." } } } },
-  { call = { message = { to = "builder", body = "Which checkout screen should we use?", attachments = [] } }, save = "question" },
-  { call = { wait = { on = { reply = { message = "{{question.message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Asked about checkout." } } } },
-]
-"#,
-    );
-    let w = World::new(Setup::new(&script)).await;
-    w.send("Review checkout").await;
-    w.settle().await;
-
-    let s = w.state();
-    let status = s
-        .messages()
-        .find(|m| m.message.body == "I discarded the old task.")
-        .unwrap();
-    assert!(!status.awaited, "the status wait never opened");
-    let question = s.open_questions().next().expect("a question is open");
-    assert_eq!(
-        question.message.body,
-        "Which checkout screen should we use?"
-    );
-    assert_eq!(s.open_questions().count(), 1);
-    let replies = |message| WaitOn::Reply {
-        message,
-        from: Party::Builder,
-    };
-    let waits = &s.agent(w.ceo).unwrap().waits;
-    assert_eq!(waits.len(), 1);
-    assert_eq!(
-        waits.values().next().unwrap().on,
-        replies(question.message.id)
-    );
-    let attempt =
-        |message| {
-            s.actions().find(|a| matches!(&a.action.request,
-            Request::Tool { call: ToolCall::Wait { on, .. }, .. } if *on == replies(message)
-        )).expect("a recorded attempt to wait")
-        };
-    let refused = attempt(status.message.id);
-    assert_eq!(refused.state, ActionState::Failed);
-    assert!(
-        refused
-            .error
-            .as_deref()
-            .unwrap()
-            .contains("does not ask the builder a question")
-    );
-    let asked = attempt(question.message.id);
-    let caller = |a: &x100_core::fold::ActionRecord| match a.action.request {
-        Request::Tool { driver, .. } => driver,
-        _ => panic!("the chief called a tool"),
-    };
-    assert_eq!(caller(refused), caller(asked));
-    assert_eq!(s.driver(caller(asked)).unwrap().turns, 1);
-    w.finish().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn attaching_a_legacy_status_wait_releases_it_and_preserves_a_genuine_question() {
-    let script = script(
-        r#"
-[[turn]]
-when = { input_contains = "Plan checkout" }
-steps = [
-  { call = { message = { to = "builder", body = "Which checkout screen should we use?", attachments = [] } }, save = "question" },
-  { call = { wait = { on = { reply = { message = "{{question.message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Asked about checkout." } } } },
-]
-
-[[turn]]
-when = { input_contains = "what it waited for can no longer happen" }
-steps = [{ text = "I can carry on with the valid question open." }]
-"#,
-    );
-    let mut w = World::new(Setup::new(&script)).await;
-    w.send("Plan checkout").await;
-    w.settle().await;
-    let s = w.state();
-    let genuine = s
-        .agent(w.ceo)
-        .unwrap()
-        .waits
-        .values()
-        .next()
-        .unwrap()
-        .clone();
-    let status = MessageId::from_u128(91);
-    let legacy = Wait {
-        id: WaitId::from_u128(92),
-        on: WaitOn::Reply {
-            message: status,
-            from: Party::Builder,
-        },
-        deadline: START + HOUR,
-        deadline_job: JobId::from_u128(93),
-    };
-    w.store
-        .log
-        .append_all(vec![
-            (
-                Actor::Agent(w.ceo),
-                ProjectEvent::MessageSent(Message {
-                    id: status,
-                    route: Route::CeoToBuilder,
-                    body: "I discarded the old task.".into(),
-                    attachments: vec![],
-                    in_reply_to: None,
-                }),
-            ),
-            (
-                Actor::Daemon,
-                ProjectEvent::JobScheduled(Job {
-                    id: legacy.deadline_job,
-                    when: Schedule::Once {
-                        at: legacy.deadline,
-                    },
-                    does: ProjectJob::Routine(ProjectRoutine::WaitDeadline {
-                        agent: w.ceo,
-                        wait: legacy.id,
-                    }),
-                }),
-            ),
-            (
-                Actor::Daemon,
-                ProjectEvent::Agent {
-                    agent: w.ceo,
-                    event: AgentEvent::WaitOpened(legacy.clone()),
-                },
-            ),
-        ])
-        .expect("the old wait still folds");
-    assert_eq!(w.state().agent(w.ceo).unwrap().waits.len(), 2);
-
-    w.restart().await;
-    w.until(
-        "the legacy wait is released and its deadline cancelled",
-        |s| {
-            !s.agent(w.ceo).unwrap().waits.contains_key(&legacy.id)
-                && s.job(legacy.deadline_job).unwrap().state == JobState::Cancelled
-        },
-    )
-    .await;
-    w.settle().await;
-    let s = w.state();
-    let waits = &s.agent(w.ceo).unwrap().waits;
-    assert_eq!(waits.len(), 1);
-    assert_eq!(waits.get(&genuine.id), Some(&genuine));
-    assert!(matches!(
-        s.job(genuine.deadline_job).unwrap().state,
-        JobState::Scheduled { .. }
-    ));
-    assert_eq!(s.open_questions().count(), 1);
-    assert!(s.message(status).unwrap().awaited);
-    let log = w.log();
-    assert!(log.iter().any(|e| matches!(&e.event, ProjectEvent::Agent {
-        agent, event: AgentEvent::WaitEnded { wait, end: WaitEnd::CannotHappen },
-    } if *agent == w.ceo && *wait == legacy.id)));
-    assert!(log.iter().any(|e| matches!(&e.event, ProjectEvent::Agent {
-        agent, event: AgentEvent::Delivered { what: InboxItem::WaitEnded { wait, end: WaitEnd::CannotHappen }, .. },
-    } if *agent == w.ceo && *wait == legacy.id)));
-    assert!(w.store.transcripts.read(w.ceo, None, 1_000).unwrap().iter().any(|(_, e)| {
-        matches!(&e.item, Item::Text { text } if text == "I can carry on with the valid question open.")
-    }));
-    w.finish().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

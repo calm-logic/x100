@@ -221,7 +221,7 @@ pub struct Candidate {
 pub struct MessageRecord {
     pub message: Message,
     pub at: Timestamp,
-    /// A reply wait was recorded for this message. The message itself says whether it asks a question.
+    /// Its sender waits for a reply to it. For the CEO, a question to the builder.
     pub awaited: bool,
     /// The first message sent in reply to it.
     pub reply: Option<MessageId>,

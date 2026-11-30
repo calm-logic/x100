@@ -13,8 +13,7 @@ use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, InboxItemId, WaitId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{JobEvent, JobState, ProjectJob};
-use x100_core::message::Route;
-use x100_core::party::{Actor, Party};
+use x100_core::party::Actor;
 use x100_core::task::TaskState;
 use x100_core::time::Clock;
 use x100_core::wait::{Wait, WaitEnd, WaitOn};
@@ -87,8 +86,8 @@ fn above(a: &x100_core::task::Assignment, agent: AgentId) -> bool {
     a.delegator != me && a.delegated_by(me)
 }
 
-/// Closes waits whose outcome is already recorded and legacy builder reply waits on status
-/// messages. Run when a project is attached, before its agents start working.
+/// Waits whose end is already in the log: what a daemon that stopped between an event and its
+/// reaction left open. Run when a project is attached.
 pub(crate) fn reconcile(state: &ProjectState, clock: &dyn Clock) -> Events {
     let mut out = Vec::new();
     for (agent, wait) in open_waits(state) {
@@ -128,16 +127,9 @@ pub(crate) fn already_over(state: &ProjectState, agent: AgentId, wait: &Wait) ->
             Some(TaskState::InReview(a, _) | TaskState::Promoting(a, _)) if above(a, agent) => None,
             Some(_) => Some(WaitEnd::Satisfied),
         },
-        WaitOn::Reply { message, from } => match state.message(message) {
+        WaitOn::Reply { message, .. } => match state.message(message) {
             None => Some(WaitEnd::CannotHappen),
             Some(m) if m.reply.is_some() => Some(WaitEnd::Satisfied),
-            Some(m)
-                if from == Party::Builder
-                    && m.message.route == Route::CeoToBuilder
-                    && !m.message.is_builder_question() =>
-            {
-                Some(WaitEnd::CannotHappen)
-            }
             Some(_) => None,
         },
         WaitOn::Decision(action) => match state.action(action).map(|a| a.state) {
@@ -264,7 +256,7 @@ fn woken_by_what_it_waited_for(
 mod tests {
     use x100_core::fold::ProjectState;
     use x100_core::job::JobEvent;
-    use x100_core::message::Message;
+    use x100_core::message::{Message, Route};
     use x100_core::testing::fernleaf;
     use x100_core::time::{FakeClock, Timestamp};
 
