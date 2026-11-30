@@ -102,6 +102,11 @@ impl ForgeClient {
     pub async fn lookup(&self, r: &ForgeRepository) -> Result<ForgeRepository> {
         self.project_info(r).await.map(|_| r.clone())
     }
+    pub async fn lookup_private(&self, r: &ForgeRepository) -> Result<ForgeRepository> {
+        let v = self.project_info(r).await?;
+        check_private(r, &v)?;
+        Ok(r.clone())
+    }
     pub async fn create_private(&self, r: &ForgeRepository) -> Result<ForgeRepository> {
         let account = self.account(r.forge(), r.host()).await?;
         let ns = r.namespace().join("/");
@@ -128,9 +133,7 @@ impl ForgeClient {
         };
         let v = self.write(r, "POST", &path, body).await?;
         check_project(r, &v)?;
-        if !(v["private"] == true || (r.forge() == GitLab && v["visibility"] == "private")) {
-            return Err(ForgeError::Indeterminate);
-        }
+        check_private(r, &v)?;
         Ok(r.clone())
     }
 
@@ -207,4 +210,27 @@ fn check_project(r: &ForgeRepository, v: &Value) -> Result<()> {
         return Err(ForgeError::Conflict);
     }
     Ok(())
+}
+
+fn check_private(r: &ForgeRepository, v: &Value) -> Result<()> {
+    match r.forge() {
+        GitHub => match (
+            v.get("private").and_then(Value::as_bool),
+            v.get("visibility"),
+        ) {
+            (Some(true), None) => Ok(()),
+            (Some(true), Some(vis)) => match vis.as_str() {
+                Some("private") => Ok(()),
+                Some(_) => Err(ForgeError::Conflict),
+                None => Err(ForgeError::Indeterminate),
+            },
+            (Some(false), _) => Err(ForgeError::Conflict),
+            (None, _) => Err(ForgeError::Indeterminate),
+        },
+        GitLab => match v.get("visibility").and_then(Value::as_str) {
+            Some("private") => Ok(()),
+            Some(_) => Err(ForgeError::Conflict),
+            None => Err(ForgeError::Indeterminate),
+        },
+    }
 }
