@@ -323,6 +323,10 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
             },
         ],
         Tool::StartTask => vec![ToolCall::StartTask { task }],
+        Tool::Prioritize => vec![ToolCall::Prioritize {
+            task,
+            priority: x100_core::capacity::Priority::Urgent,
+        }],
         Tool::Comment => vec![
             ToolCall::Comment {
                 on: CommentTarget::Task(task),
@@ -435,11 +439,13 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
         Tool::InitializeProject => vec![ToolCall::InitializeProject {}],
         Tool::SetUpProject => vec![
             ToolCall::SetUpProject {
+                priority: x100_core::capacity::Priority::Urgent,
                 name: "Todo app".into(),
                 intent: "A todo list in one page.".into(),
                 brief: Some("One index.html with a list that survives a reload.".into()),
             },
             ToolCall::SetUpProject {
+                priority: x100_core::capacity::Priority::Normal,
                 name: "Todo".into(),
                 intent: "A todo list in one page.".into(),
                 brief: None,

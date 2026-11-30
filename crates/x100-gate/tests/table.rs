@@ -128,6 +128,13 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
         ),
         (ToolCall::StartTask { task: t }, "tool.routine"),
         (
+            ToolCall::Prioritize {
+                task: t,
+                priority: x100_core::capacity::Priority::Urgent,
+            },
+            "tool.routine",
+        ),
+        (
             ToolCall::Comment {
                 on: x100_core::comment::Target::Task(t),
                 body: "Done.".into(),
@@ -306,6 +313,7 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
         ),
         (
             ToolCall::SetUpProject {
+                priority: x100_core::capacity::Priority::Normal,
                 name: "n".into(),
                 intent: "i".into(),
                 brief: None,
@@ -526,6 +534,7 @@ fn variant_index(call: &ToolCall) -> usize {
         ToolCall::SearchLog { .. } => 28,
         ToolCall::RecordEvidence { .. } => 32,
         ToolCall::StartTask { .. } => 33,
+        ToolCall::Prioritize { .. } => 58,
         ToolCall::Comment { .. } => 34,
         ToolCall::RequestAccess { .. } => 35,
         ToolCall::ReadSpec { .. } => 36,
@@ -548,7 +557,7 @@ fn variant_index(call: &ToolCall) -> usize {
         ToolCall::ClassifyBatch { .. } => 54,
         ToolCall::ReadFile { .. } => 55,
         ToolCall::SearchTasks { .. } => 56,
-        ToolCall::ReadTask { .. } => 58,
+        ToolCall::ReadTask { .. } => 59,
         ToolCall::DiscardTask { .. } => 57,
     }
 }
@@ -561,7 +570,7 @@ fn every_tool_variant_has_a_rule() {
     seen.sort_unstable();
     assert_eq!(
         seen,
-        (0..59).collect::<Vec<_>>(),
+        (0..60).collect::<Vec<_>>(),
         "a case per variant and kind of proposal"
     );
     for (call, expected) in calls {

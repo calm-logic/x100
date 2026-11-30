@@ -445,3 +445,11 @@ pub struct CheckAgain {
     pub project: ProjectId,
     pub task: TaskId,
 }
+
+/// The builder changes a task priority without changing its state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrioritizeTask {
+    pub project: ProjectId,
+    pub task: TaskId,
+    pub priority: x100_core::capacity::Priority,
+}

@@ -900,6 +900,7 @@ fn a_process_is_started_once_by_name_and_stopped_only_while_it_runs() {
 
 mod evidence;
 mod memory;
+mod priority;
 mod reflect;
 mod reshape;
 mod search;

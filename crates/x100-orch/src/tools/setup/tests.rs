@@ -121,6 +121,7 @@ fn call(
 
 fn set_up(name: &str, brief: Option<&str>) -> ToolCall {
     ToolCall::SetUpProject {
+        priority: x100_core::capacity::Priority::Normal,
         name: name.into(),
         intent: "A todo list in one page.".into(),
         brief: brief.map(Into::into),
@@ -279,6 +280,7 @@ fn the_first_call_needs_a_name_an_intent_a_brief_and_a_projects_root() {
     let empty = call(&state, CEO, Some("/x"), &set_up("  ", Some("b"))).unwrap_err();
     assert!(empty.contains("`name` is empty"), "{empty}");
     let no_intent = ToolCall::SetUpProject {
+        priority: x100_core::capacity::Priority::Normal,
         name: "Todo".into(),
         intent: "".into(),
         brief: Some("b".into()),
@@ -324,6 +326,7 @@ fn a_later_call_renames_and_does_nothing_else() {
     );
 
     let same = ToolCall::SetUpProject {
+        priority: x100_core::capacity::Priority::Normal,
         name: "Fernleaf".into(),
         intent: "A waitlist page for Fernleaf, a plant shop.".into(),
         brief: None,

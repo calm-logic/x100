@@ -220,6 +220,22 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 ),
             ],
         ),
+        Tool::Prioritize => object(
+            &[
+                (
+                    "task",
+                    id(TaskId::PREFIX, "The task whose priority changes."),
+                ),
+                (
+                    "priority",
+                    one_of_values(
+                        [Priority::Urgent, Priority::Normal, Priority::Later],
+                        "Its work priority.",
+                    ),
+                ),
+            ],
+            &[],
+        ),
         Tool::StartTask => object(
             &[(
                 "task",
@@ -370,16 +386,25 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 ),
                 ("intent", text("One line saying what the project is for.")),
             ],
-            &[(
-                "brief",
-                text(
-                    "For a new project with no code yet: required, what the builder asks for as \
+            &[
+                (
+                    "priority",
+                    one_of_values(
+                        [Priority::Urgent, Priority::Normal, Priority::Later],
+                        "The first task priority. Use urgent when the builder marks the first request urgent. Leave out for normal.",
+                    ),
+                ),
+                (
+                    "brief",
+                    text(
+                        "For a new project with no code yet: required, what the builder asks for as \
                      you understand it, written as your first task. For an imported existing \
                      folder: pass it only when the builder asked for specific work to execute \
                      right away, and leave it out when they only asked to import or set up the \
                      project.",
+                    ),
                 ),
-            )],
+            ],
         ),
         Tool::LoadSkill => object(&[("skill", skill_ref())], &[]),
         Tool::StartProcess => object(

@@ -24,6 +24,9 @@ pub fn request(n: &Names, r: &Request) -> String {
 
 fn tool(n: &Names, call: &ToolCall) -> String {
     match call {
+        ToolCall::Prioritize { task, priority } => {
+            format!("change {} priority to {priority}", n.task(*task))
+        }
         ToolCall::Delegate { task, .. } => match task {
             Delegated::New { title, .. } => format!("delegate {}", quote(title)),
             Delegated::Raised(id) => format!("delegate {}", n.task(*id)),
