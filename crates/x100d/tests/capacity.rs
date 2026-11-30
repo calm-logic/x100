@@ -539,10 +539,11 @@ async fn twenty_agents_run_a_scripted_project_to_the_end_within_the_caps() {
     };
     let pid = daemon.pid();
     let (mut most_live, mut most_room_kb, mut most_children) = (0usize, 0u64, 0usize);
-    // CPU is counted over the same window as memory: from after the brief's send returned until
-    // the run is finished. The daemon's own time is exact for that window. The children's time is
-    // only what the daemon has reaped (cutime and cstime count children it has waited for), so an
-    // agent process still alive at the end, such as a warm driver, is not in it.
+    // The window runs from after the brief's send returned until the run is finished. The daemon's
+    // CPU is the change in its own time over it. The children's CPU is the change in cutime and
+    // cstime, which the kernel credits when the daemon waits for a child: so it can include CPU a
+    // child used before the window, and it leaves out a child still alive at the end, such as a
+    // warm driver.
     let (cpu_daemon0, cpu_children0) = cpu_ticks(pid);
     let load0 = load_average();
     let started = std::time::Instant::now();
@@ -569,6 +570,7 @@ async fn twenty_agents_run_a_scripted_project_to_the_end_within_the_caps() {
     let took = started.elapsed();
     let (cpu_daemon1, cpu_children1) = cpu_ticks(pid);
     let load1 = load_average();
+    // VmHWM is the daemon's peak over its whole life, so it can include the time before the run.
     let daemon_peak_kb = status_kb(pid, "VmHWM:");
     let s = client
         .with_state(|s| s.projects.get(&project).cloned())

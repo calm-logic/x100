@@ -131,17 +131,22 @@ app is drawn with GPUI. A terminal interface shows the same projects, chat and t
 a view onto the same local daemon.
 
 **Measured figures.** These come from one scripted project of 20 agents, run on the fake harness, which calls no
-model and spends nothing. The daemon's memory is its own peak. The agents' memory is the largest sum of the resident
-memory of the processes the daemon had running, sampled every 50 ms, which counts shared pages more than once and can
-miss a spike shorter than a sample. Both memory and CPU are measured from just after the brief's send returns until the
-run is finished. The daemon's CPU is its own time over that window. The agents' CPU is the CPU credited to the agent
-processes the daemon had reaped by the end, so a process still alive then, such as a warm driver, is not counted: read
-it as a floor.
+model and spends nothing. Each figure is read on its own basis:
+
+- Daemon memory is `VmHWM`, the daemon's peak resident memory over its whole life, read when the run ends. It is not
+  limited to the run.
+- Agent memory is the largest sum of the resident memory (`VmRSS`) of the processes the daemon had running, sampled every
+  50 ms from just after the brief's send returns until the run is finished. It counts shared pages more than once and can
+  miss a spike shorter than a sample.
+- Daemon CPU is the change in its own user and system time over that same window.
+- Agent CPU is the change over that window in the CPU the daemon has reaped from its children. The kernel credits a
+  child's CPU when the daemon waits for it, so this can include CPU a child used before the window began, and it leaves
+  out any child still alive at the end, such as a warm driver.
 
 | | Daemon | Agent processes |
 |---|---|---|
-| Peak memory | 38 to 39 MB | 93 to 97 MB, at most 66 processes at once |
-| CPU in the window | 0.72 to 0.77 s | 3.20 to 3.56 s, reaped processes only (a floor) |
+| Peak memory | 38 to 39 MB (`VmHWM`) | 93 to 97 MB (sampled), at most 66 processes at once |
+| CPU in the window | 0.72 to 0.77 s (own time) | 3.20 to 3.56 s (reaped children) |
 
 The workload is a chief, one lead and 18 workers building an 18-part project. Six driver slots are available, so 24 to
 26 drivers start and 17 to 20 starts wait for a slot. The run takes 4.3 to 4.6 s of wall time. The ranges are four
