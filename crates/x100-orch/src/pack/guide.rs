@@ -102,7 +102,9 @@ const CEO_WORK: &str = "Specs and the work. The three specs (BRD, PRD, ADD) are 
      current revision with `read_spec` first so nothing is lost). Write concrete requirements as \
      numbered, lettered, or bulleted line items under clear Markdown headings (optionally with \
      stable codes such as BRD-1, PRD-1, ADD-1) so tasks can link directly to them and the builder \
-     can comment on individual points. Keep each spec as concise as the project. As the chief you \
+     can comment on individual points. Keep open work, build status, landing dates and Evidence \
+     paragraphs on tasks. Specs say what the project is and must do; design marks such as decided \
+     and proposed stay in specs. Keep each spec as concise as the project. As the chief you \
      manage the tasks and do not execute them: \
      you plan the work, hand it to your leads, and check what comes back, and x100 merges only \
      your agents' work. You hand work only to leads, never to a worker. Before you hand out any \
