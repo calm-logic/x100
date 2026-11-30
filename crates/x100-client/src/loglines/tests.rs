@@ -548,16 +548,18 @@ fn a_routine_request_that_failed_shows_on_its_own_line_and_ends_the_run() {
 #[test]
 fn reads_of_different_paths_share_a_host_count_and_writes_keep_each_method_and_path() {
     let mut log = Log::new();
-    let ceo = log.ceo;
-    for (method, path) in [
-        ("GET", "/alpha"),
-        ("POST", "/beta"),
-        ("HEAD", "/beta"),
-        ("POST", "/beta"),
-        ("GET", "/beta"),
-        ("POST", "/alpha"),
+    let (ceo, tech) = (log.ceo, log.tech);
+    for (agent, method, host, path) in [
+        (ceo, "GET", NPM, "/alpha"),
+        (ceo, "POST", NPM, "/beta"),
+        (tech, "GET", NPM, "/alpha"),
+        (ceo, "HEAD", NPM, "/beta"),
+        (ceo, "POST", NPM, "/beta"),
+        (ceo, "GET", "crates.io", "/metadata"),
+        (ceo, "GET", NPM, "/beta"),
+        (ceo, "POST", NPM, "/alpha"),
     ] {
-        log.routine_path(ceo, method, NPM, path, None);
+        log.routine_path(agent, method, host, path, None);
     }
     log.elapsed_ms += 3_600_000;
     log.routine_path(ceo, "GET", NPM, "/beta", None);
@@ -566,7 +568,9 @@ fn reads_of_different_paths_share_a_host_count_and_writes_keep_each_method_and_p
         [
             "Chief: Sent 3 read requests to registry.npmjs.org (low risk, by rule [egress.registry_read]). Registry read.",
             "Chief: Sent POST /beta to registry.npmjs.org (low risk, by rule [egress.registry_write]). Registry write.",
+            "Tech: Sent GET /alpha to registry.npmjs.org (low risk, by rule [egress.registry_read]). Registry read.",
             "Chief: Sent POST /beta to registry.npmjs.org (low risk, by rule [egress.registry_write]). Registry write.",
+            "Chief: Sent GET /metadata to crates.io (low risk, by rule [egress.registry_read]). Registry read.",
             "Chief: Sent POST /alpha to registry.npmjs.org (low risk, by rule [egress.registry_write]). Registry write.",
             "Chief: Sent GET /beta to registry.npmjs.org (low risk, by rule [egress.registry_read]). Registry read.",
         ]
