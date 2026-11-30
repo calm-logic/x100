@@ -8,12 +8,13 @@ use super::{Ch, ProjectPart, ProjectState, Stamp};
 use crate::codebase::{Branch, BranchStatus, Codebase, CommitRecord};
 use crate::comment::{Said, ThreadEntry};
 use crate::environment::{Environment, EnvironmentKind, EnvironmentPurpose, EnvironmentStatus};
-use crate::evidence::{EvidenceItem, EvidenceKind};
-use crate::file::FileRef;
+use crate::evidence::EvidenceItem;
 use crate::fold::records::{EvidenceEntry, SpecDocRecord, SpecItemRecord};
 use crate::fold::{Corrupt, Fail, Record, unknown};
 use crate::git::CommitId;
-use crate::id::{BranchId, CodebaseId, EnvironmentId, EvidenceId, SpecDocId, SpecId, TaskId};
+use crate::id::{
+    BranchId, CodebaseId, EnvironmentId, EvidenceId, FileId, SpecDocId, SpecId, TaskId,
+};
 use crate::integration::HomeboxLink;
 use crate::spec::{SpecDocument, SpecKind, SpecRevision, Specification};
 
@@ -469,28 +470,6 @@ impl ProjectState {
         Ok(())
     }
 
-    pub(super) fn sync_legacy_file_evidence(&mut self, s: Stamp, f: &FileRef) {
-        if let Some(ev) = &f.evidence {
-            let id = EvidenceId::from_file(f.id);
-            self.evidences.entry(id).or_insert_with(|| EvidenceEntry {
-                item: EvidenceItem {
-                    id,
-                    task: ev.task,
-                    comment: None,
-                    captured_on: EnvironmentId::local(),
-                    by: f.added_by,
-                    kind: EvidenceKind::BrowserRecording {
-                        of: ev.of.clone(),
-                        steps: ev.steps.clone(),
-                    },
-                    file: Some(f.id),
-                    summary: format!("Recording {} of {}", f.name, ev.of),
-                },
-                at: s.at,
-            });
-        }
-    }
-
     // --- Public Read Queries ---
 
     pub fn spec_docs(&self) -> impl Iterator<Item = &SpecDocRecord> {
@@ -571,6 +550,12 @@ impl ProjectState {
 
     pub fn evidence(&self, id: EvidenceId) -> Option<&EvidenceEntry> {
         self.evidences.get(&id)
+    }
+
+    /// The evidence a file holds, if the file is evidence of a task's work: the first item that
+    /// names it, in id order.
+    pub fn evidence_of_file(&self, file: FileId) -> Option<&EvidenceEntry> {
+        self.evidences.values().find(|e| e.item.file == Some(file))
     }
 
     pub fn task_evidences(&self, task: TaskId) -> impl Iterator<Item = &EvidenceEntry> {

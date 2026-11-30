@@ -4,7 +4,7 @@
 //! text someone else wrote, so a model reads it as prose and a script can look it up.
 
 use x100_core::comment::{Said, Target, ThreadEntry};
-use x100_core::evidence::{Shown, Step};
+use x100_core::evidence::{EvidenceKind, Shown, Step};
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, CommentId, FileId, InboxItemId};
 use x100_core::inbox::InboxItem;
@@ -561,9 +561,6 @@ pub(crate) fn thread_lines(state: &ProjectState, thread: &[ThreadEntry], n: usiz
                 }
                 Some(line)
             }
-            Said::Evidence { file, .. } => state
-                .file(*file)
-                .map(|f| format!("- Recording {} ({file})", f.file.name)),
             Said::EvidenceItem { evidence, .. } => state.evidence(*evidence).map(|e| {
                 format!(
                     "- Evidence ({evidence}): {}{}",
@@ -624,10 +621,17 @@ fn shown(state: &ProjectState, shown: &Shown) -> String {
                 .iter()
                 .filter_map(|f| state.file(*f))
                 .map(|f| {
-                    let what = f.file.evidence.as_ref().map_or(String::new(), |e| {
-                        let steps: Vec<String> = e.steps.iter().map(Step::describe).collect();
-                        format!(", of {} ({})", e.of, steps.join(", "))
-                    });
+                    let what =
+                        state
+                            .evidence_of_file(f.file.id)
+                            .map_or(String::new(), |e| match &e.item.kind {
+                                EvidenceKind::BrowserRecording { of, steps } => {
+                                    let steps: Vec<String> =
+                                        steps.iter().map(Step::describe).collect();
+                                    format!(", of {of} ({})", steps.join(", "))
+                                }
+                                _ => String::new(),
+                            });
                     format!("{} ({}{what})", f.file.name, f.file.id)
                 })
                 .collect();

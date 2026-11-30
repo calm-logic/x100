@@ -499,6 +499,7 @@ impl ProjectState {
             P::RoutineEgress(r) => self.routine_egress(s, r, ch),
             P::SpecWritten(spec) => self.spec_written(s, spec, ch),
             P::FileAdded(f) => self.file_added(s, f, ch),
+            P::RecordingAdded { file, evidence } => self.recording_added(s, file, evidence, ch),
             P::FileRemoved { file } => self.file_removed(file, ch),
             P::MemoryWritten {
                 agent,

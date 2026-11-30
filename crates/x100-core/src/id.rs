@@ -185,13 +185,6 @@ impl EnvironmentId {
     }
 }
 
-impl EvidenceId {
-    /// Deterministic evidence id derived from a legacy recording file id.
-    pub const fn from_file(file: FileId) -> Self {
-        Self::new(file.ulid())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -29,9 +29,11 @@ use crate::words;
 /// oldest first, an added file is known by the time its removal is.
 pub fn learn_file_names(events: &[Envelope<ProjectEvent>], files: &mut HashMap<FileId, String>) {
     for e in events {
-        if let ProjectEvent::FileAdded(f) = &e.event {
-            files.insert(f.id, f.name.clone());
-        }
+        let file = match &e.event {
+            ProjectEvent::FileAdded(f) | ProjectEvent::RecordingAdded { file: f, .. } => f,
+            _ => continue,
+        };
+        files.insert(file.id, file.name.clone());
     }
 }
 

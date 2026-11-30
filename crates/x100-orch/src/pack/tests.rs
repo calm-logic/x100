@@ -4,9 +4,9 @@
 
 use x100_core::comment::{Comment, Target};
 use x100_core::event::{Envelope, ProjectEvent, Seq};
-use x100_core::evidence::{Evidence, Shown};
+use x100_core::evidence::{EvidenceItem, EvidenceKind, Shown};
 use x100_core::file::{ContentHash, FileRef};
-use x100_core::id::{CommentId, FileId};
+use x100_core::id::{CommentId, EnvironmentId, EvidenceId, FileId};
 use x100_core::inbox::InboxItem;
 use x100_core::party::Actor;
 use x100_core::spec::{SpecKind, SpecPart, SpecRevision, SpecStatus};
@@ -32,7 +32,7 @@ fn push(state: &mut ProjectState, f: &Fernleaf, by: Actor, event: ProjectEvent) 
 }
 
 fn file(id: FileId, by: AgentId, evidence: Option<TaskId>) -> ProjectEvent {
-    ProjectEvent::FileAdded(FileRef {
+    let file = FileRef {
         id,
         name: format!("{id}.gif"),
         media_type: "image/gif".into(),
@@ -40,12 +40,26 @@ fn file(id: FileId, by: AgentId, evidence: Option<TaskId>) -> ProjectEvent {
         hash: ContentHash(format!("sha256:{id}")),
         added_by: Party::Agent(by),
         attached_to: None,
-        evidence: evidence.map(|task| Evidence {
-            task,
-            of: "index.html".into(),
-            steps: vec![],
-        }),
-    })
+    };
+    match evidence {
+        None => ProjectEvent::FileAdded(file),
+        Some(task) => ProjectEvent::RecordingAdded {
+            file,
+            evidence: EvidenceItem {
+                id: EvidenceId::new(id.ulid()),
+                task,
+                comment: None,
+                captured_on: EnvironmentId::local(),
+                by: Party::Agent(by),
+                kind: EvidenceKind::BrowserRecording {
+                    of: "index.html".into(),
+                    steps: vec![],
+                },
+                file: Some(id),
+                summary: "Recorded index.html, 0 frames.".into(),
+            },
+        },
+    }
 }
 
 fn pack_of(state: &ProjectState, agent: AgentId) -> String {
@@ -72,7 +86,8 @@ fn a_removed_recording_leaves_the_start_pack() {
         file(gif, f.backend, Some(f.api)),
     );
     let pack = pack_of(&s, f.backend);
-    assert!(pack.contains(&format!("- Recording {gif}.gif")), "{pack}");
+    assert!(pack.contains("- Evidence ("), "{pack}");
+    assert!(pack.contains("Recorded index.html, 0 frames."), "{pack}");
 
     push(
         &mut s,

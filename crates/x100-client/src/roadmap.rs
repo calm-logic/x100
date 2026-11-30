@@ -840,32 +840,40 @@ impl Thread {
                             .collect(),
                     },
                 ),
-                Said::Evidence { file, by } => {
-                    let Some(f) = p.file(*file) else { continue };
-                    (
-                        who(p, *by),
-                        What::Recording {
-                            file: *file,
-                            name: f.file.name.clone(),
-                            media_type: f.file.media_type.clone(),
-                            how: f.file.evidence.as_ref().map(recorded).unwrap_or_default(),
-                            comments: f.thread.iter().filter(|e| e.comment().is_some()).count(),
-                        },
-                    )
-                }
                 Said::EvidenceItem { evidence, by } => {
-                    let Some(attached) = attached_evidence(p, *evidence) else {
+                    // A recording is one item on its file: its card is the recording, and what was
+                    // opened and played is the item's own description.
+                    let Some(ev) = p.evidence(*evidence) else {
                         continue;
                     };
-                    (
-                        who(p, *by),
-                        What::Comment {
-                            body: String::new(),
-                            answers: None,
-                            line: None,
-                            evidence: vec![attached],
-                        },
-                    )
+                    if let Some(f) = ev.item.file.and_then(|file| p.file(file))
+                        && ev.item.is_recording()
+                    {
+                        let how = evidence_kind(&ev.item.kind).1.unwrap_or_default();
+                        (
+                            who(p, *by),
+                            What::Recording {
+                                file: f.file.id,
+                                name: f.file.name.clone(),
+                                media_type: f.file.media_type.clone(),
+                                how,
+                                comments: f.thread.iter().filter(|e| e.comment().is_some()).count(),
+                            },
+                        )
+                    } else {
+                        let Some(attached) = attached_evidence(p, *evidence) else {
+                            continue;
+                        };
+                        (
+                            who(p, *by),
+                            What::Comment {
+                                body: String::new(),
+                                answers: None,
+                                line: None,
+                                evidence: vec![attached],
+                            },
+                        )
+                    }
                 }
                 Said::Report { by, report } => (
                     who(p, Party::Agent(*by)),
@@ -987,15 +995,6 @@ fn attached_evidence(p: &ProjectState, id: EvidenceId) -> Option<AttachedEvidenc
 }
 
 /// Where a recording was played from and what was done on it, in words.
-pub fn recorded(e: &x100_core::evidence::Evidence) -> String {
-    let steps: Vec<String> = e.steps.iter().map(Step::describe).collect();
-    if steps.is_empty() {
-        format!("Opened {}", e.of)
-    } else {
-        format!("Opened {}, then {}", e.of, steps.join(", "))
-    }
-}
-
 fn role(p: &ProjectState, a: AgentId) -> String {
     p.agent(a)
         .map_or_else(|| "an agent".into(), |a| a.role.clone())

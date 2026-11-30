@@ -175,7 +175,7 @@ Core entities (aligned with the 20-entity organisation model; stored-log wire na
 | `SpecDocument` & `Specification` | Chief-owned free-form specification documents (`0..*` per project) and individual specifications (`0..*` per doc) with `category`, optional `subcategory`, `order`, `code`, `status`, and comment thread (`Target::Spec`). Legacy BRD/PRD/ADD `SpecWritten` events fold into these seamlessly. |
 | `Task` | Work item with parent in task tree, linked `spec_ids` (and legacy `serves`/`also_serves`), touched `codebases`, delegator, assignee, effort, status (`NewIdea`, `InProgress`, `InReview`, `Promoting`, `Done`), progress note, report, and thread. Supports `Verdict::Discard` for closing losing swarm tasks without merging. |
 | `Comment` | Note on a `Task` or `Specification` (`Target::Task`, `Target::Spec`, `Target::SpecItem`; standalone `Target::File` comments are refused for new writes while kept foldable for stored logs), with optional `in_reply_to` and explicit `mentions` / `@Role` parsing. Alerts assignees, supervisor on assignee comment, chief on spec comment, and mentioned workers. |
-| `EvidenceItem` | First-class verification evidence (`BrowserRecording`, `Screenshot`, `CommandLog`, `Metric`, `Artifact`) linked to a `Task` and the `Environment` it was captured on (`captured_on`). |
+| `EvidenceItem` | First-class verification evidence (`BrowserRecording`, `Screenshot`, `CommandLog`, `Metric`, `Artifact`) linked to a `Task` and the `Environment` it was captured on (`captured_on`). A browser recording is one item on its file; `RecordingAdded` writes both at once. |
 | `Codebase`, `Branch`, `CommitRecord` | First-class git repositories (`0..*` per project), per-`(Task, Codebase)` branches (one per agent that works on the task, `x100/<agent>-<task>`, with status `Active`/`Merged`/`Discarded`), and commit records linked to `(Codebase, Branch, Task, Worker)`. |
 | `Vault` & `Secret` (`Credential`) | Explicit `VaultScope::Global` and `VaultScope::Project(ProjectId)` vaults; workers see placeholder refs and scope via `list_secrets` and never raw secret values. |
 | `Action`, `Project`, `Harness`, `Machine`, `Message`, `Inbox`, `Job`, `Wait`, `FileRef`, `Ledger`, `Skill`, `Memory` | Described in the sections below. |
@@ -1245,8 +1245,8 @@ or its text (so rewording an item while keeping its code preserves every link). 
 or line item leaves the task naming a part the spec no longer has, which `SpecPart::found_in` tells, and the
 task stays where it is.
 
-**Threads.** A task's thread holds, in log order, its comments, the recordings made for it (a `FileAdded` whose
-`evidence` names the task) and the reports on it. Evidence shares its thread with its task: posting a comment on
+**Threads.** A task's thread holds, in log order, its comments, its evidence items (a recording's item is one entry,
+and so is a screenshot's or a log's) and the reports on it. Evidence shares its thread with its task: posting a comment on
 an evidence file redirects to the task's thread, and clicking evidence in Files opens that task's thread. A
 non-evidence file's thread holds comments only. Each spec item (`Target::SpecItem`) has its own comment thread in
 `SpecRecord.threads`, keyed by stable item code when present (otherwise `"{section} > {clipped}"`), preserved
@@ -2655,9 +2655,11 @@ is linked to its task by construction.
   appended open, the recording runs outside the project's writer lock, and the file is appended with the action's
   end. The caller's tool call waits for it and reads the file's id and name. A call the builder approved after a
   hold is told through its inbox.
-- **The file.** A `FileRef` whose `evidence` names the task, the target and the steps, named after the task's
-  title, of type `image/gif`, added by the agent. The fold places it in its task's thread (see
-  [The task tree and threads](#the-task-tree-and-threads)).
+- **The file and its evidence.** One recording is one `RecordingAdded` event: its `FileRef`, of type `image/gif`,
+  named after the task's title and added by the agent, and one `EvidenceItem` on it, whose `kind` names the target
+  and the steps and whose `summary` says what was opened, how many frames it took and the steps played. A `FileRef`
+  holds no evidence of its own. The fold places the item in its task's thread, once (see
+  [The task tree and threads](#the-task-tree-and-threads)). A file's evidence is the item that names it.
 - **The rule at `report`.** Before a completed report is planned, the desk reads which files the reporter's
   work adds or changes against its delegator's branch: a worker's worktree, or a chief's or lead's settled work.
   If any is a page (HTML, CSS and its preprocessors, JSX, TSX, Vue, Svelte, Astro), the report needs a recording

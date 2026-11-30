@@ -64,7 +64,6 @@ fn new_project() -> ProjectState {
         hash: ContentHash("sha256:x".into()),
         added_by: Party::Builder,
         attached_to: Some(MessageId::from_u128(3)),
-        evidence: None,
     });
     let events = [
         created,
