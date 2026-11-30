@@ -5,6 +5,13 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Typed GitHub and GitLab review adapters (T-199, PRD-106/ADD-31, 2026-11-30).** The daemon can look up a
+  bound repository, check that it is private, create a private one, and find, read, open, update, review,
+  merge and close the exact pull or merge request through gh or glab. Approvals, discussions and merges are
+  pinned to the reviewed commit. A GitLab request with pending diff refs keeps its observation but refuses
+  pinned writes before writing. Titles and Markdown go verbatim, and GitLab refuses a line that starts with
+  `/` rather than risk a quick action. Both stand-in contracts, scoped Clippy and fmt passed on Linux. Live
+  providers and macOS are not verified.
 - **An agent whose worktree HEAD does not resolve still starts (T-205, 2026-11-30).** Before committing or
   comparing, the daemon checks the agent's worktree HEAD. When it names a branch the daemon cannot resolve,
   such as a sandbox-only topic or a deleted ref, the turn starts with a note naming the path, what HEAD names
