@@ -89,7 +89,7 @@ struct Video {
 /// A video on show: being read, playing, or not playable.
 enum Playing {
     Loading,
-    Ready(Video),
+    Ready(Box<Video>),
     Failed(String),
 }
 
@@ -337,7 +337,7 @@ impl FullScreen {
                     return;
                 };
                 *state = match result {
-                    Ok(video) => Playing::Ready(video),
+                    Ok(video) => Playing::Ready(Box::new(video)),
                     Err(why) => Playing::Failed(why),
                 };
                 this.video_started(cx);
