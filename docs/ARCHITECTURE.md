@@ -3819,3 +3819,8 @@ typed housekeeping predicate; Housekeeping adds those rows and Audit uses raw ro
 the history through a page's raw cursor before selecting changed groups, so groups keep their
 reference and cumulative count across stateless calls. This reads the prefix again per call.
 The desktop and terminal retain their projection while ingesting pages and append batches.
+Compact terminal follow output may repeat a row's sequence to update its cumulative count.
+Raw follow output keeps one event per line in sequence order. A loaded page containing only
+hidden housekeeping automatically reads an older page, so Compact can reach meaningful outcomes.
+Numeric cursors carry no log-generation identity: a rewritten store that reuses a valid sequence
+range cannot be distinguished by the cursor alone.
