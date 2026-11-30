@@ -10,7 +10,7 @@
 
 use gpui::{
     Context, Entity, FocusHandle, FontWeight, KeyDownEvent, MouseButton, Subscription, Window, div,
-    prelude::*, relative,
+    prelude::*, px, relative,
 };
 use x100_client::viewer::{Item, Kind};
 use x100_core::id::FileId;
@@ -163,21 +163,21 @@ impl FullScreen {
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
-                .p(crate::theme::px(12.))
-                .rounded(crate::theme::px(8.))
+                .p(px(12.))
+                .rounded(px(8.))
                 .bg(theme::bg())
                 .font_family(theme::MONO)
-                .text_size(crate::theme::px(theme::SMALL))
+                .text_size(px(theme::SMALL))
                 .text_color(theme::body())
                 .child(select::text(s.clone()))
                 .into_any_element(),
             Some((f, Text::Failed(why))) if *f == file => div()
-                .text_size(crate::theme::px(theme::SMALL))
+                .text_size(px(theme::SMALL))
                 .text_color(theme::error())
                 .child(select::text(format!("Could not read it: {why}")))
                 .into_any_element(),
             _ => div()
-                .text_size(crate::theme::px(theme::SMALL))
+                .text_size(px(theme::SMALL))
                 .text_color(theme::dim())
                 .child("Reading it\u{2026}")
                 .into_any_element(),
@@ -210,13 +210,13 @@ impl Render for FullScreen {
                 .flex()
                 .flex_col()
                 .items_center()
-                .gap(crate::theme::px(6.))
-                .text_size(crate::theme::px(theme::SMALL))
+                .gap(px(6.))
+                .text_size(px(theme::SMALL))
                 .text_color(theme::muted())
                 .child(select::text(item.name.clone()))
                 .child(
                     div()
-                        .text_size(crate::theme::px(theme::TINY))
+                        .text_size(px(theme::TINY))
                         .text_color(theme::dim())
                         .child(select::text(format!(
                             "{} has no preview here. Save it to open it in its own app.",
@@ -259,20 +259,20 @@ impl Render for FullScreen {
                     .h(relative(0.92))
                     .flex()
                     .flex_col()
-                    .gap(crate::theme::px(10.))
-                    .p(crate::theme::px(14.))
-                    .rounded(crate::theme::px(12.))
+                    .gap(px(10.))
+                    .p(px(14.))
+                    .rounded(px(12.))
                     .bg(theme::raised())
                     .child(
                         div()
                             .flex()
                             .items_center()
-                            .gap(crate::theme::px(10.))
+                            .gap(px(10.))
                             .child(
                                 div()
                                     .flex_1()
                                     .min_w_0()
-                                    .text_size(crate::theme::px(theme::TEXT))
+                                    .text_size(px(theme::TEXT))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(theme::text())
                                     .child(select::text(caption)),
@@ -281,7 +281,7 @@ impl Render for FullScreen {
                                 div()
                                     .debug_selector(|| "viewer-position".into())
                                     .flex_none()
-                                    .text_size(crate::theme::px(theme::TINY))
+                                    .text_size(px(theme::TINY))
                                     .text_color(theme::dim())
                                     .child(format!("{at} of {of}")),
                             )
@@ -289,12 +289,12 @@ impl Render for FullScreen {
                                 widgets::clickable("viewer-close")
                                     .debug_selector(|| "viewer-close".into())
                                     .flex_none()
-                                    .size(crate::theme::px(28.))
-                                    .rounded(crate::theme::px(7.))
+                                    .size(px(28.))
+                                    .rounded(px(7.))
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .text_size(crate::theme::px(theme::TEXT))
+                                    .text_size(px(theme::TEXT))
                                     .on_click(cx.listener(|this, _, _, cx| this.close(cx)))
                                     .child("\u{00d7}"),
                             ),
@@ -312,7 +312,7 @@ impl Render for FullScreen {
                         div()
                             .flex()
                             .items_center()
-                            .gap(crate::theme::px(8.))
+                            .gap(px(8.))
                             .child(
                                 widgets::button("viewer-previous", "Previous")
                                     .debug_selector(|| "viewer-previous".into())
@@ -331,7 +331,7 @@ impl Render for FullScreen {
                             .children(saved.map(|s| {
                                 div()
                                     .min_w_0()
-                                    .text_size(crate::theme::px(theme::TINY))
+                                    .text_size(px(theme::TINY))
                                     .text_color(theme::muted())
                                     .child(select::text(s))
                             })),
