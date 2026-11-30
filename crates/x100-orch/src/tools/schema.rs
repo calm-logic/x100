@@ -204,9 +204,8 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 (
                     "spec_ids",
                     array(
-                        id(
-                            SpecId::PREFIX,
-                            "A first-class specification this task serves.",
+                        text(
+                            "A first-class specification this task serves, by its id (`spc_...`) or its code (such as `PRD-105`).",
                         ),
                         "First-class specification ids this task serves.",
                     ),
@@ -312,9 +311,8 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 (
                     "spec_ids",
                     array(
-                        id(
-                            SpecId::PREFIX,
-                            "A first-class specification this task serves.",
+                        text(
+                            "A first-class specification this task serves, by its id (`spc_...`) or its code (such as `PRD-105`).",
                         ),
                         "Replaces the first-class specification ids this task serves when provided.",
                     ),
@@ -1225,9 +1223,8 @@ fn delegated() -> Value {
                         (
                             "spec_ids",
                             array(
-                                id(
-                                    SpecId::PREFIX,
-                                    "A first-class specification this task serves.",
+                                text(
+                                    "A first-class specification this task serves, by its id (`spc_...`) or its code (such as `PRD-105`).",
                                 ),
                                 "First-class specification ids this task serves.",
                             ),

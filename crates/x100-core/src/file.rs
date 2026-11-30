@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::evidence::Evidence;
 use crate::id::{FileId, MessageId};
 use crate::party::Party;
 
@@ -20,4 +21,6 @@ pub struct FileRef {
     pub added_by: Party,
     /// Set when it came attached to a chat message.
     pub attached_to: Option<MessageId>,
+    /// Set when the daemon recorded it as evidence of a task's work running.
+    pub evidence: Option<Evidence>,
 }

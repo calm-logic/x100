@@ -4,9 +4,10 @@
 use super::{Ch, ProjectPart, ProjectState, Stamp};
 use crate::agent::AgentState;
 use crate::comment::{Comment, Said, Target, ThreadEntry};
+use crate::file::FileRef;
 use crate::fold::records::TaskRecord;
 use crate::fold::{Corrupt, Fail, Record, unknown};
-use crate::id::{AgentId, TaskId};
+use crate::id::{AgentId, FileId, TaskId};
 use crate::party::Party;
 use crate::task::{Level, Outcome, Phase, TaskState};
 
@@ -28,6 +29,32 @@ pub struct Rollup {
 }
 
 impl ProjectState {
+    pub(super) fn evidence_recorded(&mut self, s: Stamp, task: TaskId, f: &FileRef, ch: &mut Ch) {
+        // A recording names a task that exists in every log a build wrote, but the fold refuses
+        // nothing it never refused before.
+        if let Some(rec) = self.tasks.get_mut(&task) {
+            rec.thread.push(ThreadEntry {
+                seq: s.seq,
+                at: s.at,
+                said: Said::Evidence {
+                    file: f.id,
+                    by: f.added_by,
+                },
+            });
+            ch.part(ProjectPart::Tasks).record(Record::Task(task));
+        }
+    }
+
+    /// The thread places a recording the file holds, so a removed file leaves no entry behind and
+    /// nothing above it counts it. The log keeps the removal.
+    pub(super) fn evidence_removed(&mut self, task: TaskId, file: FileId, ch: &mut Ch) {
+        if let Some(rec) = self.tasks.get_mut(&task) {
+            rec.thread
+                .retain(|e| !matches!(e.said, Said::Evidence { file: f, .. } if f == file));
+            ch.part(ProjectPart::Tasks).record(Record::Task(task));
+        }
+    }
+
     pub(super) fn commented(&mut self, s: Stamp, c: &Comment, ch: &mut Ch) -> Result<(), Fail> {
         if let Party::Agent(a) = c.by {
             self.agent_mut(a)?;
@@ -43,13 +70,14 @@ impl ProjectState {
                 Record::File(*f),
                 ProjectPart::Files,
             ),
-            Target::SpecItem { spec, item } => (
-                self.specs
-                    .get_mut(spec)
-                    .map(|r| r.threads.entry(item.clone()).or_default()),
-                Record::Spec(*spec),
-                ProjectPart::Specs,
-            ),
+            Target::SpecItem { spec, item } => match self.spec_item_of(*spec, item) {
+                Some(id) => (
+                    self.spec_items.get_mut(&id).map(|r| &mut r.thread),
+                    Record::SpecEntity(id),
+                    ProjectPart::Specs,
+                ),
+                None => (None, Record::Spec(*spec), ProjectPart::Specs),
+            },
             Target::Spec(spec) => (
                 self.spec_items.get_mut(spec).map(|r| &mut r.thread),
                 Record::SpecEntity(*spec),
@@ -156,7 +184,7 @@ impl ProjectState {
         self.tasks.get(&task).map_or(0, |t| {
             t.thread
                 .iter()
-                .filter(|e| matches!(e.said, Said::EvidenceItem { .. }))
+                .filter(|e| matches!(e.said, Said::Evidence { .. } | Said::EvidenceItem { .. }))
                 .count()
         })
     }
@@ -200,10 +228,10 @@ impl ProjectState {
             }
             Target::File(f) => {
                 let file = &self.files.get(&f)?.file;
-                if let Some(ev) = self.evidence_of_file(f)
-                    && self.tasks.contains_key(&ev.item.task)
+                if let Some(ev) = &file.evidence
+                    && self.tasks.contains_key(&ev.task)
                 {
-                    self.task_owner(ev.item.task)
+                    self.task_owner(ev.task)
                 } else {
                     match file.added_by {
                         Party::Agent(a) => Some(a),
@@ -243,9 +271,9 @@ impl ProjectState {
             Target::Task(t) => self.tasks.get(&t).map(|r| r.thread.as_slice()),
             Target::File(f) => self.files.get(&f).map(|r| r.thread.as_slice()),
             Target::SpecItem { spec, item } => self
-                .specs
-                .get(&spec)
-                .map(|r| r.threads.get(&item).map_or(&[][..], Vec::as_slice)),
+                .spec_item_of(spec, &item)
+                .and_then(|id| self.spec_items.get(&id))
+                .map(|r| r.thread.as_slice()),
             Target::Spec(spec) => self.spec_items.get(&spec).map(|r| r.thread.as_slice()),
         }
     }

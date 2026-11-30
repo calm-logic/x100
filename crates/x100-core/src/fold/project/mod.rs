@@ -209,6 +209,9 @@ pub struct ProjectState {
     /// First-class specification items inside specification documents.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) spec_items: BTreeMap<SpecId, SpecItemRecord>,
+    /// Explicit removals also block Markdown from silently recreating an item under its code.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) removed_specs: BTreeMap<SpecId, (SpecDocId, Option<String>)>,
     /// First-class git codebases (0..* per project).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) codebases: BTreeMap<CodebaseId, Codebase>,
@@ -496,7 +499,6 @@ impl ProjectState {
             P::RoutineEgress(r) => self.routine_egress(s, r, ch),
             P::SpecWritten(spec) => self.spec_written(s, spec, ch),
             P::FileAdded(f) => self.file_added(s, f, ch),
-            P::RecordingAdded { file, evidence } => self.recording_added(s, file, evidence, ch),
             P::FileRemoved { file } => self.file_removed(file, ch),
             P::MemoryWritten {
                 agent,

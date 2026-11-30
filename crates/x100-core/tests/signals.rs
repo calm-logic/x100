@@ -13,7 +13,7 @@ use x100_core::driver::{
 };
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::ProjectEvent;
-use x100_core::evidence::Shown;
+use x100_core::evidence::{Evidence, Shown};
 use x100_core::file::{ContentHash, FileRef};
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, CommentId, DriverId, FileId, TaskId};
@@ -751,38 +751,24 @@ fn comment(p: &mut P, id: u128, on: Target, by: Party, reply: Option<u128>, body
 }
 
 fn file(p: &mut P, id: u128, by: Party, evidence: Option<TaskId>) -> FileId {
-    use x100_core::evidence::{EvidenceItem, EvidenceKind};
-    use x100_core::id::{EnvironmentId, EvidenceId};
     let file = FileId::from_u128(id);
-    let file_ref = FileRef {
-        id: file,
-        name: format!("f{id}.gif"),
-        media_type: "image/gif".into(),
-        size: 10,
-        hash: ContentHash("h".into()),
-        added_by: by,
-        attached_to: None,
-    };
-    let event = match evidence {
-        None => ProjectEvent::FileAdded(file_ref),
-        Some(task) => ProjectEvent::RecordingAdded {
-            file: file_ref,
-            evidence: EvidenceItem {
-                id: EvidenceId::from_u128(id),
+    p.b.push(
+        Actor::Daemon,
+        ProjectEvent::FileAdded(FileRef {
+            id: file,
+            name: format!("f{id}.gif"),
+            media_type: "image/gif".into(),
+            size: 10,
+            hash: ContentHash("h".into()),
+            added_by: by,
+            attached_to: None,
+            evidence: evidence.map(|task| Evidence {
                 task,
-                comment: None,
-                captured_on: EnvironmentId::local(),
-                by,
-                kind: EvidenceKind::BrowserRecording {
-                    of: "index.html".into(),
-                    steps: vec![],
-                },
-                file: Some(file),
-                summary: "Recorded index.html, 0 frames".into(),
-            },
-        },
-    };
-    p.b.push(Actor::Daemon, event);
+                of: "index.html".into(),
+                steps: vec![],
+            }),
+        }),
+    );
     file
 }
 

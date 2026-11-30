@@ -178,12 +178,6 @@ pub enum ProjectEvent {
 
     SpecWritten(SpecRevision),
     FileAdded(FileRef),
-    /// A recording of a task's work: its file and the evidence item that tells what was recorded.
-    /// One event, so the file and its item are never apart; the item's file is `file.id`.
-    RecordingAdded {
-        file: FileRef,
-        evidence: EvidenceItem,
-    },
     /// The builder removed a file to save space.
     FileRemoved {
         file: FileId,

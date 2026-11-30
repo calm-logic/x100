@@ -347,6 +347,7 @@ fn stored(
         hash,
         added_by: Party::Builder,
         attached_to: None,
+        evidence: None,
     });
     w.store.log.append(Actor::Builder, added).unwrap();
     file

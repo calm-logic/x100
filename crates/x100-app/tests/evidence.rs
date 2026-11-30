@@ -126,16 +126,9 @@ fn a_recorded_page_shows_in_files_as_evidence_of_its_task() {
         .id;
     let file = state
         .files()
-        .find(|f| {
-            state
-                .evidence_of_file(f.file.id)
-                .is_some_and(|e| e.item.is_recording())
-        })
+        .find(|f| f.file.evidence.is_some())
         .expect("the recording is a file");
-    assert_eq!(
-        state.evidence_of_file(file.file.id).unwrap().item.task,
-        task
-    );
+    assert_eq!(file.file.evidence.as_ref().unwrap().task, task);
     let feature = state
         .tasks()
         .find(|t| t.task.title == "The todo feature")

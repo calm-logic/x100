@@ -59,6 +59,7 @@ impl LogBuilder {
                 hash,
                 added_by: Party::Agent(agent),
                 attached_to: None,
+                evidence: None,
             };
             b.push(Actor::Agent(agent), ProjectEvent::FileAdded(file));
         });

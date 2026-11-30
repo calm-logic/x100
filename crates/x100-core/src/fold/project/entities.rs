@@ -8,13 +8,12 @@ use super::{Ch, ProjectPart, ProjectState, Stamp};
 use crate::codebase::{Branch, BranchStatus, Codebase, CommitRecord};
 use crate::comment::{Said, ThreadEntry};
 use crate::environment::{Environment, EnvironmentKind, EnvironmentPurpose, EnvironmentStatus};
-use crate::evidence::EvidenceItem;
+use crate::evidence::{EvidenceItem, EvidenceKind};
+use crate::file::FileRef;
 use crate::fold::records::{EvidenceEntry, SpecDocRecord, SpecItemRecord};
 use crate::fold::{Corrupt, Fail, Record, unknown};
 use crate::git::CommitId;
-use crate::id::{
-    BranchId, CodebaseId, EnvironmentId, EvidenceId, FileId, SpecDocId, SpecId, TaskId,
-};
+use crate::id::{BranchId, CodebaseId, EnvironmentId, EvidenceId, SpecDocId, SpecId, TaskId};
 use crate::integration::HomeboxLink;
 use crate::spec::{SpecDocument, SpecKind, SpecRevision, Specification};
 
@@ -67,11 +66,15 @@ impl ProjectState {
             .get(&spec.id)
             .map(|r| r.thread.clone())
             .unwrap_or_default();
+        self.removed_specs.retain(|id, (doc, code)| {
+            *id != spec.id && !(*doc == spec.doc && code.is_some() && *code == spec.code)
+        });
         self.spec_items.insert(
             spec.id,
             SpecItemRecord {
                 spec: spec.clone(),
                 at: s.at,
+                body_curated: true,
                 thread,
             },
         );
@@ -86,6 +89,8 @@ impl ProjectState {
             .spec_items
             .remove(&spec)
             .ok_or(unknown(Record::SpecEntity(spec)))?;
+        self.removed_specs
+            .insert(spec, (removed.spec.doc, removed.spec.code.clone()));
         ch.part(ProjectPart::Specs)
             .record(Record::SpecDoc(removed.spec.doc))
             .record(Record::SpecEntity(spec));
@@ -115,9 +120,8 @@ impl ProjectState {
         Ok(())
     }
 
-    /// Synthesizes or updates a first-class [`SpecDocument`] and its [`Specification`] items when
-    /// folding a legacy [`ProjectEvent::SpecWritten`] event so old logs and `write_spec` callers
-    /// appear seamlessly in the unified spec model.
+    /// Markdown owns generated bodies, order and headings. An individual spec write owns its
+    /// full body, so a document's short summary cannot erase curated acceptance criteria.
     pub(super) fn sync_legacy_spec(&mut self, s: Stamp, rev: &SpecRevision) {
         let doc_id = SpecDocId::legacy(rev.kind);
         let (title, description) = match rev.kind {
@@ -134,28 +138,61 @@ impl ProjectState {
                 "System architecture, components, data model, and technical decisions.".to_owned(),
             ),
         };
-        self.spec_docs.insert(
-            doc_id,
-            SpecDocRecord {
-                doc: SpecDocument {
-                    id: doc_id,
-                    title,
-                    description,
-                    status: rev.status,
-                    author: rev.author,
-                    revision: rev.revision,
+        if let Some(rec) = self.spec_docs.get_mut(&doc_id) {
+            rec.doc.status = rev.status;
+            rec.doc.author = rev.author;
+            rec.doc.revision += 1;
+            rec.at = s.at;
+        } else {
+            self.spec_docs.insert(
+                doc_id,
+                SpecDocRecord {
+                    doc: SpecDocument {
+                        id: doc_id,
+                        title,
+                        description,
+                        status: rev.status,
+                        author: rev.author,
+                        revision: rev.revision,
+                    },
+                    at: s.at,
                 },
-                at: s.at,
-            },
-        );
+            );
+        }
+        let mut kept = std::collections::BTreeSet::new();
         for (idx, item) in rev.items().into_iter().enumerate() {
             let key = item.key();
-            let id = Specification::legacy_id(doc_id, &key);
-            let thread = self
+            let markdown_id = Specification::legacy_id(doc_id, &key);
+            if self.removed_specs.contains_key(&markdown_id)
+                || self.removed_specs.values().any(|(doc, code)| {
+                    *doc == doc_id && code.is_some() && code.as_deref() == item.code
+                })
+            {
+                continue;
+            }
+            let id = self
                 .spec_items
-                .get(&id)
-                .map(|r| r.thread.clone())
-                .unwrap_or_default();
+                .values()
+                .find(|rec| {
+                    rec.spec.doc == doc_id
+                        && item.code.is_some()
+                        && rec.spec.code.as_deref() == item.code
+                })
+                .map_or(markdown_id, |rec| rec.spec.id);
+            kept.insert(id);
+            if let Some(rec) = self.spec_items.get_mut(&id) {
+                if !rec.body_curated {
+                    rec.spec.body = item.text.to_owned();
+                }
+                if let Some(section) = item.section {
+                    rec.spec.category = section.to_owned();
+                }
+                rec.spec.order = idx as u32;
+                rec.spec.author = rev.author;
+                rec.spec.revision += 1;
+                rec.at = s.at;
+                continue;
+            }
             let category = item.section.unwrap_or("General").to_owned();
             let title = item.code.unwrap_or(item.text).to_owned();
             self.spec_items.insert(
@@ -175,9 +212,37 @@ impl ProjectState {
                         revision: rev.revision,
                     },
                     at: s.at,
-                    thread,
+                    body_curated: false,
+                    thread: Vec::new(),
                 },
             );
+        }
+        // A generated item the revision leaves out is stale: the document no longer says it. An
+        // item someone wrote individually, that has a thread, or that a task links to stays, so no
+        // one's words, ids or links are lost; the chief removes such an item with `delete_spec`.
+        let stale: Vec<SpecId> = self
+            .spec_items
+            .values()
+            .filter(|rec| {
+                rec.spec.doc == doc_id
+                    && !rec.body_curated
+                    && rec.thread.is_empty()
+                    && !kept.contains(&rec.spec.id)
+                    && !self.tasks().any(|t| t.spec_ids().contains(&rec.spec.id))
+                    // A task's line-item link names the record it resolves to, as an id does; a
+                    // whole-document or section link names no line, so it keeps nothing.
+                    && !self.tasks().any(|t| {
+                        t.spec_links().iter().any(|part| {
+                            part.item.as_deref().is_some_and(|line| {
+                                self.spec_item_of(part.spec, line) == Some(rec.spec.id)
+                            })
+                        })
+                    })
+            })
+            .map(|rec| rec.spec.id)
+            .collect();
+        for id in stale {
+            self.spec_items.remove(&id);
         }
     }
 
@@ -413,6 +478,28 @@ impl ProjectState {
         Ok(())
     }
 
+    pub(super) fn sync_legacy_file_evidence(&mut self, s: Stamp, f: &FileRef) {
+        if let Some(ev) = &f.evidence {
+            let id = EvidenceId::from_file(f.id);
+            self.evidences.entry(id).or_insert_with(|| EvidenceEntry {
+                item: EvidenceItem {
+                    id,
+                    task: ev.task,
+                    comment: None,
+                    captured_on: EnvironmentId::local(),
+                    by: f.added_by,
+                    kind: EvidenceKind::BrowserRecording {
+                        of: ev.of.clone(),
+                        steps: ev.steps.clone(),
+                    },
+                    file: Some(f.id),
+                    summary: format!("Recording {} of {}", f.name, ev.of),
+                },
+                at: s.at,
+            });
+        }
+    }
+
     // --- Public Read Queries ---
 
     pub fn spec_docs(&self) -> impl Iterator<Item = &SpecDocRecord> {
@@ -425,6 +512,20 @@ impl ProjectState {
 
     pub fn spec_entities(&self) -> impl Iterator<Item = &SpecItemRecord> {
         self.spec_items.values()
+    }
+
+    /// The first-class item a legacy item's thread key names: its code, or the key the legacy
+    /// document gives an item without one. The same resolution the Markdown write uses.
+    pub fn spec_item_of(&self, kind: SpecKind, key: &str) -> Option<SpecId> {
+        let doc = SpecDocId::legacy(kind);
+        self.spec_items
+            .values()
+            .find(|r| r.spec.doc == doc && r.spec.code.as_deref() == Some(key))
+            .map(|r| r.spec.id)
+            .or_else(|| {
+                let id = Specification::legacy_id(doc, key);
+                self.spec_items.contains_key(&id).then_some(id)
+            })
     }
 
     pub fn spec_entity(&self, id: SpecId) -> Option<&SpecItemRecord> {
@@ -493,12 +594,6 @@ impl ProjectState {
 
     pub fn evidence(&self, id: EvidenceId) -> Option<&EvidenceEntry> {
         self.evidences.get(&id)
-    }
-
-    /// The evidence a file holds, if the file is evidence of a task's work: the first item that
-    /// names it, in id order.
-    pub fn evidence_of_file(&self, file: FileId) -> Option<&EvidenceEntry> {
-        self.evidences.values().find(|e| e.item.file == Some(file))
     }
 
     pub fn task_evidences(&self, task: TaskId) -> impl Iterator<Item = &EvidenceEntry> {

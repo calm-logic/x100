@@ -373,7 +373,7 @@ impl ProjectState {
             Target::File(f) => {
                 let file = &self.files.get(f)?.file;
                 match file.added_by {
-                    Party::Agent(a) => (self.evidence_of_file(*f).map(|e| e.item.task), a),
+                    Party::Agent(a) => (file.evidence.as_ref().map(|e| e.task), a),
                     Party::Builder => {
                         let held = self
                             .tasks

@@ -66,8 +66,8 @@ pub(super) fn record(
     let title = at.state.task(task).map_or("evidence", |t| &t.task.title);
     let n = at
         .state
-        .task_evidences(task)
-        .filter(|e| e.item.is_recording())
+        .files()
+        .filter(|f| f.file.evidence.as_ref().is_some_and(|e| e.task == task))
         .count();
     let name = match n {
         0 => format!("{}.gif", slug(title)),
@@ -141,11 +141,7 @@ pub(super) fn shown(
         .filter_map(|t| at.state.thread(CommentTarget::Task(*t)))
         .flatten()
         .filter_map(|e| match e.said {
-            Said::EvidenceItem { evidence, .. } => at
-                .state
-                .evidence(evidence)
-                .filter(|ev| ev.item.is_recording())
-                .and_then(|ev| ev.item.file),
+            Said::Evidence { file, .. } => Some(file),
             _ => None,
         })
         .collect();
