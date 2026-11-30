@@ -1,7 +1,4 @@
-# The Specs tab's titles, for capture-spec-titles.sh: the chief writes the BRD as Markdown, whose
-# two requirement lines take their titles from the words after their codes, then curates one more
-# item with no line in the Markdown. The BRD document's id is the one the daemon gives a legacy BRD
-# (SpecDocId::legacy(Brd), the wire id that names document 1), so the curated item lands in it.
+# BRD-4 has a curated title and a Markdown summary with a link. BRD-9 lives outside the document.
 
 [harness]
 name = "fake-spec-titles"
@@ -20,6 +17,10 @@ steps = [
   { text = "Writing the BRD." },
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Control\n- BRD-1: The builder controls the team.\n- BRD-2 The daemon owns state.\n" } } },
   { call = { upsert_spec = { doc = "sdc_00000000000000000000000001", code = "BRD-9", title = "Acceptance is a builder decision", body = "Only the builder accepts work.", category = "Control", status = "approved" } } },
+  { call = { upsert_spec = { doc = "sdc_00000000000000000000000001", code = "BRD-4", title = "Who approves a release", body = "The builder reviews the release.", category = "Control", status = "approved" } }, save = "release" },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Control\n- **BRD-1** The builder controls its team.\n- BRD-2 The daemon owns state.\n- BRD-4: Read the [release guide](https://example.org/guide).\n" } } },
+  { call = { comment = { on = "spec:brd:BRD-4", body = "Comment on the document row." } } },
+  { call = { comment = { on = "{{release.spec}}", body = "Comment on the specification ID." } } },
   { text = "The specs are written." },
   { sleep_ms = 600000 },
 ]

@@ -519,6 +519,15 @@ pub struct SpecItemRow {
     pub removed: bool,
 }
 
+impl SpecItemRow {
+    pub fn label(&self) -> String {
+        match &self.code {
+            Some(code) if code != &self.title => format!("{code} {}", self.title),
+            _ => self.title.clone(),
+        }
+    }
+}
+
 /// Every commentable item in `kind`, plus the first-class items the document no longer says, which
 /// the record keeps: a curated item, or one with a comment thread or a task linked to it.
 pub fn spec_items(p: &ProjectState, kind: SpecKind) -> Vec<SpecItemRow> {

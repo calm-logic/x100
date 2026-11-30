@@ -3,8 +3,8 @@
 # private Xvfb: x100d on the fake clock with spec-titles.toml, beside this script, and x100-app,
 # driven through that X server (xtest.py), recorded with ffmpeg as spec-titles.gif and captured
 # with xwd. The chief's first turn writes the BRD as Markdown, with the lines BRD-1 and BRD-2, then
-# upserts BRD-9 with no Markdown line. The recording opens the Specs tab: the BRD's lines as the
-# Markdown shows them, and BRD-9 among the removed items with its title. Builds nothing: run
+# curates BRD-4 and BRD-9. Open Specs and select BRD-4 to see its title, linked summary and
+# comments posted using both forms of its ID. Builds nothing: run
 # `cargo build -p x100d -p x100-app -p x100-tui --bins` first. Coordinates assume the app's
 # 1400x900 window at the screen's top left, with no window manager. The window draws with OpenGL:
 # VK_ICD_FILENAMES points nowhere, so wgpu's Vulkan adapter (which draws nothing on Xvfb) is not
@@ -87,6 +87,8 @@ recorder=$!
 drive click "$SPECS_X" "$SPECS_Y"
 sleep 2
 shot spec-titles-specs
+drive click 744 379 sleep 1
+shot spec-titles-thread
 sleep 2
 
 kill -INT "$recorder"

@@ -371,10 +371,7 @@ impl ProjectState {
             }
             ProjectEvent::SpecificationWritten(spec) => {
                 let title = spec.title.trim();
-                let code_only = spec
-                    .code
-                    .as_deref()
-                    .is_some_and(|c| title.eq_ignore_ascii_case(c.trim()));
+                let code_only = crate::spec::code_only_title(title, spec.code.as_deref());
                 if title.is_empty() || code_only {
                     return refuse(Corrupt::Untitled(format!(
                         "the title is {}; write the title in words, such as `{}: The builder controls its team.`",

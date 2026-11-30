@@ -106,6 +106,8 @@ fn an_individually_written_spec_with_no_title_or_only_its_code_is_refused_at_adm
         ("", Some("BRD-7")),
         ("BRD-7", Some("BRD-7")),
         ("brd-7", Some("BRD-7")),
+        ("**BRD-7**", None),
+        ("BRD-7,", Some("BRD-7")),
     ] {
         let event = ProjectEvent::SpecificationWritten(spec(title, code));
         let err = state
@@ -230,4 +232,18 @@ fn a_same_code_rewrite_refreshes_a_generated_title_and_keeps_a_curated_one() {
     let e = envelope(&state, write(4, "- BRD-1: Yet other words.\n"));
     state.apply(&e).unwrap();
     assert_eq!(by_code(&state).title, "Builder control");
+}
+
+#[test]
+fn a_title_keeps_its_own_punctuation_and_markup() {
+    for title in [
+        "(Optional) checks",
+        "[setup](setup.md)",
+        "*Important*",
+        "Use `git`",
+    ] {
+        assert_eq!(title_of(&format!("**BRD-1**: {title}")), title);
+    }
+    assert_eq!(title_of("[BRD-1], Ready"), "Ready");
+    assert_eq!(title_of("BRD-1,"), "");
 }

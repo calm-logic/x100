@@ -439,26 +439,35 @@ pub fn extract_code(text: &str) -> Option<&str> {
 /// item with no code is titled by its whole text. Empty for a line that is only a code.
 pub fn title_of(text: &str) -> &str {
     let text = text.trim();
-    let (rest, coded) = match extract_code(text) {
-        Some(code) => {
-            let at = code.as_ptr() as usize - text.as_ptr() as usize;
-            (&text[at + code.len()..], true)
-        }
-        None => (text, false),
-    };
-    if !coded {
+    let Some(code) = extract_code(text) else {
         return text;
+    };
+    let (wrappers, after) = text.split_once(code).expect("the code is part of the line");
+    let mut after = after;
+    for opening in wrappers.chars().rev() {
+        let closing = match opening {
+            '(' => ')',
+            '[' => ']',
+            other => other,
+        };
+        let Some(rest) = after.strip_prefix(closing) else {
+            break;
+        };
+        after = rest;
     }
-    // A code is taken as `extract_code` reads it, wrapped in the Markdown emphasis or brackets it
-    // accepts, so the closing markers after it are not part of the title.
-    rest.trim_start_matches(|c: char| {
-        c.is_whitespace()
-            || matches!(
-                c,
-                '*' | '_' | '`' | '[' | ']' | '(' | ')' | ':' | '-' | '\u{2014}' | '\u{2013}' | '.'
-            )
-    })
-    .trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '*' | '_' | '`'))
+    let title = after.trim_start();
+    title
+        .strip_prefix([':', '-', '–', '—', '.', ','])
+        .unwrap_or(title)
+        .trim_start()
+}
+
+/// Explicit codes can also be project-specific names outside the Markdown grammar.
+pub fn code_only_title(title: &str, code: Option<&str>) -> bool {
+    let title = title.trim();
+    !title.is_empty()
+        && (title_of(title).is_empty()
+            || code.is_some_and(|code| title.eq_ignore_ascii_case(code.trim())))
 }
 
 /// The line items of `revision` that have no title: a line that is only a requirement code, or
