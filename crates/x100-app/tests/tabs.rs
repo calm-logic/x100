@@ -7,7 +7,7 @@ mod common;
 use common::*;
 use gpui::{Entity, VisualTestContext, WindowHandle};
 use x100_app::budget::{BudgetModel, BudgetTab};
-use x100_app::log::{self, LogView, Names};
+use x100_app::log::{LogView, Names};
 use x100_app::notice::Outcome;
 use x100_app::preview::PreviewView;
 use x100_app::settings::{Control, SettingsModel, SettingsView};
@@ -16,6 +16,7 @@ use x100_app::specs::{SpecModel, SpecsView};
 use x100_app::tabs::{MainPanel, Tab};
 use x100_app::tasks::TasksView;
 use x100_client::Client;
+use x100_client::loglines::LogLines;
 use x100_client::roadmap::{Folding, Roadmap, Row, Status};
 use x100_core::action::AskMeAbout;
 use x100_core::event::ProjectEvent;
@@ -269,13 +270,16 @@ fn the_log_lists_the_newest_events_first_and_lays_out_only_what_is_in_view() {
         drawn > 0 && drawn < 60 && drawn < count,
         "{drawn} of {count} rows were laid out"
     );
-    // Newest first, each line the wording of the event the daemon holds there.
+    // The view is the shared folded projection of the daemon's log, newest first. Its newest
+    // lines are the first lines of the projection of the whole log, and an outcome line can
+    // stand for several events, so the projection holds fewer lines than there are events.
     assert_eq!(newest[0].seq, seq);
-    let events = o
+    let mut events = o
         .run
         .rt
-        .block_on(o.client.read_events_before(o.project, None, 30))
-        .expect("a page");
+        .block_on(o.client.read_events_before(o.project, None, 1000))
+        .expect("the log");
+    events.reverse();
     let state = o.state();
     let daemon = o.client.state().daemon;
     let files = Default::default();
@@ -284,12 +288,18 @@ fn the_log_lists_the_newest_events_first_and_lays_out_only_what_is_in_view() {
         daemon: &daemon,
         files: &files,
     };
-    let want: Vec<_> = events
+    let mut projected = LogLines::default();
+    projected.add_newer(&events, &names);
+    assert!(
+        projected.len() < events.len(),
+        "{} lines for {} events: the projection folds the log",
+        projected.len(),
+        events.len()
+    );
+    let want: Vec<_> = projected
         .iter()
-        .map(|e| {
-            let l = log::line(e, &names);
-            (e.seq, l.who, l.text)
-        })
+        .take(30)
+        .map(|l| (l.seq, l.who.clone(), l.text.clone()))
         .collect();
     let shown: Vec<_> = newest
         .iter()

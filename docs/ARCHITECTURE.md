@@ -249,13 +249,14 @@ turn and Warm between turns.
   accepts the work and it is merged, or discards it, the task is In progress again under that earlier
   assignment, so the agent that handed it on reports it to whoever gave it the task. Only that last merge
   ends the task.
-  - **proposed (2026-11-28)** Handing a task on, at any depth, takes no wait from anyone above. Every
-    delegator in the chain may `wait` on its report (`Assignment::delegated_by`), and an agent that handed it
-    on waits in it (`Assignment::handed_on_by`). A report goes to the delegator of the assignment it was made
-    under. So a `wait` on it ends only with the report that reaches the waiter: the worker's ends its hander's
-    wait, and the chief's ends only with the report of the lead it gave the task to, made once the work below
-    is accepted (`settle::reaches`). A send-back ends no wait; a wait opened after a report below is not over
-    until the report that comes to it.
+  - **built (2026-11-29)** Handing a task on, at any depth, takes no wait from anyone above. Every delegator
+    in the chain may `wait` on its report (`Assignment::delegated_by`), and an agent that handed it on waits in
+    it (`Assignment::handed_on_by`). A report goes to the delegator of the assignment it was made under. So a
+    `wait` on it ends only with the report that reaches the waiter: the worker's ends its hander's wait, and the
+    chief's ends only with the report of the lead it gave the task to, made once the work below is accepted
+    (`settle::reaches`). A send-back ends no wait; a wait opened after a report below is not over until the
+    report that comes to it. The whole-task wait refusal was checked against this hand-on chain and is not
+    reproduced by the current `handed_on_by` path.
   - **proposed (2026-11-28)** The task's progress note is its current assignee's, the account a driver that
     takes the work over resumes from. A note from an agent above, such as the one a delegator's `wait` in the
     task carries, is kept as that agent's own (`TaskRecord::handed_notes`). Handing the task on keeps the
@@ -2745,8 +2746,10 @@ host and method do. The path the log keeps is the path as sent, with what looks 
 `/api/webhooks/<id>/<token>`), a Telegram bot's token (`/bot<id>:<token>/`), and any segment of 24 characters or
 more with letters and digits and over 3.5 bits a character, which cuts a commit's name too. The daemon's
 redactor, which knows the vault's values, runs over the path as well; a vault credential is still a reference
-when the path is read. An Approve lets the same method, host and path through once. Repeated routine requests
-still fold into one line per method and host (`egress_run`), without their paths.
+when the path is read. An Approve lets the same method, host and path through once. The shared Log counts successful reads by the
+same agent to the same host when their ratings and rules match within 30 seconds of the first read. A
+successful write has its own row and can fall between those reads. The count names the host. A single read,
+each write, and held or denied requests keep their method, host and path.
 
 **As built.** The one event is `RoutineEgress`: the agent, its driver, the method, host and path, the rule's kind and
 words, and whether the request was carried out or failed, with why. It is written when the proxy reports how the
@@ -3628,13 +3631,15 @@ Neither interface holds logic of its own beyond drawing and input.
 - The words for log events and an agent's output log live in `x100-client`, so both clients say the same thing.
   The mapping from state to rows is still written once per client.
 - The Log's lines are the exception: they are made in `x100-client::loglines`, which the app's Log tab, the
-  terminal's Log tab and `x100 log` share. A run of egress by one agent with one method to one host shows as one
-  line with a count, where the run began. Each request in it was let through without asking and carried out,
-  with no event by that agent and no step of another of its actions in between. A held, approved, denied or
-  failed action never folds and ends its agent's run. A run of one keeps its own lines, and an action still
-  under way shows its lines until it is carried out. A request recorded as one `RoutineEgress` event (see
-  [Gate](#gate)) and one recorded step by step join the same run. `x100 log` folds the history it reads at once;
-  with `-f` it folds within each read, since a printed line cannot change.
+  terminal's Log tab and `x100 log` share. A successful low-risk action is projected as one outcome line,
+  carrying its rating and the rule or reason recorded at the gate. The task comment from a successful
+  comment call is that action's outcome and names the task by its roadmap number. Medium and High ratings,
+  and held, approved, denied or failed actions retain their important rows. Repeated routine actions group by
+  agent, request and classification across pages and appended batches. Log page ranges count as one request
+  kind. Egress counts are for reads and use the 30-second window in [Gate](#gate). Events remain in the log,
+  and `LogLines::raw_iter` exposes every row for audit. `x100 log` folds the history it reads at once; with
+  `-f` it folds within each read, since a printed line cannot change. `x100 log --raw` prints every event, one
+  line each, none folded or hidden, for audit.
 - Tabs: Chat, Held, Team, Specs, Tasks, Budget, Log, Preview, Settings (plus Infra when linked). An agent opens to any depth, with
   its agents, output, waits and jobs, notes, skills and trials. A terminal driver's screen is drawn through
   `vt100`, without its program's input box. A secret is typed masked and never drawn.
