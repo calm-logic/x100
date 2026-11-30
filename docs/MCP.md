@@ -94,3 +94,14 @@ as the builder's, as one from the app is: the two cannot be told apart there.
 - Methods the daemon has that no tool wraps yet: renaming and archiving a project, the objective, a lead's
   budget, an agent's effort range and looks, reverting a team change, memories, skills and trials, reflecting
   now, previews and deploys, taking back a path, and cancelling a job.
+
+The Log defaults to compact successful outcomes. `housekeeping=true` adds warm-period jobs,
+checkpoints, context reports, turn charges and branch refreshes; `raw=true` returns every event.
+Each compact row's `#sequence` is its stable reference. A later page may return that reference
+again with an increased cumulative count. Replace the earlier row. The `Next: log after=N`
+cursor always names the last raw event examined, even when the compact result is empty.
+Pages reconstruct the projection through that cursor, so reconnecting does not reset a count.
+
+`wait` returns new chat and new project inbox items since `after`, and one line counting changed
+Log outcomes. Set `raw=true` to include raw log rows. Its `until` conditions keep their existing
+meaning, including status-only chat observations. The normal `inbox` tool still lists all open items.

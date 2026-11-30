@@ -919,3 +919,9 @@ these by number.
 Questions 1 (which roles exist), 3 (sharing skills across projects) and 4 (the category's name) were decided by
 the owner on 2026-11-28 and are stated where they apply: [Team](#team), [Automatic reflection and
 evolution](#automatic-reflection-and-evolution) and [What x100 is](#what-x100-is).
+
+The Log opens on Compact outcomes in the app, terminal and builder MCP. Show housekeeping adds
+only warm-period scheduling and cancellation, checkpoints, context reports, turn charges and branch
+refreshes. Audit shows every raw row. User jobs, driver transitions, failures, notices and
+decision-model charges remain in Compact. The terminal Log uses `h` for housekeeping and `a` for
+audit; `x100 log --housekeeping` and `--raw` select the same views.

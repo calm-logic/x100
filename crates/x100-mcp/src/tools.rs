@@ -493,6 +493,16 @@ pub const TOOLS: &[Spec] = &[
             PROJECT,
             AFTER_SEQ,
             opt(
+                "raw",
+                Kind::Flag,
+                "Every raw event, unfolded, for audit (default false).",
+            ),
+            opt(
+                "housekeeping",
+                Kind::Flag,
+                "Include routine housekeeping in compact outcomes (default false).",
+            ),
+            opt(
                 "last",
                 Kind::Number,
                 "Without `after`, how many of the latest events (default 50).",
@@ -541,13 +551,18 @@ pub const TOOLS: &[Spec] = &[
         tool: Tool::Wait,
         name: "wait",
         about: "Wait until something new happens in the project, then say what changed: new chat \
-                lines, new log lines and what waits for you. `until` picks what counts: any \
+                lines, a one-line log summary and new inbox items. `until` picks what counts: any \
                 event (the default), a line in the chat that is not yours (the chief's or \
                 x100's), something new waiting for you, or the team going idle. Gives up after \
                 `timeout_secs` (default 60) and says so. Pass the sequence number it ends with as \
                 `after` next time to follow the work without polling.",
         params: &[
             PROJECT,
+            opt(
+                "raw",
+                Kind::Flag,
+                "Include raw log events instead of the one-line log summary.",
+            ),
             opt(
                 "after",
                 Kind::Number,

@@ -15,7 +15,7 @@ use gpui::{
     prelude::*, px, uniform_list,
 };
 use x100_client::Change;
-use x100_client::loglines::{LogLines, Row};
+use x100_client::loglines::{LogLines, Row, View};
 use x100_core::appearance::Appearance;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::ProjectPart;
@@ -41,6 +41,8 @@ pub struct LogView {
     session: Entity<Session>,
     project: ProjectId,
     lines: LogLines,
+    audit: bool,
+    housekeeping: bool,
     newest: Option<Seq>,
     oldest: Option<Seq>,
     /// There are events older than the oldest loaded.
@@ -68,6 +70,8 @@ impl LogView {
             session,
             project,
             lines: LogLines::default(),
+            audit: false,
+            housekeeping: false,
             newest: None,
             oldest: None,
             older: false,
@@ -86,6 +90,22 @@ impl LogView {
     /// The lines loaded, newest first.
     pub fn lines(&self) -> &LogLines {
         &self.lines
+    }
+
+    /// Every raw event, when the audit selector is on.
+    pub fn audit(&self) -> bool {
+        self.audit
+    }
+
+    pub fn set_audit(&mut self, audit: bool, cx: &mut Context<Self>) {
+        self.audit = audit;
+        self.scroll.scroll_to_item_strict(0, ScrollStrategy::Top);
+        cx.notify();
+    }
+
+    /// Selected rows, newest first, while retaining the full loaded audit.
+    pub fn visible(&self) -> Vec<&Row> {
+        selected_rows(&self.lines, self.audit, self.housekeeping)
     }
 
     pub fn drawn(&self) -> usize {
@@ -220,7 +240,7 @@ impl LogView {
         let session = self.session.read(cx);
         let mut files = session.file_names().clone();
         files.extend(self.files.iter().map(|(k, v)| (*k, v.clone())));
-        let before = self.lines.len();
+        let before = self.visible().len();
         let lines = &mut self.lines;
         session.project(self.project, |p, daemon| {
             let names = Names {
@@ -240,7 +260,7 @@ impl LogView {
             // A reader scrolled down keeps their place while new lines arrive above. Folding can
             // also take lines away above them, when a request joins a run, so the place moves by
             // the change in the count either way.
-            let after = self.lines.len();
+            let after = self.visible().len();
             let top = self.scroll.0.borrow().base_handle.logical_scroll_top().0;
             if top > 0 && after != before {
                 self.scroll.scroll_to_item_strict(
@@ -297,7 +317,7 @@ fn row(l: &Row, look: Option<Appearance>) -> gpui::Div {
 
 impl Render for LogView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let count = self.lines.len();
+        let count = self.visible().len();
         let body = if count == 0 {
             div()
                 .p(px(24.))
@@ -311,15 +331,16 @@ impl Render for LogView {
                 count,
                 cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
                     this.drawn = range.len();
-                    if range.end + LOOK_AHEAD >= this.lines.len() && this.older {
+                    if range.end + LOOK_AHEAD >= this.visible().len() && this.older {
                         this.wants_older = true;
                         this.sync(cx);
                     }
                     // Looked up as drawn, so a changed look shows on rows made before it.
                     let looks = this.looks(cx);
+                    let visible = this.visible();
                     range
                         .filter_map(|i| {
-                            let l = this.lines.get(i)?;
+                            let l = *visible.get(i)?;
                             Some(row(l, l.by.and_then(|a| looks.get(&a).copied())))
                         })
                         .collect::<Vec<_>>()
@@ -337,6 +358,82 @@ impl Render for LogView {
             .when_some(self.error.as_ref(), |d, e| {
                 d.child(div().px(px(16.)).py(px(8.)).child(notice::line(e)))
             })
+            .child(
+                crate::widgets::clickable("log-housekeeping")
+                    .debug_selector(|| "log-housekeeping".into())
+                    .px(px(16.))
+                    .py(px(8.))
+                    .child(if self.housekeeping {
+                        "Hide housekeeping"
+                    } else {
+                        "Show housekeeping"
+                    })
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.housekeeping = !this.housekeeping;
+                        cx.notify();
+                    })),
+            )
+            .child(
+                crate::widgets::clickable("log-audit")
+                    .debug_selector(|| "log-audit".into())
+                    .px(px(16.))
+                    .py(px(8.))
+                    .child(if self.audit {
+                        "Audit: every event · Show compact outcomes"
+                    } else {
+                        "Compact outcomes · Show audit"
+                    })
+                    .on_click(cx.listener(|this, _, _, cx| this.set_audit(!this.audit, cx))),
+            )
             .child(div().flex_1().min_h_0().child(body))
     }
 }
+
+fn selected_rows(lines: &LogLines, audit: bool, housekeeping: bool) -> Vec<&Row> {
+    lines.view(if audit {
+        View::Audit
+    } else if housekeeping {
+        View::Housekeeping
+    } else {
+        View::Compact
+    })
+}
+
+#[cfg(test)]
+mod parity_tests {
+    use super::outcomes;
+    use super::*;
+
+    #[test]
+    fn compact_and_audit_keep_the_mixed_outcomes() {
+        let (events, p, start) = outcomes::fixture();
+        let d = x100_core::fold::DaemonState::default();
+        let files = HashMap::new();
+        let mut lines = LogLines::default();
+        lines.add_newer(
+            &events[start..],
+            &Names {
+                project: &p,
+                daemon: &d,
+                files: &files,
+            },
+        );
+        let compact = selected_rows(&lines, false, false);
+        assert_eq!(compact.len(), 19);
+        assert_eq!(selected_rows(&lines, true, false).len(), 32);
+        assert_eq!(compact.last().unwrap().seq.0, start as u64 + 1);
+        assert_eq!(compact.last().unwrap().through.0, start as u64 + 8);
+        let text = compact
+            .iter()
+            .map(|r| r.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        for word in ["medium", "high", "held", "denied", "parity failure"] {
+            assert!(text.to_lowercase().contains(word), "{word}: {text}");
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "../../../x100-client/tests/common/outcomes.rs"]
+mod outcomes;

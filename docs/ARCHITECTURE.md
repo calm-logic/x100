@@ -3812,3 +3812,10 @@ None of these blocks work. Each is built as written unless the owner says otherw
 
 One question is left for V2: whether a relay run by the x100 project is acceptable for phones (see
 [Multi-device and remote machines](#multi-device-and-remote-machines-later)).
+
+Log selectors share `x100_client::loglines::View`. The projection retains each row's first sequence
+as its reference and its latest represented raw sequence as `through`. Compact excludes only the
+typed housekeeping predicate; Housekeeping adds those rows and Audit uses raw rows. MCP reconstructs
+the history through a page's raw cursor before selecting changed groups, so groups keep their
+reference and cumulative count across stateless calls. This reads the prefix again per call.
+The desktop and terminal retain their projection while ingesting pages and append batches.

@@ -46,7 +46,12 @@ pub fn rows(
     };
     let mut lines = LogLines::default();
     lines.add_newer(events, &names);
-    lines.iter().rev().cloned().collect()
+    lines
+        .view(x100_client::loglines::View::Compact)
+        .into_iter()
+        .rev()
+        .cloned()
+        .collect()
 }
 
 /// What to ask the daemon for next.
@@ -60,6 +65,8 @@ pub enum Read {
 #[derive(Debug, Default)]
 pub struct LogFeed {
     pub lines: LogLines,
+    pub audit: bool,
+    pub housekeeping: bool,
     newest: Option<Seq>,
     oldest: Option<Seq>,
     older: bool,
@@ -226,7 +233,12 @@ mod tests {
             // are gone and its outcome is one line, on top of the egress run.
             assert_eq!(
                 printed.len(),
-                log.len() - added + 1 - HIDDEN_PER_ACTION * ROUTINE_ACTIONS,
+                log.len() - added + 1
+                    - HIDDEN_PER_ACTION * ROUTINE_ACTIONS
+                    - raw_rows(&log, &p, &d, &mut HashMap::new())
+                        .iter()
+                        .filter(|r| r.housekeeping)
+                        .count(),
                 "{added} events, one line"
             );
             let outcomes = printed
@@ -251,7 +263,7 @@ mod tests {
                 !shown.contains("let through at low risk by rule"),
                 "{shown}"
             );
-            let newest = shown.lines().next().expect("a line");
+            let newest = shown.lines().nth(2).expect("first outcome after selectors");
             assert!(newest.contains("Chief") && newest.contains(RUN), "{newest}");
         }
     }
