@@ -6,6 +6,7 @@
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use x100_core::capacity::Priority;
 use x100_core::comment::Target as CommentTarget;
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::Seq;
@@ -20,6 +21,7 @@ use x100_core::party::Party;
 use x100_core::process::ProcessName;
 use x100_core::spec::{SpecKind, SpecPart, SpecStatus};
 use x100_core::task::{Progress, Verdict};
+use x100_core::task_search::{TaskFilter, TaskStatus};
 use x100_core::team::{LeadSpec, TeamChange};
 use x100_core::time::Timestamp;
 use x100_core::tool::{
@@ -78,8 +80,6 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                     }],
                     spec_ids: vec![x100_core::id::SpecId::from_u128(11)],
                     codebases: vec![x100_core::id::CodebaseId::from_u128(12)],
-                    level: Some(x100_core::task::Level::Task),
-                    produces: vec![x100_core::task::Output::Code],
                 },
                 effort: Effort::Medium,
                 priority: Default::default(),
@@ -252,6 +252,29 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
         Tool::CancelJob => vec![ToolCall::CancelJob {
             job: JobId::from_u128(5),
         }],
+        Tool::SearchTasks => vec![
+            ToolCall::SearchTasks {
+                filter: TaskFilter {
+                    query: Some("roadmap".into()),
+                    status: vec![TaskStatus::NewIdea],
+                    assignee: Some("Tech".into()),
+                    parent: Some("T-001".into()),
+                    spec: Some("PRD-105".into()),
+                    priority: Some(Priority::Urgent),
+                    limit: Some(5),
+                },
+            },
+            ToolCall::SearchTasks {
+                filter: TaskFilter::default(),
+            },
+        ],
+        Tool::ReadTask => vec![ToolCall::ReadTask {
+            task: "T-004".into(),
+        }],
+        Tool::DiscardTask => vec![ToolCall::DiscardTask {
+            task,
+            reason: "Superseded".into(),
+        }],
         Tool::RaiseTask => vec![
             ToolCall::RaiseTask {
                 title: "Dark mode".into(),
@@ -263,8 +286,6 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 spec_links: vec![],
                 spec_ids: vec![],
                 codebases: vec![],
-                level: Some(x100_core::task::Level::Task),
-                produces: vec![x100_core::task::Output::Code],
             },
             ToolCall::RaiseTask {
                 title: "Dark mode".into(),
@@ -284,8 +305,6 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 }],
                 spec_ids: vec![x100_core::id::SpecId::from_u128(11)],
                 codebases: vec![x100_core::id::CodebaseId::from_u128(12)],
-                level: Some(x100_core::task::Level::Task),
-                produces: vec![x100_core::task::Output::Code],
             },
             ToolCall::RaiseTask {
                 title: "Dark mode".into(),
@@ -301,26 +320,8 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 spec_links: vec![],
                 spec_ids: vec![],
                 codebases: vec![],
-                level: Some(x100_core::task::Level::Task),
-                produces: vec![x100_core::task::Output::Code],
             },
         ],
-        Tool::DiscardTask => vec![ToolCall::DiscardTask {
-            task,
-            reason: "A decision for the builder, asked in chat.".into(),
-        }],
-        Tool::SetLevel => vec![ToolCall::SetLevel {
-            levels: vec![
-                x100_core::tool::LevelChange {
-                    task,
-                    level: x100_core::task::Level::Epic,
-                },
-                x100_core::tool::LevelChange {
-                    task: TaskId::from_u128(9),
-                    level: x100_core::task::Level::Story,
-                },
-            ],
-        }],
         Tool::StartTask => vec![ToolCall::StartTask { task }],
         Tool::Comment => vec![
             ToolCall::Comment {
@@ -419,6 +420,9 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 body: "# Spec".into(),
             })
             .collect(),
+        Tool::ReadFile => vec![ToolCall::ReadFile {
+            file: FileId::from_u128(3),
+        }],
         Tool::AddFile => vec![ToolCall::AddFile {
             name: "logo.png".into(),
             media_type: "image/png".into(),

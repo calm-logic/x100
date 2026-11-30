@@ -15,10 +15,7 @@ use crate::fold::{Corrupt, Fail, Record, unknown};
 use crate::git::CommitId;
 use crate::id::{BranchId, CodebaseId, EnvironmentId, EvidenceId, SpecDocId, SpecId, TaskId};
 use crate::integration::HomeboxLink;
-use crate::spec::{
-    SpecDiagram, SpecDiagramHistory, SpecDiagramRecord, SpecDocument, SpecKind, SpecRevision,
-    Specification,
-};
+use crate::spec::{SpecDocument, SpecKind, SpecRevision, Specification};
 
 impl ProjectState {
     // --- SpecDocument & Specification ---
@@ -54,55 +51,6 @@ impl ProjectState {
         Ok(())
     }
 
-    pub(super) fn spec_diagram_changed(
-        &mut self,
-        s: Stamp,
-        doc: SpecDocId,
-        source: Option<crate::id::FileId>,
-        preview: Option<crate::id::FileId>,
-        ch: &mut Ch,
-    ) -> Result<(), Fail> {
-        if !self.spec_docs.contains_key(&doc) {
-            return Err(unknown(Record::SpecDoc(doc)));
-        }
-        let next = match (source, preview) {
-            (None, None) => None,
-            (Some(source), Some(preview)) if source != preview => {
-                if !self.files.contains_key(&source) {
-                    return Err(unknown(Record::File(source)));
-                }
-                if !self.files.contains_key(&preview) {
-                    return Err(unknown(Record::File(preview)));
-                }
-                Some(SpecDiagram { source, preview })
-            }
-            _ => {
-                return Err((
-                    None,
-                    Corrupt::Invalid("a diagram needs distinct source and preview files".into()),
-                ));
-            }
-        };
-        let rec = self
-            .spec_diagrams
-            .entry(doc)
-            .or_insert_with(|| SpecDiagramRecord {
-                current: None,
-                history: Vec::new(),
-            });
-        if let Some(previous) = rec.current.take() {
-            rec.history.push(SpecDiagramHistory {
-                diagram: previous,
-                removed: next.is_none(),
-                by: s.by,
-                at: s.at,
-            });
-        }
-        rec.current = next;
-        ch.part(ProjectPart::Specs).record(Record::SpecDoc(doc));
-        Ok(())
-    }
-
     pub(super) fn specification_written(
         &mut self,
         s: Stamp,
@@ -118,9 +66,6 @@ impl ProjectState {
             .get(&spec.id)
             .map(|r| r.thread.clone())
             .unwrap_or_default();
-        self.removed_specs.retain(|id, (doc, code)| {
-            *id != spec.id && !(*doc == spec.doc && code.is_some() && *code == spec.code)
-        });
         self.spec_items.insert(
             spec.id,
             SpecItemRecord {
@@ -140,8 +85,6 @@ impl ProjectState {
             .spec_items
             .remove(&spec)
             .ok_or(unknown(Record::SpecEntity(spec)))?;
-        self.removed_specs
-            .insert(spec, (removed.spec.doc, removed.spec.code.clone()));
         ch.part(ProjectPart::Specs)
             .record(Record::SpecDoc(removed.spec.doc))
             .record(Record::SpecEntity(spec));
@@ -171,8 +114,9 @@ impl ProjectState {
         Ok(())
     }
 
-    /// Markdown states bodies, order and headings, but does not replace the chief's item titles,
-    /// individual approval status or explicit removals.
+    /// Synthesizes or updates a first-class [`SpecDocument`] and its [`Specification`] items when
+    /// folding a legacy [`ProjectEvent::SpecWritten`] event so old logs and `write_spec` callers
+    /// appear seamlessly in the unified spec model.
     pub(super) fn sync_legacy_spec(&mut self, s: Stamp, rev: &SpecRevision) {
         let doc_id = SpecDocId::legacy(rev.kind);
         let (title, description) = match rev.kind {
@@ -189,57 +133,28 @@ impl ProjectState {
                 "System architecture, components, data model, and technical decisions.".to_owned(),
             ),
         };
-        if let Some(rec) = self.spec_docs.get_mut(&doc_id) {
-            rec.doc.status = rev.status;
-            rec.doc.author = rev.author;
-            rec.doc.revision += 1;
-            rec.at = s.at;
-        } else {
-            self.spec_docs.insert(
-                doc_id,
-                SpecDocRecord {
-                    doc: SpecDocument {
-                        id: doc_id,
-                        title,
-                        description,
-                        status: rev.status,
-                        author: rev.author,
-                        revision: rev.revision,
-                    },
-                    at: s.at,
+        self.spec_docs.insert(
+            doc_id,
+            SpecDocRecord {
+                doc: SpecDocument {
+                    id: doc_id,
+                    title,
+                    description,
+                    status: rev.status,
+                    author: rev.author,
+                    revision: rev.revision,
                 },
-            );
-        }
+                at: s.at,
+            },
+        );
         for (idx, item) in rev.items().into_iter().enumerate() {
             let key = item.key();
-            let markdown_id = Specification::legacy_id(doc_id, &key);
-            if self.removed_specs.contains_key(&markdown_id)
-                || self.removed_specs.values().any(|(doc, code)| {
-                    *doc == doc_id && code.is_some() && code.as_deref() == item.code
-                })
-            {
-                continue;
-            }
-            let id = self
+            let id = Specification::legacy_id(doc_id, &key);
+            let thread = self
                 .spec_items
-                .values()
-                .find(|rec| {
-                    rec.spec.doc == doc_id
-                        && item.code.is_some()
-                        && rec.spec.code.as_deref() == item.code
-                })
-                .map_or(markdown_id, |rec| rec.spec.id);
-            if let Some(rec) = self.spec_items.get_mut(&id) {
-                rec.spec.body = item.text.to_owned();
-                if let Some(section) = item.section {
-                    rec.spec.category = section.to_owned();
-                }
-                rec.spec.order = idx as u32;
-                rec.spec.author = rev.author;
-                rec.spec.revision += 1;
-                rec.at = s.at;
-                continue;
-            }
+                .get(&id)
+                .map(|r| r.thread.clone())
+                .unwrap_or_default();
             let category = item.section.unwrap_or("General").to_owned();
             let title = item.code.unwrap_or(item.text).to_owned();
             self.spec_items.insert(
@@ -259,7 +174,7 @@ impl ProjectState {
                         revision: rev.revision,
                     },
                     at: s.at,
-                    thread: Vec::new(),
+                    thread,
                 },
             );
         }

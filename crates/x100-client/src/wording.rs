@@ -249,6 +249,26 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
                 x100_core::driver::Chosen::List { entry } => {
                     format!(", entry {} of its task's list of models", entry + 1)
                 }
+                x100_core::driver::Chosen::Delegated {
+                    target,
+                    actual,
+                    past_list,
+                } => {
+                    let priority = if actual == target {
+                        format!(", at its task's preferred {} tier", target.name())
+                    } else {
+                        format!(
+                            ", on {} after trying its task's preferred {} tier and any earlier fallbacks",
+                            words::tier(actual),
+                            target.name(),
+                        )
+                    };
+                    if past_list {
+                        format!("{priority}, after its task's list was exhausted")
+                    } else {
+                        priority
+                    }
+                }
                 x100_core::driver::Chosen::PastList => {
                     ", the cheapest that fits, as no entry of its task's list of models could \
                      run it"
@@ -546,15 +566,6 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
         P::SpecDocumentRemoved { doc } => {
             format!("Removed specification document {}", n.spec_doc(*doc))
         }
-        P::SpecDiagramChanged {
-            doc,
-            source,
-            preview,
-        } => match (source, preview) {
-            (Some(_), Some(_)) => format!("Set the diagram on {}", n.spec_doc(*doc)),
-            (None, None) => format!("Removed the diagram from {}", n.spec_doc(*doc)),
-            _ => format!("Changed the diagram on {}", n.spec_doc(*doc)),
-        },
         P::SpecificationWritten(spec) => format!(
             "{} specification {} in {}",
             if spec.revision > 1 {
@@ -602,8 +613,8 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             snippet(&ev.summary)
         ),
         P::EvidenceRemoved { evidence } => format!("Removed evidence {}", n.evidence(*evidence)),
-        P::Removed { what } => {
-            format!("A migration removed an event of a kind x100 no longer has: {what}")
+        P::Removed { migration, what } => {
+            format!("Removed by the migration of {migration}: {what}")
         }
         P::CredentialUsed(u) => {
             let name = n
@@ -1055,7 +1066,6 @@ fn task_event(n: &Names, task: TaskId, event: &TaskEvent) -> String {
             format!("Discarded {title} without merging: {}", snippet(reason))
         }
         TaskEvent::Discarded { reason } => format!("Discarded {title}: {}", snippet(reason)),
-        TaskEvent::LevelSet(level) => format!("Made {title} {}", words::level(*level)),
         TaskEvent::Merged { .. } => format!("Merged the work on {title}"),
         TaskEvent::MergeFailed { conflict } => {
             format!("The merge of {title} did not happen: {}", snippet(conflict))

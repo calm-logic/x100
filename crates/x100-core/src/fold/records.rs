@@ -173,24 +173,15 @@ pub struct TaskRecord {
     /// Current spec links when updated after opening via [`crate::task::TaskEvent::SpecLinksSet`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spec_links_override: Option<Vec<crate::spec::SpecPart>>,
-    /// Why the task was discarded: reviewed with [`crate::task::Verdict::Discard`], or discarded
-    /// with [`crate::task::TaskEvent::Discarded`] before it was done.
+    /// Reason a planned task was discarded or reported work was discarded without merging.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub discarded: Option<String>,
-    /// What it is now: the level it was opened at, or the one a manager last set.
-    pub level: crate::task::Level,
     /// Current first-class specification ids when updated after opening.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spec_ids_override: Option<Vec<SpecId>>,
 }
 
 impl TaskRecord {
-    /// Its number as the builder and agents see it, `T-007`: its place in the order the project's
-    /// tasks were opened, from 1. Tasks are never removed, so it never changes.
-    pub fn code(&self) -> String {
-        task_code(self.seq + 1)
-    }
-
     /// All spec sections and line items this task currently serves, deduplicated in order.
     pub fn spec_links(&self) -> Vec<crate::spec::SpecPart> {
         match &self.spec_links_override {
@@ -327,8 +318,6 @@ pub struct SpecDocRecord {
     pub at: Timestamp,
 }
 
-pub use crate::spec::SpecDiagramRecord;
-
 /// A first-class specification item in folded project state, with its own comment thread.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpecItemRecord {
@@ -388,9 +377,4 @@ pub struct ReflectionRecord {
     pub signals: usize,
     /// The chief's `propose_change` calls while it was open, in order.
     pub proposals: Vec<ActionId>,
-}
-
-/// The words for task number `n`, from 1: `T-007`.
-pub fn task_code(n: usize) -> String {
-    format!("T-{n:03}")
 }

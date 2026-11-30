@@ -11,15 +11,6 @@ use x100_core::task::{Level, TaskState};
 use super::*;
 
 fn raise(title: &str, parent: Option<TaskId>, serves: Option<SpecPart>) -> ToolCall {
-    raise_as(title, parent, serves, Level::Task)
-}
-
-fn raise_as(
-    title: &str,
-    parent: Option<TaskId>,
-    serves: Option<SpecPart>,
-    level: Level,
-) -> ToolCall {
     ToolCall::RaiseTask {
         title: title.into(),
         ask: "Do it.".into(),
@@ -30,8 +21,6 @@ fn raise_as(
         spec_links: vec![],
         spec_ids: vec![],
         codebases: vec![],
-        level: Some(level),
-        produces: vec![x100_core::task::Output::Code],
     }
 }
 
@@ -43,7 +32,7 @@ fn brd(section: Option<&str>) -> Option<SpecPart> {
     })
 }
 
-fn delegate_as(to: AgentId, title: &str, parent: Option<TaskId>, level: Level) -> ToolCall {
+fn delegate_under(to: AgentId, title: &str, parent: Option<TaskId>) -> ToolCall {
     ToolCall::Delegate {
         to: Delegatee::Child(to),
         task: Delegated::New {
@@ -54,8 +43,6 @@ fn delegate_as(to: AgentId, title: &str, parent: Option<TaskId>, level: Level) -
             spec_links: vec![],
             spec_ids: vec![],
             codebases: vec![],
-            level: Some(level),
-            produces: vec![x100_core::task::Output::Code],
         },
         effort: Effort::Low,
         priority: Default::default(),
@@ -88,12 +75,7 @@ fn a_request_becomes_an_epic_tied_to_a_spec_with_stories_under_it() {
     let mut s = with_sections();
     s.state = s.folds(
         s.f.ceo,
-        &raise_as(
-            "The plant catalogue",
-            None,
-            brd(Some("plant  CATALOGUE")),
-            Level::Epic,
-        ),
+        &raise("The plant catalogue", None, brd(Some("plant  CATALOGUE"))),
     );
     let epic = opened(&s.state, "The plant catalogue");
     let rec = s.state.task(epic).unwrap();
@@ -116,15 +98,15 @@ fn a_request_becomes_an_epic_tied_to_a_spec_with_stories_under_it() {
     assert_eq!((a.delegator, a.assignee), (Party::Builder, s.f.ceo));
 
     // The chief now holds two of the builder's tasks, so it names the one a story is part of.
-    let story = delegate_as(s.f.tech, "Browse plants", None, Level::Story);
+    let story = delegate_under(s.f.tech, "Browse plants", None);
     assert!(s.refused(s.f.ceo, &story).contains("more than one task"));
     s.state = s.folds(
         s.f.ceo,
-        &delegate_as(s.f.tech, "Browse plants", Some(epic), Level::Story),
+        &delegate_under(s.f.tech, "Browse plants", Some(epic)),
     );
     s.state = s.folds(
         s.f.ceo,
-        &delegate_as(s.f.tech, "Plant pages", Some(epic), Level::Story),
+        &delegate_under(s.f.tech, "Plant pages", Some(epic)),
     );
     let stories: Vec<_> = s
         .state
@@ -229,8 +211,6 @@ fn delegated_work_goes_under_the_delegators_own() {
             spec_links: vec![],
             spec_ids: vec![],
             codebases: vec![],
-            level: Some(x100_core::task::Level::Task),
-            produces: vec![x100_core::task::Output::Code],
         },
         effort: Effort::Low,
         priority: Default::default(),
@@ -428,8 +408,6 @@ fn tasks_at_any_level_link_to_multiple_spec_line_items_and_can_update_links() {
         ],
         spec_ids: vec![],
         codebases: vec![],
-        level: Some(x100_core::task::Level::Task),
-        produces: vec![x100_core::task::Output::Code],
     };
     s.state = s.folds(s.f.ceo, &epic_call);
     let epic = opened(&s.state, "Checkout & cart");
@@ -465,8 +443,6 @@ fn tasks_at_any_level_link_to_multiple_spec_line_items_and_can_update_links() {
         }],
         spec_ids: vec![],
         codebases: vec![],
-        level: Some(x100_core::task::Level::Task),
-        produces: vec![x100_core::task::Output::Code],
     };
     let why = s.refused(s.f.ceo, &bad);
     assert!(why.contains("no line item matching \"BRD-99\""), "{why}");
@@ -495,8 +471,6 @@ fn tasks_at_any_level_link_to_multiple_spec_line_items_and_can_update_links() {
             ],
             spec_ids: vec![],
             codebases: vec![],
-            level: Some(x100_core::task::Level::Task),
-            produces: vec![x100_core::task::Output::Code],
         },
         effort: Effort::Medium,
         priority: Default::default(),
@@ -843,8 +817,6 @@ fn a_lead_hands_a_task_it_holds_with_nothing_under_it_to_its_own_worker() {
         spec_links: vec![],
         spec_ids: vec![],
         codebases: vec![],
-        level: Some(x100_core::task::Level::Task),
-        produces: vec![x100_core::task::Output::Code],
     };
     let to_tech = ToolCall::Delegate {
         to: Delegatee::Child(s.f.tech),
@@ -999,4 +971,72 @@ fn a_lead_hands_a_task_it_holds_with_nothing_under_it_to_its_own_worker() {
         s.state.task(footer).unwrap().state,
         TaskState::InReview(ref a, _) if a.delegator == Party::Agent(s.f.ceo)
     ));
+}
+
+#[test]
+fn discarding_planned_work_requires_a_manager_with_the_branch() {
+    let mut s = with_sections();
+    let chief = s.f.ceo;
+    s.state = s.folds(chief, &raise("Outside Tech", None, brd(Some("Waitlist"))));
+    let outside = opened(&s.state, "Outside Tech");
+    let discard = |task, reason: &str| ToolCall::DiscardTask {
+        task,
+        reason: reason.to_owned(),
+    };
+    assert!(
+        s.refused(s.f.backend, &discard(outside, "Obsolete"))
+            .contains("only managers")
+    );
+    assert!(
+        s.refused(s.f.tech, &discard(outside, "Obsolete"))
+            .contains("outside your branches")
+    );
+    assert!(
+        s.refused(chief, &discard(outside, "  "))
+            .contains("say why")
+    );
+    assert!(
+        s.refused(chief, &discard(s.f.site, "Obsolete"))
+            .contains("only a planned task")
+    );
+
+    s.state = s.folds(s.f.tech, &raise("Tech's suggestion", Some(s.f.site), None));
+    let inside = opened(&s.state, "Tech's suggestion");
+    s.state = s.folds(s.f.tech, &discard(inside, "  Superseded  "));
+    let rec = s.state.task(inside).unwrap();
+    assert_eq!(rec.state, TaskState::Discarded);
+    assert_eq!(rec.discarded.as_deref(), Some("Superseded"));
+    assert!(
+        s.refused(chief, &discard(inside, "Again"))
+            .contains("Discarded")
+    );
+    assert!(
+        s.refused(chief, &raise("Invisible work", Some(inside), None))
+            .contains("discarded")
+    );
+}
+
+#[test]
+fn a_planned_parent_cannot_hide_work_that_was_taken_up() {
+    let mut s = with_sections();
+    let chief = s.f.ceo;
+    s.state = s.folds(s.f.tech, &raise("Planned branch", Some(s.f.site), None));
+    let parent = opened(&s.state, "Planned branch");
+    s.state = s.folds(
+        s.f.tech,
+        &delegate_under(s.f.backend, "Live child", Some(parent)),
+    );
+    let child = opened(&s.state, "Live child");
+    let why = s.refused(
+        chief,
+        &ToolCall::DiscardTask {
+            task: parent,
+            reason: "Superseded".into(),
+        },
+    );
+    assert!(
+        why.contains(&child.to_string()) && why.contains("InProgress"),
+        "{why}"
+    );
+    assert_eq!(s.state.task(parent).unwrap().state, TaskState::NewIdea);
 }

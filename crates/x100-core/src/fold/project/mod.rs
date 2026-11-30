@@ -31,8 +31,8 @@ use self::gate::GateIndex;
 pub use self::rounds::{CurvePoint, ObjectiveRecord, RoundRecord};
 use super::records::{
     ActionRecord, AgentRecord, ChatEntry, DriverRecord, EvidenceEntry, FileRecord, JobRecord,
-    MessageRecord, ReflectionRecord, SkillRecord, SpecDiagramRecord, SpecDocRecord, SpecItemRecord,
-    SpecRecord, Spent, TaskRecord, TrialRecord,
+    MessageRecord, ReflectionRecord, SkillRecord, SpecDocRecord, SpecItemRecord, SpecRecord, Spent,
+    TaskRecord, TrialRecord,
 };
 use super::{Changes, Corrupt, Fail, FoldError, Record, expected_after, on, unknown};
 use crate::agent::AgentState;
@@ -151,9 +151,6 @@ pub struct ProjectState {
     pub(super) actions: BTreeMap<ActionId, ActionRecord>,
     pub(super) specs: BTreeMap<SpecKind, SpecRecord>,
     pub(super) files: BTreeMap<FileId, FileRecord>,
-    /// Current and historical diagrams, retained independently of spec-document rewrites.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(super) spec_diagrams: BTreeMap<SpecDocId, SpecDiagramRecord>,
     pub(super) trials: BTreeMap<TrialId, TrialRecord>,
     pub(super) skills: Vec<SkillRecord>,
     pub(super) spend: Spend,
@@ -212,9 +209,6 @@ pub struct ProjectState {
     /// First-class specification items inside specification documents.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) spec_items: BTreeMap<SpecId, SpecItemRecord>,
-    /// Explicit removals also block Markdown from silently recreating an item under its code.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(super) removed_specs: BTreeMap<SpecId, (SpecDocId, Option<String>)>,
     /// First-class git codebases (0..* per project).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) codebases: BTreeMap<CodebaseId, Codebase>,
@@ -353,6 +347,31 @@ impl ProjectState {
                 let missing = self.initialization_missing();
                 if !missing.is_empty() {
                     return refuse(Corrupt::NotReadyToInitialize(missing.join("; ")));
+                }
+                false
+            }
+            // Every driver starts within its agent's effort range, but the builder's chat pick
+            // may run the chief beyond it without widening it. Admission, not apply: until
+            // PRD-83 the override was a builder message at that effort waiting in the chief's
+            // inbox, so a log written then may hold a start this rule would refuse, and it must
+            // still open as it was.
+            ProjectEvent::DriverStarted(d) => {
+                if let Some(range) = project.team.effort(d.agent) {
+                    let picked = project.ceo == d.agent
+                        && project
+                            .chat_pick
+                            .as_ref()
+                            .is_some_and(|c| c.effort == Some(d.effort));
+                    if !range.contains(d.effort) && !picked {
+                        return Err(FoldError {
+                            seq: e.seq,
+                            record: Some(Record::Driver(d.id)),
+                            cause: Corrupt::OutOfRange {
+                                effort: d.effort,
+                                range,
+                            },
+                        });
+                    }
                 }
                 false
             }
@@ -512,11 +531,6 @@ impl ProjectState {
             P::AccessRevoked { path } => self.access_revoked(s, path, ch),
             P::SpecDocumentWritten(doc) => self.spec_document_written(s, doc, ch),
             P::SpecDocumentRemoved { doc } => self.spec_document_removed(*doc, ch),
-            P::SpecDiagramChanged {
-                doc,
-                source,
-                preview,
-            } => self.spec_diagram_changed(s, *doc, *source, *preview, ch),
             P::SpecificationWritten(spec) => self.specification_written(s, spec, ch),
             P::SpecificationRemoved { spec } => self.specification_removed(*spec, ch),
             P::SpecificationReordered { doc, order } => {

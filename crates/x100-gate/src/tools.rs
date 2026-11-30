@@ -89,11 +89,14 @@ pub fn rule(
         }
         T::SetBudget { lead, budget } => return budget_rule(state, *lead, *budget),
         T::ReadSpec { .. }
+        | T::ReadFile { .. }
         | T::ReadNote { .. }
         | T::SearchNotes { .. }
         | T::SearchLog { .. }
         | T::ListSecrets {}
         | T::ListSpecDocs {}
+        | T::SearchTasks { .. }
+        | T::ReadTask { .. }
         | T::ReadSpecDoc { .. }
         | T::ListCodebases {}
         | T::ListEnvironments {} => &rule::RECALL,
@@ -126,7 +129,6 @@ pub fn rule(
         | T::CancelJob { .. }
         | T::RaiseTask { .. }
         | T::DiscardTask { .. }
-        | T::SetLevel { .. }
         | T::StartTask { .. }
         | T::Comment { .. }
         | T::UpdateTask { .. }
@@ -142,7 +144,6 @@ pub fn rule(
         | T::InitializeProject {}
         | T::UpdateProjectSettings { .. }
         | T::WriteSpecDoc { .. }
-        | T::ChangeSpecDiagram { .. }
         | T::DeleteSpecDoc { .. }
         | T::UpsertSpec { .. }
         | T::DeleteSpec { .. }

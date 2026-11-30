@@ -1,0 +1,229 @@
+{
+  "daemon": {
+    "cool_offs": 0,
+    "credentials": {},
+    "events": 5,
+    "harnesses": {
+      "hns_01M8JHRW23YKZDBHMQNFG48CZP": {
+        "kind": {
+          "custom": {
+            "name": "fake-anthropic"
+          }
+        },
+        "models": [
+          "fake-small"
+        ],
+        "tiers": [
+          "mid"
+        ]
+      }
+    },
+    "jobs": {},
+    "machines": {
+      "mch_01M8JHRW237VD4HB7C6N98VTJ2": {
+        "cap": 16,
+        "harnesses": 1,
+        "name": "local"
+      }
+    },
+    "projects": [
+      "prj_01M8JHRW8T1W3ZYTZQF2WPDHZQ"
+    ],
+    "settings": {
+      "accounts": [],
+      "chief_and_leads_below": 97,
+      "compact_at_context": 50,
+      "cool_off": {
+        "nanos": 0,
+        "secs": 600
+      },
+      "decision_model": null,
+      "decision_threshold": 70,
+      "default_wait_deadline": {
+        "nanos": 0,
+        "secs": 86400
+      },
+      "desktop_notifications": true,
+      "disk_floor": 53687091200,
+      "github": null,
+      "homebox": null,
+      "last_turn_limit": {
+        "nanos": 0,
+        "secs": 180
+      },
+      "limit_fallback": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "memory_floor": 2147483648,
+      "minimum_repeat": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "new_work_below": 90,
+      "projects_root": null,
+      "retire_after_age": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "retire_after_tasks": 10,
+      "retire_at_context": 70,
+      "run_without_sandbox": false,
+      "sandbox_programs": [],
+      "stall_timeout": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "start_pack_share": 50,
+      "terminal_drivers_per_login": 4,
+      "turns_without_progress": 2
+    }
+  },
+  "projects": {
+    "prj_01M8JHRW8T1W3ZYTZQF2WPDHZQ": {
+      "actions": {
+        "act_01M8JHRX8M7NTZPFT81F0MACAE": {
+          "agent": "agt_01M8JHRWEWYCGEER69R2SA6R9X",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8JHRXPRPNETCM170MJ2WEJV": {
+          "agent": "agt_01M8JHRWEWYCGEER69R2SA6R9X",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        }
+      },
+      "agents": {
+        "agt_01M8JHRWEWYCGEER69R2SA6R9X": {
+          "cost": 0,
+          "drivers": 1,
+          "memories": [],
+          "open_tasks": 0,
+          "parent": null,
+          "position": "ceo",
+          "processes": [],
+          "retired": false,
+          "role": null,
+          "skills": 0,
+          "state": "Idle",
+          "waits": 0
+        }
+      },
+      "chat": [
+        "message",
+        "message"
+      ],
+      "chief": "agt_01M8JHRWEWYCGEER69R2SA6R9X",
+      "chief_rating": {
+        "effort": null,
+        "message": "msg_01M8JHRWG2HD72Q2TN6005S4FJ",
+        "rated": "not_connected",
+        "tier": "mid"
+      },
+      "code_dir": "/work/test/unanswered",
+      "drivers": {
+        "drv_01M8JHRWGTQXV0R03607RS3G5S": {
+          "agent": "agt_01M8JHRWEWYCGEER69R2SA6R9X",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M8JHRW23YKZDBHMQNFG48CZP",
+          "model": "fake-small",
+          "purpose": "work",
+          "state": "Ended",
+          "turns": 2,
+          "why": "wake"
+        }
+      },
+      "events": 33,
+      "files": {},
+      "grants": [],
+      "homebox": false,
+      "intent": null,
+      "jobs": {
+        "job_01M8JHRXKTT6M4Y1V6WCSR5149": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8JHRXYTBH8VXD6CXXPR316R": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        }
+      },
+      "messages": {
+        "msg_01M8JHRWG2HD72Q2TN6005S4FJ": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "TOOL",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M8JHRXYT600MSEKHCFT1NAE9": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "The chief ended its turns without answering \"TOOL\". Ask again, or see the Log for what it did.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        }
+      },
+      "name": null,
+      "preview": "http://localhost:1",
+      "rating_due": false,
+      "reflections": [],
+      "repository": null,
+      "settings": {
+        "allowed": [
+          "hns_01M8JHRW23YKZDBHMQNFG48CZP"
+        ],
+        "ask_me_about": "high_risk_only",
+        "budget": 100000000,
+        "lab_share": 10,
+        "reflection": {
+          "after_accepted": true,
+          "at_round_end": true,
+          "every": "off",
+          "reshape_team": false,
+          "when_stalled": true
+        },
+        "remote_repo": false,
+        "review": {
+          "check": null,
+          "merges": null
+        },
+        "sandbox": {
+          "build_room": null,
+          "env": {},
+          "show": []
+        },
+        "trial_before_commit": false
+      },
+      "signals": {},
+      "skills": [
+        {
+          "name": "executive-summary",
+          "scope": "shared"
+        }
+      ],
+      "specs": {},
+      "tasks": {},
+      "terminals": {},
+      "transcripts": {
+        "agt_01M8JHRWEWYCGEER69R2SA6R9X": {
+          "driver_changed": 1,
+          "start_pack": 1,
+          "text": 2,
+          "tool_call": 2,
+          "tool_result": 2,
+          "turn_ended": 2,
+          "turn_started": 2
+        }
+      },
+      "trials": {}
+    }
+  }
+}

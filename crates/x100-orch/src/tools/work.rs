@@ -14,8 +14,8 @@ use x100_core::inbox::InboxItem;
 use x100_core::party::{Actor, Party};
 use x100_core::spec::SpecPart;
 use x100_core::task::{
-    Assignment, Level, Opening, Outcome, Output, Progress, Report, Task, TaskEvent, TaskFailure,
-    TaskState, Verdict,
+    Assignment, Opening, Outcome, Progress, Report, Task, TaskEvent, TaskFailure, TaskState,
+    Verdict,
 };
 use x100_core::time::Clock;
 use x100_core::tool::{AgentOutcome, Delegated, Delegatee};
@@ -72,11 +72,10 @@ pub(super) fn delegate(
             }
             if own.is_some() && !at.is_ceo() {
                 return Err(
-                    "a new worker has your effort range: leave `effort` out. The chief changes \
-                     a worker's range with `set_effort`"
-                        .into(),
+                    "leave `effort` out. The chief sets a worker's range with `set_effort`".into(),
                 );
             }
+            let own = super::team::worker_effort(*own, *manager);
             let max_concurrency = max_concurrency.unwrap_or(1);
             if max_concurrency == 0 {
                 return Err("`max_concurrency` must be at least 1".into());
@@ -88,7 +87,7 @@ pub(super) fn delegate(
                 charter: charter.clone(),
                 position: Position::Worker {
                     parent: me,
-                    effort: *own,
+                    effort: own,
                     manager: *manager,
                     budget: None,
                 },
@@ -97,7 +96,7 @@ pub(super) fn delegate(
             };
             events.push((Actor::Agent(me), ProjectEvent::AgentAdded(agent)));
             let effective_range = match own {
-                Some(r) => *r,
+                Some(r) => r,
                 None => team.effort(me).ok_or("you have no effort range")?,
             };
             (id, effective_range)
@@ -105,6 +104,7 @@ pub(super) fn delegate(
     };
     let mut assignment = Assignment::new(Party::Agent(me), assignee, range.clamp(effort));
     assignment.models = super::team::validate_models(at, models, range)?;
+    assignment.parent_tier = at.driver_tier();
     let id = match task {
         Delegated::New {
             title,
@@ -114,8 +114,6 @@ pub(super) fn delegate(
             spec_links,
             spec_ids,
             codebases,
-            level,
-            produces,
         } => {
             if title.trim().is_empty() {
                 return Err("a task needs a title".into());
@@ -132,7 +130,6 @@ pub(super) fn delegate(
                 }
             }
             let parent = delegated_parent(at, *parent)?;
-            let level = crate::tree::what_it_is(at.state, Some(parent), *level, produces)?;
             let links = crate::tree::spec_parts(at.state, spec_links)?;
             let (serves, also_serves) = Task::split_links(links);
             let id = new_id(at.ctx.clock, TaskId::new);
@@ -148,8 +145,6 @@ pub(super) fn delegate(
                 also_serves,
                 spec_ids: spec_ids.clone(),
                 codebases: codebases.clone(),
-                level,
-                produces: produces.clone(),
             };
             events.push((
                 Actor::Agent(me),
@@ -487,6 +482,14 @@ fn report_with_prefix(
     if completed && let Some(t) = at.state.merging_into(me) {
         return Err(merging_words(at.state, t));
     }
+    // Nor may it go up while work delegated under the task is still out: the task would be done
+    // without it. A failed report always goes, so an agent can give up.
+    if completed {
+        let open = open_below(at.state, task);
+        if !open.is_empty() {
+            return Err(open_below_words(at.state, me, task, &open));
+        }
+    }
     let shown = super::evidence::shown(
         at,
         task,
@@ -572,6 +575,71 @@ fn merging_words(state: &ProjectState, t: TaskId) -> String {
     )
 }
 
+/// The tasks under `task` that were delegated and are not finished: in progress, or reported and
+/// waiting for review. A task only planned, never delegated, holds no work, and a discarded one is
+/// done with, so neither keeps the task open. Below an open task, its assignee answers for the
+/// rest, so the walk stops there.
+fn open_below(state: &ProjectState, task: TaskId) -> Vec<TaskId> {
+    let mut open = Vec::new();
+    let mut next: Vec<TaskId> = state
+        .task(task)
+        .map_or_else(Vec::new, |r| r.children.clone());
+    next.reverse();
+    while let Some(t) = next.pop() {
+        let Some(rec) = state.task(t) else { continue };
+        match rec.state {
+            TaskState::InProgress(_) | TaskState::InReview(..) => open.push(t),
+            _ => next.extend(rec.children.iter().rev().copied()),
+        }
+    }
+    open
+}
+
+/// Why a completed report of `task` is refused while `open` is still out under it, naming each
+/// open task by number, id and assignee, and what to do about each.
+fn open_below_words(state: &ProjectState, me: AgentId, task: TaskId, open: &[TaskId]) -> String {
+    let who = |a: AgentId| match state.agent(a) {
+        Some(r) => format!("{a} ({})", r.role),
+        None => a.to_string(),
+    };
+    let lines: Vec<String> = open
+        .iter()
+        .filter_map(|t| state.task(*t).map(|r| (t, r)))
+        .map(|(t, r)| {
+            let name = format!("T-{:03} {t} ({})", r.seq + 1, r.task.title);
+            match &r.state {
+                TaskState::InReview(a, _) if a.delegator == Party::Agent(me) => format!(
+                    "- {name}, reported by {}: review it with `review`",
+                    who(a.assignee)
+                ),
+                TaskState::InReview(a, _) => format!(
+                    "- {name}, reported by {}: {} reviews it",
+                    who(a.assignee),
+                    match a.delegator {
+                        Party::Agent(d) => who(d),
+                        Party::Builder => "the builder".into(),
+                    }
+                ),
+                TaskState::InProgress(a) => format!(
+                    "- {name}, in progress with {}: wait on its report with `wait` on \
+                     `report` = {t}",
+                    who(a.assignee)
+                ),
+                _ => format!("- {name}"),
+            }
+        })
+        .collect();
+    let title = state
+        .task(task)
+        .map_or(String::new(), |r| r.task.title.clone());
+    format!(
+        "task {task} ({title}) still has work delegated under it that is not in: a completed \
+         report now would mark it done without that work.\n{}\nReport it once each of these \
+         is accepted or discarded. If the task cannot be done, report it failed.",
+        lines.join("\n")
+    )
+}
+
 /// Whether the caller may hand `task` on whole: it holds the task and has not broken it down.
 /// A task with parts is handed out part by part, so each part's report comes back to it.
 fn handed_on(at: &At, task: TaskId) -> Result<(), Refusal> {
@@ -597,10 +665,7 @@ fn handed_on(at: &At, task: TaskId) -> Result<(), Refusal> {
 fn delegated_parent(at: &At, parent: Option<TaskId>) -> Result<TaskId, Refusal> {
     let me = at.id();
     if let Some(p) = parent {
-        let rec = at
-            .state
-            .task(p)
-            .ok_or_else(|| format!("there is no task {p} to put it under"))?;
+        let rec = crate::tree::parent_task(at.state, p)?;
         if at
             .state
             .ancestry(p)
@@ -681,8 +746,6 @@ pub(super) fn raise(
     spec_links: &[SpecPart],
     spec_ids: &[x100_core::id::SpecId],
     codebases: &[x100_core::id::CodebaseId],
-    level: Option<Level>,
-    produces: &[Output],
 ) -> Result<Plan, Refusal> {
     if title.trim().is_empty() {
         return Err("a task needs a title".into());
@@ -698,8 +761,7 @@ pub(super) fn raise(
             return Err(format!("there is no codebase {cid}"));
         }
     }
-    let (parent, links) = crate::tree::raised(at.state, at.id(), parent, spec_links, spec_ids)?;
-    let level = crate::tree::what_it_is(at.state, parent, level, produces)?;
+    let (parent, links) = crate::tree::raised(at.state, at.id(), parent, spec_links)?;
     let (serves, also_serves) = Task::split_links(links);
     let task = Task {
         id: new_id(at.ctx.clock, TaskId::new),
@@ -713,8 +775,6 @@ pub(super) fn raise(
         also_serves,
         spec_ids: spec_ids.to_vec(),
         codebases: codebases.to_vec(),
-        level,
-        produces: produces.to_vec(),
     };
     let id = task.id;
     let mut events = vec![(
@@ -764,12 +824,11 @@ pub(super) fn start(at: &At, task: TaskId) -> Result<Plan, Refusal> {
             rec.state.name()
         ));
     }
-    let live_above = at
-        .state
-        .ancestry(task)
-        .into_iter()
-        .skip(1)
-        .find(|t| at.state.task(*t).is_some_and(|r| !r.state.is_finished()));
+    let live_above = at.state.ancestry(task).into_iter().skip(1).find(|t| {
+        at.state
+            .task(*t)
+            .is_some_and(|r| !matches!(r.state, TaskState::Done(..)))
+    });
     if let Some(above) = live_above {
         return Err(format!(
             "task {task} is part of {above}, which is not finished: work under live work is \
@@ -782,6 +841,7 @@ pub(super) fn start(at: &At, task: TaskId) -> Result<Plan, Refusal> {
         assignee: me,
         effort: crate::builder::builder_effort(at.state, me),
         models: vec![],
+        parent_tier: None,
         handed_from: None,
     };
     Ok(Plan {

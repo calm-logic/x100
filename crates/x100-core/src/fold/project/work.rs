@@ -148,21 +148,6 @@ impl ProjectState {
     }
 
     pub(super) fn file_removed(&mut self, file: &FileId, ch: &mut Ch) -> Result<(), Fail> {
-        if self.spec_diagrams.values().any(|diagram| {
-            diagram
-                .current
-                .as_ref()
-                .is_some_and(|d| d.source == *file || d.preview == *file)
-                || diagram
-                    .history
-                    .iter()
-                    .any(|h| h.diagram.source == *file || h.diagram.preview == *file)
-        }) {
-            return Err((
-                Some(Record::File(*file)),
-                Corrupt::Invalid("a specification diagram still retains this file".into()),
-            ));
-        }
         let removed = self
             .files
             .remove(file)
@@ -365,7 +350,6 @@ impl ProjectState {
                 approved: None,
                 spec_links_override: None,
                 discarded: None,
-                level: task.level,
                 spec_ids_override: None,
             },
         );
@@ -476,6 +460,7 @@ impl ProjectState {
             {
                 rec.discarded = Some(reason.clone());
             }
+            TaskEvent::Discarded { reason } => rec.discarded = Some(reason.clone()),
             TaskEvent::MergeFailed { conflict } => {
                 rec.conflict = Some(conflict.clone());
                 rec.returns += 1;
@@ -488,8 +473,6 @@ impl ProjectState {
                 rec.sent_back = Some(note.clone());
                 rec.returns += 1;
             }
-            TaskEvent::LevelSet(level) => rec.level = *level,
-            TaskEvent::Discarded { reason } => rec.discarded = Some(reason.clone()),
             _ => {}
         }
         if !matches!(next, TaskState::Promoting(..)) {

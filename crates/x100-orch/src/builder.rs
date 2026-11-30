@@ -127,14 +127,13 @@ pub(crate) fn builder_task(
         also_serves: Vec::new(),
         spec_ids: Vec::new(),
         codebases: Vec::new(),
-        level: x100_core::task::Level::Task,
-        produces: Vec::new(),
     };
     let opening = Opening::Delegated(Assignment {
         delegator: Party::Builder,
         assignee: ceo,
         effort: builder_effort(state, ceo),
         models: vec![],
+        parent_tier: None,
         handed_from: None,
     });
     (

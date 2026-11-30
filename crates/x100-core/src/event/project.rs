@@ -276,12 +276,6 @@ pub enum ProjectEvent {
     SpecDocumentRemoved {
         doc: SpecDocId,
     },
-    /// Set, replace or remove the document's durable source and inert preview diagram.
-    SpecDiagramChanged {
-        doc: SpecDocId,
-        source: Option<FileId>,
-        preview: Option<FileId>,
-    },
     /// A first-class specification created or updated by the chief.
     SpecificationWritten(Specification),
     SpecificationRemoved {
@@ -323,9 +317,11 @@ pub enum ProjectEvent {
     },
 
     /// What a one-off migration took out of the log, in the place of the row it replaced, so
-    /// every sequence number after it, and every reference to one, stays as it was. `what` says
-    /// what the row was, such as `driver_set`. It changes nothing.
+    /// every sequence number after it, and every reference to one, stays as it was. `migration`
+    /// names the migration by its date, and `what` says what the row was, such as `driver_set`.
+    /// It changes nothing.
     Removed {
+        migration: String,
         what: String,
     },
 }

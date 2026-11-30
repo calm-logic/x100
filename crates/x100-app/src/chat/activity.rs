@@ -16,6 +16,7 @@ use x100_core::transcript::{Entry, Item};
 use x100_core::fold::ProjectState;
 use x100_core::id::AgentId;
 use x100_core::party::Party;
+use x100_core::task::TaskState;
 
 use super::icons::{self, StepKind};
 use crate::{select, theme, words};
@@ -311,7 +312,7 @@ impl WorkSummary {
         let (mut done, mut total) = (0, 0);
         for record in p.tasks().filter(|t| t.opened >= since) {
             total += 1;
-            if record.state.is_finished() {
+            if matches!(record.state, TaskState::Done(..)) {
                 done += 1;
             }
             if let Some(a) = record.state.assignment() {

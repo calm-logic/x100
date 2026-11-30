@@ -23,6 +23,7 @@ use std::fmt::Write as _;
 use x100_core::agent::Position;
 use x100_core::driver::StartReason;
 use x100_core::fold::ProjectState;
+use x100_core::harness::{ModelName, Tier};
 use x100_core::id::{AgentId, DriverId, TaskId};
 use x100_core::job::{JobState, ProjectJob};
 use x100_core::message::Route;
@@ -74,8 +75,9 @@ pub(crate) struct Pack {
     pub workspace: String,
     pub window_tokens: u64,
     pub share_percent: u8,
-    /// Allowed harnesses and models in this project, shown to the chief and leads so they can pin
-    /// an agent when asked.
+    /// The model on this driver and its tier as offered when it started.
+    pub driver_model: Option<(ModelName, Option<Tier>)>,
+    /// Allowed harnesses and models that a manager can use in a task's list.
     pub allowed_drivers: String,
 }
 
@@ -532,6 +534,38 @@ fn head_split(
             }
         }
     }
+    let is_chief = state.project().is_some_and(|p| p.ceo == agent);
+    let is_manager = state.project().is_some_and(|p| p.team.is_manager(agent));
+    if is_manager {
+        if let Some((model, tier)) = &for_.driver_model {
+            if let Some(tier) = tier {
+                let leaf = x100_router::leaf_tier(*tier);
+                let _ = writeln!(
+                    init,
+                    "\nYour driver uses `{}` on the {} tier. Aim for your tier or a nearby tier \
+                     for child managers. The automatic target for your leaf workers is {}.",
+                    model.0,
+                    tier.name(),
+                    leaf.name(),
+                );
+            } else {
+                let _ = writeln!(
+                    init,
+                    "\nYour driver uses `{}`. Its tier is unavailable.",
+                    model.0
+                );
+            }
+        }
+        init.push_str(
+            "\nUse an explicit `delegate.models` list to choose stronger models for hard \
+             architecture, security, concurrency or merge work. Follow the builder's model \
+             instructions for that work. For example, specify Opus on every subtask if the \
+             builder asks for Opus for all subworkers. If asked for Opus for managers and \
+             Sonnet for leaves, put the corresponding model first on each task's list. Pass \
+             the instruction down to each manager. Include compatible entries on other allowed \
+             harnesses so the task can fail over.",
+        );
+    }
     if mem.index.trim().is_empty() {
         init.push_str("YOUR MEMORY: no notes yet.\n");
     } else {
@@ -544,8 +578,6 @@ fn head_split(
             "\nPROJECT SPECS (living documents about the project; use `read_spec` for full text):\n{specs_overview}"
         );
     }
-    let is_chief = state.project().is_some_and(|p| p.ceo == agent);
-    let is_manager = state.project().is_some_and(|p| p.team.is_manager(agent));
     if is_manager && !for_.allowed_drivers.trim().is_empty() {
         let _ = write!(
             init,
@@ -570,11 +602,8 @@ fn head_split(
     if let Some(t) = state.current_task(agent) {
         let _ = write!(
             init,
-            "\nCURRENT TASK:\nTask: {} {}, {} ({})\n",
-            t.code(),
-            t.task.id,
-            crate::tree::article(t.level),
-            t.task.title
+            "\nCURRENT TASK:\nTask: {} ({})\n",
+            t.task.id, t.task.title
         );
         if let Some(a) = t.state.assignment() {
             let _ = writeln!(init, "Delegated by: {}", party(state, a.delegator));
@@ -628,13 +657,7 @@ fn head_split(
                 .as_ref()
                 .map(|p| p.note.as_str())
                 .unwrap_or("no note");
-            let _ = writeln!(
-                init,
-                "- {} {}: {} ({note})",
-                t.code(),
-                t.task.id,
-                t.task.title
-            );
+            let _ = writeln!(init, "- {}: {} ({note})", t.task.id, t.task.title);
         }
     }
     let recent = recent_tasks(state, agent);
@@ -653,7 +676,7 @@ fn head_split(
         if !epics.is_empty() {
             let _ = write!(
                 init,
-                "\nTHE WORK AT THE TOP OF THE TASK TREE, LATEST LAST (new work for one of them goes \
+                "\nTHE EPICS AT THE TOP OF THE TASK TREE, LATEST LAST (new work for one of them goes \
                  under it):\n{epics}"
             );
         }
@@ -815,8 +838,7 @@ fn recent_tasks(state: &ProjectState, agent: AgentId) -> String {
         };
         let _ = writeln!(
             out,
-            "- {} {} \"{}\", {}, {outcome}. Report: {}",
-            t.code(),
+            "- {} \"{}\", {}, {outcome}. Report: {}",
             t.task.id,
             t.task.title,
             t.state.name(),
@@ -874,11 +896,8 @@ fn epics(state: &ProjectState) -> String {
         };
         let _ = writeln!(
             out,
-            "{}: {} {} ({}), {phase}{serves}",
-            t.level.label(),
-            t.code(),
-            t.task.id,
-            t.task.title
+            "Epic: {} ({}), {phase}{serves}",
+            t.task.id, t.task.title
         );
     }
     out
@@ -1009,8 +1028,7 @@ fn open_business(state: &ProjectState, agent: AgentId) -> String {
         };
         let _ = writeln!(
             b,
-            "- Task {} {} \"{}\" delegated to {}{below}: {}",
-            t.code(),
+            "- Task {} \"{}\" delegated to {}{below}: {}",
             t.task.id,
             t.task.title,
             who(state, Party::Agent(given.assignee)),

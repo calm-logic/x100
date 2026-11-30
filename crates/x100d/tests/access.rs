@@ -65,7 +65,7 @@ steps = [
   { call = { start_process = { name = "watch", command = "while true; do date +%s%N > %ALBUM%/alive; sleep 0.1; done" } } },
   { call = { set_up_project = { name = "Pictures", intent = "The builder's pictures.", brief = "Look at them." } }, save = "setup" },
   { call = { form_team = { leads = [{ role = "Ops", charter = "Looks at pictures.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Ops}}" }, task = { new = { level = "task", produces = ["code"], title = "Look at them", ask = "LOOK", attachments = [] } }, effort = "low" } }, save = "look" },
+  { call = { delegate = { to = { child = "{{team.Ops}}" }, task = { new = { title = "Look at them", ask = "LOOK", attachments = [] } }, effort = "low" } }, save = "look" },
   { call = { wait = { on = { report = "{{look.task}}" }, task = "{{setup.task}}", progress = { note = "Ops looks.", done = 20 } } } },
 ]
 
@@ -923,14 +923,14 @@ steps = [
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Ship it" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the site.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { level = "task", produces = ["code"], title = "Build the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
   { call = { wait = { on = { report = "{{site.task}}" }, task = "{{input:Task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build the site" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "Site", charter = "Writes the site." } }, task = { new = { level = "task", produces = ["code"], title = "Write the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
+  { call = { delegate = { to = { new_worker = { role = "Site", charter = "Writes the site." } }, task = { new = { title = "Write the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
   { call = { wait = { on = { report = "{{site.task}}" }, task = "{{input:Task}}", progress = { note = "Delegated.", done = 10 } } } },
 ]
 

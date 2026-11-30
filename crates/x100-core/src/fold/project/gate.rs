@@ -241,14 +241,13 @@ mod tests {
                 also_serves: Vec::new(),
                 spec_ids: Vec::new(),
                 codebases: Vec::new(),
-                level: crate::task::Level::Task,
-                produces: vec![],
             };
             let opening = Opening::Delegated(Assignment {
                 delegator: Party::Builder,
                 assignee: CEO,
                 effort: Effort::Medium,
                 models: vec![],
+                parent_tier: None,
                 handed_from: None,
             });
             push(&mut state, ProjectEvent::TaskOpened { task, opening });

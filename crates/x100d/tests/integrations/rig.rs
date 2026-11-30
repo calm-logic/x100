@@ -64,14 +64,14 @@ steps = [{ call = { set_up_project = { name = "autosync", intent = "A page.", br
 when = { input_contains = "ONLY CHANGE" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the page.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { level = "task", produces = ["code"], title = "Build synced change", ask = "A new heading.", attachments = [] } }, effort = "low" } }, save = "change" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build synced change", ask = "A new heading.", attachments = [] } }, effort = "low" } }, save = "change" },
   { call = { wait = { on = { report = "{{change.task}}" }, task = "{{input:Current task}}", progress = { note = "The change is with Tech.", done = 20 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build synced change" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "Page", charter = "Changes the page." } }, task = { new = { level = "task", produces = ["code"], title = "Make synced change", ask = "A new heading.", attachments = [] } }, effort = "low" } }, save = "change" },
+  { call = { delegate = { to = { new_worker = { role = "Page", charter = "Changes the page." } }, task = { new = { title = "Make synced change", ask = "A new heading.", attachments = [] } }, effort = "low" } }, save = "change" },
   { call = { wait = { on = { report = "{{change.task}}" }, task = "{{input:Current task}}", progress = { note = "The change is with a worker.", done = 20 } } } },
 ]
 
@@ -113,7 +113,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build the change" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "Page", charter = "Changes the page." } }, task = { new = { level = "task", produces = ["code"], title = "Make the change", ask = "A new heading.", attachments = [] } }, effort = "low" } }, save = "change" },
+  { call = { delegate = { to = { new_worker = { role = "Page", charter = "Changes the page." } }, task = { new = { title = "Make the change", ask = "A new heading.", attachments = [] } }, effort = "low" } }, save = "change" },
   { call = { wait = { on = { report = "{{change.task}}" }, task = "{{input:Current task}}", progress = { note = "The change is with a worker.", done = 20 } } } },
 ]
 
@@ -128,7 +128,7 @@ steps = [
 when = { input_contains = "CHANGE AND DEPLOY" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the page.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { level = "task", produces = ["code"], title = "Build the change", ask = "A new heading.", attachments = [] } }, effort = "low" } }, save = "change" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the change", ask = "A new heading.", attachments = [] } }, effort = "low" } }, save = "change" },
   { call = { wait = { on = { report = "{{change.task}}" }, task = "{{input:Current task}}", progress = { note = "The change is with Tech.", done = 20 } } } },
 ]
 

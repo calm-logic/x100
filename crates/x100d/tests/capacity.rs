@@ -346,7 +346,7 @@ fn twenty() -> String {
     let mut lead = String::new();
     for n in 1..=18 {
         lead.push_str(&format!(
-            "  {{ call = {{ delegate = {{ to = {{ new_worker = {{ role = \"W{n}\", charter = \"Builds.\" }} }}, task = {{ new = {{ level = \"task\", produces = [\"code\"], title = \"part-{n}\", ask = \"Build part {n}.\", attachments = [] }} }}, effort = \"low\" }} }} }},\n"
+            "  {{ call = {{ delegate = {{ to = {{ new_worker = {{ role = \"W{n}\", charter = \"Builds.\" }} }}, task = {{ new = {{ title = \"part-{n}\", ask = \"Build part {n}.\", attachments = [] }} }}, effort = \"low\" }} }} }},\n"
         ));
     }
     format!(
@@ -369,7 +369,7 @@ steps = [{{ call = {{ set_up_project = {{ name = "Twenty", intent = "Twenty agen
 when = {{ start_pack_contains = "ROLE: Chief\n", input_contains = "Start: " }}
 steps = [
   {{ call = {{ form_team = {{ leads = [{{ role = "Dev", charter = "Does the work.", effort = {{ min = "low", max = "high" }}, budget = 20000000 }}] }} }}, save = "team" }},
-  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Dev}}}}" }}, task = {{ new = {{ level = "task", produces = ["code"], title = "plan", ask = "Hand out the work.", attachments = [] }} }}, effort = "low" }} }} }},
+  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Dev}}}}" }}, task = {{ new = {{ title = "plan", ask = "Hand out the work.", attachments = [] }} }}, effort = "low" }} }} }},
   {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Handed to Dev." }} }} }},
 ]
 
@@ -645,7 +645,7 @@ steps = [{ call = { set_up_project = { name = "Limited", intent = "One login, us
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Start: " }
 steps = [
   { call = { form_team = { leads = [{ role = "Dev", charter = "Does the work.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { level = "task", produces = ["code"], title = "build", ask = "Build it.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "build", ask = "Build it.", attachments = [] } }, effort = "low" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Handed to Dev." } } },
 ]
 

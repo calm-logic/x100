@@ -200,17 +200,15 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
         }
         T::CancelJob { .. } => "Cancel a scheduled job".to_owned(),
         T::RaiseTask { title, .. } => format!("Raise the task \"{}\"", shorten(title, 120)),
-        T::StartTask { task } => format!("Take up {} for the builder", title(state, *task)),
+        T::SearchTasks { filter } => match &filter.query {
+            Some(q) => format!("Search the tasks for \"{}\"", shorten(q, 120)),
+            None => "Search the tasks".to_owned(),
+        },
+        T::ReadTask { task } => format!("Read the task {}", shorten(task, 120)),
         T::DiscardTask { task, reason } => {
             format!("Discard {}: {}", title(state, *task), shorten(reason, 120))
         }
-        T::SetLevel { levels } => {
-            let each: Vec<String> = levels
-                .iter()
-                .map(|c| format!("{} a {}", title(state, c.task), c.level.name()))
-                .collect();
-            format!("Make {}", shorten(&each.join(", "), 240))
-        }
+        T::StartTask { task } => format!("Take up {} for the builder", title(state, *task)),
         T::Comment { on, body, .. } => {
             let on = match on {
                 x100_core::comment::Target::Task(t) => title(state, *t),
@@ -228,6 +226,10 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
         T::UpdateTask { task, .. } => format!("Update the progress of {}", title(state, *task)),
         T::ReadSpec { spec } => format!("Read the {spec:?} document"),
         T::WriteSpec { spec, .. } => format!("Write the {spec:?} document"),
+        T::ReadFile { file } => match state.file(*file) {
+            Some(f) => format!("Read the file {}", shorten(&f.file.name, 120)),
+            None => format!("Read the file {file}"),
+        },
         T::AddFile { name, .. } => format!("Add the file {}", shorten(name, 120)),
         T::SetPreview { url } => format!("Point the preview at {}", shorten(url, 200)),
         T::LoadSkill { skill } => format!("Load the skill {}", skill.name.0),
@@ -385,17 +387,6 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
         T::WriteSpecDoc { title, .. } => {
             format!("Write specification document \"{}\"", shorten(title, 120))
         }
-        T::ChangeSpecDiagram {
-            doc,
-            source,
-            preview,
-        } => match (source, preview) {
-            (Some(source), Some(preview)) => {
-                format!("Set diagram on {doc} from {source} with preview {preview}")
-            }
-            (None, None) => format!("Remove diagram from {doc}"),
-            _ => format!("Change diagram on {doc}"),
-        },
         T::DeleteSpecDoc { doc } => state.spec_doc(*doc).map_or_else(
             || format!("Delete specification document {doc}"),
             |d| {

@@ -48,7 +48,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Build the MCP demo" }
 steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Demo\n- BRD-1: The builder follows the work over MCP.\n" } } },
-  { call = { raise_task = { level = "story", produces = ["code"], title = "Demo page", ask = "One page that says hello.", attachments = [], serves = { spec = "brd", section = "Demo" } } }, save = "page" },
+  { call = { raise_task = { title = "Demo page", ask = "One page that says hello.", attachments = [], serves = { spec = "brd", section = "Demo" } } }, save = "page" },
   { call = { comment = { on = "{{page.task}}", body = "Start with the header." } } },
   { call = { message = { to = "builder", body = "Blue or green?", attachments = [] } }, save = "question" },
   { call = { wait = { on = { reply = { message = "{{question.message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Waiting on the colour.", done = 10 } } } },
@@ -359,9 +359,26 @@ async fn the_builder_runs_a_project_over_mcp() {
         "{chat}"
     );
     let tasks = call(&mcp, "tasks", json!({})).await;
-    assert!(tasks.contains("[Story]"), "{tasks}");
-    assert!(tasks.contains("produces code"), "{tasks}");
+    assert!(tasks.contains("[Epic]"), "{tasks}");
     let page = id_in(&tasks, "Demo page", "tsk_");
+    // A filter lists the matches in opening order, with their ids, in place of the roadmap.
+    let found = call(&mcp, "tasks", json!({ "query": "DEMO page" })).await;
+    assert!(found.contains(&page), "{found}");
+    assert!(
+        found.contains("T-"),
+        "the roadmap number leads each line: {found}"
+    );
+    assert!(found.trim_end().ends_with("matches."), "{found}");
+    let none = call(
+        &mcp,
+        "tasks",
+        json!({ "query": "demo page", "status": ["discarded"] }),
+    )
+    .await;
+    assert_eq!(none, "No tasks match.", "{none}");
+    let (refused, is_error) = try_call(&mcp, "tasks", json!({ "status": ["soon"] })).await;
+    assert!(is_error, "{refused}");
+    assert!(refused.contains("`soon` is not a task state"), "{refused}");
     let task = call(&mcp, "task", json!({ "task": page })).await;
     assert!(task.contains("asked: Demo page"), "{task}");
     assert!(task.contains("One page that says hello."), "{task}");
@@ -963,6 +980,115 @@ async fn the_terminal_and_mcp_list_the_same_waiting_items() {
         "{inbox}"
     );
     assert_eq!(terminal_waiting(&daemon), over_mcp, "{inbox}");
+    mcp.cancel().await.unwrap();
+    let _ = server.wait().await;
+}
+
+/// A chief that asks three things in a row, waiting on one, and says two things that ask nothing.
+const THREE: &str = r##"
+[harness]
+name = "fake-mcp-three"
+
+[[model]]
+model = "fake-one"
+context_window = 200000
+cache_lifetime_secs = 604800
+efforts = ["low", "medium", "high", "max"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { start_pack_contains = "PROJECT: not set up yet", input_contains = "Ask me three things" }
+steps = [
+  { call = { message = { to = "builder", body = "Setting it up.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { call = { set_up_project = { name = "Asks", intent = "Three questions.", brief = "Ask me three things." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Ask me three things" }
+steps = [
+  { call = { message = { to = "builder", body = "Which revoke case comes first?", attachments = [] } } },
+  { call = { message = { to = "builder", body = "The header is in.", attachments = [] } } },
+  { call = { message = { to = "builder", body = "Is the disk alert still on?", attachments = [] } } },
+  { call = { message = { to = "builder", body = "Shall I add a footer too? No reply needed: I will unless you say.", attachments = [] } } },
+  { call = { message = { to = "builder", body = "Restart on current main?", attachments = [] } }, save = "restart" },
+  { call = { wait = { on = { reply = { message = "{{restart.message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Asked three things.", done = 10 } } } },
+]
+
+[[turn]]
+repeat = true
+steps = [{ text = "noted" }]
+"##;
+
+/// The questions of the chief's the builder never saw (2026-11-29): only one it waited on was
+/// listed, and only until the builder wrote anything. Now each question waits in `inbox` and in
+/// `x100 waiting`, which the app's list reads too, whether the chief waits on it or not, until
+/// the builder answers it; a message that asks nothing is never listed.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_question_the_chief_asks_waits_until_the_builder_answers_it() {
+    let Session {
+        daemon,
+        mut server,
+        mcp,
+    } = session(THREE).await;
+    call(
+        &mcp,
+        "new_project",
+        json!({ "message": "Ask me three things" }),
+    )
+    .await;
+    wait_for(&mcp, "inbox", "The chief asks: Restart on current main?").await;
+    let questions = |inbox: &str| -> Vec<String> {
+        mcp_waiting(inbox)
+            .into_iter()
+            .filter(|(kind, _)| kind.contains("Question"))
+            .map(|(_, what)| what)
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect()
+    };
+    let inbox = call(&mcp, "inbox", json!({})).await;
+    assert_eq!(
+        questions(&inbox),
+        [
+            "The chief asks: Is the disk alert still on?",
+            "The chief asks: Restart on current main?",
+            "The chief asks: Which revoke case comes first?",
+        ],
+        "{inbox}"
+    );
+    assert_eq!(terminal_waiting(&daemon), mcp_waiting(&inbox), "{inbox}");
+
+    // Starting a new thread must leave all three questions open.
+    call(
+        &mcp,
+        "send",
+        json!({ "message": "A separate update.", "new_thread": true }),
+    )
+    .await;
+    let separate = call(&mcp, "inbox", json!({})).await;
+    assert_eq!(questions(&separate), questions(&inbox), "{separate}");
+
+    // Answered with no reply named, the newest is answered and the other two wait.
+    let answered = call(&mcp, "send", json!({ "message": "Yes, restart." })).await;
+    assert!(answered.contains("answering msg_"), "{answered}");
+    let deadline = Instant::now() + WAIT;
+    let inbox = loop {
+        let inbox = call(&mcp, "inbox", json!({})).await;
+        if !inbox.contains("Restart on current main?") {
+            break inbox;
+        }
+        assert!(Instant::now() < deadline, "the answer never lands: {inbox}");
+        call(&mcp, "wait", json!({ "timeout_secs": 5 })).await;
+    };
+    assert_eq!(
+        questions(&inbox),
+        [
+            "The chief asks: Is the disk alert still on?",
+            "The chief asks: Which revoke case comes first?",
+        ],
+        "{inbox}"
+    );
+    assert_eq!(terminal_waiting(&daemon), mcp_waiting(&inbox), "{inbox}");
     mcp.cancel().await.unwrap();
     let _ = server.wait().await;
 }

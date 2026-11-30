@@ -142,14 +142,13 @@ fn a_reflection_reads_with_its_trigger_and_what_it_changed() {
                     also_serves: vec![],
                     spec_ids: vec![],
                     codebases: vec![],
-                    level: x100_core::task::Level::Task,
-                    produces: vec![],
                 },
                 opening: O::Delegated(Assignment {
                     delegator: Party::Builder,
                     assignee: f.ceo,
                     effort: x100_core::effort::Effort::Medium,
                     models: vec![],
+                    parent_tier: None,
                     handed_from: None,
                 }),
             },
@@ -569,7 +568,16 @@ fn the_log_says_what_chose_each_drivers_model_and_when_the_pick_changes() {
     );
     b.push(Actor::Builder, ProjectEvent::ChatPickSet(None));
     let mut drivers = Vec::new();
-    for chosen in [Chosen::Pick, Chosen::List { entry: 1 }, Chosen::PastList] {
+    for chosen in [
+        Chosen::Pick,
+        Chosen::List { entry: 1 },
+        Chosen::PastList,
+        Chosen::Delegated {
+            target: x100_core::harness::Tier::Top,
+            actual: x100_core::harness::Tier::Mid,
+            past_list: true,
+        },
+    ] {
         let d = b.start_driver(ceo, opus(), Effort::High, StartReason::Wake);
         drivers.push((d, chosen));
         b.push(
@@ -621,4 +629,6 @@ fn the_log_says_what_chose_each_drivers_model_and_when_the_pick_changes() {
         "{}",
         lines[6]
     );
+    assert!(lines[8].contains("on the mid tier after trying its task's preferred Top tier"));
+    assert!(lines[8].ends_with("after its task's list was exhausted"));
 }

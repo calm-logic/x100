@@ -17,7 +17,7 @@ use x100_core::id::{
     MessageId, SpecDocId, SpecId, TaskId,
 };
 use x100_core::spec::{SpecKind, SpecStatus};
-use x100_core::task::{Level, Output};
+use x100_core::task_search::TaskStatus;
 
 use super::Tool;
 use proposal::proposal;
@@ -47,8 +47,8 @@ pub(crate) fn schema(tool: Tool) -> Value {
                         "The models and efforts to run the task on, in the order to try them, \
                          one per harness you want used, from ALLOWED HARNESSES & MODELS. The \
                          task runs on the first that can, and moves down the list when one runs \
-                         out or fails; past the end, the daemon chooses. Leave it out for the \
-                         daemon to choose the cheapest that fits.",
+                         out or fails. With no eligible entry, the daemon tries the task's \
+                         preferred tier first and chooses by price within each tier.",
                     ),
                 ),
             ],
@@ -117,13 +117,68 @@ pub(crate) fn schema(tool: Tool) -> Value {
         ),
         Tool::Schedule => object(&[("when", schedule()), ("does", job_request())], &[]),
         Tool::CancelJob => object(&[("job", id(JobId::PREFIX, "A job you scheduled."))], &[]),
+        Tool::SearchTasks => object(
+            &[],
+            &[
+                (
+                    "query",
+                    text(
+                        "Words that must all appear, ignoring case, in a task's number, id, \
+                         title, ask, comments or linked specs.",
+                    ),
+                ),
+                (
+                    "status",
+                    array(
+                        task_status(),
+                        "Only tasks in these states. Leave it out for every state, discarded \
+                         tasks included.",
+                    ),
+                ),
+                (
+                    "assignee",
+                    text("Only tasks assigned to this agent, by its id or its role."),
+                ),
+                (
+                    "parent",
+                    text("Only tasks directly under this task, by its id or number (T-004)."),
+                ),
+                (
+                    "spec",
+                    text(
+                        "Only tasks serving this specification: its id, its code (PRD-105), or \
+                         a heading or line item a task links to.",
+                    ),
+                ),
+                (
+                    "priority",
+                    one_of_values(
+                        [Priority::Urgent, Priority::Normal, Priority::Later],
+                        "Only tasks with this priority.",
+                    ),
+                ),
+                (
+                    "limit",
+                    count("How many matches, at most. Twenty if left out; at most 100."),
+                ),
+            ],
+        ),
+        Tool::ReadTask => object(
+            &[("task", text("The task's id (tsk_...) or number (T-004)."))],
+            &[],
+        ),
+        Tool::DiscardTask => object(
+            &[
+                ("task", id(TaskId::PREFIX, "The planned task id.")),
+                ("reason", text("Why the task is discarded.")),
+            ],
+            &[],
+        ),
         Tool::RaiseTask => object(
             &[
                 ("title", text("A short title.")),
                 ("ask", text("What the task asks for.")),
                 ("attachments", files()),
-                ("level", level()),
-                ("produces", produces()),
             ],
             &[
                 (
@@ -164,38 +219,6 @@ pub(crate) fn schema(tool: Tool) -> Value {
                     ),
                 ),
             ],
-        ),
-        Tool::DiscardTask => object(
-            &[
-                (
-                    "task",
-                    id(
-                        TaskId::PREFIX,
-                        "A planned task, or a builder's task you hold yourself.",
-                    ),
-                ),
-                (
-                    "reason",
-                    text("Why it is discarded, for the log and whoever reads the task."),
-                ),
-            ],
-            &[],
-        ),
-        Tool::SetLevel => object(
-            &[(
-                "levels",
-                array(
-                    object(
-                        &[
-                            ("task", id(TaskId::PREFIX, "A task to re-level.")),
-                            ("level", level()),
-                        ],
-                        &[],
-                    ),
-                    "Every task to change and its new level, made together and then checked.",
-                ),
-            )],
-            &[],
         ),
         Tool::StartTask => object(
             &[(
@@ -328,6 +351,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
             ],
             &[],
         ),
+        Tool::ReadFile => object(&[("file", id("fil", "The file to read."))], &[]),
         Tool::AddFile => object(
             &[
                 ("name", text("The file's name.")),
@@ -575,16 +599,6 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 (
                     "description",
                     text("Short summary of what this specification document covers."),
-                ),
-            ],
-        ),
-        Tool::ChangeSpecDiagram => object(
-            &[("doc", id(SpecDocId::PREFIX, "The specification document."))],
-            &[
-                ("source", id(FileId::PREFIX, "Durable source file id.")),
-                (
-                    "preview",
-                    id(FileId::PREFIX, "Durable inert raster preview file id."),
                 ),
             ],
         ),
@@ -952,27 +966,6 @@ fn environment() -> Value {
     text("The Homebox environment, such as production or dev. Leave it out for the linked one.")
 }
 
-/// A task's level, by what it holds.
-fn level() -> Value {
-    one_of_values(
-        Level::ALL,
-        "What the task is, by what it holds, never by where it sits: `epic` covers several \
-         stories, now or as expected, and sits only at the top; `story` is one change a user \
-         sees, at the top or under an epic; `task` is one piece of work, under a story, under \
-         another task, or on its own.",
-    )
-}
-
-/// What a task's work will leave behind.
-fn produces() -> Value {
-    array(
-        one_of_values(Output::ALL, "One kind of artifact the work leaves."),
-        "What the work will leave behind: `code`, `files` (documents, configuration, assets), \
-         `recording`, `deploy`. At least one. Work that leaves none is not a task: ask the \
-         builder in chat for a decision or information, and curate specs or tasks directly.",
-    )
-}
-
 /// An object with `required` fields and `optional` ones, which may also be null, and no others.
 fn object(required: &[(&str, Value)], optional: &[(&str, Value)]) -> Value {
     let mut properties = Map::new();
@@ -1025,6 +1018,22 @@ fn one_of_values<T: Serialize, const N: usize>(values: [T; N], description: &str
         .map(|v| serde_json::to_value(v).expect("a unit variant serialises"))
         .collect();
     json!({ "type": "string", "enum": values, "description": description })
+}
+
+/// The states a task can be in, as `search_tasks` names them.
+fn task_status() -> Value {
+    let values: Vec<Value> = [
+        TaskStatus::Discarded,
+        TaskStatus::NewIdea,
+        TaskStatus::InProgress,
+        TaskStatus::InReview,
+        TaskStatus::Promoting,
+        TaskStatus::Done,
+    ]
+    .iter()
+    .map(|s| json!(s.name()))
+    .collect();
+    json!({ "type": "string", "enum": values })
 }
 
 fn text(description: &str) -> Value {
@@ -1196,8 +1205,6 @@ fn delegated() -> Value {
                         ("title", text("A short title.")),
                         ("ask", text("What the task asks for, in full.")),
                         ("attachments", files()),
-                        ("level", level()),
-                        ("produces", produces()),
                     ],
                     &[
                         (

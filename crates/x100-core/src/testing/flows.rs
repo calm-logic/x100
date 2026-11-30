@@ -14,8 +14,7 @@ use crate::message::{Message, Route};
 use crate::money::Percent;
 use crate::party::{Actor, Party};
 use crate::task::{
-    Assignment, Level, Opening as TaskOpening, Outcome, Output, Progress, Report, Task, TaskEvent,
-    Verdict,
+    Assignment, Opening as TaskOpening, Outcome, Progress, Report, Task, TaskEvent, Verdict,
 };
 use crate::testing::{LogBuilder, commit};
 use crate::tool::{Delegated, Delegatee, Recipient, ToolCall};
@@ -126,8 +125,7 @@ impl LogBuilder {
         effort: Effort,
     ) -> TaskId {
         let from = self.agent_of(driver);
-        let level = self.level_under(from);
-        let call = delegate_call(Delegatee::Child(to), title, ask, effort, level);
+        let call = delegate_call(Delegatee::Child(to), title, ask, effort);
         let mut task = None;
         self.tool(driver, call, |b| {
             b.push(
@@ -163,8 +161,7 @@ impl LogBuilder {
         };
         let worker = self.id(AgentId::new);
         let mut task = None;
-        let level = self.level_under(from);
-        self.tool(driver, delegate_call(to, title, ask, effort, level), |b| {
+        self.tool(driver, delegate_call(to, title, ask, effort), |b| {
             let agent = Agent {
                 id: worker,
                 role: role.into(),
@@ -185,12 +182,6 @@ impl LogBuilder {
     }
 
     /// Opens a task delegated by `from` and puts it in the assignee's inbox.
-    /// The level a task `from` delegates is given: the one that fits under the task it holds.
-    fn level_under(&self, from: AgentId) -> Level {
-        let held = self.state.current_task(from).map(|t| t.level);
-        Level::under(held)
-    }
-
     pub fn open_delegated(
         &mut self,
         from: Party,
@@ -234,7 +225,6 @@ impl LogBuilder {
         models: Vec<crate::harness::ModelChoice>,
     ) -> TaskId {
         let id = self.id(TaskId::new);
-        let level = Level::under(parent.and_then(|p| self.state.level(p)));
         let task = Task {
             id,
             title: title.into(),
@@ -247,14 +237,13 @@ impl LogBuilder {
             also_serves: vec![],
             spec_ids: vec![],
             codebases: vec![],
-            level,
-            produces: vec![Output::Code],
         };
         let opening = TaskOpening::Delegated(Assignment {
             delegator: from,
             assignee: to,
             effort,
             models,
+            parent_tier: None,
             handed_from: None,
         });
         self.push(from.into(), ProjectEvent::TaskOpened { task, opening });
@@ -398,6 +387,7 @@ impl LogBuilder {
                 ask,
                 effort,
                 parent,
+                ..
             } => {
                 let from = Party::Agent(scheduled_by);
                 Some(self.open_under(from, to, &title, &ask, effort, parent, Vec::new()))
@@ -425,7 +415,7 @@ impl LogBuilder {
     }
 }
 
-fn delegate_call(to: Delegatee, title: &str, ask: &str, effort: Effort, level: Level) -> ToolCall {
+fn delegate_call(to: Delegatee, title: &str, ask: &str, effort: Effort) -> ToolCall {
     ToolCall::Delegate {
         to,
         task: Delegated::New {
@@ -436,8 +426,6 @@ fn delegate_call(to: Delegatee, title: &str, ask: &str, effort: Effort, level: L
             spec_links: vec![],
             spec_ids: vec![],
             codebases: vec![],
-            level: Some(level),
-            produces: vec![Output::Code],
         },
         effort,
         priority: Default::default(),

@@ -392,9 +392,7 @@ fn project_facts(s: &ProjectState) -> Map<String, Value> {
         })))),
         "tasks": keyed(s.tasks().map(|t| {
             let (assignment, report) = match &t.state {
-                x100_core::task::TaskState::NewIdea | x100_core::task::TaskState::Discarded => {
-                    (None, None)
-                }
+                x100_core::task::TaskState::NewIdea | x100_core::task::TaskState::Discarded => (None, None),
                 x100_core::task::TaskState::InProgress(a) => (Some(a), None),
                 x100_core::task::TaskState::InReview(a, r)
                 | x100_core::task::TaskState::Promoting(a, r)
@@ -414,8 +412,6 @@ fn project_facts(s: &ProjectState) -> Map<String, Value> {
                 "parent": t.task.parent.map(|p| p.to_string()),
                 "serves": t.task.serves.as_ref().map(|p| p.to_string()),
                 "thread": t.thread.len(),
-                "level": serde_json::to_value(t.level).unwrap(),
-                "produces": serde_json::to_value(&t.task.produces).unwrap(),
             }))
         })),
         "messages": keyed(s.messages().map(|m| (m.message.id.to_string(), json!({

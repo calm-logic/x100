@@ -6,7 +6,6 @@ use std::sync::Arc;
 use x100_core::action::{Action, Decision, Request};
 use x100_core::driver::Purpose;
 use x100_core::event::ProjectEvent;
-use x100_core::fold::ProjectState;
 use x100_core::id::{ActionId, DriverId};
 use x100_core::settings::DaemonSettings;
 use x100_core::task::{TaskEvent, Verdict};
@@ -184,12 +183,21 @@ pub(super) fn plan(
         }
         _ => None,
     };
+    // The bytes of a file `read_file` reads, from this project's own store.
+    let file_read = match call {
+        ToolCall::ReadFile { file } => w
+            .read(|s| s.file(*file).map(|f| f.file.clone()))
+            .filter(|f| tools::unreadable(f).is_none())
+            .map(|f| ctx.store.files.read(&f.hash).map_err(|e| e.to_string())),
+        _ => None,
+    };
     let daemon = using.shared.as_ref().map(|s| s.daemon.state());
     let (clock, dice) = (w.clock(), w.dice());
     w.read(|s| {
         let ctx = Ctx {
             project_id: Some(ctx.id),
             agent: action.agent,
+            driver: Some(*driver),
             action: action.id,
             now: clock.now(),
             settings: &using.settings,
@@ -201,6 +209,7 @@ pub(super) fn plan(
             own_changes: &own_changes,
             pages: &pages,
             found: found.as_ref(),
+            file_read: file_read.as_ref(),
             daemon: daemon.as_ref(),
             suppress_comment_wake: using.suppress_comment_wake,
         };
@@ -439,7 +448,7 @@ pub(super) fn execute(
     head.extend(events);
     let reply = match plan.merge {
         None => {
-            let reply = reply_override.unwrap_or_else(|| w.read(|s| answer(s, call, &own)));
+            let reply = reply_override.unwrap_or_else(|| answer(call, &own));
             head.push(gate::finished(action.id, None));
             head.extend(told(Ok(&reply)));
             append(w, head)?;
@@ -479,7 +488,7 @@ pub(super) fn execute(
                 }
                 crate::merging::Next::Rest => false,
             };
-            let mut reply = reply_override.unwrap_or_else(|| w.read(|s| answer(s, call, &own)));
+            let mut reply = reply_override.unwrap_or_else(|| answer(call, &own));
             if checking {
                 reply = with_note(&reply, CHECKING);
             }
@@ -519,8 +528,8 @@ fn with_note(reply: &str, note: &str) -> String {
 /// The reply to a call that was carried out. After `wait` or `report`, or the call that sets the
 /// project up, it also tells the model its part in the turn is over, which the start pack's record
 /// of the call leaves out.
-fn answer(state: &ProjectState, call: &ToolCall, events: &[ProjectEvent]) -> String {
-    let reply = tools::reply(state, call, events);
+fn answer(call: &ToolCall, events: &[ProjectEvent]) -> String {
+    let reply = tools::reply(call, events);
     let ends_report = matches!(
         call,
         ToolCall::Report { .. }

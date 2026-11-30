@@ -47,12 +47,10 @@ fn tool(n: &Names, call: &ToolCall) -> String {
         ToolCall::Schedule { .. } => "schedule a job".into(),
         ToolCall::CancelJob { job } => format!("cancel {}", n.job(*job)),
         ToolCall::RaiseTask { title, .. } => format!("raise the task {}", quote(title)),
-        ToolCall::StartTask { task } => format!("take up {} for the builder", n.task(*task)),
+        ToolCall::SearchTasks { .. } => "search the tasks".into(),
+        ToolCall::ReadTask { task } => format!("read the task {task}"),
         ToolCall::DiscardTask { task, .. } => format!("discard {}", n.task(*task)),
-        ToolCall::SetLevel { levels } => match levels.as_slice() {
-            [one] => format!("make {} a {}", n.task(one.task), one.level.name()),
-            many => format!("re-level {} tasks", many.len()),
-        },
+        ToolCall::StartTask { task } => format!("take up {} for the builder", n.task(*task)),
         ToolCall::Comment { on, .. } => match on {
             x100_core::comment::Target::Task(t) => format!("comment on {}", n.task(*t)),
             x100_core::comment::Target::File(f) => format!("comment on {}", n.file(*f)),
@@ -72,6 +70,7 @@ fn tool(n: &Names, call: &ToolCall) -> String {
         ToolCall::WriteSpec { spec, .. } => {
             format!("write the {}", words::spec_name(*spec).to_lowercase())
         }
+        ToolCall::ReadFile { file } => format!("read the file {}", n.file(*file)),
         ToolCall::AddFile { name, .. } => format!("add the file {name}"),
         ToolCall::SetPreview { url } => format!("set the preview address to {url}"),
         ToolCall::SetUpProject { name, .. } => format!("set the project up as {}", quote(name)),
@@ -129,15 +128,6 @@ fn tool(n: &Names, call: &ToolCall) -> String {
         ToolCall::WriteSpecDoc { title, .. } => {
             format!("write specification document {}", quote(title))
         }
-        ToolCall::ChangeSpecDiagram {
-            doc,
-            source,
-            preview,
-        } => match (source, preview) {
-            (Some(_), Some(_)) => format!("set the diagram on {}", n.spec_doc(*doc)),
-            (None, None) => format!("remove the diagram from {}", n.spec_doc(*doc)),
-            _ => format!("change the diagram on {}", n.spec_doc(*doc)),
-        },
         ToolCall::DeleteSpecDoc { doc } => {
             format!("delete specification document {}", n.spec_doc(*doc))
         }

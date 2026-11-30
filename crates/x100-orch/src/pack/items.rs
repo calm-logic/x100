@@ -72,23 +72,6 @@ pub fn turn_input(
     parts.join("\n\n---\n\n")
 }
 
-/// A task's number, level and output in a line: "It is T-007, a story; it produces code.".
-fn what_it_is(t: &x100_core::fold::TaskRecord) -> String {
-    let produces = if t.task.produces.is_empty() {
-        String::new()
-    } else {
-        format!(
-            "; it produces {}",
-            x100_core::task::Output::list(&t.task.produces)
-        )
-    };
-    format!(
-        "It is {}, {}{produces}.",
-        t.code(),
-        crate::tree::article(t.level)
-    )
-}
-
 /// One inbox item in words.
 /// `reader` is the agent the item is for. Items are worded when they are read, which may be after
 /// the task has moved on, so what a task item tells its reader to do depends on whether the task
@@ -98,11 +81,7 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
         InboxItem::Task { task } => match state.task(*task) {
             Some(t) => {
                 let mine = matches!(&t.state, TaskState::InProgress(a) if a.assignee == reader);
-                let mut text = format!(
-                    "A task for you: {}\nTask: {task}\n{}",
-                    t.task.title,
-                    what_it_is(t)
-                );
+                let mut text = format!("A task for you: {}\nTask: {task}", t.task.title);
                 // The id alone: the title of the task above is in the start pack's CURRENT TASK,
                 // and here it would read as if that task had arrived too.
                 if let Some(p) = t.task.parent {
@@ -244,12 +223,17 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
             None => format!("A report on a task that is not in the log.\nReport on: {task}"),
         },
         InboxItem::Raised { task } => match state.task(*task) {
+            Some(t) if t.state == TaskState::Discarded => {
+                format!(
+                    "A planned task was discarded: {}\nTask: {task}",
+                    t.task.title
+                )
+            }
             Some(t) => {
                 let by = party(state, t.task.raised_by);
                 let mut text = format!(
-                    "A task was raised for you to hand out: {}\nTask: {task}\n{}",
-                    t.task.title,
-                    what_it_is(t)
+                    "A task was raised for you to hand out: {}\nTask: {task}",
+                    t.task.title
                 );
                 if let Some(p) = t.task.parent {
                     text.push_str(&format!("\nUnder: {p}"));
@@ -471,7 +455,7 @@ fn comment_text(state: &ProjectState, on: &Target, id: CommentId) -> String {
         text.push_str(&format!("\nEarlier in its thread:\n{earlier}"));
     }
     let finished = matches!(on, Target::Task(t)
-        if state.task(*t).is_some_and(|r| r.state.is_finished()));
+        if state.task(*t).is_some_and(|r| matches!(r.state, TaskState::Done(..))));
     let chief = state.project().map(|p| p.ceo);
     text.push_str(if matches!(on, Target::SpecItem { .. } | Target::Spec(_)) {
         "\nReview this comment on the specification. If it changes the requirement, update the \

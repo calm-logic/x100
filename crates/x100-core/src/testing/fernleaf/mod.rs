@@ -42,7 +42,7 @@ use crate::memory::{NoteName, SkillName, SkillRef, SkillScope};
 use crate::money::{Money, Usage};
 use crate::party::{Actor, Party};
 use crate::project::SettingChange;
-use crate::task::{Level, Opening as TaskOpening, Output, Task};
+use crate::task::{Opening as TaskOpening, Task};
 use crate::time::Timestamp;
 use crate::tool::{Recipient, ToolCall};
 use crate::wait::WaitOn;
@@ -231,8 +231,6 @@ pub fn fernleaf() -> Fernleaf {
             spec_links: vec![],
             spec_ids: vec![],
             codebases: vec![],
-            level: Some(Level::Task),
-            produces: vec![Output::Code],
         };
         let task = Task {
             id: bug,
@@ -246,8 +244,6 @@ pub fn fernleaf() -> Fernleaf {
             also_serves: vec![],
             spec_ids: vec![],
             codebases: vec![],
-            level: Level::Task,
-            produces: vec![Output::Code],
         };
         b.tool(df, call, |b| {
             let opening = TaskOpening::Raised;

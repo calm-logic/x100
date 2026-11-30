@@ -1,0 +1,376 @@
+{
+  "daemon": {
+    "cool_offs": 0,
+    "credentials": {
+      "ref_01M6SBQ500NZ097HFW96K3SP9T": {
+        "hosts": [
+          "127.0.0.1:45685"
+        ],
+        "name": "Homebox key for 127.0.0.1:45685",
+        "replaced": false
+      }
+    },
+    "events": 7,
+    "harnesses": {
+      "hns_01M6SBQ500Q17DK0BZC0HPKADA": {
+        "kind": {
+          "custom": {
+            "name": "fake-anthropic"
+          }
+        },
+        "models": [
+          "fake-small"
+        ],
+        "tiers": [
+          "mid"
+        ]
+      }
+    },
+    "jobs": {},
+    "machines": {
+      "mch_01M6SBQ5003T595CF6GJTTFM2R": {
+        "cap": 16,
+        "harnesses": 1,
+        "name": "local"
+      }
+    },
+    "projects": [
+      "prj_01M6SBQ500B1PYGJGD1GFDTSJ2"
+    ],
+    "settings": {
+      "accounts": [],
+      "build_memory_floor": 8589934592,
+      "build_slots": 2,
+      "build_slots_dir": null,
+      "chief_and_leads_below": 97,
+      "compact_at_context": 50,
+      "cool_off": {
+        "nanos": 0,
+        "secs": 600
+      },
+      "decision_model": null,
+      "decision_threshold": 70,
+      "default_wait_deadline": {
+        "nanos": 0,
+        "secs": 86400
+      },
+      "desktop_notifications": true,
+      "disk_floor": 53687091200,
+      "github": {
+        "account": "builder",
+        "way": "local_gh"
+      },
+      "homebox": {
+        "address": "http://127.0.0.1:45685",
+        "credential": "ref_01M6SBQ500NZ097HFW96K3SP9T",
+        "github_accounts": [
+          "builder"
+        ],
+        "primary_domain": "box.x100.test",
+        "way": "local"
+      },
+      "last_turn_limit": {
+        "nanos": 0,
+        "secs": 180
+      },
+      "limit_fallback": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "memory_floor": 2147483648,
+      "minimum_repeat": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "new_work_below": 90,
+      "projects_root": null,
+      "retire_after_age": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "retire_after_tasks": 10,
+      "retire_at_context": 70,
+      "run_without_sandbox": false,
+      "sandbox_programs": [],
+      "stall_timeout": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "start_pack_share": 50,
+      "terminal_drivers_per_login": 4,
+      "turns_without_progress": 1
+    }
+  },
+  "projects": {
+    "prj_01M6SBQ500B1PYGJGD1GFDTSJ2": {
+      "actions": {
+        "act_01M6SBQ50015ZNH90R3GB48HQC": {
+          "agent": "agt_01M6SBQ500787SSR20RJA1BRVT",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ5003440S0V50GNZR6DQ": {
+          "agent": "agt_01M6SBQ500787SSR20RJA1BRVT",
+          "error": "the deploy failed: Build failed: npm ERR! Missing script: \"build\". The end of its log: > npm run build npm ERR! Missing script: \"build\" exit status 1",
+          "request": "tool",
+          "state": "Failed"
+        },
+        "act_01M6SBQ500KNAJJJFGVPVXJ73S": {
+          "agent": "agt_01M6SBQ500787SSR20RJA1BRVT",
+          "error": "the deployment is running but its container does not answer (web is unreachable): it may be crashing over and over",
+          "request": "tool",
+          "state": "Failed"
+        },
+        "act_01M6SBQ500RAJ99K7E8MVPPCR0": {
+          "agent": "agt_01M6SBQ500787SSR20RJA1BRVT",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500STWRTZ7NRJYHY8E0": {
+          "agent": "agt_01M6SBQ500787SSR20RJA1BRVT",
+          "error": "remote repository is off for this project: enable `remote_repo` first (via `update_project_settings` or in Project Settings), which creates a private GitHub repository and enables auto-pull-and-push before cloud deployment.",
+          "request": "tool",
+          "state": "Failed"
+        }
+      },
+      "agents": {
+        "agt_01M6SBQ500787SSR20RJA1BRVT": {
+          "cost": 0,
+          "drivers": 1,
+          "memories": [],
+          "open_tasks": 0,
+          "parent": null,
+          "position": "ceo",
+          "processes": [],
+          "retired": false,
+          "role": null,
+          "skills": 0,
+          "state": "Idle",
+          "waits": 0
+        }
+      },
+      "chat": [
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message"
+      ],
+      "chief": "agt_01M6SBQ500787SSR20RJA1BRVT",
+      "chief_rating": {
+        "effort": null,
+        "message": "msg_01M6SBQ500T8S08ZA6E7WXVSSZ",
+        "rated": "not_connected",
+        "tier": "mid"
+      },
+      "code_dir": "/work/test/site",
+      "drivers": {
+        "drv_01M6SBQ50098ZH6Q57VSHDQH3Q": {
+          "agent": "agt_01M6SBQ500787SSR20RJA1BRVT",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ500Q17DK0BZC0HPKADA",
+          "model": "fake-small",
+          "purpose": "work",
+          "state": "Ended",
+          "turns": 9,
+          "why": "wake"
+        }
+      },
+      "events": 116,
+      "files": {},
+      "grants": [],
+      "homebox": true,
+      "intent": null,
+      "jobs": {
+        "job_01M6SBQ5001HQPT1DXZF4YF7Y1": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ5001JTH2MXGH7QANK7D": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ5004S51QV6ZQ1B5R0X4": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500HXEXGVRXY8ZE6GEG": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500J0S73M2N2M5GKEFF": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500JP0SMCDP7TAK1FRF": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500N4Z1YX28D20PAQS7": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500RM39PVMGTYCA3FR9": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500Y5T0KB96VQ4TQCGD": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        }
+      },
+      "messages": {
+        "msg_01M6SBQ5001QCB3D84NXYM6STW": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "The chief ended its turns without answering \"DEPLOY\". Ask again, or see the Log for what it did.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        },
+        "msg_01M6SBQ500D6ECBG6SYW2WYP7A": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "DEPLOY",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M6SBQ500F5X1WKT9Q7R37ZPZ": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "DEPLOY",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M6SBQ500J6THD29RP5AKJ0TP": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "The chief ended its turns without answering \"DEPLOY\". Ask again, or see the Log for what it did.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        },
+        "msg_01M6SBQ500KQZ1KD87EGR39FN6": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "The chief ended its turns without answering \"DEPLOY\". Ask again, or see the Log for what it did.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        },
+        "msg_01M6SBQ500MNZQDSBPC5XSAEPD": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "The chief ended its turns without answering \"DEPLOY\". Ask again, or see the Log for what it did.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        },
+        "msg_01M6SBQ500N2SW3P6054GRBXW3": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "DEPLOY",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M6SBQ500QAW70J7AMJ272E9Q": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "The chief ended its turns without answering \"DEPLOY\". Ask again, or see the Log for what it did.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        },
+        "msg_01M6SBQ500S383C0PH595A798K": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "DEPLOY",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M6SBQ500T8S08ZA6E7WXVSSZ": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "DEPLOY",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        }
+      },
+      "name": null,
+      "preview": null,
+      "rating_due": false,
+      "reflections": [],
+      "repository": "builder/foobar",
+      "settings": {
+        "allowed": [
+          "hns_01M6SBQ500Q17DK0BZC0HPKADA"
+        ],
+        "ask_me_about": "nothing",
+        "budget": 100000000,
+        "lab_share": 10,
+        "reflection": {
+          "after_accepted": true,
+          "at_round_end": true,
+          "every": "off",
+          "reshape_team": false,
+          "when_stalled": true
+        },
+        "remote_repo": true,
+        "review": {
+          "check": null,
+          "merges": null
+        },
+        "sandbox": {
+          "build_room": null,
+          "env": {},
+          "show": []
+        },
+        "trial_before_commit": false
+      },
+      "signals": {},
+      "skills": [
+        {
+          "name": "executive-summary",
+          "scope": "shared"
+        }
+      ],
+      "specs": {},
+      "tasks": {},
+      "terminals": {},
+      "transcripts": {
+        "agt_01M6SBQ500787SSR20RJA1BRVT": {
+          "driver_changed": 1,
+          "start_pack": 1,
+          "text": 4,
+          "tool_call": 5,
+          "tool_result": 5,
+          "turn_ended": 9,
+          "turn_started": 9
+        }
+      },
+      "trials": {}
+    }
+  }
+}

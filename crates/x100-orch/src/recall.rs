@@ -10,7 +10,6 @@ use std::path::Path;
 
 use serde_json::json;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
-use x100_core::fold::ProjectState;
 use x100_core::id::AgentId;
 use x100_core::message::Route;
 use x100_core::party::Party;
@@ -221,16 +220,7 @@ fn terms(query: &str) -> Vec<String> {
 /// events they caused, and a search would otherwise find itself.
 fn search_log(store: &ProjectStore, query: &str, limit: usize) -> Result<Vec<Hit>, String> {
     let terms = terms(query);
-    let state = store.log.state();
-    // A task's number is not in the stored events, only its id, so the scan looks for the id.
-    let stored: Vec<String> = terms
-        .iter()
-        .map(|t| match numbered_task(&state, t) {
-            Some(id) => id.to_string(),
-            None => t.clone(),
-        })
-        .collect();
-    let words: Vec<&str> = stored.iter().map(String::as_str).collect();
+    let words: Vec<&str> = terms.iter().map(String::as_str).collect();
     let mut found = Vec::new();
     let mut before: Option<Seq> = None;
     loop {
@@ -244,7 +234,7 @@ fn search_log(store: &ProjectStore, query: &str, limit: usize) -> Result<Vec<Hit
         let more = page.len() == PAGE;
         before = Some(last);
         for e in page {
-            let Some((kind, text)) = readable(&state, &e.event) else {
+            let Some((kind, text)) = readable(&e.event) else {
                 continue;
             };
             // The stored text also holds keys and ids, so the words are checked in the prose.
@@ -263,56 +253,21 @@ fn search_log(store: &ProjectStore, query: &str, limit: usize) -> Result<Vec<Hit
     Ok(found)
 }
 
-/// The task numbered by `term`, such as `t-028`, if the project has one.
-fn numbered_task(state: &ProjectState, term: &str) -> Option<x100_core::id::TaskId> {
-    let n: usize = term
-        .strip_prefix(['t', 'T'])?
-        .strip_prefix('-')?
-        .parse()
-        .ok()?;
-    let seq = n.checked_sub(1)?;
-    state.tasks().find(|t| t.seq == seq).map(|t| t.task.id)
-}
-
-/// What an event says in words, for the kinds a search covers. A task is named by its number
-/// and its id, so an agent can find a task by either and quote the id back to a tool.
-pub(crate) fn readable(
-    state: &ProjectState,
-    event: &ProjectEvent,
-) -> Option<(&'static str, String)> {
-    let named = |t: x100_core::id::TaskId| match state.task_code(t) {
-        Some(code) => format!("{code} {t}"),
-        None => t.to_string(),
-    };
+/// What an event says in words, for the kinds a search covers.
+pub(crate) fn readable(event: &ProjectEvent) -> Option<(&'static str, String)> {
     Some(match event {
         ProjectEvent::MessageSent(m) => ("message", m.body.clone()),
-        ProjectEvent::TaskOpened { task, .. } => (
-            "task",
-            format!(
-                "{} ({}): {}: {}",
-                named(task.id),
-                task.level.name(),
-                task.title,
-                task.ask
-            ),
-        ),
+        ProjectEvent::TaskOpened { task, .. } => {
+            ("task", format!("{} {}: {}", task.id, task.title, task.ask))
+        }
         ProjectEvent::Task { task, event } => match event {
-            TaskEvent::Reported(r) => ("report", format!("on {}: {}", named(*task), r.summary)),
-            TaskEvent::ProgressNoted(p) => ("progress", format!("on {}: {}", named(*task), p.note)),
+            TaskEvent::Discarded { reason } => ("discarded", format!("{task}: {reason}")),
+            TaskEvent::Reported(r) => ("report", format!("on {task}: {}", r.summary)),
+            TaskEvent::ProgressNoted(p) => ("progress", format!("on {task}: {}", p.note)),
             TaskEvent::Reviewed(x100_core::task::Verdict::SendBack { note, .. }) => {
-                ("sent back", format!("{}: {note}", named(*task)))
+                ("sent back", format!("{task}: {note}"))
             }
-            TaskEvent::Reviewed(x100_core::task::Verdict::Discard { reason })
-            | TaskEvent::Discarded { reason } => {
-                ("discarded", format!("{}: {reason}", named(*task)))
-            }
-            TaskEvent::LevelSet(level) => (
-                "level",
-                format!("{} is now {}", named(*task), crate::tree::article(*level)),
-            ),
-            TaskEvent::MergeFailed { conflict } => {
-                ("merge failed", format!("{}: {conflict}", named(*task)))
-            }
+            TaskEvent::MergeFailed { conflict } => ("merge failed", format!("{task}: {conflict}")),
             _ => return None,
         },
         ProjectEvent::SpecWritten(s) => ("spec", s.body.clone()),

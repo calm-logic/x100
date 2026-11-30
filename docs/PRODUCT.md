@@ -68,7 +68,7 @@ Every client is a view onto the same daemon, so each shows the same projects, ch
 | Model | A provider's LLM that a harness runs, for example a Claude model. |
 | Environment | A first-class local or Homebox remote environment attached to a project for sandbox compute, live preview, dev/staging/production deployment, and evidence capture. |
 | Codebase / Branch / Commit | First-class git repositories (`0..*` per project), per-task branches (one per agent working on the task, `x100/<agent>-<task>`), and commit records linked to `(Codebase, Branch, Task, Worker)`. |
-| SpecDocument / Specification | Chief-owned living specification documents (`0..*` per project) containing free-form categorized, subcategorized, and ordered specifications, each with its own comment thread. A document may also hold one durable diagram, with source and inert preview files plus replacement history. |
+| SpecDocument / Specification | Chief-owned living specification documents (`0..*` per project) containing free-form categorized, subcategorized, and ordered specifications, each with its own comment thread. |
 | Evidence | First-class verification artifacts (`BrowserRecording`, `Screenshot`, `CommandLog`, `Metric`, `Artifact`) linked to a task and the environment they were captured on. |
 | Vault / Secret | Global vault (shared across projects) and per-project vaults storing encrypted secrets. Workers read only placeholder references via `list_secrets`, never raw values. |
 | Machine | A computer or VM that runs drivers. In v1, the builder's own plus Homebox remote environments. |
@@ -109,17 +109,19 @@ These are the product's behaviour, not suggestions. Other documents cite them by
    block them from editing code themselves. Non-manager workers (`manager: false`) cannot create workers, raise
    tasks, delegate, or review reports in x100 (their driving coding agent may still use internal subagents inside
    its sandbox).
-8. Work reports up: worker to its manager, manager to chief, chief to builder.
+8. Work reports up: worker to its manager, manager to chief, chief to builder. A manager reports a task done only
+   once the work it delegated under it is in: while a task under it is in progress or waits for its review, a
+   completed report is refused, naming each such task and what to do. A failed report always goes, so an agent
+   can always give up.
 9. Direct worker-to-worker messages are disallowed: `message` is between the builder and the chief in main chat
    only. All worker-to-worker communication happens through comments on task or specification threads (alerting
    assignees, the task's supervisor when the assignee comments, the chief on spec comments, and any `@mentioned`
    workers) or via the initial prompt of a delegated task. The builder interacts only via main chat or comments on
    tasks and specifications; standalone file comment threads are not created (evidence files share their task's
    thread).
-10. No agent is tied to a driver or a provider. The chief gives each agent a minimum and a maximum effort. Each
-    task runs on the cheapest driver the builder allows that meets the effort the task needs. The same lead may
-    be driven by Claude Code for one task and Codex for the next. If its driver fails mid-task, another one,
-    from any provider, carries on.
+10. No agent is tied to a driver or a provider. A task runs within its assignee's effort range. New leaf workers
+    default to Low through High when the chief supplies no range. Manager workers inherit their parent's range
+    by default. The router can choose a different harness for each task and switch providers after a failure.
 11. The chief can reshape the team after a piece of work: add a lead, fold one into another, or promote a worker
     to a lead.
 12. An agent acts when work is delegated to it, a message reaches it, or a job wakes it. It can wait for any of
@@ -155,6 +157,15 @@ Each item is tagged:
   app runs inside WSL, the system's own on macOS, and the desktop portal's on Linux. Files dragged onto the message
   box from a file manager are attached too, and the box lights up while they are over it. Only where no dialog
   opens does "+" show a field to type a file's path instead.
+- **proposed (Tech, 2026-11-29)** Every agent a file reaches is told its id with its name, as
+  `Attached: fil_… (name)`, and can open it with `read_file`: a text file as text, an image as an image the
+  model sees. So a screenshot the builder attaches is one the chief, and any worker it hands it to, can look at.
+  Large files and other kinds are refused, saying why.
+- **v1 (owner, 2026-11-28, PRD-92)** Wherever the app shows what an agent or the builder wrote, in the chat and
+  in task, file, spec and merge-line comments, each id it names is drawn as a link to what it names: an agent
+  by its name (`@agt_…` as `@` and the name), a task by its number and title, and a comment, message, spec, file
+  or evidence item by a short label. An id the project does not know stays as written. The stored text keeps
+  the ids, so agents and the builder's MCP server read them unchanged.
 - **v1** The main panel has tabs, in this order: Team, Specs, Tasks, Budget, Log, Preview, Infra,
   Settings. The Infra tab is hidden while the project has no Homebox link or non-local environments. Evidence and
   attachments live inline inside task comment threads rather than a separate Files tab. A tab shows a dot when
@@ -200,6 +211,12 @@ Each item is tagged:
   connecting until the daemon answers, and its projects fill in when it does. A connection that fails is said in
   the app, where the projects would be.
 - **v1** The chief can ask the builder a question and wait for the answer without stopping other work.
+  - **v1 (2026-11-29)** A message of the chief's to the builder is a question when the chief waits on its reply,
+    or when it asks something in words (a question mark that ends a sentence) and does not say it needs no reply
+    ("No reply needed", the words the owner's decision of 2026-11-28 reads in the builder's messages). Every
+    such question waits in the list of what needs the builder, one item each, however many are open and whether
+    or not the chief waits on it, until the builder answers it. Before, only one the chief waited on was listed,
+    and any message of the builder's took every question off the list.
   - **proposed (chief, 2026-11-28)** Which open question a builder's message answers is one rule in the app, the
     terminal interface and the builder's MCP server: a message sent as a reply answers the question it replies to;
     one sent with none answers the chief's newest open question, the one on screen as the builder types. The
@@ -310,13 +327,8 @@ Each item is tagged:
   (up-to-2-tier taxonomy), an explicit `order` for reordering, a revision number, a status of Draft or Approved,
   and its own comment thread (`Target::Spec`). Only the chief creates, updates, reorders, or deletes spec
   documents and specifications; all other workers can list, read, and comment on them (using `@mentions` when
-  needed). Whole-document BRD, PRD and ADD writes update the same records: a code identifies the existing item,
-  curated titles and descriptions stay, and a rewrite cannot revive a deleted specification. Item approval and
-  subcategory stay unless the chief changes them individually; an explicit Markdown heading changes category.
-- **v1** Specs say what the project is and must do. Tasks carry open work, build status, landing dates and
-  verification notes, including Evidence paragraphs and operational login-mount notes. `write_spec` and
-  `upsert_spec` warn on such notes, including whole build-state sections, while still accepting the write.
-  Design marks such as **decided**, **proposed** and the date of an owner's design decision do not warn.
+  needed). Legacy BRD, PRD, and ADD Markdown documents fold seamlessly into the same model and remain available
+  for stored logs and existing workflows.
 - **v1** Specs always describe the project itself (its business goals, product capabilities and architecture),
   never a single task or the act of importing or setting up the project. When importing an existing folder, the
   chief inspects the repository and writes project-level specs from what the software does and aims to do,
@@ -336,32 +348,10 @@ Each item is tagged:
   and "I want tasks to represent meaningful work that is either directly related to a spec or is a subtask or
   descendant of a task that is related to specs". Tasks track work, and any task at any level (epic, story or
   subtask) can link to one or more specific line items or sections across the BRD, PRD and ADD. A task at the top
-  of the tree must link to at least one spec line item or section. A task that names no spec and has no parent is
-  refused, with words that say what to do. Tasks from before the tree (2026-11-17) stay as they were, at the top,
-  naming no spec.
-- **v1** A task's level is its own. **Decided (owner, 2026-11-28, PRD-90).** An epic covers several stories, now
-  or as expected; a story is one change a user sees; a task is one piece of work, under a story, under another
-  task, or on its own ("fix the flaky tests" is a plain task). Not every task at the top is an epic. The level is
-  set when the task is raised, never read from its depth, and a manager changes it with `set_level`. The shapes a
-  tree may take are Epic > Story > Task > Task and deeper, a story at the top with tasks under it, tasks under a
-  task, and a lone task; `raise_task` and `delegate` refuse a task whose level does not fit under its parent, and
-  never give a level by default. Tasks stored before levels were (2026-11-28) read as plain tasks until a manager
-  sets them.
-- **v1** A task is work that results in output artifacts. **Decided (owner, 2026-11-28, PRD-90).** Code changes,
-  files created or changed, a recording, a deploy: `raise_task` and `delegate` take what a new task will produce
-  in `produces`, and refuse one that names none, with words that say to ask the builder in chat or to do the
-  curation directly. Two kinds of task must never exist: tasks that capture information from the builder (the
-  chief asks in chat instead) and tasks for curating specs or tasks, such as relinking, retitling, re-levelling,
-  tidying the roadmap or rewording a spec (the chief does that directly). What a task produces shows on its line
-  and its thread. The check holds structurally, since `produces` takes only those four kinds; it cannot tell
-  whether the work will really leave what the call names, so a decision task that claims `files` passes and is
-  caught by the start pack's rule and by review. Tasks the builder's message or a scheduled job opens name none.
-- **v1** A manager discards a task that should not be done with `discard_task` and the reason: a planned task
-  (the chief's anywhere, a lead's in a branch it holds), with the planned tasks under it, or a builder's task the
-  chief holds once nothing under it is open or accepted. A task delegated to an agent is reported failed instead,
-  and a reported one is discarded with `review`. A discarded task leaves the roadmap, finished work shown or not,
-  and its thread and the log keep the reason. Tools name each task by its number and id (`T-028`,
-  `tsk_...`), and so do the log's words that agents search, which also find a task by its number.
+  of the tree is an epic and must link to at least one spec line item or section. Under an epic are stories, a
+  flow or a surface each, and under a story the tasks its lead gives workers. Only the top two levels have names;
+  the tree is as deep as the work. A task that names no spec and has no parent is refused, with words that say
+  what to do. Tasks from before the tree (2026-11-17) stay as they were, at the top, naming no spec.
 - **v1** Small steps of an agent's own work are progress on its task, not tasks. A short answer to the builder
   opens no task: the chief decides, for each message, whether it is answered in the chat, joins work under
   way, or opens new work, and only new work makes a task (the owner: "it shouldnt be one task per user
@@ -399,6 +389,13 @@ Each item is tagged:
   desktop app, terminal interface or protocol; the builder communicates through the project chat or comments, and
   the chief or leads organise the work into tasks. Workers do not raise tasks either: their own steps go to
   `update_task`, and bugs or follow-ups they discover go to their lead via `message`, `comment` or their `report`.
+- **v1** Use `search_tasks` with `status: ["new_idea"]` to find a planned task's roadmap number and id, and
+  `search_tasks` again to check for a duplicate before raising one: it filters by words, status, assignee, parent,
+  spec or priority, across every state. `read_task` reads one task in full by id or number. The chief can
+  call `discard_task` anywhere, and other managers can discard tasks in a branch they hold or
+  where they hand out the task. Discard the planned task and its planned descendants with a
+  reason. They leave the roadmap, and the reason remains in the Log and task details. Numbers
+  keep their original opening order, including discarded tasks.
 - **v1** Finished work comes with evidence. **Decided (owner, 2026-11-14).** Evidence items link directly to their
   task and optionally to the comment that posted them. A worker can post a comment with attached evidence and
   `request_review: true` (or attach evidence directly to `report`) in one atomic call so the task owner receives a
@@ -711,12 +708,16 @@ say whether its teams climb better than a lone agent or a team that never change
 
 ### Drivers and handoff
 
-- **v1** x100 picks the driver for all work itself: the cheapest one the builder allows that meets the effort
-  the work needs. No agent is pinned to a harness or model. Two choices come first (owner, 2026-11-28, PRD-83):
-  the builder's pick in the chat, which the chief runs on, and the list of models a manager gives a task it hands
-  on (`delegate` `models`: ordered model and effort pairs, one per harness it wants used), which the task runs on
-  in order, failing over down the list when one runs out or fails and to the cheapest past its end. The Log says
-  for each driver whether the builder's pick, which entry of the task's list, or the router chose it.
+- **v1 (PRD-83)** The builder's model and effort pick in chat stays in force for the chief until the builder
+  changes it. Managers can give each task an ordered list of model and effort pairs with `delegate.models`.
+  Include an entry for another allowed harness so a task can fail over when the first runs out or fails.
+- **v1 (owner, 2026-11-29)** With no list or once it is exhausted, child managers target the delegator's model
+  tier. Leaves target Mid under a Top-tier manager and Small under a Mid- or Small-tier manager. The router
+  looks across every allowed harness for the cheapest eligible model at the target tier, then steps down one
+  tier at a time, then steps up to the nearest higher tier that fits. The Log explains the tier and any
+  fallback when a driver starts. For difficult architecture, security, concurrency or merge work, managers can
+  explicitly choose stronger models. The builder can ask for Opus on all subtasks, or for Opus on manager tasks
+  and Sonnet on leaf tasks. Managers apply that instruction with per-task lists and pass it to their managers.
 - **v1 (owner, 2026-11-17, asked 2026-11-14)** The chief's model and effort fit what the builder asked for.
   Before the chief's first turn, the decision model rates the builder's first message for difficulty, and the
   chief's model is chosen from those the harnesses the builder allows offer: the mid tier (Sonnet's class) at
@@ -761,12 +762,12 @@ say whether its teams climb better than a lone agent or a team that never change
 - **v1** The "Ask me about" setting decides which actions wait for the builder. The rest go through.
 - **v1** A waiting action shows what it is, why it was flagged, and Approve and Deny.
 - **v1** One list, across every project, shows everything that waits for the builder (the owner's decision of
-  2026-11-17): held actions, questions the chief asked, merges to review, budgets reached, agents stuck (an agent
-  nothing allowed can run, a task the daemon gave up for its agent, an agent whose wait for a driver ran out or
-  whose drivers kept failing with what reached it unread, a chief that stopped without answering, a project with a
-  team that was never initialized), a harness
-  that cannot be used until the builder acts (a refused key, no login, its program gone), work the builder
-  stopped, paused projects, and a merge whose check could not run. Each says its project, what it
+  2026-11-17): held actions, every question the chief asked that the builder has not answered, merges to review,
+  budgets reached, agents stuck (an agent nothing allowed can run, a task the daemon gave up for its agent, an
+  agent whose wait for a driver ran out or whose drivers kept failing with what reached it unread, a chief that
+  stopped without answering, a project with a team that was never initialized), a harness that cannot be used
+  until the builder acts (a refused key, no login, its program gone), work the builder stopped, paused projects,
+  and a merge whose check could not run. Each says its project, what it
   concerns and since when, and carries what the builder can do: Approve or Deny, Review, Send back, Check again,
   Answer, Raise the budget, Look at the agent, Start again, Resume, Try it again. An item leaves the list when it is handled. Work that clears by itself is not in it, though a harness
   the builder turned off is among its reasons: work queued for a usage window, the machine's room or a cool-off,

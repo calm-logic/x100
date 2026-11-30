@@ -37,7 +37,8 @@ fn done(s: &ProjectState, title: &str) -> bool {
         .any(|t| t.task.title == title && matches!(t.state, TaskState::Done(..)))
 }
 
-/// A script where the chief forms a Dev lead, delegates a task, and reviews its report,
+/// A script where the chief forms a Dev lead, delegates a task, waits on its report, reviews it
+/// and reports the builder's task,
 /// distinguishing resumed from fresh starts via `when.resumed`.
 fn resume_script(fail_resume: bool) -> String {
     format!(
@@ -58,8 +59,8 @@ when = {{ system_pack_contains = "ROLE: Chief\n", initial_context_contains = "YO
 steps = [
   {{ usage = {{ input = 1000, output = 100, cache_write_short = 500 }} }},
   {{ call = {{ form_team = {{ leads = [{{ role = "Dev", charter = "Builds.", effort = {{ min = "low", max = "high" }}, budget = 1000000 }}] }} }}, save = "team" }},
-  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Dev}}}}" }}, task = {{ new = {{ level = "task", produces = ["code"], title = "{{{{input:Start}}}}", ask = "Build it.", attachments = [] }} }}, effort = "low" }} }} }},
-  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Delegated." }} }} }},
+  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Dev}}}}" }}, task = {{ new = {{ title = "{{{{input:Start}}}}", ask = "Build it.", attachments = [] }} }}, effort = "low" }} }}, save = "dev" }},
+  {{ call = {{ wait = {{ on = {{ report = "{{{{dev.task}}}}" }}, task = "{{{{input:Current task}}}}", progress = {{ note = "With Dev.", done = 10 }} }} }} }},
 ]
 
 [[turn]]
@@ -68,6 +69,7 @@ repeat = true
 steps = [
   {{ usage = {{ input = 100, output = 50, cache_read = 1400 }} }},
   {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
+  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Built." }} }} }},
 ]
 
 [[turn]]
@@ -76,6 +78,7 @@ repeat = true
 steps = [
   {{ usage = {{ input = 1200, output = 50, cache_read = 0 }} }},
   {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
+  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Built." }} }} }},
 ]
 
 [[turn]]
@@ -187,8 +190,8 @@ price = { input = 1.0, output = 5.0 }
 when = { system_pack_contains = "ROLE: Chief\n", input_contains = "Start: ", resumed = false }
 steps = [
   { call = { form_team = { leads = [{ role = "Dev", charter = "Builds.", effort = { min = "low", max = "high" }, budget = 1000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { level = "task", produces = ["code"], title = "{{input:Start}}", ask = "Build it.", attachments = [] } }, effort = "low" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Delegated." } } },
+  { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "{{input:Start}}", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "dev" },
+  { call = { wait = { on = { report = "{{dev.task}}" }, task = "{{input:Current task}}", progress = { note = "With Dev.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -206,7 +209,10 @@ steps = [
 [[turn]]
 when = { system_pack_contains = "ROLE: Chief\n", input_contains = "Report on: " }
 repeat = true
-steps = [{ call = { review = { task = "{{input:Report on}}", verdict = "accept" } } }]
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Built." } } },
+]
 "#;
     let w = World::new(Setup::new(script)).await;
     w.daemon
@@ -313,8 +319,8 @@ async fn chief_keeps_builder_selected_model_and_effort_across_followup_turns() {
 when = { system_pack_contains = "ROLE: Chief\n", input_contains = "Start: " }
 steps = [
   { call = { form_team = { leads = [{ role = "Dev", charter = "Builds.", effort = { min = "low", max = "high" }, budget = 1000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { level = "task", produces = ["code"], title = "{{input:Start}}", ask = "Build it.", attachments = [] } }, effort = "low" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Delegated." } } },
+  { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "{{input:Start}}", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "dev" },
+  { call = { wait = { on = { report = "{{dev.task}}" }, task = "{{input:Current task}}", progress = { note = "With Dev.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -322,6 +328,7 @@ when = { system_pack_contains = "ROLE: Chief\n", input_contains = "Report on: " 
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Built." } } },
 ]
 
 [[turn]]
@@ -404,14 +411,13 @@ price = {{ input = 5.0, output = 25.0 }}
                     also_serves: vec![],
                     spec_ids: vec![],
                     codebases: vec![],
-                    level: x100_core::task::Level::Task,
-                    produces: vec![],
                 },
                 opening: x100_core::task::Opening::Delegated(x100_core::task::Assignment {
                     delegator: x100_core::party::Party::Builder,
                     assignee: ceo,
                     effort: Effort::High,
                     models: vec![],
+                    parent_tier: None,
                     handed_from: None,
                 }),
             },
@@ -510,8 +516,8 @@ price = {{ input = 1.0, output = 5.0 }}
 when = {{ system_pack_contains = "ROLE: Chief\n", input_contains = "Start: " }}
 steps = [
   {{ call = {{ form_team = {{ leads = [{{ role = "Dev", charter = "Builds.", effort = {{ min = "low", max = "high" }}, budget = 1000000 }}] }} }}, save = "team" }},
-  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Dev}}}}" }}, task = {{ new = {{ level = "task", produces = ["code"], title = "{{{{input:Start}}}}", ask = "Build it.", attachments = [] }} }}, effort = "low" }} }} }},
-  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Delegated." }} }} }},
+  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Dev}}}}" }}, task = {{ new = {{ title = "{{{{input:Start}}}}", ask = "Build it.", attachments = [] }} }}, effort = "low" }} }}, save = "dev" }},
+  {{ call = {{ wait = {{ on = {{ report = "{{{{dev.task}}}}" }}, task = "{{{{input:Current task}}}}", progress = {{ note = "With Dev.", done = 10 }} }} }} }},
 ]
 
 [[turn]]
@@ -532,6 +538,7 @@ when = {{ system_pack_contains = "ROLE: Chief\n", input_contains = "Report on: "
 repeat = true
 steps = [
   {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
+  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Built." }} }} }},
 ]
 "#
     );

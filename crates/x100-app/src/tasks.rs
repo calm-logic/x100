@@ -53,6 +53,8 @@ pub enum TasksEvent {
         section: Option<String>,
         item: Option<String>,
     },
+    /// An id a comment names was clicked.
+    OpenRef(crate::markdown::Ref),
 }
 
 /// What a row asks of the tab.
@@ -186,9 +188,6 @@ impl Render for TaskRow {
             None => div().flex_none().w(px(14.)).into_any_element(),
         };
         let mut about = vec![m.code(), m.level.label().to_owned()];
-        if let Some(p) = m.produces_words() {
-            about.push(p);
-        }
         if !m.serves.is_empty() {
             about.push(m.serves.join(", "));
         }
@@ -387,9 +386,12 @@ impl TasksView {
     pub fn open_review(&mut self, task: TaskId, cx: &mut Context<Self>) {
         let (session, project) = (self.session.clone(), self.project);
         let view = cx.new(|cx| ReviewView::new(session, project, task, cx));
-        let sub = cx.subscribe(&view, |this, _, ReviewEvent::Close, cx| {
-            this.review = None;
-            cx.notify();
+        let sub = cx.subscribe(&view, |this, _, event, cx| match event {
+            ReviewEvent::Close => {
+                this.review = None;
+                cx.notify();
+            }
+            ReviewEvent::OpenRef(found) => cx.emit(TasksEvent::OpenRef(*found)),
         });
         self.review = Some((view, sub));
         cx.notify();
@@ -417,7 +419,11 @@ impl TasksView {
 
     /// Ensures a specific task's detail thread is open (used when transitioning from a Spec).
     pub fn open_task(&mut self, task: TaskId, cx: &mut Context<Self>) {
-        let on = Target::Task(task);
+        self.show_thread(Target::Task(task), cx);
+    }
+
+    /// Ensures a task's or a file's thread is open, leaving it open if it already is.
+    pub fn show_thread(&mut self, on: Target, cx: &mut Context<Self>) {
         if self.thread().is_some_and(|t| t.read(cx).on() == on) {
             return;
         }
@@ -448,6 +454,7 @@ impl TasksView {
                 }),
                 ThreadEvent::OpenTask(task) => this.open_task(*task, cx),
                 ThreadEvent::Review(task) => this.open_review(*task, cx),
+                ThreadEvent::OpenRef(found) => cx.emit(TasksEvent::OpenRef(*found)),
             });
             self.thread = Some((view, sub));
         }

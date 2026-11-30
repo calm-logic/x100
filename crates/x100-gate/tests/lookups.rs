@@ -258,14 +258,13 @@ impl Run {
             also_serves: Vec::new(),
             spec_ids: Vec::new(),
             codebases: Vec::new(),
-            level: x100_core::task::Level::Task,
-            produces: vec![],
         };
         let opening = Opening::Delegated(Assignment {
             delegator: Party::Builder,
             assignee: agent,
             effort: Effort::Medium,
             models: vec![],
+            parent_tier: None,
             handed_from: None,
         });
         self.push(Actor::Builder, ProjectEvent::TaskOpened { task, opening });

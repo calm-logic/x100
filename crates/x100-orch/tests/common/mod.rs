@@ -538,14 +538,13 @@ impl World {
                 also_serves: vec![],
                 spec_ids: vec![],
                 codebases: vec![],
-                level: x100_core::task::Level::Task,
-                produces: vec![],
             },
             opening: x100_core::task::Opening::Delegated(x100_core::task::Assignment {
                 delegator: x100_core::party::Party::Builder,
                 assignee: self.ceo,
                 effort: x100_core::effort::Effort::High,
                 models: vec![],
+                parent_tier: None,
                 handed_from: None,
             }),
         };

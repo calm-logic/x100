@@ -20,8 +20,7 @@ use x100_core::project::Settings;
 use x100_core::signal::SignalKind;
 use x100_core::spec::{SpecKind, SpecPart};
 use x100_core::task::{
-    Assignment, Level, Opening, Outcome, Output, Phase, Report, Task, TaskEvent, TaskFailure,
-    TaskState, Verdict,
+    Assignment, Level, Opening, Outcome, Phase, Report, Task, TaskEvent, TaskFailure, Verdict,
 };
 use x100_core::testing::fernleaf;
 use x100_core::time::Timestamp;
@@ -113,24 +112,15 @@ impl Log {
     }
 
     fn open(&mut self, id: TaskId, parent: Option<TaskId>, opening: Opening) {
-        // The level these tests' tasks usually have; `open_as` says another.
-        let level = match id {
-            EPIC => Level::Epic,
-            STORY => Level::Story,
-            _ => Level::Task,
-        };
-        self.open_as(id, parent, level, opening);
-    }
-
-    fn open_as(&mut self, id: TaskId, parent: Option<TaskId>, level: Level, opening: Opening) {
         let serves = parent.is_none().then(|| SpecPart {
             spec: SpecKind::Brd,
             section: Some("Waitlist".into()),
             item: None,
         });
-        let mut task = task(id, parent, serves);
-        task.level = level;
-        self.push(ProjectEvent::TaskOpened { task, opening });
+        self.push(ProjectEvent::TaskOpened {
+            task: task(id, parent, serves),
+            opening,
+        });
     }
 
     fn task(&mut self, task: TaskId, event: TaskEvent) {
@@ -167,8 +157,6 @@ fn task(id: TaskId, parent: Option<TaskId>, serves: Option<SpecPart>) -> Task {
         also_serves: vec![],
         spec_ids: vec![],
         codebases: vec![],
-        level: Level::Task,
-        produces: vec![Output::Code],
     }
 }
 
@@ -178,6 +166,7 @@ fn given(delegator: Party, assignee: AgentId) -> Opening {
         assignee,
         effort: Effort::Medium,
         models: vec![],
+        parent_tier: None,
         handed_from: None,
     })
 }
@@ -214,7 +203,7 @@ fn branch() -> Log {
 }
 
 #[test]
-fn tasks_form_a_tree_and_keep_the_levels_they_were_raised_at() {
+fn tasks_form_a_tree_named_by_depth() {
     let log = branch();
     let s = &log.state;
     assert_eq!(
@@ -232,134 +221,6 @@ fn tasks_form_a_tree_and_keep_the_levels_they_were_raised_at() {
     );
     assert!(s.holds_branch(TECH, STEP) && s.holds_branch(TECH, STORY));
     assert!(!s.holds_branch(TECH, EPIC) && !s.holds_branch(WORKER, STORY));
-}
-
-/// The four shapes a tree may take (PRD-90): Epic > Story > Task > Task, a story at the top over
-/// tasks, tasks under a task, and a lone task. Each task keeps the level it was raised at, which
-/// is never read from its depth.
-#[test]
-fn each_shape_keeps_its_own_levels_whatever_the_depth() {
-    let id = TaskId::from_u128;
-    let shapes: [&[(u128, Option<u128>, Level)]; 4] = [
-        &[
-            (100, None, Level::Epic),
-            (101, Some(100), Level::Story),
-            (102, Some(101), Level::Task),
-            (103, Some(102), Level::Task),
-        ],
-        &[(200, None, Level::Story), (201, Some(200), Level::Task)],
-        &[(300, None, Level::Task), (301, Some(300), Level::Task)],
-        &[(400, None, Level::Task)],
-    ];
-    let mut log = Log::new();
-    for shape in shapes {
-        for &(t, parent, level) in shape {
-            log.open_as(id(t), parent.map(id), level, Opening::Raised);
-        }
-    }
-    for shape in shapes {
-        for &(t, _, level) in shape {
-            assert_eq!(log.state.level(id(t)), Some(level), "task {t}");
-        }
-        // Each shape is a tree of its own at the top.
-        assert!(
-            log.state
-                .task(id(shape[0].0))
-                .unwrap()
-                .task
-                .parent
-                .is_none()
-        );
-    }
-    // A story at the top and a task at the top are not epics.
-    assert_eq!(log.state.level(id(200)), Some(Level::Story));
-    assert_eq!(log.state.level(id(300)), Some(Level::Task));
-    assert_eq!(log.state.level(id(400)), Some(Level::Task));
-}
-
-/// Subtasks go to any depth: a task five deep is still a task, and so is every one above it up to
-/// the story.
-#[test]
-fn a_task_under_a_task_goes_on_at_depth_four_and_more() {
-    let id = TaskId::from_u128;
-    let mut log = Log::new();
-    log.open_as(id(1), None, Level::Epic, Opening::Raised);
-    log.open_as(id(2), Some(id(1)), Level::Story, Opening::Raised);
-    for depth in 2..=6u128 {
-        log.open_as(id(depth + 1), Some(id(depth)), Level::Task, Opening::Raised);
-    }
-    let deepest = id(7);
-    assert_eq!(
-        log.state.ancestry(deepest).len() - 1,
-        6,
-        "six below the top"
-    );
-    for t in 3..=7 {
-        assert_eq!(log.state.level(id(t)), Some(Level::Task), "task {t}");
-    }
-    assert_eq!(log.state.rollup(id(1)).unwrap().below, 6);
-}
-
-#[test]
-fn a_level_set_changes_what_a_task_is_and_nothing_else() {
-    let mut log = branch();
-    let before = log.state.task(STEP).unwrap().state.clone();
-    log.task(STEP, TaskEvent::LevelSet(Level::Story));
-    let after = log.state.task(STEP).unwrap();
-    assert_eq!(after.level, Level::Story);
-    assert_eq!(after.task.level, Level::Task, "the task as opened is kept");
-    assert_eq!(after.state, before);
-    // A finished task may be re-levelled too, so today's tasks can be put right.
-    log.finish(STEP);
-    log.task(STEP, TaskEvent::LevelSet(Level::Task));
-    assert_eq!(log.state.level(STEP), Some(Level::Task));
-}
-
-#[test]
-fn a_discarded_task_is_finished_with_its_reason_and_leaves_its_branch() {
-    let mut log = branch();
-    log.open(IDEA, Some(STORY), Opening::Raised);
-    assert_eq!(log.state.rollup(STORY).unwrap().below, 2);
-    log.task(
-        IDEA,
-        TaskEvent::Discarded {
-            reason: "A question for the builder, asked in chat.".into(),
-        },
-    );
-    let idea = log.state.task(IDEA).unwrap();
-    assert_eq!(idea.state, TaskState::Discarded);
-    assert!(idea.state.is_finished());
-    assert_eq!(
-        idea.discarded.as_deref(),
-        Some("A question for the builder, asked in chat.")
-    );
-    let story = log.state.rollup(STORY).unwrap();
-    assert_eq!(
-        (story.below, story.finished_below),
-        (1, 0),
-        "counted nowhere"
-    );
-    // Nothing more happens to it.
-    let again = log.try_push(ProjectEvent::Task {
-        task: IDEA,
-        event: TaskEvent::LevelSet(Level::Story),
-    });
-    assert!(again.is_err());
-}
-
-#[test]
-fn a_task_held_for_the_builder_is_discarded_and_leaves_its_holders_hands() {
-    let mut log = Log::new();
-    log.open(IDEA, None, given(Party::Builder, CHIEF));
-    assert!(log.state.current_task(CHIEF).is_some());
-    log.task(
-        IDEA,
-        TaskEvent::Discarded {
-            reason: "Not wanted.".into(),
-        },
-    );
-    assert_eq!(log.state.task(IDEA).unwrap().state, TaskState::Discarded);
-    assert!(log.state.current_task(CHIEF).is_none());
 }
 
 #[test]
@@ -583,6 +444,7 @@ fn assignment(delegator: Party, assignee: AgentId) -> Assignment {
         assignee,
         effort: Effort::Medium,
         models: vec![],
+        parent_tier: None,
         handed_from: None,
     }
 }

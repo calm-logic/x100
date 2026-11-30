@@ -96,9 +96,6 @@ fn row(page: &mut Page, width: usize, r: &Row) {
         Target::Task(r.id),
     );
     let mut about = vec![r.code(), r.level.label().to_owned()];
-    if let Some(p) = r.produces_words() {
-        about.push(p);
-    }
     if !r.serves.is_empty() {
         about.push(r.serves.join(", "));
     }

@@ -133,8 +133,7 @@ struct Live {
     driver: DriverId,
     choice: x100_router::Choice,
     cmds: mpsc::UnboundedSender<Cmd>,
-    /// A turn or a compaction is running or about to start.
-    busy: bool,
+    state: LiveState,
     /// Every task it has had a turn on.
     carried: BTreeSet<TaskId>,
     /// A task it carried was accepted since it last compacted.
@@ -145,6 +144,15 @@ struct Live {
     warm_since: Option<Timestamp>,
     /// When this driver's prompt cache is expected to expire.
     warm_until: Option<Timestamp>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LiveState {
+    /// A turn or a compaction is running or about to start.
+    Busy,
+    Warm,
+    /// Stop was sent. The next driver needs the handoff the loop gets from Exited.
+    Ending,
 }
 
 /// A stopped healthy driver's provider session that may be resumed before its prompt cache expires.
@@ -164,6 +172,13 @@ impl Live {
             carried: self.carried.clone(),
             accepted: self.accepted,
         }
+    }
+
+    fn stop(&mut self, how: How) -> Option<oneshot::Receiver<()>> {
+        let (done, stopped) = oneshot::channel();
+        self.cmds.send(Cmd::Stop(how, done)).ok()?;
+        self.state = LiveState::Ending;
+        Some(stopped)
     }
 }
 
@@ -380,7 +395,9 @@ impl Loop {
                                 self.idle(slot, driver, Some(until));
                             }
                             crate::turns::After::Retired => {
-                                if self.live.get(&slot).is_some_and(|l| l.driver == driver) {
+                                if self.live.get(&slot).is_some_and(|l| {
+                                    l.driver == driver && l.state != LiveState::Ending
+                                }) {
                                     self.live.remove(&slot);
                                 }
                                 self.resumable.remove(&slot);
@@ -392,7 +409,9 @@ impl Loop {
                     Msg::TurnHeld { agent, driver, task } => self.idle((agent, task), driver, None),
                     Msg::Compacted { agent, driver, task } => {
                         let slot = (agent, task);
-                        if let Some(l) = self.live.get_mut(&slot).filter(|l| l.driver == driver) {
+                        if let Some(l) = self.live.get_mut(&slot).filter(|l| {
+                            l.driver == driver && l.state != LiveState::Ending
+                        }) {
                             l.accepted = false;
                         }
                         self.idle(slot, driver, None);
@@ -463,8 +482,13 @@ impl Loop {
     }
 
     fn idle(&mut self, slot: Slot, driver: DriverId, until: Option<Timestamp>) {
-        if let Some(l) = self.live.get_mut(&slot).filter(|l| l.driver == driver) {
-            l.busy = false;
+        // A turn or compaction may have finished just before the driver handled Stop.
+        if let Some(l) = self
+            .live
+            .get_mut(&slot)
+            .filter(|l| l.driver == driver && l.state != LiveState::Ending)
+        {
+            l.state = LiveState::Warm;
             l.warm_since = Some(self.ctx.clock.now());
             if let Some(until) = until {
                 l.warm_until = Some(until);
@@ -518,7 +542,7 @@ impl Loop {
                 let slot = self
                     .live
                     .iter()
-                    .find(|(_, l)| l.driver == driver && !l.busy)
+                    .find(|(_, l)| l.driver == driver && l.state == LiveState::Warm)
                     .map(|(s, _)| *s);
                 if let Some(slot) = slot {
                     let keep_chief_open = self.ctx.store.log.with_state(|s| {
@@ -554,16 +578,16 @@ impl Loop {
         }
     }
 
-    fn stop(&self, driver: DriverId, ack: oneshot::Sender<bool>) {
-        let Some(live) = self.live.values().find(|l| l.driver == driver) else {
+    fn stop(&mut self, driver: DriverId, ack: oneshot::Sender<bool>) {
+        let Some(stopped) = self
+            .live
+            .values_mut()
+            .find(|l| l.driver == driver)
+            .and_then(|l| l.stop(How::Builder))
+        else {
             let _ = ack.send(false);
             return;
         };
-        let (done, stopped) = oneshot::channel();
-        if live.cmds.send(Cmd::Stop(How::Builder, done)).is_err() {
-            let _ = ack.send(false);
-            return;
-        }
         tokio::spawn(async move {
             let _ = ack.send(stopped.await.is_ok());
         });
@@ -571,14 +595,13 @@ impl Loop {
 
     /// Ends the drivers of `agents`, or of every agent, without waiting here: the loop goes on
     /// while they end, and the acknowledgement follows the last one.
-    fn halt(&self, agents: Option<&[AgentId]>, ack: oneshot::Sender<()>) {
+    fn halt(&mut self, agents: Option<&[AgentId]>, ack: oneshot::Sender<()>) {
         let mut ending = Vec::new();
-        for ((agent, _), live) in &self.live {
+        for ((agent, _), live) in &mut self.live {
             if agents.is_some_and(|a| !a.contains(agent)) {
                 continue;
             }
-            let (done, ended) = oneshot::channel();
-            if live.cmds.send(Cmd::Stop(How::Halt, done)).is_ok() {
+            if let Some(ended) = live.stop(How::Halt) {
                 ending.push(ended);
             }
         }
@@ -595,7 +618,7 @@ impl Loop {
         let asked: Vec<_> = self
             .live
             .iter()
-            .filter(|((a, _), live)| *a == agent && live.busy)
+            .filter(|((a, _), live)| *a == agent && live.state == LiveState::Busy)
             .filter_map(|(_, live)| {
                 let (tx, rx) = oneshot::channel();
                 live.cmds.send(Cmd::Interrupt(tx)).ok().map(|()| rx)
@@ -668,7 +691,7 @@ impl Loop {
             .with_state(|s| s.project().map(|p| p.ceo));
         self.live
             .iter()
-            .filter(|(s, l)| **s != exclude && !l.busy)
+            .filter(|(s, l)| **s != exclude && l.state == LiveState::Warm)
             .min_by_key(|(s, l)| {
                 let is_ceo = ceo == Some(s.0);
                 (
@@ -694,10 +717,9 @@ impl Loop {
         let mut slots: Vec<Slot> = self.live.keys().copied().collect();
         slots.sort();
         for slot in slots {
-            match self.live.get(&slot) {
-                Some(live) if live.busy => {
-                    let (done, ended) = oneshot::channel();
-                    if live.cmds.send(Cmd::Stop(How::TakenBack, done)).is_ok() {
+            match self.live.get_mut(&slot) {
+                Some(live) if live.state != LiveState::Warm => {
+                    if let Some(ended) = live.stop(How::TakenBack) {
                         stopping.push(ended);
                     }
                 }
@@ -741,7 +763,7 @@ impl Loop {
     /// the router says, one after another. Not while a turn runs, when the orchestrator runs
     /// serially.
     async fn tidy(&mut self) {
-        if self.shared.serial && self.live.values().any(|l| l.busy) {
+        if self.shared.serial && self.live.values().any(|l| l.state != LiveState::Warm) {
             return;
         }
         if !std::mem::take(&mut self.tidy) {
@@ -750,7 +772,12 @@ impl Loop {
         let mut slots: Vec<Slot> = self.live.keys().copied().collect();
         slots.sort();
         for slot in slots {
-            let Some(w) = self.live.get(&slot).filter(|l| !l.busy).map(Live::warm) else {
+            let Some(w) = self
+                .live
+                .get(&slot)
+                .filter(|l| l.state == LiveState::Warm)
+                .map(Live::warm)
+            else {
                 continue;
             };
             let (shared, ctx) = (Arc::clone(&self.shared), Arc::clone(&self.ctx));
@@ -765,7 +792,7 @@ impl Loop {
     /// `max_concurrency` concurrent drivers run in parallel in separate branches and sandboxes.
     async fn evaluate(&mut self) {
         let serial = self.shared.serial;
-        if serial && self.live.values().any(|l| l.busy) {
+        if serial && self.live.values().any(|l| l.state != LiveState::Warm) {
             return;
         }
         let skip: HashSet<AgentId> = self
@@ -776,7 +803,12 @@ impl Loop {
             .copied()
             .collect();
         let ctx = Arc::clone(&self.ctx);
-        let warm: HashMap<Slot, Warm> = self.live.iter().map(|(s, l)| (*s, l.warm())).collect();
+        let warm: HashMap<Slot, Warm> = self
+            .live
+            .iter()
+            .filter(|(_, l)| l.state == LiveState::Warm)
+            .map(|(s, l)| (*s, l.warm()))
+            .collect();
         let resuming: HashSet<AgentId> = self.handoffs.keys().copied().collect();
         let mut waiting: Vec<_> = blocking(move || {
             ctx.store.log.with_state(|s| {
@@ -802,12 +834,14 @@ impl Loop {
                         let rank = queued.then(|| {
                             let need = Need {
                                 agent: a.id,
+                                task: None,
                                 purpose: Purpose::Work,
                                 warm: warm.get(&slot).cloned(),
                                 avoid: Default::default(),
                                 in_flight: resuming.contains(&a.id),
                                 model: None,
                                 effort: None,
+                                advisory_effort: None,
                             };
                             x100_router::rank(s, &need)
                         });
@@ -836,12 +870,14 @@ impl Loop {
                             let rank = queued.then(|| {
                                 let need = Need {
                                     agent: a.id,
+                                    task,
                                     purpose: Purpose::Work,
                                     warm: warm.get(&slot).cloned(),
                                     avoid: Default::default(),
                                     in_flight: resuming.contains(&a.id),
                                     model: None,
                                     effort: None,
+                                    advisory_effort: None,
                                 };
                                 x100_router::rank(s, &need)
                             });
@@ -857,7 +893,11 @@ impl Loop {
             (rank.is_none(), std::cmp::Reverse(*rank), *since)
         });
         for (slot, max_c, items, _, _) in waiting {
-            if self.live.get(&slot).is_some_and(|l| l.busy) {
+            if self
+                .live
+                .get(&slot)
+                .is_some_and(|l| l.state != LiveState::Warm)
+            {
                 continue;
             }
             if !self.live.contains_key(&slot) {
@@ -867,7 +907,7 @@ impl Loop {
                     let idle_same = self
                         .live
                         .iter()
-                        .filter(|((a, _), l)| *a == slot.0 && !l.busy)
+                        .filter(|((a, _), l)| *a == slot.0 && l.state == LiveState::Warm)
                         .min_by_key(|(s, l)| {
                             (l.warm_since.unwrap_or(Timestamp::from_millis(0)), **s)
                         })
@@ -909,7 +949,7 @@ impl Loop {
             self.end(slot, RetireReason::SandboxChanged).await;
         }
         let advisory_effort = if !rated && !self.live.contains_key(&slot) {
-            crate::triage::route_turn(&self.shared, &self.ctx, agent, &items).await
+            crate::triage::route_turn(&self.shared, &self.ctx, agent, slot_task, &items).await
         } else {
             None
         };
@@ -924,6 +964,7 @@ impl Loop {
                     &shared,
                     &ctx,
                     agent,
+                    slot_task,
                     warm_try,
                     failed_try,
                     in_flight,
@@ -953,7 +994,7 @@ impl Loop {
             // The turn is decided again once the driver has compacted.
             Ok(Planned::Reuse { compact: true }) => {
                 if let Some(live) = self.live.get_mut(&slot) {
-                    live.busy = true;
+                    live.state = LiveState::Busy;
                     live.warm_since = None;
                     let _ = live.cmds.send(Cmd::Compact);
                 }
@@ -962,7 +1003,7 @@ impl Loop {
             // The wait for a driver, if the agent had one, ends when the turn is written.
             Ok(Planned::Reuse { compact: false }) => {
                 if let Some(live) = self.live.get_mut(&slot) {
-                    live.busy = true;
+                    live.state = LiveState::Busy;
                     live.warm_since = None;
                     live.carried.extend(task);
                     let carried = live.carried.clone();
@@ -1045,7 +1086,7 @@ impl Loop {
                 driver,
                 choice: choice.clone(),
                 cmds,
-                busy: true,
+                state: LiveState::Busy,
                 carried: carried.clone(),
                 accepted,
                 session: resume.as_ref().map(|(_, s)| s.clone()),

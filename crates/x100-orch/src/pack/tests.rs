@@ -54,6 +54,7 @@ fn pack_of(state: &ProjectState, agent: AgentId) -> String {
         workspace: String::new(),
         window_tokens: 200_000,
         share_percent: 10,
+        driver_model: None,
         allowed_drivers: String::new(),
     };
     head(state, agent, &for_, None, &history::History::default())
@@ -212,8 +213,6 @@ fn a_task_whose_section_a_revision_dropped_says_so_in_its_place() {
                 also_serves: vec![],
                 spec_ids: vec![],
                 codebases: vec![],
-                level: x100_core::task::Level::Task,
-                produces: vec![],
             },
             opening: Opening::Raised,
         },
@@ -364,6 +363,7 @@ fn static_system_prompt_puts_shared_project_prefix_first_and_keeps_volatile_stat
         workspace: "Your working directory is a worktree.".into(),
         window_tokens: 200_000,
         share_percent: 50,
+        driver_model: None,
         allowed_drivers: String::new(),
     };
     let (backend_sys, backend_init) =
@@ -458,6 +458,7 @@ fn imported_folder_start_pack_tells_chief_to_inspect_repo_and_write_project_spec
         workspace: "Your working directory is a worktree.".into(),
         window_tokens: 200_000,
         share_percent: 50,
+        driver_model: None,
         allowed_drivers: String::new(),
     };
     let (sys, _init) = head_split(&s, ceo, &for_, None, &history::History::default());
@@ -522,8 +523,6 @@ fn specs_summary_lives_in_volatile_init_and_place_flags_dropped_line_items() {
                 }],
                 spec_ids: vec![],
                 codebases: vec![],
-                level: x100_core::task::Level::Task,
-                produces: vec![],
             },
             opening: Opening::Raised,
         },
@@ -538,6 +537,7 @@ fn specs_summary_lives_in_volatile_init_and_place_flags_dropped_line_items() {
         workspace: "Your working directory is a worktree.".into(),
         window_tokens: 200_000,
         share_percent: 50,
+        driver_model: None,
         allowed_drivers: String::new(),
     };
     let (sys, init) = head_split(&s, f.tech, &for_, None, &history::History::default());
@@ -575,6 +575,7 @@ fn chief_and_lead_packs_enforce_internal_send_back_and_worker_reuse() {
         workspace: "Your working directory is a worktree.".into(),
         window_tokens: 200_000,
         share_percent: 50,
+        driver_model: None,
         allowed_drivers: String::new(),
     };
 
@@ -648,6 +649,7 @@ fn chief_pack_warns_against_idle_checking_promises_and_shows_failed_epic_recover
         workspace: "Your working directory is a worktree.".into(),
         window_tokens: 200_000,
         share_percent: 50,
+        driver_model: None,
         allowed_drivers: String::new(),
     };
 

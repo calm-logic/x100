@@ -37,7 +37,7 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Reflection: " 
 repeat = true
 steps = [
   { call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Read the signals." } } },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { level = "task", produces = ["code"], title = "Raise the score", ask = "Add a line.", attachments = [] } }, effort = "low" } }, save = "raise" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Raise the score", ask = "Add a line.", attachments = [] } }, effort = "low" } }, save = "raise" },
   { call = { wait = { on = { report = "{{raise.task}}" }, task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
@@ -45,7 +45,7 @@ steps = [
 when = { input_contains = "A task for you: Round 1 of the objective" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Raises the score.", effort = { min = "low", max = "high" }, budget = 20000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { level = "task", produces = ["code"], title = "Raise the score", ask = "Add a line.", attachments = [] } }, effort = "low" } }, save = "raise" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Raise the score", ask = "Add a line.", attachments = [] } }, effort = "low" } }, save = "raise" },
   { call = { wait = { on = { report = "{{raise.task}}" }, task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
@@ -53,7 +53,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Round" }
 repeat = true
 steps = [
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { level = "task", produces = ["code"], title = "Raise the score", ask = "Add a line.", attachments = [] } }, effort = "low" } }, save = "raise" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Raise the score", ask = "Add a line.", attachments = [] } }, effort = "low" } }, save = "raise" },
   { call = { wait = { on = { report = "{{raise.task}}" }, task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
@@ -61,7 +61,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Raise the score" }
 repeat = true
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "Writer", charter = "Adds a line." } }, task = { new = { level = "task", produces = ["code"], title = "Add a line", ask = "Add a line to notes.txt.", attachments = [] } }, effort = "low" } }, save = "add" },
+  { call = { delegate = { to = { new_worker = { role = "Writer", charter = "Adds a line." } }, task = { new = { title = "Add a line", ask = "Add a line to notes.txt.", attachments = [] } }, effort = "low" } }, save = "add" },
   { call = { wait = { on = { report = "{{add.task}}" }, task = "{{input:Current task}}", progress = { note = "With a worker.", done = 10 } } } },
 ]
 

@@ -34,7 +34,7 @@ steps = [{ call = { set_up_project = { name = "ship", intent = "Ship a page.", b
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: SHIP" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { level = "task", produces = ["code"], title = "Ship the page", ask = "Ship shipped.txt.", attachments = [] } }, effort = "low" } }, save = "story" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Ship the page", ask = "Ship shipped.txt.", attachments = [] } }, effort = "low" } }, save = "story" },
   { call = { wait = { on = { report = "{{story.task}}" }, task = "{{input:Current task}}", progress = { note = "Tech ships it.", done = 10 } } } },
 ]
 
@@ -54,7 +54,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Ship the page" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "Page", charter = "Writes the page." } }, task = { new = { level = "task", produces = ["code"], title = "Write the page", ask = "Write shipped.txt.", attachments = [] } }, effort = "low" } }, save = "page" },
+  { call = { delegate = { to = { new_worker = { role = "Page", charter = "Writes the page." } }, task = { new = { title = "Write the page", ask = "Write shipped.txt.", attachments = [] } }, effort = "low" } }, save = "page" },
   { call = { wait = { on = { report = "{{page.task}}" }, task = "{{input:Current task}}", progress = { note = "Page writes it.", done = 10 } } } },
 ]
 

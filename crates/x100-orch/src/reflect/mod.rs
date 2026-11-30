@@ -41,7 +41,7 @@ pub(crate) fn read_log(store: &ProjectStore, from: Seq, to: u64) -> Result<Done,
                         who(state, x100_core::party::Party::Agent(a))
                     }
                 };
-                let what = match readable(state, &e.event) {
+                let what = match readable(&e.event) {
                     Some((kind, text)) => format!("{kind}: {text}"),
                     None => clip(&serde_json::to_string(&e.event).unwrap_or_default()),
                 };

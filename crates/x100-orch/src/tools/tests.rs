@@ -62,6 +62,7 @@ impl Scene {
         let ctx = Ctx {
             project_id: None,
             agent,
+            driver: None,
             action: self.action(),
             now: self.clock.now(),
             settings: &self.settings,
@@ -73,6 +74,7 @@ impl Scene {
             own_changes: &self.own_changes,
             pages: &self.pages,
             found: None,
+            file_read: None,
             daemon: None,
             suppress_comment_wake: false,
         };
@@ -178,8 +180,6 @@ fn new_task(title: &str) -> Delegated {
         spec_links: vec![],
         spec_ids: vec![],
         codebases: vec![],
-        level: Some(x100_core::task::Level::Task),
-        produces: vec![x100_core::task::Output::Code],
     }
 }
 
@@ -202,8 +202,6 @@ fn under(parent: TaskId, title: &str) -> Delegated {
             spec_links,
             spec_ids,
             codebases,
-            level: Some(x100_core::task::Level::Task),
-            produces: vec![x100_core::task::Output::Code],
         },
         other => other,
     }
@@ -424,7 +422,7 @@ fn managers_delegate_to_own_workers_and_non_managers_cannot_delegate() {
         .expect("opened");
     let range = after.project().unwrap().team.effort(s.f.backend).unwrap();
     assert_eq!(opened.state.assignment().unwrap().effort, range.max());
-    // A new worker is started under the manager, with the manager's range.
+    // A new leaf defaults to Low through High.
     let worker = |effort| Delegatee::NewWorker {
         role: "QA".into(),
         charter: "Test it.".into(),
@@ -435,11 +433,40 @@ fn managers_delegate_to_own_workers_and_non_managers_cannot_delegate() {
     let after = s.folds(s.f.tech, &delegate(worker(None), Effort::Low));
     let qa = after.agents().find(|a| a.role == "QA").expect("started").id;
     assert_eq!(after.project().unwrap().team.parent(qa), Some(s.f.tech));
+    assert_eq!(
+        after.project().unwrap().team.effort(qa),
+        Some(EffortRange::LEAF_DEFAULT)
+    );
     let ranged = s.refused(
         s.f.tech,
         &delegate(worker(Some(EffortRange::FULL)), Effort::Low),
     );
     assert!(ranged.contains("leave `effort` out"), "{ranged}");
+    let explicit = s.folds(
+        s.f.ceo,
+        &delegate(worker(Some(EffortRange::FULL)), Effort::Low),
+    );
+    let qa = explicit.agents().find(|a| a.role == "QA").unwrap().id;
+    assert_eq!(
+        explicit.project().unwrap().team.effort(qa),
+        Some(EffortRange::FULL)
+    );
+    let leaf = s.folds(
+        s.f.tech,
+        &ToolCall::CreateWorker {
+            role: "QA".into(),
+            charter: "Runs tests.".into(),
+            manager: false,
+            effort: None,
+            budget: None,
+            max_concurrency: None,
+        },
+    );
+    let qa = leaf.agents().find(|a| a.role == "QA").unwrap().id;
+    assert_eq!(
+        leaf.project().unwrap().team.effort(qa),
+        Some(EffortRange::LEAF_DEFAULT)
+    );
 }
 
 /// The chief can create both manager and non-manager workers directly (Rule 3) and delegate to
@@ -783,8 +810,6 @@ fn specs_files_and_previews_follow_their_rules() {
         spec_links: vec![],
         spec_ids: vec![],
         codebases: vec![],
-        level: Some(x100_core::task::Level::Task),
-        produces: vec![x100_core::task::Output::Code],
     };
     assert!(
         s.refused(s.f.research, &raise(vec![]))
@@ -873,12 +898,11 @@ fn a_process_is_started_once_by_name_and_stopped_only_while_it_runs() {
     assert!(!processes.contains_key(&ProcessName("web".into())));
 }
 
-mod curate;
 mod evidence;
 mod memory;
 mod reflect;
 mod reshape;
-mod spec_curation;
+mod search;
 mod tree;
 
 /// Pause, resume, stop and start again are the builder's own controls: the daemon serves them to
@@ -1205,6 +1229,131 @@ fn a_wait_on_what_has_happened_already_is_over_at_once_saying_what() {
     assert!(answer["over"].as_str().unwrap().contains("fired already"));
 }
 
+/// Brings in every task delegated under `task` that is still out, as its delegator would: one in
+/// progress is reported and discarded, one reported is discarded, one merging lands.
+fn all_in_below(s: &mut Scene, task: TaskId) {
+    use x100_core::event::ProjectEvent;
+    use x100_core::evidence::Shown;
+    use x100_core::party::{Actor, Party};
+    use x100_core::task::{Outcome, Report, TaskEvent};
+
+    let mut below = s.state.task(task).unwrap().children.clone();
+    while let Some(t) = below.pop() {
+        let rec = s.state.task(t).unwrap();
+        below.extend(rec.children.iter().copied());
+        let (assignee, delegator) = match &rec.state {
+            TaskState::InProgress(a) | TaskState::InReview(a, _) | TaskState::Promoting(a, _) => {
+                (a.assignee, a.delegator)
+            }
+            _ => continue,
+        };
+        let by_delegator = match delegator {
+            Party::Agent(d) => Actor::Agent(d),
+            Party::Builder => Actor::Builder,
+        };
+        let discard = TaskEvent::Reviewed(Verdict::Discard {
+            reason: "Not needed.".into(),
+        });
+        let events = match &rec.state {
+            TaskState::InProgress(_) => vec![
+                (
+                    Actor::Agent(assignee),
+                    TaskEvent::Reported(Report {
+                        outcome: Outcome::Completed,
+                        summary: "Done.".into(),
+                        shown: Shown::Nothing,
+                    }),
+                ),
+                (by_delegator, discard),
+            ],
+            TaskState::InReview(..) => vec![(by_delegator, discard)],
+            _ => vec![(
+                Actor::Daemon,
+                TaskEvent::Merged {
+                    commit: x100_core::git::CommitId("2".repeat(40)),
+                },
+            )],
+        };
+        for (by, event) in events {
+            let seq = s.state.seq().unwrap().0 + 1;
+            s.state
+                .apply(&Envelope {
+                    seq: Seq(seq),
+                    at: s.clock.now(),
+                    by,
+                    event: ProjectEvent::Task { task: t, event },
+                })
+                .expect("folds");
+        }
+    }
+}
+
+/// What keeps a completed report back: the tasks delegated under it that are in progress, or
+/// reported and not yet reviewed, each named with its number, its assignee and what to do. A task
+/// only planned holds no work, and a discarded one is done with, so neither does; and a failed
+/// report goes whatever is out, so an agent can always give up.
+#[test]
+fn a_completed_report_waits_for_the_work_delegated_under_it() {
+    let mut s = scene();
+    let (ceo, epic) = (s.f.ceo, s.f.brief);
+    let report = |outcome| ToolCall::Report {
+        task: epic,
+        outcome,
+        summary: "Launched.".into(),
+        no_evidence: None,
+        evidence: vec![],
+    };
+    let refused = s.refused(ceo, &report(AgentOutcome::Completed));
+    let (site, copy) = (s.f.site, s.f.copy);
+    let number = |t| s.state.task(t).unwrap().seq + 1;
+    for words in [
+        format!("task {epic} (Launch Fernleaf) still has work delegated under it that is not in"),
+        format!(
+            "- T-{:03} {site} (Build the site), in progress with {} (Tech): wait on its report \
+             with `wait` on `report` = {site}",
+            number(site),
+            s.f.tech
+        ),
+        format!(
+            "- T-{:03} {copy} (Write the launch copy), reported by {} (Marketing): review it \
+             with `review`",
+            number(copy),
+            s.f.marketing
+        ),
+        "If the task cannot be done, report it failed.".to_owned(),
+    ] {
+        assert!(refused.contains(&words), "{words:?} is not in: {refused}");
+    }
+    let failed = AgentOutcome::Failed {
+        reason: "The launch is off.".into(),
+    };
+    s.call(ceo, &report(failed)).expect("a failed report goes");
+
+    // Discarded, and planned under it, the report goes.
+    all_in_below(&mut s, epic);
+    s.state = s.folds(
+        ceo,
+        &ToolCall::RaiseTask {
+            title: "Dark mode".into(),
+            ask: "Add it.".into(),
+            part: None,
+            attachments: vec![],
+            parent: Some(epic),
+            serves: None,
+            spec_links: vec![],
+            spec_ids: vec![],
+            codebases: vec![],
+        },
+    );
+    assert!(
+        s.state
+            .tasks()
+            .any(|t| t.task.title == "Dark mode" && matches!(t.state, TaskState::NewIdea))
+    );
+    s.call(ceo, &report(AgentOutcome::Completed))
+        .expect("with the work under it in, the report goes");
+}
+
 #[test]
 fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
     use x100_core::event::ProjectEvent;
@@ -1281,7 +1430,8 @@ fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
     assert_eq!(sent_back_after_resume, sent_back_before);
 
     // Path 2: report submits a completed report directly from InReview(Failed) and plans a
-    // merge to main without emitting a SentBack signal.
+    // merge to main without emitting a SentBack signal. Not while the team's work under it is
+    // still out: once all of it is in, it goes.
     let report = ToolCall::Report {
         task: epic,
         outcome: AgentOutcome::Completed,
@@ -1289,6 +1439,13 @@ fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
         no_evidence: None,
         evidence: vec![],
     };
+    let refused = s.refused(ceo, &report);
+    assert!(
+        refused.contains("still has work delegated under it that is not in"),
+        "{refused}"
+    );
+    let out = s.state.clone();
+    all_in_below(&mut s, epic);
     let plan = s.call(ceo, &report).expect("direct report allowed");
     assert_eq!(
         plan.merge.as_ref().map(|m| m.into),
@@ -1306,6 +1463,7 @@ fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
         .filter(|sig| sig.kind == SignalKind::SentBack)
         .count();
     assert_eq!(sent_back_after_report, sent_back_before);
+    s.state = out;
 
     // A non-builder task in InReview (delegated by an agent) is still refused by start_task
     // and by report from its assignee.
@@ -1356,6 +1514,7 @@ fn delegate_takes_an_ordered_list_of_models_checked_against_what_is_allowed() {
         let ctx = Ctx {
             project_id: None,
             agent,
+            driver: None,
             action: s.action(),
             now: s.clock.now(),
             settings: &s.settings,
@@ -1367,6 +1526,7 @@ fn delegate_takes_an_ordered_list_of_models_checked_against_what_is_allowed() {
             own_changes: &s.own_changes,
             pages: &s.pages,
             found: None,
+            file_read: None,
             daemon: Some(&daemon),
             suppress_comment_wake: false,
         };
@@ -1661,6 +1821,7 @@ fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes(
     let ctx = Ctx {
         project_id: Some(project_a),
         agent: s.f.backend,
+        driver: None,
         action: s.action(),
         now,
         settings: &s.settings,
@@ -1672,6 +1833,7 @@ fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes(
         own_changes: &[],
         pages: &[],
         found: None,
+        file_read: None,
         daemon: Some(&daemon),
         suppress_comment_wake: false,
     };

@@ -245,7 +245,7 @@ async fn a_wait_that_runs_out_starts_the_agents_turn() {
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Start: wait" }
 steps = [
   { call = { form_team = { leads = [{ role = "Dev", charter = "Builds.", effort = { min = "low", max = "high" }, budget = 1000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { level = "task", produces = ["code"], title = "build", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "build" },
+  { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "build", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "build" },
   { call = { wait = { on = { report = "{{build.task}}" }, deadline = @DEADLINE@, task = "{{input:Current task}}", progress = { note = "Dev builds it.", done = 10 } } } },
 ]
 

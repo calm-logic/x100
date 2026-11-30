@@ -124,8 +124,6 @@ fn every_tool_call_round_trips_inside_an_action() {
             }],
             spec_ids: vec![],
             codebases: vec![],
-            level: Some(x100_core::task::Level::Task),
-            produces: vec![x100_core::task::Output::Code],
         },
         ToolCall::StartTask {
             task: TaskId::from_u128(1),

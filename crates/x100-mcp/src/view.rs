@@ -14,6 +14,7 @@ use x100_core::fold::{ChatItem, DaemonState, ProjectState, WaitingKind};
 use x100_core::id::{AgentId, FileId, ProjectId, SpecDocId, TaskId};
 use x100_core::message::Route;
 use x100_core::party::Party;
+use x100_core::task_search::{self, TaskStatus};
 use x100_core::transcript::{Item, TurnEnd};
 use x100_proto::{PositionedEntry, Snapshot};
 
@@ -51,8 +52,8 @@ fn role(p: &ProjectState, a: AgentId) -> String {
 
 /// A task's number as the builder sees it, `T-004`, from the order the tasks were opened.
 pub fn task_code(p: &ProjectState, task: TaskId) -> String {
-    p.task_code(task)
-        .unwrap_or_else(|| x100_core::fold::task_code(0))
+    let n = roadmap::task_numbers(p).get(&task).copied().unwrap_or(0);
+    roadmap::task_code(n)
 }
 
 fn task_named(p: &ProjectState, task: TaskId) -> String {
@@ -259,13 +260,6 @@ pub fn spec_doc(p: &ProjectState, doc: SpecDocId) -> Option<String> {
     if !d.doc.description.is_empty() {
         let _ = writeln!(out, "{}", d.doc.description);
     }
-    if let Some(diagram) = p.spec_diagram(doc).and_then(|d| d.current.as_ref()) {
-        let _ = writeln!(
-            out,
-            "\nDiagram source {}, preview {} (read with `read_file`)",
-            diagram.source, diagram.preview
-        );
-    }
     for s in p.specs_in_doc(doc) {
         let _ = writeln!(out, "\n{}\n    {}", spec_line(s), block(&s.spec.body));
     }
@@ -442,12 +436,6 @@ pub fn tasks(p: &ProjectState, finished: bool) -> String {
         if let Some(n) = r.needs_words() {
             extra.push(n);
         }
-        if !r.produces.is_empty() {
-            extra.push(format!(
-                "produces {}",
-                x100_core::task::Output::list(&r.produces)
-            ));
-        }
         if !r.serves.is_empty() {
             extra.push(format!("serves {}", r.serves.join(", ")));
         }
@@ -469,6 +457,44 @@ pub fn tasks(p: &ProjectState, finished: bool) -> String {
     }
     if let Some(w) = map.finished_words() {
         let _ = writeln!(out, "({w})");
+    }
+    out
+}
+
+/// The matches of a task search, one line each in opening order, with how many there were.
+pub fn found_tasks(p: &ProjectState, found: &task_search::Search<'_>) -> String {
+    if found.matches.is_empty() {
+        return "No tasks match.".into();
+    }
+    let mut out = String::new();
+    for m in &found.matches {
+        let assignee = m
+            .task
+            .state
+            .assignment()
+            .map(|a| {
+                let role = p.agent(a.assignee).map_or("unknown", |r| r.role.as_str());
+                format!("  {role} {}", a.assignee)
+            })
+            .unwrap_or_default();
+        let _ = writeln!(
+            out,
+            "{}  {}  {}  {}{assignee}",
+            m.code(),
+            m.task.task.id,
+            TaskStatus::of(&m.task.state).name(),
+            m.task.task.title,
+        );
+    }
+    if found.total > found.matches.len() {
+        let _ = writeln!(
+            out,
+            "{} matches; the first {} are listed. Narrow the filter or raise `limit`.",
+            found.total,
+            found.matches.len()
+        );
+    } else {
+        let _ = writeln!(out, "{} matches.", found.total);
     }
     out
 }

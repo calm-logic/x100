@@ -101,6 +101,7 @@ fn call(
         project_id: None,
         action: x100_core::id::ActionId::from_u128(1),
         agent,
+        driver: None,
         now: clock.now(),
         settings: &settings,
         clock: &clock,
@@ -111,6 +112,7 @@ fn call(
         own_changes: &[],
         pages: &[],
         found: None,
+        file_read: None,
         daemon: None,
         suppress_comment_wake: false,
     };

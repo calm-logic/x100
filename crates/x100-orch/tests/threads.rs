@@ -33,14 +33,14 @@ price = { input = 1.0, output = 5.0 }
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Build the waitlist" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { level = "task", produces = ["code"], title = "Waitlist form", ask = "A form for the waitlist.", attachments = [] } }, effort = "low" } }, save = "story" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Waitlist form", ask = "A form for the waitlist.", attachments = [] } }, effort = "low" } }, save = "story" },
   { call = { wait = { on = { report = "{{story.task}}" }, task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Waitlist form" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "UI", charter = "Writes pages." } }, task = { new = { level = "task", produces = ["code"], title = "Write the form", ask = "Name and email.", attachments = [] } }, effort = "low" } }, save = "form" },
+  { call = { delegate = { to = { new_worker = { role = "UI", charter = "Writes pages." } }, task = { new = { title = "Write the form", ask = "Name and email.", attachments = [] } }, effort = "low" } }, save = "form" },
   { call = { wait = { on = { report = "{{form.task}}" }, task = "{{input:Current task}}", progress = { note = "With UI.", done = 10 } } } },
 ]
 
@@ -70,7 +70,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Ask for the email only" }
 steps = [
-  { call = { raise_task = { level = "task", produces = ["code"], title = "Email only", ask = "Drop the name field: ask for the email only.", attachments = [], parent = "{{input:On}}" } }, save = "change" },
+  { call = { raise_task = { title = "Email only", ask = "Drop the name field: ask for the email only.", attachments = [], parent = "{{input:On}}" } }, save = "change" },
   { call = { comment = { on = "{{input:On}}", body = "That form is finished, so this is new work: raised as {{change.task}} for the chief.", in_reply_to = "{{input:Comment}}" } } },
 ]
 
@@ -79,7 +79,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task was raised for you to hand out: Email only" }
 steps = [
   { call = { start_task = { task = "{{input:Task}}" } } },
-  { call = { delegate = { to = { child = "{{pack:Lead Tech}}" }, task = { new = { level = "task", produces = ["code"], title = "Make the form email-only", ask = "Drop the name field.", attachments = [], parent = "{{input:Task}}" } }, effort = "low" } }, save = "fix" },
+  { call = { delegate = { to = { child = "{{pack:Lead Tech}}" }, task = { new = { title = "Make the form email-only", ask = "Drop the name field.", attachments = [], parent = "{{input:Task}}" } }, effort = "low" } }, save = "fix" },
   { call = { wait = { on = { report = "{{fix.task}}" }, task = "{{input:Task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
@@ -93,7 +93,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Make the form email-only" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "Forms", charter = "Changes forms." } }, task = { new = { level = "task", produces = ["code"], title = "Drop the name field", ask = "Email only.", attachments = [] } }, effort = "low" } }, save = "drop" },
+  { call = { delegate = { to = { new_worker = { role = "Forms", charter = "Changes forms." } }, task = { new = { title = "Drop the name field", ask = "Email only.", attachments = [] } }, effort = "low" } }, save = "drop" },
   { call = { wait = { on = { report = "{{drop.task}}" }, task = "{{input:Task}}", progress = { note = "With Forms.", done = 10 } } } },
 ]
 

@@ -5,6 +5,79 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **The undo check names a sandbox tip the daemon refused (T-184, 2026-11-29).** A commit that would
+  undo merged work is checked against the branch the daemon holds, after the sandbox's tip is taken. A tip
+  that does not follow that branch is refused by the import, and the check now returns that refusal rather
+  than comparing the worktree with the branch's older tip, which still held what the sandbox dropped. A
+  worktree that follows its branch still commits a merge's own deletions. Tests: x100-store `git`
+  `a_sandbox_tip_that_does_not_follow_its_branch_is_named_not_compared_with_the_old_tip` (fails before, passes
+  after) and `a_worktree_following_its_branch_commits_after_a_merge_deleted_files`. Store and orchestrator
+  suites: 358 passed, 0 failed, no skips. Full workspace on 5ea1e136 with X100_SKIP=browser,containers and
+  TMPDIR=/dev/shm: 1453 passed, 8 failed (environment: x100-app access ×2, bubblewrap ×3, x100d expose ×2,
+  x100d eval ×1), 18 ignored, 39 skipped (19 browser, 20 container). Not verified on macOS or Windows.
+- **Warm-driver stop and handoff (2026-11-29).** A stopped warm driver's slot stays reserved until
+  the project loop receives its exit and prepares the successor's handoff. A wake during cleanup stays
+  pending. The held-cleanup regression recorded Wake in all 20 baseline runs and Handoff in all 20
+  fixed runs on the worker's test base. On landed main plus the isolated fix, 148 orchestrator and
+  18 daemon tests passed, including the unchanged long-wait test. Scoped build, Clippy and formatting
+  passed. `X100_SKIP=browser,containers` emitted zero skips in that run. macOS and Windows remain unverified.
+- **Planned work can be discarded (2026-11-29, PRD-6 and PRD-90).** The chief and branch managers can
+  discard planned work with a reason. `list_planned_tasks` uses the same opening-order numbers as the
+  roadmap. Discarded tasks leave the roadmap and retain their number, thread and reason. The existing
+  task-opening payload still replays, and the new fixture covers both discard events. Standalone tip
+  `24a78e59` starts at `8e333b0`. The discard scenario, eight stored-log tests and six desktop roadmap
+  tests passed. The Linux workspace test run before the MCP inventory test update recorded 1,401 fully
+  exercised passes, 11 failures, 39 skipped checks and 18 ignored with `X100_SKIP=browser,containers`.
+  The updated MCP inventory suite and focused stale-daemon and merge-check reruns passed. The report
+  names the failures and skips. Xvfb with OpenGL shows the before and after roadmap and retained thread
+  (fil_01M8MA5YERH2YZ3PY3SNSZZD9X). macOS and Windows remain unverified.
+- **Every unanswered chief question shows in the builder's waiting list (2026-11-29).** The shared list
+  keeps each question open until its reply arrives, including questions the chief asks without opening
+  a wait. Ordinary sends answer the newest open question in chat order, and new threads preserve open
+  questions. On the isolated build, all 14 core waiting tests, the MCP and terminal regression, the
+  desktop waiting-list test, and all eight stored-log tests passed. Router is handling the separate
+  warm-driver stop and handoff race. macOS and Windows remain unverified.
+- **Agents read the project's files (Core worker, tsk_01M8M35NF9CMK5FHQQAM4F3XPA, 2026-11-29, reviewed by Tech).**
+  A new agent tool, `read_file { file }`, **proposed (Tech, 2026-11-29)**. A text file comes back as text, at
+  most 256 KiB; a PNG, JPEG, GIF or WebP image as an MCP image block, at most 5 MiB. Other kinds, larger files
+  and ids of no file of the project are refused, saying why. Ruled `tool.recall`, like `read_spec`. So a
+  screenshot or patch the builder attaches can be opened by the chief and by the worker it is handed to, by the
+  id their items now give. The fake harness and Antigravity's ACP get text only. Stored shape: one additive
+  `ToolCall` variant; fixtures not regenerated. Tests: x100d `attachments` (fails without the tool) and x100-orch
+  `mcp` `read_file_gives_a_text_file_as_text_and_an_image_as_an_image`. Not verified on macOS.
+- **One-off migration of the driver pin (Core worker, tsk_01M8M0Q1VAPF87HY7S0CCTDPCT, 2026-11-29, reviewed by
+  Tech). Touches stored logs. Completed with the daemon stopped and first of the migrations; the executable
+  script and one-off test were then deleted under the owner's rule. A project's log is the `events` table of
+  `projects/<id>/store.sqlite`, not
+  `events.jsonl`, which is only the fixtures' dump. In every project it replaces each `driver_set` event and each
+  `set_driver` action's events in place with the new additive `ProjectEvent::Removed { migration, what }`, keeping every seq,
+  time and actor, so citations of seqs stay exact. The Log names the migration date and what it removed.
+  The migration kept and listed inbox items, waits and driver records that referred to a removed action. A wait on
+  a removed decision ended at the daemon's next settle. It refused a held daemon or project lock and
+  an action link it could not replay. A comment or other text quoting an action id was kept byte for byte.
+  It backed up each changed log to `store.sqlite.pre-driver-set` with
+  sqlite's backup API and changes it in one transaction. The owner's
+  migration rule (decided 2026-11-29) is in AGENTS.md, CONTRIBUTING.md and ARCHITECTURE. Historical verification was
+  the x100-store `driver_set_migration` test on fernleaf with hand-written rows in the pre-PRD-83 shape (not written
+  by that build): today's build refused them before, opened them after with the same state, and a second run changed
+  nothing. The test source and executable migration were deleted after the builder ran them.
+  Driver effort is checked at admission, using the chief's sticky chat pick as the override. Older starts
+  admitted under the builder-message override still replay, as checked in `x100-core --test fold_replay`
+  and the store migration test.
+  Not verified on macOS.
+  During development, the Core worker's sandbox tokens appeared in its hosted model transcript. The builder
+  confirmed the tokens are local to this machine and the planned restart retires them.
+- **A turn queued for a driver now starts once a driver is found or a wait ends (Router worker,
+  tsk_01M8JRAKEYP74HZM6WKJ7KB25K, 2026-11-29, reviewed by Tech). Touches drivers and turns.** ML Tutor's chief
+  on 02765793: the router ran the chief at the builder's last chat pick, and the fold let an out-of-range effort
+  start only while a builder message waited, so every chief start that a report, a comment or a wait's end
+  brought was refused three times and given up on silently, after its wait for a driver was marked found. PRD-83's
+  `chat_pick` already fixed the refusal. Now the end of a wait for a driver is written in the same append as the
+  start or the turn; a queued agent is put to the router again when a driver goes warm, so it can take that room;
+  and on the daemon's start a project with a team that was never initialized wakes its chief to initialize it,
+  shown in the needs-you list (`Stuck::NotInitialized`). Tests: orch `queued_turns` (3, two failing on
+  02765793 and one on the tip without the warm-room fix), `beginning`'s upgrade test, two unit tests. Not
+  verified on macOS.
 - **Sweep: x100-app, x100-tui, x100-client, x100-mcp (App worker, tsk_01M8JPM3WT20G6C4YFJKHK30DR, 2026-11-29,
   reviewed by Tech).**
   - Dead code, trivial and redundant tests, and copies go: 73,474 to 73,019 lines of Rust. Tests: app 124 to 123,
@@ -23,7 +96,9 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   - **Checked:** the App worker's whole-workspace run with `X100_SKIP=browser,containers`: 1,369 passed, 9 failed
     (this sandbox's network, access, dogfood and expose tests, which fail on base), 39 SKIPPED and not run.
     On Tech's merge, the tui test `attach` (from the attachment ids) no longer compiled against the sweep's
-    `Screen::wait_for`, fixed in the merge's follow-up. Tech's rerun: SWEEP_RESULTS.
+    `Screen::wait_for`, fixed in the merge's follow-up. Tech reran the app, terminal, client and MCP tests
+    with `X100_SKIP=browser,containers`. Two app access tests failed as on base. The recorded-page evidence
+    test and the fake-provider end-to-end run's browser verification were skipped.
 - **The owner's 14 decisions of 2026-11-28 (builder msg_01M8JNBADW5A78DSWXJB1QFDVZ), recorded, and the three that
   differed built (Turns worker, tsk_01M8JNCKNFANGFA3K45TEANVC5, 2026-11-29, reviewed by Tech).** Each is marked
   **decided (owner, 2026-11-28)** in PRODUCT, ARCHITECTURE and BENCHMARK, and removed from both Open questions lists.
@@ -43,7 +118,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
       workspace: 1416 passed, 9 failed, 39 skipped and not run. The 9 failures are this sandbox's: dogfood,
       expose ×2, objective's network eval (no `/etc/resolv.conf`), app access ×2, and the 3 bubblewrap network
       tests. x100-bench with a browser: 37/37.
-    - Tech reran the changed crates on the accept: RERUN_RESULTS.
+    - On Tech's merge, the workspace build, Clippy and formatting passed. Core, orch, client, router, proto,
+      store and bench passed with `X100_SKIP=browser,containers`. The 14 skipped bench tests ran in the
+      browser-enabled rerun, which passed 37 tests. The daemon run had 158 passes and four failures:
+      dogfood, expose (two tests) and the network eval.
     - Not verified on macOS.
 - **The daemon never commits away merged work (T-091, tsk_01M8JE4MK4DF7SADFVX8C8RB5Q, 2026-11-29, built by the
   Core worker, reviewed by Tech). Touches git handling.** Before the daemon commits an agent's worktree at

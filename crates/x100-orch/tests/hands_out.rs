@@ -34,14 +34,14 @@ steps = [
   { run = "git add -A && git -c user.name=chief -c user.email=chief@x100 commit -qm 'my own'" },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Made it myself." } } },
   { call = { form_team = { leads = [{ role = "Tech", charter = "Tech.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { level = "task", produces = ["code"], title = "Build the page", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "page" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the page", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "page" },
   { call = { wait = { on = { report = "{{page.task}}" }, task = "{{input:Current task}}", progress = { note = "The page is with Tech.", done = 20 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build the page" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "Page", charter = "Writes the page." } }, task = { new = { level = "task", produces = ["code"], title = "Write the page", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "page" },
+  { call = { delegate = { to = { new_worker = { role = "Page", charter = "Writes the page." } }, task = { new = { title = "Write the page", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "page" },
   { call = { wait = { on = { report = "{{page.task}}" }, task = "{{input:Current task}}", progress = { note = "The page is delegated.", done = 20 } } } },
 ]
 
@@ -74,14 +74,14 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Make the list" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "List", charter = "Writes the list." } }, task = { new = { level = "task", produces = ["code"], title = "Write the list", ask = "One list.", attachments = [] } }, effort = "low" } }, save = "list" },
+  { call = { delegate = { to = { new_worker = { role = "List", charter = "Writes the list." } }, task = { new = { title = "Write the list", ask = "One list.", attachments = [] } }, effort = "low" } }, save = "list" },
   { call = { wait = { on = { report = "{{list.task}}" }, task = "{{input:Current task}}", progress = { note = "The list is with List.", done = 20 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: List\n", input_contains = "A task for you: Write the list" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "Helper", charter = "Helps." } }, task = { new = { level = "task", produces = ["code"], title = "Help write the list", ask = "Help.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { to = { new_worker = { role = "Helper", charter = "Helps." } }, task = { new = { title = "Help write the list", ask = "Help.", attachments = [] } }, effort = "low" } } },
   { write = "list.js", content = "export const items = [];" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The list is written." } } },
 ]
@@ -98,7 +98,7 @@ steps = [
 when = { input_contains = "A task for you: Build the API part" }
 steps = [
   { write = "lead.txt", content = "the lead's own" },
-  { call = { delegate = { to = { new_worker = { role = "Backend", charter = "Writes the routes." } }, task = { new = { level = "task", produces = ["code"], title = "Write the routes", ask = "Two routes.", attachments = [] } }, effort = "low" } }, save = "routes" },
+  { call = { delegate = { to = { new_worker = { role = "Backend", charter = "Writes the routes." } }, task = { new = { title = "Write the routes", ask = "Two routes.", attachments = [] } }, effort = "low" } }, save = "routes" },
   { call = { wait = { on = { report = "{{routes.task}}" }, task = "{{input:Current task}}", progress = { note = "Routes delegated.", done = 20 } } } },
 ]
 
@@ -107,7 +107,7 @@ steps = [
 when = { input_contains = "Build the API" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Tech.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { level = "task", produces = ["code"], title = "Build the API part", ask = "The routes.", attachments = [] } }, effort = "low" } }, save = "api" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the API part", ask = "The routes.", attachments = [] } }, effort = "low" } }, save = "api" },
   { call = { wait = { on = { report = "{{api.task}}" }, task = "{{input:Current task}}", progress = { note = "The API is with Tech.", done = 20 } } } },
 ]
 
@@ -299,7 +299,7 @@ steps = [
       { role = "Tech", charter = "Builds features.", effort = { min = "low", max = "high" }, budget = 5000000 },
       { role = "Design", charter = "Designs brand assets.", effort = { min = "low", max = "high" }, budget = 5000000 },
     ] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { level = "task", produces = ["code"], title = "Scaffold app", ask = "Init.", attachments = [] } }, effort = "low" } }, save = "init" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Scaffold app", ask = "Init.", attachments = [] } }, effort = "low" } }, save = "init" },
   { call = { wait = { on = { report = "{{init.task}}" }, task = "{{input:Current task}}", progress = { note = "Scaffolding.", done = 20 } } } },
 ]
 
@@ -320,7 +320,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Ship logo" }
 steps = [
-  { call = { delegate = { to = { child = "{{pack:Lead Design}}" }, task = { new = { level = "task", produces = ["code"], title = "Create logo", ask = "Add logo.svg.", attachments = [] } }, effort = "low" } }, save = "logo" },
+  { call = { delegate = { to = { child = "{{pack:Lead Design}}" }, task = { new = { title = "Create logo", ask = "Add logo.svg.", attachments = [] } }, effort = "low" } }, save = "logo" },
   { call = { wait = { on = { report = "{{logo.task}}" }, task = "{{input:Current task}}", progress = { note = "Logo with Design.", done = 20 } } } },
 ]
 
@@ -341,14 +341,14 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Build challenge questions" }
 steps = [
-  { call = { delegate = { to = { child = "{{pack:Lead Tech}}" }, task = { new = { level = "task", produces = ["code"], title = "Challenge questions", ask = "Write questions.", attachments = [] } }, effort = "low" } }, save = "q" },
+  { call = { delegate = { to = { child = "{{pack:Lead Tech}}" }, task = { new = { title = "Challenge questions", ask = "Write questions.", attachments = [] } }, effort = "low" } }, save = "q" },
   { call = { wait = { on = { report = "{{q.task}}" }, task = "{{input:Current task}}", progress = { note = "With Tech.", done = 20 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Challenge questions" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "Writer", charter = "Writes questions." } }, task = { new = { level = "task", produces = ["code"], title = "Write questions", ask = "Draft questions.ts.", attachments = [] } }, effort = "low" } }, save = "w" },
+  { call = { delegate = { to = { new_worker = { role = "Writer", charter = "Writes questions." } }, task = { new = { title = "Write questions", ask = "Draft questions.ts.", attachments = [] } }, effort = "low" } }, save = "w" },
   { call = { wait = { on = { report = "{{w.task}}" }, task = "{{input:Current task}}", progress = { note = "With Writer.", done = 20 } } } },
 ]
 

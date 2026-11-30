@@ -35,14 +35,14 @@ price = { input = 1.0, output = 5.0 }
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Build the waitlist" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { level = "task", produces = ["code"], title = "Waitlist form", ask = "A form for the waitlist.", attachments = [] } }, effort = "low" } }, save = "story" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Waitlist form", ask = "A form for the waitlist.", attachments = [] } }, effort = "low" } }, save = "story" },
   { call = { wait = { on = { report = "{{story.task}}" }, task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Waitlist form" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "UI", charter = "Writes pages." } }, task = { new = { level = "task", produces = ["code"], title = "Write the form", ask = "Name and email.", attachments = [] } }, effort = "low" } }, save = "form" },
+  { call = { delegate = { to = { new_worker = { role = "UI", charter = "Writes pages." } }, task = { new = { title = "Write the form", ask = "Name and email.", attachments = [] } }, effort = "low" } }, save = "form" },
   { call = { wait = { on = { report = "{{form.task}}" }, task = "{{input:Current task}}", progress = { note = "With UI.", done = 10 } } } },
 ]
 
@@ -87,9 +87,9 @@ steps = [
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "- Add a dark mode" }
 steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "# Waitlist\n## Dark mode\nA dark theme." } } },
-  { call = { raise_task = { level = "task", produces = ["code"], title = "Dark mode", ask = "A dark theme for the page.", attachments = [], serves = { spec = "brd", section = "Dark mode" } } }, save = "dark" },
+  { call = { raise_task = { title = "Dark mode", ask = "A dark theme for the page.", attachments = [], serves = { spec = "brd", section = "Dark mode" } } }, save = "dark" },
   { call = { start_task = { task = "{{dark.task}}" } } },
-  { call = { delegate = { to = { child = "{{pack:Lead Tech}}" }, task = { new = { level = "task", produces = ["code"], title = "Theme the page", ask = "Dark colours.", attachments = [], parent = "{{dark.task}}" } }, effort = "low" } }, save = "theme" },
+  { call = { delegate = { to = { child = "{{pack:Lead Tech}}" }, task = { new = { title = "Theme the page", ask = "Dark colours.", attachments = [], parent = "{{dark.task}}" } }, effort = "low" } }, save = "theme" },
   { call = { wait = { on = { report = "{{theme.task}}" }, task = "{{dark.task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
@@ -111,7 +111,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Add a dark mode" }
 steps = [
-  { call = { delegate = { to = { child = "{{pack:Lead Tech}}" }, task = { new = { level = "task", produces = ["code"], title = "Dark mode", ask = "A dark theme for the page.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { to = { child = "{{pack:Lead Tech}}" }, task = { new = { title = "Dark mode", ask = "A dark theme for the page.", attachments = [] } }, effort = "low" } } },
   { text = "Handed dark mode to Tech." },
 ]
 "##;

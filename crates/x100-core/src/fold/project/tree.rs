@@ -105,6 +105,13 @@ impl ProjectState {
         Ok(())
     }
 
+    /// Every task in opening order, including discarded ones, so task numbers stay stable.
+    pub fn opened_tasks(&self) -> Vec<&TaskRecord> {
+        let mut order: Vec<_> = self.tasks().collect();
+        order.sort_by_key(|t| (t.seq, t.task.id));
+        order
+    }
+
     /// The tasks at the top of the tree, in the order they were opened. Those an earlier build
     /// opened are all here, since tasks were a flat list then; they name no spec.
     pub fn roots(&self) -> Vec<&TaskRecord> {
@@ -134,19 +141,14 @@ impl ProjectState {
             .collect()
     }
 
-    /// What `task` is: the level it was raised at, or the one a manager set since. Never read
-    /// from its depth.
+    /// What `task` is called by its depth: an epic at the top, a story under it, then tasks.
     pub fn level(&self, task: TaskId) -> Option<Level> {
-        self.tasks.get(&task).map(|t| t.level)
+        self.tasks
+            .contains_key(&task)
+            .then(|| Level::at(self.ancestry(task).len() - 1))
     }
 
-    /// Its number as the builder and agents see it, `T-007`.
-    pub fn task_code(&self, task: TaskId) -> Option<String> {
-        self.tasks.get(&task).map(TaskRecord::code)
-    }
-
-    /// How the branch under `task` stands, `task` included. A discarded task under it is left
-    /// out, as it is left off the roadmap: nothing in it was or will be done.
+    /// How the branch under `task` stands, `task` included.
     pub fn rollup(&self, task: TaskId) -> Option<Rollup> {
         let rec = self.tasks.get(&task)?;
         let mut out = Rollup {

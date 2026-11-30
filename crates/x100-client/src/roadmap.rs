@@ -16,13 +16,14 @@ use x100_core::fold::{ProjectState, Rollup, Stuck, TaskRecord, Waiting, WaitingK
 use x100_core::id::{AgentId, EvidenceId, FileId, TaskId};
 use x100_core::party::Party;
 use x100_core::spec::{SpecKind, SpecPart};
-use x100_core::task::{Level, Outcome, Output, Phase, TaskState};
+use x100_core::task::{Level, Outcome, Phase, TaskState};
 
 use crate::words;
 
 /// A task's own status, as its row shows it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
+    Discarded,
     NewIdea,
     InProgress,
     /// In progress, and a stop of the builder's covers it.
@@ -36,8 +37,6 @@ pub enum Status {
     Done,
     /// Closed with a failed report its delegator accepted: finished, and nothing it asked for done.
     Failed,
-    /// A manager discarded it before it was done. The roadmap leaves it out; its thread says so.
-    Discarded,
 }
 
 impl Status {
@@ -45,19 +44,20 @@ impl Status {
         let failed = |r: &x100_core::task::Report| matches!(r.outcome, Outcome::Failed(_));
         match &t.state {
             TaskState::NewIdea => Status::NewIdea,
+            TaskState::Discarded => Status::Discarded,
             TaskState::InProgress(_) if p.stop_covering(t.task.id).is_some() => Status::Stopped,
             TaskState::InProgress(_) => Status::InProgress,
             TaskState::InReview(_, r) => Status::InReview { failed: failed(r) },
             TaskState::Promoting(..) => Status::Promoting,
             TaskState::Done(_, r) if failed(r) => Status::Failed,
             TaskState::Done(..) => Status::Done,
-            TaskState::Discarded => Status::Discarded,
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
             Status::NewIdea => "New idea",
+            Status::Discarded => "Discarded",
             Status::InProgress => "In progress",
             Status::Stopped => "Stopped",
             Status::InReview { failed: false } => "In review",
@@ -65,7 +65,6 @@ impl Status {
             Status::Promoting => "Promoting",
             Status::Done => "Done",
             Status::Failed => "Failed",
-            Status::Discarded => "Discarded",
         }
     }
 }
@@ -116,11 +115,7 @@ pub struct Row {
     pub number: usize,
     /// How deep it is: 0 at the top of the tree.
     pub depth: usize,
-    /// What it is: the level it was raised at or a manager set, never its depth.
     pub level: Level,
-    /// What its work leaves behind, as its raiser named it. Empty for a task the builder or the
-    /// daemon opened, or one an earlier build did.
-    pub produces: Vec<Output>,
     pub title: String,
     pub status: Status,
     /// How its branch stands, itself included: live, planned, or finished.
@@ -148,9 +143,7 @@ pub struct Row {
 
 /// Every task in the order it was opened, which is what numbers it: the first is `T-001`.
 pub fn opened_order(p: &ProjectState) -> Vec<&TaskRecord> {
-    let mut order: Vec<_> = p.tasks().collect();
-    order.sort_by_key(|t| (t.seq, t.task.id));
-    order
+    p.opened_tasks()
 }
 
 /// Each task's number, from 1, in [`opened_order`]. A number never changes.
@@ -162,20 +155,12 @@ pub fn task_numbers(p: &ProjectState) -> HashMap<TaskId, usize> {
         .collect()
 }
 
-/// A task's number as the builder sees it: `T-007`.
-pub fn task_code(number: usize) -> String {
-    x100_core::fold::task_code(number)
-}
+pub use x100_core::task::task_code;
 
 impl Row {
     /// The task's number as the builder sees it: `T-007`.
     pub fn code(&self) -> String {
         task_code(self.number)
-    }
-
-    /// What its line says of what its work leaves behind: "produces code and a recording".
-    pub fn produces_words(&self) -> Option<String> {
-        (!self.produces.is_empty()).then(|| format!("produces {}", Output::list(&self.produces)))
     }
 
     /// What its line says of what waits for the builder: on it, or hidden under it when it is
@@ -221,6 +206,7 @@ impl Roadmap {
     /// finished task with a follow-up open under it stays in sight with it. A collapsed branch
     /// keeps its row and leaves out what is under it.
     pub fn read(p: &ProjectState, folding: &Folding) -> Roadmap {
+        let numbers = task_numbers(p);
         let mut needs: HashMap<TaskId, usize> = HashMap::new();
         for w in p.waiting() {
             if let Some(t) = waits_on(p, &w) {
@@ -230,6 +216,7 @@ impl Roadmap {
         let mut walk = Walk {
             p,
             folding,
+            numbers,
             needs,
             out: Roadmap {
                 showing_finished: folding.finished,
@@ -255,6 +242,7 @@ impl Roadmap {
 struct Walk<'a> {
     p: &'a ProjectState,
     folding: &'a Folding,
+    numbers: HashMap<TaskId, usize>,
     needs: HashMap<TaskId, usize>,
     out: Roadmap,
 }
@@ -265,7 +253,6 @@ impl Walk<'_> {
     fn visit(&mut self, t: &TaskRecord, depth: usize, drawn: bool) -> usize {
         let p = self.p;
         let id = t.task.id;
-        // A discarded task leaves the roadmap, and so does what was planned under it.
         if matches!(t.state, TaskState::Discarded) {
             return 0;
         }
@@ -316,7 +303,7 @@ impl Walk<'_> {
         let mut stack: Vec<TaskId> = p.subtasks(id).map(|s| s.task.id).collect();
         while let Some(sub_id) = stack.pop() {
             if let Some(sub) = p.task(sub_id) {
-                if !sub.state.is_finished()
+                if !matches!(sub.state, TaskState::Done(..))
                     && let Some(a) = sub.state.assignment()
                 {
                     push_worker(a.assignee, p.task_is_live(sub_id));
@@ -326,10 +313,9 @@ impl Walk<'_> {
         }
         Row {
             id,
-            number: t.seq + 1,
+            number: self.numbers.get(&id).copied().unwrap_or(0),
             depth,
-            level: t.level,
-            produces: t.task.produces.clone(),
+            level: Level::at(depth),
             title: t.task.title.clone(),
             status: Status::of(p, t),
             branch: rollup.phase,
@@ -524,7 +510,8 @@ pub fn spec_items(p: &ProjectState, kind: SpecKind) -> Vec<SpecItemRow> {
     let order = opened_order(p);
     let task_links: Vec<(String, Vec<SpecPart>)> = order
         .into_iter()
-        .map(|t| (t.code(), t.spec_links()))
+        .enumerate()
+        .map(|(i, t)| (task_code(i + 1), t.spec_links()))
         .collect();
 
     let mut seen = BTreeSet::new();
@@ -609,7 +596,8 @@ pub fn tasks_for_spec(p: &ProjectState, kind: SpecKind) -> Vec<SpecTaskLink> {
     let order = opened_order(p);
     order
         .into_iter()
-        .filter_map(|t| {
+        .enumerate()
+        .filter_map(|(i, t)| {
             let targets: Vec<String> = t
                 .spec_links()
                 .into_iter()
@@ -626,7 +614,7 @@ pub fn tasks_for_spec(p: &ProjectState, kind: SpecKind) -> Vec<SpecTaskLink> {
             }
             Some(SpecTaskLink {
                 id: t.task.id,
-                code: t.code(),
+                code: task_code(i + 1),
                 title: t.task.title.clone(),
                 status: Status::of(p, t),
                 targets,
@@ -678,12 +666,17 @@ impl Thread {
                         body: t.task.ask.clone(),
                     },
                 });
+                let number = task_numbers(p).get(&id).copied().unwrap_or(0);
+                let level = p.level(id).unwrap_or(Level::Task);
                 let mut about = format!(
                     "{} \u{b7} {} \u{b7} {}",
-                    t.level.label(),
-                    t.code(),
+                    level.label(),
+                    task_code(number),
                     Status::of(p, t).label()
                 );
+                if let (TaskState::Discarded, Some(reason)) = (&t.state, &t.discarded) {
+                    about.push_str(&format!(" \u{b7} {reason}"));
+                }
                 let links = t.spec_links();
                 if !links.is_empty() {
                     let joined = links
@@ -692,15 +685,6 @@ impl Thread {
                         .collect::<Vec<_>>()
                         .join(", ");
                     about.push_str(&format!(" \u{b7} serves {joined}"));
-                }
-                if !t.task.produces.is_empty() {
-                    about.push_str(&format!(
-                        " \u{b7} produces {}",
-                        Output::list(&t.task.produces)
-                    ));
-                }
-                if let (TaskState::Discarded, Some(why)) = (&t.state, &t.discarded) {
-                    about.push_str(&format!(" \u{b7} discarded: {why}"));
                 }
                 let spec_links = links
                     .iter()
@@ -715,7 +699,7 @@ impl Thread {
                         }
                     })
                     .collect();
-                let finished = t.state.is_finished();
+                let finished = matches!(t.state, TaskState::Done(..));
                 (
                     t.task.title.clone(),
                     about,
@@ -753,8 +737,9 @@ impl Thread {
                 let order = opened_order(p);
                 let active_tasks = order
                     .into_iter()
-                    .filter(|t| !t.state.is_finished())
-                    .filter_map(|t| {
+                    .enumerate()
+                    .filter(|(_, t)| !matches!(t.state, TaskState::Done(..) | TaskState::Discarded))
+                    .filter_map(|(i, t)| {
                         let matches = t.spec_links().into_iter().any(|link| {
                             if link.spec != *spec {
                                 return false;
@@ -777,7 +762,7 @@ impl Thread {
                         });
                         matches.then(|| SpecTaskLink {
                             id: t.task.id,
-                            code: t.code(),
+                            code: task_code(i + 1),
                             title: t.task.title.clone(),
                             status: Status::of(p, t),
                             targets: Vec::new(),
@@ -799,10 +784,14 @@ impl Thread {
                 let order = opened_order(p);
                 let active_tasks = order
                     .into_iter()
-                    .filter(|t| !t.state.is_finished() && t.task.spec_ids.contains(id))
-                    .map(|t| SpecTaskLink {
+                    .enumerate()
+                    .filter(|(_, t)| {
+                        !matches!(t.state, TaskState::Done(..) | TaskState::Discarded)
+                            && t.task.spec_ids.contains(id)
+                    })
+                    .map(|(i, t)| SpecTaskLink {
                         id: t.task.id,
-                        code: t.code(),
+                        code: task_code(i + 1),
                         title: t.task.title.clone(),
                         status: Status::of(p, t),
                         targets: Vec::new(),

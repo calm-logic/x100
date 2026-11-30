@@ -95,6 +95,7 @@ fn project_events() -> Vec<ProjectEvent> {
         assignee: agent(0),
         effort: Effort::High,
         models: vec![],
+        parent_tier: None,
         handed_from: None,
     };
     let wait = Wait {
@@ -391,8 +392,6 @@ fn project_events() -> Vec<ProjectEvent> {
                 also_serves: vec![],
                 spec_ids: vec![],
                 codebases: vec![],
-                level: x100_core::task::Level::Task,
-                produces: vec![],
             },
             opening: Opening::Delegated(assignment.clone()),
         },
@@ -413,8 +412,6 @@ fn project_events() -> Vec<ProjectEvent> {
                 also_serves: vec![],
                 spec_ids: vec![],
                 codebases: vec![],
-                level: x100_core::task::Level::Task,
-                produces: vec![],
             },
             opening: Opening::Raised,
         },
@@ -475,6 +472,7 @@ fn project_events() -> Vec<ProjectEvent> {
                 ask: "Run them.".into(),
                 effort: Effort::Low,
                 parent: Some(TaskId::from_u128(1)),
+                parent_tier: None,
             },
         }),
         P::Job {
@@ -502,8 +500,6 @@ fn project_events() -> Vec<ProjectEvent> {
                         spec_links: vec![],
                         spec_ids: vec![],
                         codebases: vec![],
-                        level: Some(x100_core::task::Level::Task),
-                        produces: vec![x100_core::task::Output::Code],
                     },
                     effort: Effort::Medium,
                     priority: Default::default(),
@@ -994,6 +990,7 @@ fn project_events() -> Vec<ProjectEvent> {
             evidence: x100_core::id::EvidenceId::from_u128(1),
         },
         P::Removed {
+            migration: "2026-11-29".into(),
             what: "driver_set".into(),
         },
         P::ActionProposed(Action {
@@ -1351,7 +1348,6 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::AccessRevoked { .. } => "AccessRevoked",
         P::SpecDocumentWritten(_) => "SpecDocumentWritten",
         P::SpecDocumentRemoved { .. } => "SpecDocumentRemoved",
-        P::SpecDiagramChanged { .. } => "SpecDiagramChanged",
         P::SpecificationWritten(_) => "SpecificationWritten",
         P::SpecificationRemoved { .. } => "SpecificationRemoved",
         P::SpecificationReordered { .. } => "SpecificationReordered",

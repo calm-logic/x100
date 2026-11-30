@@ -20,7 +20,7 @@ use crate::memory::{NoteName, SkillRef};
 use crate::money::Money;
 use crate::process::ProcessName;
 use crate::spec::{SpecKind, SpecPart, SpecStatus};
-use crate::task::{Level, Output, Progress, Verdict};
+use crate::task::{Progress, Verdict};
 use crate::team::{LeadSpec, TeamChange};
 use crate::time::Timestamp;
 use crate::trial::{EvalSet, TrialChange};
@@ -108,25 +108,21 @@ pub enum ToolCall {
         /// Codebases this task touches (empty defaults to the project's primary codebase).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         codebases: Vec<CodebaseId>,
-        /// What it is: an epic, a story or a task. Required: a call without it is refused with
-        /// the rule, never given a level by default.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        level: Option<Level>,
-        /// What its work will leave behind. A call naming none is refused with the rule.
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        produces: Vec<Output>,
     },
-    /// Discard a task before it is done, with why: a planned task in the caller's branch of the
-    /// tree, or at the top for the chief, or a task the caller holds itself and was not handed.
-    /// It leaves the roadmap, and the log keeps the reason.
+    /// Find tasks by what they say and where they stand, with their roadmap numbers. Read-only.
+    /// An empty filter matches every task, discarded ones included.
+    SearchTasks {
+        #[serde(flatten)]
+        filter: crate::task_search::TaskFilter,
+    },
+    /// Read one task in full: its record, its thread and what it is linked to. By id or number.
+    ReadTask {
+        task: String,
+    },
+    /// Close a planned task and any planned tasks under it, retaining the reason in history.
     DiscardTask {
         task: TaskId,
         reason: String,
-    },
-    /// Change what tasks are: an epic, a story or a task. All the changes are made together and
-    /// the tree is checked once they are, so a branch can be re-levelled in one call.
-    SetLevel {
-        levels: Vec<LevelChange>,
     },
     /// The chief only. Take up a planned task as the builder's work: a task at the top of the
     /// tree, or a follow-up under finished work. The chief holds it, and its report goes to the
@@ -181,6 +177,10 @@ pub enum ToolCall {
         spec: SpecKind,
         status: SpecStatus,
         body: String,
+    },
+    /// Read one of the project's files by its id: a text file as text, an image as an image.
+    ReadFile {
+        file: FileId,
     },
     /// The bytes are already in the file store under `hash`.
     AddFile {
@@ -344,15 +344,6 @@ pub enum ToolCall {
         description: String,
         status: SpecStatus,
     },
-    /// Chief only. Set, replace or remove a specification document diagram. Files must already
-    /// be durable project files: rendering and file import happen before this event is appended.
-    ChangeSpecDiagram {
-        doc: SpecDocId,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        source: Option<FileId>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        preview: Option<FileId>,
-    },
     /// Chief only. Delete a specification document and its specifications.
     DeleteSpecDoc {
         doc: SpecDocId,
@@ -478,12 +469,6 @@ pub enum Delegated {
         /// Codebases this delegated task touches (empty defaults to the primary codebase).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         codebases: Vec<CodebaseId>,
-        /// What it is: an epic, a story or a task. Required, as on `raise_task`.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        level: Option<Level>,
-        /// What its work will leave behind. Required, as on `raise_task`.
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        produces: Vec<Output>,
     },
     /// A task raised earlier as a new idea.
     Raised(TaskId),
@@ -491,13 +476,6 @@ pub enum Delegated {
     /// agents. Its report comes back to the delegator, and once accepted the task is the
     /// delegator's again, to report to whoever gave it.
     Held(TaskId),
-}
-
-/// One task's new level, in `set_level`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct LevelChange {
-    pub task: TaskId,
-    pub level: Level,
 }
 
 /// How an agent ends its own task. Failures the daemon reports for it are not the agent's to claim.

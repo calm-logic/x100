@@ -58,8 +58,8 @@ steps = [
       { role = "Product", charter = "Product for Fernleaf.", effort = { min = "low", max = "high" }, budget = 8000000 },
       { role = "Marketing", charter = "Marketing for Fernleaf.", effort = { min = "low", max = "medium" }, budget = 5000000 },
     ] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { level = "task", produces = ["code"], title = "Build the site", ask = "An Astro site with a waitlist.", attachments = [] } }, effort = "medium" } }, save = "site" },
-  { call = { delegate = { to = { child = "{{team.Product}}" }, task = { new = { level = "task", produces = ["code"], title = "Write the PRD", ask = "From the BRD.", attachments = [] } }, effort = "low" } }, save = "prd" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the site", ask = "An Astro site with a waitlist.", attachments = [] } }, effort = "medium" } }, save = "site" },
+  { call = { delegate = { to = { child = "{{team.Product}}" }, task = { new = { title = "Write the PRD", ask = "From the BRD.", attachments = [] } }, effort = "low" } }, save = "prd" },
   { call = { message = { to = "builder", body = "Forest greens or ocean blues?", attachments = [] } }, save = "question" },
   { call = { wait = { on = { reply = { message = "{{question.message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "BRD drafted, team formed. Waiting on the palette.", done = 15 } } } },
   { usage = { input = 4200, output = 900, cost_micros = 42000 } },
@@ -70,8 +70,8 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Build the site" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "Backend", charter = "Backend for the site.", manager = true } }, task = { new = { level = "task", produces = ["code"], title = "Build the API", ask = "The waitlist API.", attachments = [] } }, effort = "medium" } }, save = "api" },
-  { call = { delegate = { to = { new_worker = { role = "Frontend", charter = "Frontend for the site." } }, task = { new = { level = "task", produces = ["code"], title = "Build the landing page", ask = "From the sketch.", attachments = [] } }, effort = "high" } }, save = "landing" },
+  { call = { delegate = { to = { new_worker = { role = "Backend", charter = "Backend for the site.", manager = true } }, task = { new = { title = "Build the API", ask = "The waitlist API.", attachments = [] } }, effort = "medium" } }, save = "api" },
+  { call = { delegate = { to = { new_worker = { role = "Frontend", charter = "Frontend for the site." } }, task = { new = { title = "Build the landing page", ask = "From the sketch.", attachments = [] } }, effort = "high" } }, save = "landing" },
   { call = { wait = { on = { report = "{{landing.task}}" }, task = "{{input:Current task}}", progress = { note = "API and landing page delegated.", done = 10 } } } },
   { usage = { input = 3100, output = 700, cost_micros = 31000 } },
 ]
@@ -81,8 +81,8 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Product\n", input_contains = "Write the PRD" }
 steps = [
-  { call = { delegate = { to = { child = "{{pack:Lead Tech}}" }, task = { new = { level = "task", produces = ["code"], title = "Pick the stack", ask = "For the PRD.", attachments = [] } }, effort = "low" } } },
-  { call = { delegate = { to = { new_worker = { role = "Research", charter = "Research for the PRD." } }, task = { new = { level = "task", produces = ["code"], title = "Research competitors", ask = "Three plant shops.", attachments = [] } }, effort = "low" } }, save = "competitors" },
+  { call = { delegate = { to = { child = "{{pack:Lead Tech}}" }, task = { new = { title = "Pick the stack", ask = "For the PRD.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { to = { new_worker = { role = "Research", charter = "Research for the PRD." } }, task = { new = { title = "Research competitors", ask = "Three plant shops.", attachments = [] } }, effort = "low" } }, save = "competitors" },
   { call = { comment = { on = "{{input:Current task}}", body = "@Tech Which framework is the site on?" } } },
   { call = { wait = { on = { report = "{{competitors.task}}" }, task = "{{input:Current task}}", progress = { note = "Outline done; asked Tech for the stack.", done = 20 } } } },
   { usage = { input = 1200, output = 300, cost_micros = 12000 } },
@@ -101,7 +101,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Backend\n", input_contains = "Build the API" }
 steps = [
   { write = "api/waitlist.ts", content = "export const waitlist: string[] = [];\n" },
-  { call = { delegate = { to = { new_worker = { role = "Migrations", charter = "Schema migrations." } }, task = { new = { level = "task", produces = ["code"], title = "Write the schema migrations", ask = "The waitlist table.", attachments = [] } }, effort = "medium" } }, save = "schema" },
+  { call = { delegate = { to = { new_worker = { role = "Migrations", charter = "Schema migrations." } }, task = { new = { title = "Write the schema migrations", ask = "The waitlist table.", attachments = [] } }, effort = "medium" } }, save = "schema" },
   { call = { wait = { on = { report = "{{schema.task}}" }, task = "{{input:Current task}}", progress = { note = "Routes sketched; schema delegated.", done = 30 } } } },
   { usage = { input = 1500, output = 400, cost_micros = 15000 } },
 ]
@@ -131,7 +131,7 @@ when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Which framework
 steps = [
   { call = { comment = { on = "{{input:On}}", body = "Astro with Tailwind.", in_reply_to = "{{input:Comment}}" } } },
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { raise_task = { level = "task", produces = ["code"], title = "Check the mobile layout", ask = "The grid breaks under 400px.", attachments = [], parent = "{{input:Current task}}" } }, save = "idea" },
+  { call = { raise_task = { title = "Check the mobile layout", ask = "The grid breaks under 400px.", attachments = [], parent = "{{input:Current task}}" } }, save = "idea" },
   { call = { delegate = { to = { child = "{{landing.agent}}" }, task = { raised = "{{idea.task}}" }, effort = "medium" } }, save = "mobile" },
   { call = { wait = { on = { report = "{{api.task}}" }, task = "{{input:Current task}}", progress = { note = "Landing page in; waiting on the API.", done = 50 } } } },
   { usage = { input = 1800, output = 400, cost_micros = 18000 } },
@@ -194,7 +194,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Forest greens." }
 steps = [
   { call = { write_spec = { spec = "brd", status = "approved", body = "# BRD\nForest greens." } } },
-  { call = { delegate = { to = { child = "{{team.Marketing}}" }, task = { new = { level = "task", produces = ["code"], title = "Write the launch copy", ask = "Short and warm.", attachments = [] } }, effort = "low" } }, save = "copy" },
+  { call = { delegate = { to = { child = "{{team.Marketing}}" }, task = { new = { title = "Write the launch copy", ask = "Short and warm.", attachments = [] } }, effort = "low" } }, save = "copy" },
   { call = { schedule = { when = { every = { first = 1794394800000, every = { secs = 86400, nanos = 0 } } }, does = { delegate = { to = "{{team.Tech}}", title = "Run the smoke tests", ask = "Every morning.", effort = "low" } } } }, save = "smoke" },
   { call = { wait = { on = { report = "{{copy.task}}" }, task = "{{input:Current task}}", progress = { note = "BRD approved; smoke tests daily.", done = 40 } } } },
   { usage = { input = 2000, output = 400, cost_micros = 20000 } },
@@ -204,7 +204,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Marketing\n", input_contains = "Write the launch copy" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "Copywriter", charter = "Writes the launch copy." } }, task = { new = { level = "task", produces = ["code"], title = "Draft the launch copy", ask = "Two warm lines.", attachments = [] } }, effort = "low" } }, save = "draft" },
+  { call = { delegate = { to = { new_worker = { role = "Copywriter", charter = "Writes the launch copy." } }, task = { new = { title = "Draft the launch copy", ask = "Two warm lines.", attachments = [] } }, effort = "low" } }, save = "draft" },
   { call = { wait = { on = { report = "{{draft.task}}" }, task = "{{input:Current task}}", progress = { note = "The copy is with the copywriter.", done = 20 } } } },
   { usage = { input = 500, output = 150, cost_micros = 1500 } },
 ]

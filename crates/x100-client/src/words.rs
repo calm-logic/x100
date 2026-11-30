@@ -116,15 +116,6 @@ pub fn priority(p: Priority) -> &'static str {
     }
 }
 
-/// A task's level as a sentence says it: "an epic", "a story", "a task".
-pub fn level(l: x100_core::task::Level) -> &'static str {
-    match l {
-        x100_core::task::Level::Epic => "an epic",
-        x100_core::task::Level::Story => "a story",
-        x100_core::task::Level::Task => "a task",
-    }
-}
-
 pub fn decision_provider(provider: DecisionProvider) -> &'static str {
     match provider {
         DecisionProvider::Gemini => "Gemini Decision 1",

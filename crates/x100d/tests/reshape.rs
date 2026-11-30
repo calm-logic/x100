@@ -41,7 +41,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "Lead Research: ", input_contains = "Approved by the builder" }
 steps = [
-  { call = { delegate = { to = { child = "{{pack:Lead Research}}" }, task = { new = { level = "task", produces = ["code"], title = "Find out why", ask = "Add a line.", attachments = [] } }, effort = "low" } }, save = "find" },
+  { call = { delegate = { to = { child = "{{pack:Lead Research}}" }, task = { new = { title = "Find out why", ask = "Add a line.", attachments = [] } }, effort = "low" } }, save = "find" },
   { call = { wait = { on = { report = "{{find.task}}" }, task = "{{input:Current task}}", progress = { note = "With Research.", done = 10 } } } },
 ]
 "#;
@@ -200,8 +200,8 @@ fn expected_team() -> BTreeMap<String, usize> {
         ),
         ("Chief > Research | Finds out why the score is flat. | lead EffortRange { min: Low, max: High } 5000000", 1),
         ("Chief > Tech | Raises the score. | lead EffortRange { min: Low, max: High } 20000000", 1),
-        ("Research > Writer | Adds a line. | worker None", 1),
-        ("Tech > Writer | Adds a line. | worker None", 3),
+        ("Research > Writer | Adds a line. | worker Some(EffortRange { min: Low, max: High })", 1),
+        ("Tech > Writer | Adds a line. | worker Some(EffortRange { min: Low, max: High })", 3),
     ]
     .map(|(line, n)| (line.to_owned(), n))
     .into()

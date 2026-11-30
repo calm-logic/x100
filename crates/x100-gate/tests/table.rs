@@ -47,8 +47,6 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
         spec_links: vec![],
         spec_ids: vec![],
         codebases: vec![],
-        level: Some(x100_core::task::Level::Task),
-        produces: vec![x100_core::task::Output::Code],
     };
     vec![
         (
@@ -125,28 +123,10 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
                 spec_links: vec![],
                 spec_ids: vec![],
                 codebases: vec![],
-                level: Some(x100_core::task::Level::Task),
-                produces: vec![x100_core::task::Output::Code],
             },
             "tool.routine",
         ),
         (ToolCall::StartTask { task: t }, "tool.routine"),
-        (
-            ToolCall::DiscardTask {
-                task: t,
-                reason: "A question for the builder.".into(),
-            },
-            "tool.routine",
-        ),
-        (
-            ToolCall::SetLevel {
-                levels: vec![x100_core::tool::LevelChange {
-                    task: t,
-                    level: x100_core::task::Level::Story,
-                }],
-            },
-            "tool.routine",
-        ),
         (
             ToolCall::Comment {
                 on: x100_core::comment::Target::Task(t),
@@ -173,6 +153,12 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
         (
             ToolCall::ReadSpec {
                 spec: SpecKind::Brd,
+            },
+            "tool.recall",
+        ),
+        (
+            ToolCall::ReadFile {
+                file: x100_core::id::FileId::from_u128(1),
             },
             "tool.recall",
         ),
@@ -375,6 +361,25 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
         ),
         (ToolCall::ListSpecDocs {}, "tool.recall"),
         (
+            ToolCall::SearchTasks {
+                filter: Default::default(),
+            },
+            "tool.recall",
+        ),
+        (
+            ToolCall::ReadTask {
+                task: "T-001".into(),
+            },
+            "tool.recall",
+        ),
+        (
+            ToolCall::DiscardTask {
+                task: x100_core::id::TaskId::from_u128(1),
+                reason: "Superseded".into(),
+            },
+            "tool.routine",
+        ),
+        (
             ToolCall::ReadSpecDoc {
                 doc: x100_core::id::SpecDocId::from_u128(1),
             },
@@ -541,8 +546,10 @@ fn variant_index(call: &ToolCall) -> usize {
         ToolCall::AddEvidence { .. } => 52,
         ToolCall::UpsertHomebox { .. } => 53,
         ToolCall::ClassifyBatch { .. } => 54,
-        ToolCall::DiscardTask { .. } => 55,
-        ToolCall::SetLevel { .. } => 56,
+        ToolCall::ReadFile { .. } => 55,
+        ToolCall::SearchTasks { .. } => 56,
+        ToolCall::ReadTask { .. } => 58,
+        ToolCall::DiscardTask { .. } => 57,
     }
 }
 
@@ -554,7 +561,7 @@ fn every_tool_variant_has_a_rule() {
     seen.sort_unstable();
     assert_eq!(
         seen,
-        (0..57).collect::<Vec<_>>(),
+        (0..59).collect::<Vec<_>>(),
         "a case per variant and kind of proposal"
     );
     for (call, expected) in calls {
@@ -726,8 +733,6 @@ fn delegating_at_max_effort_is_spend() {
                     spec_links: vec![],
                     spec_ids: vec![],
                     codebases: vec![],
-                    level: Some(x100_core::task::Level::Task),
-                    produces: vec![x100_core::task::Output::Code],
                 },
                 effort,
                 priority: Default::default(),
@@ -755,8 +760,6 @@ fn delegating_at_max_effort_is_spend() {
                 spec_links: vec![],
                 spec_ids: vec![],
                 codebases: vec![],
-                level: Some(x100_core::task::Level::Task),
-                produces: vec![x100_core::task::Output::Code],
             },
             effort: Effort::Low,
             priority: Default::default(),

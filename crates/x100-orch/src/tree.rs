@@ -5,92 +5,8 @@
 //! detached from what the project is for.
 
 use x100_core::fold::ProjectState;
-use x100_core::id::{AgentId, SpecId, TaskId};
+use x100_core::id::{AgentId, TaskId};
 use x100_core::spec::{ItemLookupError, SpecKind, SpecPart};
-use x100_core::task::{Level, Output};
-
-/// What a new task is and what it leaves behind, the checks `raise_task` and `delegate` share:
-/// it names at least one output, says its level, and that level fits under its parent's.
-///
-/// The output check is structural: `produces` takes only the four kinds of artifact, so there
-/// is no value a model can give for a decision or for tidying the tree. It cannot tell whether
-/// the work will really leave what the call names: a task that asks the builder something and
-/// names `files` passes, and is caught only by the rule in the start pack and by review.
-pub(crate) fn what_it_is(
-    state: &ProjectState,
-    parent: Option<TaskId>,
-    level: Option<Level>,
-    produces: &[Output],
-) -> Result<Level, String> {
-    if produces.is_empty() {
-        return Err(NOT_A_TASK.into());
-    }
-    let level = level.ok_or(SAY_THE_LEVEL)?;
-    fits(state, level, parent)?;
-    Ok(level)
-}
-
-/// Whether a task of `level` may sit under `parent`, or why not.
-pub(crate) fn fits(
-    state: &ProjectState,
-    level: Level,
-    parent: Option<TaskId>,
-) -> Result<(), String> {
-    let above = parent.and_then(|p| state.task(p));
-    if level.fits_under(above.map(|p| p.level)) {
-        return Ok(());
-    }
-    let under = match above {
-        Some(p) => format!(
-            "under {} {} ({}), which is {}",
-            p.code(),
-            p.task.id,
-            p.task.title,
-            article(p.level)
-        ),
-        None => "at the top of the tree".to_owned(),
-    };
-    Err(format!(
-        "{} cannot go {under}. {SHAPES}",
-        capitalised(article(level))
-    ))
-}
-
-/// "an epic", "a story", "a task".
-pub(crate) fn article(level: Level) -> &'static str {
-    match level {
-        Level::Epic => "an epic",
-        Level::Story => "a story",
-        Level::Task => "a task",
-    }
-}
-
-fn capitalised(s: &str) -> String {
-    let mut c = s.chars();
-    c.next()
-        .map(|f| f.to_uppercase().chain(c).collect())
-        .unwrap_or_default()
-}
-
-/// The rule a task that names no output is refused with, in the owner's words (PRD-90).
-pub(crate) const NOT_A_TASK: &str = "A task is work that results in output artifacts: name in \
-     `produces` what this one will leave behind, one or more of `code`, `files`, `recording` and \
-     `deploy`. If it leaves none, it is not a task. To get a decision or information from the \
-     builder, ask in chat: the chief asks with `message`, and anyone else asks its manager in a \
-     comment or its report. Curating specs or tasks (relinking, retitling, re-levelling, \
-     discarding, tidying the roadmap, rewording a spec) is not a task either: the chief does it \
-     directly with its own tools.";
-
-/// The rule a task that names no level is refused with.
-const SAY_THE_LEVEL: &str = "Say what the task is in `level`, by what it holds, never by where it \
-     sits: `epic` for work that covers several stories, now or as expected; `story` for one \
-     change a user sees; `task` for one piece of work, under a story, under another task, or on \
-     its own (\"fix the flaky tests\" is a plain task).";
-
-/// The shapes a tree may take.
-pub(crate) const SHAPES: &str = "An epic is only ever at the top of the tree; a story goes at the \
-     top or under an epic; a task goes under a story, under another task, or at the top on its \
-     own, never straight under an epic, whose parts are stories.";
 
 /// Combines a single optional `serves` and a list of `spec_links` into one ordered list.
 pub(crate) fn combine_links(serves: Option<&SpecPart>, extra: &[SpecPart]) -> Vec<SpecPart> {
@@ -108,28 +24,36 @@ pub(crate) fn raised(
     by: AgentId,
     parent: Option<TaskId>,
     links: &[SpecPart],
-    spec_ids: &[SpecId],
 ) -> Result<(Option<TaskId>, Vec<SpecPart>), String> {
     if is_worker(state, by) {
         return Err(ONLY_MANAGERS_RAISE.into());
     }
     let links = spec_parts(state, links)?;
-    for id in spec_ids {
-        if state.spec_entity(*id).is_none() {
-            return Err(format!("there is no specification {id}"));
-        }
-    }
     let Some(parent) = parent else {
         return match (is_chief(state, by), links.is_empty()) {
             (false, _) => Err(not_at_the_top(state, by)),
-            (true, true) if spec_ids.is_empty() => Err(TOP_NEEDS_A_SPEC.into()),
+            (true, true) => Err(TOP_NEEDS_A_SPEC.into()),
             (true, false) => Ok((None, links)),
         };
     };
-    if state.task(parent).is_none() {
-        return Err(format!("there is no task {parent} to put it under"));
-    }
+    parent_task(state, parent)?;
     Ok((Some(parent), links))
+}
+
+/// A task that can have new work under it.
+pub(crate) fn parent_task(
+    state: &ProjectState,
+    parent: TaskId,
+) -> Result<&x100_core::fold::TaskRecord, String> {
+    let task = state
+        .task(parent)
+        .ok_or_else(|| format!("there is no task {parent} to put it under"))?;
+    if task.state == x100_core::task::TaskState::Discarded {
+        return Err(format!(
+            "task {parent} is discarded. Choose another parent."
+        ));
+    }
+    Ok(task)
 }
 
 /// Validates and canonicalizes every spec link in `parts`, deduplicating in order.

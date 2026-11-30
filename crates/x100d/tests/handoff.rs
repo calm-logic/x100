@@ -52,13 +52,27 @@ steps = [
     )
 }
 
+/// Helper's report, read by the driver that took over: the chief undoes the first driver's file,
+/// accepts the help and reports the task, since a report waits for the work delegated under it.
+/// Listed before the takeover's own turn, which it would otherwise match too.
+const HELPED: &str = r#"
+[[turn]]
+when = { start_pack_contains = "You take over", input_contains = "Helped." }
+repeat = true
+steps = [
+  { run = "git reset -q --hard refs/x100/settled/{{pack:Your id}} && git clean -qfd" },
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "KILL finished after the takeover." } } },
+]
+"#;
+
 const KILL: &str = r#"
 [[turn]]
 when = { input_contains = "A task for you: SCENARIO KILL" }
 steps = [
   { write = "first.txt", content = "written by the first driver" },
   { call = { form_team = { leads = [{ role = "Helper", charter = "Helps.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Helper}}" }, task = { new = { level = "task", produces = ["code"], title = "Help", ask = "Help out.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { to = { child = "{{team.Helper}}" }, task = { new = { title = "Help", ask = "Help out.", attachments = [] } }, effort = "low" } } },
   { call = { message = { to = "builder", body = "KILL-MESSAGE", attachments = [] } } },
   { call = { schedule = { when = { once = { at = 1795000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "KILL-JOB" } } } } },
   { call = { update_task = { task = "{{input:Task}}", progress = { note = "KILL-NOTE: wrote first.txt, delegated, told the builder, scheduled a job.", done = 50 } } } },
@@ -83,7 +97,7 @@ fn takeover_of(why: &StartReason) -> (HandoffCause, InFlight) {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_killed_driver_is_taken_over_by_the_other_provider_which_finishes_the_task() {
     let turns = format!(
-        "{}{}{KILL}",
+        "{}{HELPED}{}{KILL}",
         set_up("KILL"),
         finished_after_takeover("KILL")
     );

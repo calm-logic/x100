@@ -18,7 +18,6 @@ mod process;
 mod reflect;
 mod schema;
 pub(crate) mod setup;
-mod spec_curation;
 mod talk;
 mod team;
 mod work;
@@ -45,12 +44,15 @@ pub(crate) use memory::{MemoryPlan, QUERY_WORDS};
 pub(crate) use process::ProcessPlan;
 pub(crate) use reflect::{READ_LOG_MAX, TrialPlan};
 pub(crate) use schema::schema;
+pub(crate) use team::{read_as_image, unreadable};
 pub(crate) use work::{merged, report_failed};
 
 /// Who is calling, and what the call may assume about the world outside the log.
 pub(crate) struct Ctx<'a> {
     pub project_id: Option<x100_core::id::ProjectId>,
     pub agent: AgentId,
+    /// The driver making this call.
+    pub driver: Option<x100_core::id::DriverId>,
     /// The action the call is carried out as, which a team change names.
     pub action: ActionId,
     pub now: Timestamp,
@@ -72,7 +74,10 @@ pub(crate) struct Ctx<'a> {
     pub pages: &'a [String],
     /// For `request_access`: what the daemon finds at the path now, or why it cannot be granted.
     pub found: Option<&'a Result<x100_core::access::Found, String>>,
-    /// The daemon's state when available, used to validate pinned harnesses and models.
+    /// For `read_file`: the file's bytes, read from the file store when the file is one the tool
+    /// reads, or why they could not be.
+    pub file_read: Option<&'a Result<Vec<u8>, String>>,
+    /// The daemon's state when available, used to validate requested harnesses and models.
     pub daemon: Option<&'a DaemonState>,
     /// For `comment`: whether the decision model judged this worker comment as FYI-only so its
     /// recipients do not need to be woken.
@@ -300,8 +305,6 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             spec_links,
             spec_ids,
             codebases,
-            level,
-            produces,
         } => {
             let links = crate::tree::combine_links(serves.as_ref(), spec_links);
             work::raise(
@@ -314,12 +317,11 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
                 &links,
                 spec_ids,
                 codebases,
-                *level,
-                produces,
             )
         }
+        ToolCall::SearchTasks { filter } => curate::search(&at, filter),
+        ToolCall::ReadTask { task } => curate::read(&at, task),
         ToolCall::DiscardTask { task, reason } => curate::discard(&at, *task, reason),
-        ToolCall::SetLevel { levels } => curate::set_level(&at, levels),
         ToolCall::StartTask { task } => work::start(&at, *task),
         ToolCall::Comment {
             on,
@@ -414,6 +416,7 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
         ToolCall::SetEffort { agent, range } => team::set_effort(&at, *agent, *range),
         ToolCall::SetBudget { lead, budget } => team::set_budget(&at, *lead, *budget),
         ToolCall::ReadSpec { spec } => team::read_spec(&at, *spec),
+        ToolCall::ReadFile { file } => team::read_file(&at, *file),
         ToolCall::WriteSpec { spec, status, body } => team::write_spec(&at, *spec, *status, body),
         ToolCall::AddFile {
             name,
@@ -483,11 +486,6 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             description,
             status,
         } => entities::write_spec_doc(&at, *id, title, description, *status),
-        ToolCall::ChangeSpecDiagram {
-            doc,
-            source,
-            preview,
-        } => entities::change_spec_diagram(&at, *doc, *source, *preview),
         ToolCall::DeleteSpecDoc { doc } => entities::delete_spec_doc(&at, *doc),
         ToolCall::UpsertSpec {
             id,
@@ -573,6 +571,11 @@ pub(crate) struct At<'a> {
 impl At<'_> {
     pub fn id(&self) -> AgentId {
         self.me.id
+    }
+
+    pub fn driver_tier(&self) -> Option<x100_core::harness::Tier> {
+        let driver = &self.state.driver(self.ctx.driver?)?.driver;
+        self.ctx.daemon?.model_tier(driver.harness, &driver.model)
     }
 
     pub fn is_ceo(&self) -> bool {
@@ -693,29 +696,9 @@ impl At<'_> {
     }
 }
 
-/// The number, `T-007`, of `task` as the builder and agents see it: from `state`, or for a task
-/// `events` open, from its place after the tasks `state` holds. `state` is the project before the
-/// call's events, or after them when a start pack reads a call back, which holds the task.
-pub(crate) fn task_number(state: &ProjectState, events: &[ProjectEvent], task: TaskId) -> String {
-    if let Some(code) = state.task_code(task) {
-        return code;
-    }
-    let opened = events
-        .iter()
-        .filter_map(|e| match e {
-            ProjectEvent::TaskOpened { task, .. } => Some(task.id),
-            _ => None,
-        })
-        .position(|t| t == task)
-        .unwrap_or(0);
-    x100_core::fold::task_code(state.tasks().count() + opened + 1)
-}
-
 /// What a carried-out call tells the driver: the records it made, as JSON so a script can pick a
-/// field out. `events` are the call's own events, and the merge's when it had one. A task is
-/// named by its id and its number, so either can be quoted back.
-pub(crate) fn reply(state: &ProjectState, call: &ToolCall, events: &[ProjectEvent]) -> String {
-    let number = |t: TaskId| task_number(state, events, t);
+/// field out. `events` are the call's own events, and the merge's when it had one.
+pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
     let task = || {
         events.iter().find_map(|e| match e {
             ProjectEvent::TaskOpened { task, .. } => Some(task.id),
@@ -745,9 +728,9 @@ pub(crate) fn reply(state: &ProjectState, call: &ToolCall, events: &[ProjectEven
                 } => Some(*agent),
                 _ => None,
             });
-            json!({ "task": task(), "number": task().map(number), "agent": agent })
+            json!({ "task": task(), "agent": agent })
         }
-        ToolCall::Review { task, .. } => json!({ "task": task, "number": number(*task) }),
+        ToolCall::Review { task, .. } => json!({ "task": task }),
         ToolCall::Report { task, .. } => {
             let comment = events.iter().find_map(|e| match e {
                 ProjectEvent::Commented(c) => Some(c.id),
@@ -762,7 +745,6 @@ pub(crate) fn reply(state: &ProjectState, call: &ToolCall, events: &[ProjectEven
                 .collect();
             let mut m = serde_json::Map::new();
             m.insert("task".into(), json!(task));
-            m.insert("number".into(), json!(number(*task)));
             if let Some(c) = comment {
                 m.insert("comment".into(), json!(c));
             }
@@ -771,34 +753,21 @@ pub(crate) fn reply(state: &ProjectState, call: &ToolCall, events: &[ProjectEven
             }
             Value::Object(m)
         }
-        ToolCall::RaiseTask { .. } => json!({ "task": task(), "number": task().map(number) }),
-        ToolCall::DiscardTask { reason, .. } => {
-            let discarded: Vec<Value> = events
+        ToolCall::RaiseTask { .. } => json!({ "task": task() }),
+        ToolCall::DiscardTask { .. } => {
+            let discarded: Vec<_> = events
                 .iter()
                 .filter_map(|e| match e {
                     ProjectEvent::Task {
                         task,
                         event: TaskEvent::Discarded { .. },
-                    } => Some(json!({ "task": task, "number": number(*task) })),
+                    } => Some(task),
                     _ => None,
                 })
                 .collect();
-            json!({ "discarded": discarded, "reason": reason })
+            json!({ "discarded": discarded })
         }
-        ToolCall::SetLevel { levels } => {
-            let set: Vec<Value> = levels
-                .iter()
-                .map(|c| {
-                    json!({
-                        "task": c.task,
-                        "number": number(c.task),
-                        "level": c.level.name(),
-                    })
-                })
-                .collect();
-            json!({ "levels": set })
-        }
-        ToolCall::StartTask { task } => json!({ "task": task, "number": number(*task) }),
+        ToolCall::StartTask { task } => json!({ "task": task }),
         ToolCall::Comment { request_review, .. } => {
             let comment = events.iter().find_map(|e| match e {
                 ProjectEvent::Commented(c) => Some(c.id),
@@ -824,7 +793,7 @@ pub(crate) fn reply(state: &ProjectState, call: &ToolCall, events: &[ProjectEven
             }
             Value::Object(m)
         }
-        ToolCall::UpdateTask { task, .. } => json!({ "task": task, "number": number(*task) }),
+        ToolCall::UpdateTask { task, .. } => json!({ "task": task }),
         ToolCall::Message { .. } => json!({
             "message": events.iter().find_map(|e| match e {
                 ProjectEvent::MessageSent(m) => Some(m.id),
@@ -929,18 +898,6 @@ pub(crate) fn reply(state: &ProjectState, call: &ToolCall, events: &[ProjectEven
                 _ => None,
             })
             .unwrap_or_else(|| json!({})),
-        ToolCall::ChangeSpecDiagram { doc, .. } => json!({
-            "doc": doc,
-            "diagram": events
-                .iter()
-                .find_map(|e| match e {
-                    ProjectEvent::SpecDiagramChanged { source, preview, .. } => {
-                        Some(json!({"source": source, "preview": preview}))
-                    }
-                    _ => None,
-                })
-                .unwrap_or_else(|| json!({}))
-        }),
         ToolCall::DeleteSpecDoc { doc } => json!({ "doc": doc, "deleted": true }),
         ToolCall::UpsertSpec { .. } => events
             .iter()
@@ -1032,9 +989,6 @@ pub(crate) fn reply(state: &ProjectState, call: &ToolCall, events: &[ProjectEven
         && let Value::Object(e) = extra
     {
         m.extend(e);
-    }
-    if let Some(warning) = spec_curation::warning(call) {
-        out["warnings"] = json!([warning]);
     }
     out.to_string()
 }

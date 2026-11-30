@@ -12,15 +12,13 @@ use crate::agent::{AgentState, Position};
 use crate::driver::{Purpose, StartReason};
 use crate::effort::EffortRange;
 use crate::event::Seq;
-use crate::id::{
-    ActionId, AgentId, DriverId, FileId, JobId, MessageId, SpecDocId, TaskId, TrialId,
-};
+use crate::id::{ActionId, AgentId, DriverId, FileId, JobId, MessageId, TaskId, TrialId};
 use crate::job::{JobState, ProjectJob};
 use crate::ledger::{Budgets, Payer};
 use crate::memory::SkillScope;
 use crate::message::Route;
 use crate::money::{Money, Percent, Usage};
-use crate::spec::{SpecDiagramRecord, SpecKind};
+use crate::spec::SpecKind;
 use crate::task::TaskState;
 use crate::trial::TrialChange;
 
@@ -224,11 +222,6 @@ impl ProjectState {
         self.files.get(&id)
     }
 
-    /// The active and historical diagram references for a specification document.
-    pub fn spec_diagram(&self, doc: SpecDocId) -> Option<&SpecDiagramRecord> {
-        self.spec_diagrams.get(&doc)
-    }
-
     pub fn trials(&self) -> impl Iterator<Item = &TrialRecord> {
         self.trials.values()
     }
@@ -387,8 +380,42 @@ impl ProjectState {
         working && self.stop_holding(agent).is_none() && (!self.is_paused() || running())
     }
 
-    /// Questions the CEO asked the builder and is waiting on, with no answer yet.
+    /// The chief's questions to the builder that the builder has not answered, oldest first: what
+    /// the list of what waits for the builder shows, one item each, however many are open.
+    ///
+    /// A message of the chief's to the builder is a question if the chief waits on a reply to it,
+    /// or if it asks something in words ([`crate::message::asks_in_words`]) and does not say it
+    /// needs no reply ([`crate::message::asks_nothing`], the words the owner's decision of
+    /// 2026-11-28 reads in the builder's messages). It is answered by a message of the builder's
+    /// sent in reply to it. Clients supply the newest open question when no reply is selected,
+    /// unless the builder starts a new thread (`x100_client::waiting::question_answered`).
     pub fn open_questions(&self) -> impl Iterator<Item = &MessageRecord> {
+        let mut open: Vec<MessageId> = Vec::new();
+        for e in &self.chat {
+            let super::records::ChatItem::Message(id) = e.item else {
+                continue;
+            };
+            let Some(m) = self.messages.get(&id) else {
+                continue;
+            };
+            match m.message.route {
+                Route::CeoToBuilder if asks(m) => open.push(id),
+                Route::BuilderToCeo => {
+                    if let Some(q) = m.message.in_reply_to {
+                        open.retain(|o| *o != q);
+                    }
+                }
+                _ => {}
+            }
+        }
+        open.into_iter()
+            .filter_map(|id| self.messages.get(&id))
+            .filter(|m| m.reply.is_none())
+    }
+
+    /// Questions the CEO waits on, with no reply yet: what tells a steer from an answer in the
+    /// signals, which read only when a message came, never its words.
+    pub(super) fn awaited_questions(&self) -> impl Iterator<Item = &MessageRecord> {
         self.messages
             .values()
             .filter(|m| m.message.route == Route::CeoToBuilder && m.awaited && m.reply.is_none())
@@ -493,6 +520,14 @@ impl ProjectState {
             by_role,
         }
     }
+}
+
+/// Whether a message of the chief's to the builder asks something: see
+/// [`ProjectState::open_questions`].
+fn asks(m: &MessageRecord) -> bool {
+    m.awaited
+        || (crate::message::asks_in_words(&m.message.body)
+            && !crate::message::asks_nothing(&m.message.body))
 }
 
 #[cfg(test)]

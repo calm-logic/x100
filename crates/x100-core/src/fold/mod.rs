@@ -41,7 +41,7 @@ pub use records::{
     ActionRecord, AgentRecord, Answer, Approved, Candidate, ChatEntry, ChatItem, DriverRecord,
     EvidenceEntry, FileRecord, JobRecord, LoadedSkill, MessageRecord, ReflectionRecord,
     RunningProcess, SkillRecord, SpecDocRecord, SpecItemRecord, SpecRecord, Spent, TaskRecord,
-    TrialRecord, task_code,
+    TrialRecord,
 };
 pub use views::{BudgetLine, BudgetView, CacheSummary, RoleCache, RoleGroup, TeamRow};
 
@@ -186,8 +186,6 @@ pub enum Corrupt {
     Budgets(#[from] LeadsOverTotal),
     #[error("no such record")]
     Unknown,
-    #[error("{0}")]
-    Invalid(String),
     #[error("the record already exists")]
     Duplicate,
     #[error("{0} already acts for this agent")]

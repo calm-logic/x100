@@ -1,0 +1,110 @@
+//! The chief finds and discards planned work through MCP. Clients keep the history and numbering.
+
+mod common;
+
+use common::{Env, create_project, until};
+use serde_json::{Value, json};
+use x100_client::roadmap::{Folding, Roadmap, Thread};
+use x100_core::comment::Target;
+use x100_core::message::Route;
+use x100_core::task::TaskState;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_chief_discards_a_planned_branch_and_keeps_its_history() {
+    let env = Env::new();
+    std::fs::write(
+        env.scripts.join("fake.toml"),
+        include_str!("scripts/discard_planned.toml"),
+    )
+    .unwrap();
+    let mut daemon = env.spawn();
+    let client = env.client().await;
+    let project = create_project(&client, &env, "roadmap").await;
+    client
+        .send_chat(project, "Prepare the roadmap", vec![], None)
+        .await
+        .unwrap();
+
+    let (question, before) = until(&client, project, "the chief lists the planned tasks", |p| {
+        p.messages()
+            .filter(|m| m.message.route == Route::CeoToBuilder)
+            .find_map(|m| {
+                m.message
+                    .body
+                    .strip_prefix("Before discard: ")
+                    .map(|body| (m.message.id, body.to_owned()))
+            })
+    })
+    .await;
+    let before: Value = serde_json::from_str(&before).unwrap();
+    let tasks = before["matches"].as_array().unwrap();
+    assert_eq!(tasks.len(), 3);
+    let id = |i: usize| tasks[i]["task"].as_str().unwrap().parse().unwrap();
+    let [obsolete, follow_up, keep] = [id(0), id(1), id(2)];
+    assert_eq!(tasks[0]["title"], "Obsolete decision");
+    assert_eq!(tasks[1]["parent"], json!(obsolete));
+    assert_eq!(tasks[2]["title"], "Publish the plan");
+
+    client
+        .send_chat(project, "Discard the obsolete plan", vec![], Some(question))
+        .await
+        .unwrap();
+    let (state, after, history) = until(&client, project, "the chief records the discard", |p| {
+        let note = |prefix| {
+            p.messages()
+                .filter(|m| m.message.route == Route::CeoToBuilder)
+                .find_map(|m| m.message.body.strip_prefix(prefix).map(str::to_owned))
+        };
+        Some((
+            p.clone(),
+            note("After discard: ")?,
+            note("Discard history: ")?,
+        ))
+    })
+    .await;
+    let after: Value = serde_json::from_str(&after).unwrap();
+    assert_eq!(after["matches"], json!([tasks[2]]));
+    for task in [obsolete, follow_up] {
+        let rec = state.task(task).unwrap();
+        assert_eq!(rec.state, TaskState::Discarded);
+        assert_eq!(
+            rec.discarded.as_deref(),
+            Some("The owner already answered.")
+        );
+        let thread = Thread::read(&state, Target::Task(task)).unwrap();
+        assert!(thread.about.contains("Discarded"));
+        assert!(thread.about.contains("The owner already answered."));
+        assert!(
+            history.contains(&format!("{task}: The owner already answered.")),
+            "{history}"
+        );
+    }
+    let parent = state.task(obsolete).unwrap().task.parent.unwrap();
+    assert_eq!(state.rollup(parent).unwrap().below, 1);
+    let roadmap = Roadmap::read(
+        &state,
+        &Folding {
+            finished: true,
+            ..Default::default()
+        },
+    );
+    assert!(
+        roadmap
+            .rows
+            .iter()
+            .all(|r| r.id != obsolete && r.id != follow_up)
+    );
+    let row = roadmap.rows.iter().find(|r| r.id == keep).unwrap();
+    assert_eq!(json!(row.code()), tasks[2]["number"]);
+    until(&client, project, "the chief waits after cleanup", |p| {
+        p.task(parent)
+            .filter(|t| {
+                t.progress
+                    .as_ref()
+                    .is_some_and(|n| n.note == "The cleanup is recorded.")
+            })
+            .map(|_| ())
+    })
+    .await;
+    daemon.terminate();
+}
