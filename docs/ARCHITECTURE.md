@@ -249,14 +249,13 @@ turn and Warm between turns.
   accepts the work and it is merged, or discards it, the task is In progress again under that earlier
   assignment, so the agent that handed it on reports it to whoever gave it the task. Only that last merge
   ends the task.
-  - **built (2026-11-29)** Handing a task on, at any depth, takes no wait from anyone above. Every delegator
-    in the chain may `wait` on its report (`Assignment::delegated_by`), and an agent that handed it on waits in
-    it (`Assignment::handed_on_by`). A report goes to the delegator of the assignment it was made under. So a
-    `wait` on it ends only with the report that reaches the waiter: the worker's ends its hander's wait, and the
-    chief's ends only with the report of the lead it gave the task to, made once the work below is accepted
-    (`settle::reaches`). A send-back ends no wait; a wait opened after a report below is not over until the
-    report that comes to it. The whole-task wait refusal was checked against this hand-on chain and is not
-    reproduced by the current `handed_on_by` path.
+  - **proposed (2026-11-28)** Handing a task on, at any depth, takes no wait from anyone above. Every
+    delegator in the chain may `wait` on its report (`Assignment::delegated_by`), and an agent that handed it
+    on waits in it (`Assignment::handed_on_by`). A report goes to the delegator of the assignment it was made
+    under. So a `wait` on it ends only with the report that reaches the waiter: the worker's ends its hander's
+    wait, and the chief's ends only with the report of the lead it gave the task to, made once the work below
+    is accepted (`settle::reaches`). A send-back ends no wait; a wait opened after a report below is not over
+    until the report that comes to it.
   - **proposed (2026-11-28)** The task's progress note is its current assignee's, the account a driver that
     takes the work over resumes from. A note from an agent above, such as the one a delegator's `wait` in the
     task carries, is kept as that agent's own (`TaskRecord::handed_notes`). Handing the task on keeps the
@@ -710,6 +709,18 @@ The 90 matches where the drivers used to warn. Of the last tenth, seven points a
 to finish, and three for the chief and the leads to review it and tell the builder. These are guesses until a
 real login shows how much one turn of each kind uses (see `docs/STATUS.md`). A refusal names the window, how full
 it is, where this work stops and when the window resets, and the Log says it in those words.
+
+The router and manager start packs read the same availability projection for an offered harness and model.
+It reads local installation, credential binding, recorded block, model cooldown, and the usage windows that
+cover the model on its account. A reading at least ten minutes old is stale. Its hold lasts until the recorded
+reset or fallback. The scheduled reset releases that hold. Only a provider reading supplies fresh headroom.
+Usage reports that lift a routing threshold wake the project loops, as do effective window resets and cooldown
+ends. Unknown headroom permits the normal routing fallback. Explicit selections still pass compatibility.
+
+Once a minute the daemon checks the mounted login files of installed, blocked accounts allowed in open
+projects. It checks modification times only. A file changed since the refusal permits a retry on that
+account. Startup resumes this check, and the fake clock runs it when advanced. Changing a bound key permits
+a retry on harnesses using it. Credentials, quotas and cooldowns do not require a model call to check.
 
 **Queueing by priority.** A refusal with any capacity reason (a usage window, the machine's room, a machine's or a
 login's cap, a cool-off) means an allowed driver will fit once it clears, so the agent is queued: it waits for a
@@ -1693,7 +1704,7 @@ a fact of the log, never by a mark the builder sets:
 | Held action | An action in Held. | It is approved or denied. | Approve, Deny |
 | Merge to review | A held action whose request is a merge, held as the project's review setting says (R7). | It is approved or sent back. | Review, Approve, Send back |
 | Check could not run | A merge into main whose check command could not run or ran past its limit (R7). | The check runs again, the merge is sent back, or it is made again on a main that moved. | Review, Check again, Send back |
-| Question | The chief's message to the builder that asks a written question and calls for a reply, or a message with an explicit structured question when question cards are available. Each is its own item, however many are open. | The builder answers it with a message in reply to it. Clients select the newest open question for an ordinary send; a new thread answers none. | Answer |
+| Question | The chief's message to the builder that it waits on a reply to, or that asks something in words (a `?` that ends a sentence) and does not say it needs no reply (2026-11-29). Each is its own item, however many are open. | The builder answers it with a message in reply to it. Clients select the newest open question for an ordinary send; a new thread answers none. | Answer |
 | Budget reached | The project's, a lead's or the lab's line stops turns. | It is raised past what was spent: by the builder, or a lead's by the chief, within the project's total. | Raise the budget |
 | Stuck: no driver | An agent waits for a driver and only a setting clears the wait: nothing it may run on is allowed, or nothing runs in its effort range (`DriverWait::Setting`). | A driver is found, or the wait's reasons come to something that clears by itself or is an item of its own. | Look at the agent |
 | Stuck: wait ran out | An agent's wait for a driver ran out, and what reached it (the builder's message, for the chief) is still unread in its inbox. | A driver of its starts, or anything new reaches it. | Look at the agent |
@@ -2771,10 +2782,8 @@ host and method do. The path the log keeps is the path as sent, with what looks 
 `/api/webhooks/<id>/<token>`), a Telegram bot's token (`/bot<id>:<token>/`), and any segment of 24 characters or
 more with letters and digits and over 3.5 bits a character, which cuts a commit's name too. The daemon's
 redactor, which knows the vault's values, runs over the path as well; a vault credential is still a reference
-when the path is read. An Approve lets the same method, host and path through once. The shared Log counts successful reads by the
-same agent to the same host when their ratings and rules match within 30 seconds of the first read. A
-successful write has its own row and can fall between those reads. The count names the host. A single read,
-each write, and held or denied requests keep their method, host and path.
+when the path is read. An Approve lets the same method, host and path through once. Repeated routine requests
+still fold into one line per method and host (`egress_run`), without their paths.
 
 **As built.** The one event is `RoutineEgress`: the agent, its driver, the method, host and path, the rule's kind and
 words, and whether the request was carried out or failed, with why. It is written when the proxy reports how the
@@ -3067,8 +3076,7 @@ in `docs/BENCHMARK.md`, and what Track C, learning across tasks, measures.
   | Score rose | a round that improved the best score | the chief and the round | medium, good |
 
 - **Corrections without a classifier.** Only when the builder wrote is read, never what. A builder's message that
-  answers a question of the chief's (`in_reply_to`, or while a genuine question whose reply the chief
-  waited for is unanswered) is neither. Otherwise a
+  answers a question of the chief's (`in_reply_to`, or while the chief waits on a reply) is neither. Otherwise a
   message while the builder's task is in progress steers it, and the first message after the chief's report on
   it corrects it. The limit: a "thanks" after a report reads as a correction, and a new request after one does
   too. That is why both are weaker than a send-back, and why the reflection is given the builder's words to
@@ -3497,10 +3505,7 @@ selectors; and the Infra map's providers and services.
 
 **Not resources of their own.** Each of these looks like one, and another already covers it:
 
-- Questions to the builder: `Message::is_builder_question` is used by the inbox, chat tags, reply wait admission
-  and steer signals. A historical reply wait replays as recorded. When the daemon attaches a project, it closes an
-  open builder reply wait on a status message as `CannotHappen` if no reply or deadline already settled it,
-  cancels the scheduled deadline, and wakes the chief through its inbox. A wait on a question is a wait on the
+- Questions to the builder: a question is a message from the chief, and waiting for the answer is a wait on the
   reply.
 - Starting a worker: delegating to a new worker starts it, so there is one `delegate`, not a tool to start a
   worker and another to give it work.
@@ -3660,15 +3665,13 @@ Neither interface holds logic of its own beyond drawing and input.
 - The words for log events and an agent's output log live in `x100-client`, so both clients say the same thing.
   The mapping from state to rows is still written once per client.
 - The Log's lines are the exception: they are made in `x100-client::loglines`, which the app's Log tab, the
-  terminal's Log tab and `x100 log` share. A successful low-risk action is projected as one outcome line,
-  carrying its rating and the rule or reason recorded at the gate. The task comment from a successful
-  comment call is that action's outcome and names the task by its roadmap number. Medium and High ratings,
-  and held, approved, denied or failed actions retain their important rows. Repeated routine actions group by
-  agent, request and classification across pages and appended batches. Log page ranges count as one request
-  kind. Egress counts are for reads and use the 30-second window in [Gate](#gate). Events remain in the log,
-  and `LogLines::raw_iter` exposes every row for audit. `x100 log` folds the history it reads at once; with
-  `-f` it folds within each read, since a printed line cannot change. `x100 log --raw` prints every event, one
-  line each, none folded or hidden, for audit.
+  terminal's Log tab and `x100 log` share. A run of egress by one agent with one method to one host shows as one
+  line with a count, where the run began. Each request in it was let through without asking and carried out,
+  with no event by that agent and no step of another of its actions in between. A held, approved, denied or
+  failed action never folds and ends its agent's run. A run of one keeps its own lines, and an action still
+  under way shows its lines until it is carried out. A request recorded as one `RoutineEgress` event (see
+  [Gate](#gate)) and one recorded step by step join the same run. `x100 log` folds the history it reads at once;
+  with `-f` it folds within each read, since a printed line cannot change.
 - Tabs: Chat, Held, Team, Specs, Tasks, Budget, Log, Preview, Settings (plus Infra when linked). An agent opens to any depth, with
   its agents, output, waits and jobs, notes, skills and trials. A terminal driver's screen is drawn through
   `vt100`, without its program's input box. A secret is typed masked and never drawn.
