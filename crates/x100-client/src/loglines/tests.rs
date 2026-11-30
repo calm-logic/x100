@@ -53,7 +53,7 @@ impl Log {
         let seq = Seq(self.events.len() as u64 + 1);
         let e = Envelope {
             seq,
-            at: Timestamp::from_millis(1_900_000_000_000 + seq.0 * 1_000 + self.elapsed_ms),
+            at: Timestamp::from_millis(1_900_000_000_000 + seq.0 * 500 + self.elapsed_ms),
             by,
             event,
         };
@@ -246,7 +246,7 @@ fn a_run_of_routine_egress_shows_as_one_line_with_a_count() {
     for _ in 0..3 {
         log.egress(ceo, "GET", NPM);
     }
-    // Another request of the chief's ends the run.
+    // The write keeps its own row while the chief keeps reading from the same host.
     log.egress(ceo, "POST", NPM);
     log.egress(ceo, "GET", NPM);
     log.egress(ceo, "GET", NPM);
@@ -255,7 +255,7 @@ fn a_run_of_routine_egress_shows_as_one_line_with_a_count() {
     log.egress(ceo, "GET", NPM);
 
     let mut want = vec![
-        "Chief: Sent 5 read requests to registry.npmjs.org (low risk, by rule). Downloads packages.".to_owned(),
+        "Chief: Sent 7 read requests to registry.npmjs.org (low risk, by rule). Downloads packages.".to_owned(),
     ];
     want.push(
         "Tech: Sent a GET request to crates.io (low risk, by rule). Downloads packages.".into(),
@@ -264,7 +264,6 @@ fn a_run_of_routine_egress_shows_as_one_line_with_a_count() {
         "Chief: Sent a POST request to registry.npmjs.org (low risk, by rule). Downloads packages."
             .into(),
     );
-    want.push("Chief: Sent 2 read requests to registry.npmjs.org (low risk, by rule). Downloads packages.".into());
     want.push("Chief: Chief read the memory note stack".into());
     want.push(
         "Chief: Sent a GET request to registry.npmjs.org (low risk, by rule). Downloads packages."
@@ -502,7 +501,7 @@ fn a_run_recorded_one_event_a_request_folds_as_the_step_by_step_one_did() {
             "Chief: Sent {count} read requests to registry.npmjs.org (low risk, by rule). Downloads packages."
         )
     };
-    let mut want = vec![run(5)];
+    let mut want = vec![run(7)];
     want.push(
         "Tech: Sent a GET request to crates.io (low risk, by rule). Downloads packages.".into(),
     );
@@ -510,18 +509,16 @@ fn a_run_recorded_one_event_a_request_folds_as_the_step_by_step_one_did() {
         "Chief: Sent a POST request to registry.npmjs.org (low risk, by rule). Downloads packages."
             .into(),
     );
-    want.push(run(2));
     assert_eq!(old.shown(), want, "step by step");
 
     let mut want = vec![
-        run(5),
+        run(7),
         "Tech: Sent a GET request to crates.io (low risk, by rule). Downloads packages.".into(),
     ];
     want.push(
         "Chief: Sent a POST request to registry.npmjs.org (low risk, by rule). Downloads packages."
             .into(),
     );
-    want.push(run(2));
     assert_eq!(new.shown(), want, "one event a request");
     assert_eq!(mixed.shown(), want, "both forms in one log");
 }
@@ -554,11 +551,11 @@ fn reads_of_different_paths_share_a_host_count_and_writes_keep_each_method_and_p
     let ceo = log.ceo;
     for (method, path) in [
         ("GET", "/alpha"),
+        ("POST", "/beta"),
         ("HEAD", "/beta"),
         ("POST", "/beta"),
-        ("POST", "/beta"),
-        ("POST", "/alpha"),
         ("GET", "/beta"),
+        ("POST", "/alpha"),
     ] {
         log.routine_path(ceo, method, NPM, path, None);
     }
@@ -567,11 +564,10 @@ fn reads_of_different_paths_share_a_host_count_and_writes_keep_each_method_and_p
     assert_eq!(
         log.shown(),
         [
-            "Chief: Sent 2 read requests to registry.npmjs.org (low risk, by rule [egress.registry_read]). Registry read.",
+            "Chief: Sent 3 read requests to registry.npmjs.org (low risk, by rule [egress.registry_read]). Registry read.",
             "Chief: Sent POST /beta to registry.npmjs.org (low risk, by rule [egress.registry_write]). Registry write.",
             "Chief: Sent POST /beta to registry.npmjs.org (low risk, by rule [egress.registry_write]). Registry write.",
             "Chief: Sent POST /alpha to registry.npmjs.org (low risk, by rule [egress.registry_write]). Registry write.",
-            "Chief: Sent GET /beta to registry.npmjs.org (low risk, by rule [egress.registry_read]). Registry read.",
             "Chief: Sent GET /beta to registry.npmjs.org (low risk, by rule [egress.registry_read]). Registry read.",
         ]
     );

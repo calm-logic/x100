@@ -3,11 +3,11 @@
 //! routine actions show as one line with a count. Installing packages alone sends hundreds and
 //! would bury everything else. Only the lines fold: every event stays in the log as it was written.
 //!
-//! A run is a successful low-risk action by one agent, with nothing else of that agent's in
-//! between: no event by the agent and no step of another of its actions. Lines of other agents and
-//! of x100 may fall between. An action that was held, approved by the builder, denied or failed
-//! never folds, nor does one still under way, and each ends its agent's run. A run shows where it
-//! began, so lines already read do not move as it grows.
+//! A run is a series of successful low-risk actions by one agent. Egress reads form a run
+//! per host, so individual successful writes can fall between reads without splitting the
+//! count. Other actions end the agent's read runs. An action that was held, approved by the
+//! builder, denied, failed or is still under way never folds and ends the agent's runs.
+//! A run shows where it began, so lines already read do not move as it grows.
 //!
 //! A request the rules let through at low risk is one `RoutineEgress` event. Any other, and every
 //! request in a log written before that event existed, is a proposal and its steps. A run takes
@@ -158,6 +158,7 @@ impl LogLines {
         let mut runs: Vec<Run> = Vec::new();
         let mut run_of: HashMap<ActionId, usize> = HashMap::new();
         let mut open: HashMap<AgentId, usize> = HashMap::new();
+        let mut reads: HashMap<AgentId, HashMap<&str, usize>> = HashMap::new();
         for m in self.made.iter().rev() {
             let id = m.action.map(|(id, _)| id);
             let action = id.and_then(|id| n.project.action(id));
@@ -169,7 +170,16 @@ impl LogLines {
                         continue;
                     };
                     let agent = rated.record.action.agent;
-                    let i = match open.get(&agent) {
+                    let request = &rated.record.action.request;
+                    let read_host = match action_key(request) {
+                        Some(ActionKey::EgressRead(host)) => Some(host),
+                        _ => None,
+                    };
+                    let previous = match read_host {
+                        Some(host) => reads.get(&agent).and_then(|hosts| hosts.get(host)),
+                        None => open.get(&agent),
+                    };
+                    let i = match previous {
                         Some(&i) if runs[i].can_join(&rated, m.at) => i,
                         _ => {
                             runs.push(Run {
@@ -181,12 +191,21 @@ impl LogLines {
                         }
                     };
                     runs[i].count += 1;
-                    open.insert(agent, i);
+                    if let Some(host) = read_host {
+                        reads.entry(agent).or_default().insert(host, i);
+                        open.remove(&agent);
+                    } else {
+                        open.insert(agent, i);
+                        if !matches!(request, Request::Egress { .. }) {
+                            reads.remove(&agent);
+                        }
+                    }
                     free.insert(i);
                 }
                 _ => {
                     if let Some(agent) = m.row.by.or_else(|| action.map(|a| a.action.agent)) {
                         open.remove(&agent);
+                        reads.remove(&agent);
                     }
                 }
             }

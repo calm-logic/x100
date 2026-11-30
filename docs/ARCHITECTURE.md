@@ -2747,8 +2747,9 @@ host and method do. The path the log keeps is the path as sent, with what looks 
 more with letters and digits and over 3.5 bits a character, which cuts a commit's name too. The daemon's
 redactor, which knows the vault's values, runs over the path as well; a vault credential is still a reference
 when the path is read. An Approve lets the same method, host and path through once. The shared Log counts successful reads by the
-same agent to the same host when their ratings and rules match within 30 seconds of the first read. A count
-names the host. A single read, each write, and held or denied requests keep their method, host and path.
+same agent to the same host when their ratings and rules match within 30 seconds of the first read. A
+successful write has its own row and can fall between those reads. The count names the host. A single read,
+each write, and held or denied requests keep their method, host and path.
 
 **As built.** The one event is `RoutineEgress`: the agent, its driver, the method, host and path, the rule's kind and
 words, and whether the request was carried out or failed, with why. It is written when the proxy reports how the
