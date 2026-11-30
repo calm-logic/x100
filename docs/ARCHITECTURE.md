@@ -3655,7 +3655,8 @@ Neither interface holds logic of its own beyond drawing and input.
   denied or failed actions retain their important rows. Repeated routine actions group by actor and action,
   carrying across pages and appended batches. Events remain in the log, and `LogLines::raw_iter` exposes every
   row for audit, so folding is only a presentation view. `x100 log` folds the history it reads at once; with
-  `-f` it folds within each read, since a printed line cannot change.
+  `-f` it folds within each read, since a printed line cannot change. `x100 log --raw` prints every event, one
+  line each, none folded or hidden, for audit.
 - Tabs: Chat, Held, Team, Specs, Tasks, Budget, Log, Preview, Settings (plus Infra when linked). An agent opens to any depth, with
   its agents, output, waits and jobs, notes, skills and trials. A terminal driver's screen is drawn through
   `vt100`, without its program's input box. A secret is typed masked and never drawn.

@@ -89,8 +89,8 @@ fn a_pipeline_makes_a_project_talks_to_its_ceo_and_reads_the_log() {
     let p = run.client.project(project).expect("the project");
     assert_eq!(p.project().unwrap().name(), Some("Fernleaf"));
 
-    // The log: every event once, oldest first, four fields, the last event last.
-    let all = x100(&run, &["log", "--project", &id, "--all"]);
+    // The audit log: every event once, oldest first, four fields, the last event last.
+    let all = x100(&run, &["log", "--project", &id, "--all", "--raw"]);
     assert_eq!(code(&all), 0, "{}", err(&all));
     let log = out(&all);
     let seqs: Vec<u64> = log
@@ -105,8 +105,8 @@ fn a_pipeline_makes_a_project_talks_to_its_ceo_and_reads_the_log() {
     let want = *seqs.last().unwrap();
     assert!(want >= settled, "{want} < {settled}");
     assert_eq!(seqs, (1..=want).collect::<Vec<_>>());
-    // `-n` takes the newest few, still oldest first.
-    let few = out(&x100(&run, &["log", "--project", &id, "-n", "3"]));
+    // `-n` takes the newest few of the audit log, still oldest first.
+    let few = out(&x100(&run, &["log", "--project", &id, "-n", "3", "--raw"]));
     let few: Vec<u64> = few
         .lines()
         .map(|l| l.split('\t').next().unwrap().parse().unwrap())
