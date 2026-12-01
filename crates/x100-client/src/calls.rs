@@ -157,6 +157,41 @@ impl Client {
             .await
     }
 
+    /// The newest events of a project's log, up to `cap`, newest first, and whether older ones
+    /// were left unread. Read in pages, so a long log costs `cap` events and no more.
+    pub async fn read_recent_events(
+        &self,
+        project: ProjectId,
+        cap: usize,
+    ) -> Result<(Vec<Envelope<ProjectEvent>>, bool), ClientError> {
+        const PAGE: usize = 500;
+        let mut events: Vec<Envelope<ProjectEvent>> = Vec::new();
+        let mut before = None;
+        loop {
+            let want = PAGE.min(cap - events.len());
+            let page = self
+                .read_events_before(project, before, want as u32)
+                .await?;
+            let full = page.len() == want;
+            before = page.last().map(|e| e.seq);
+            events.extend(page);
+            if !full {
+                return Ok((events, false));
+            }
+            if events.len() >= cap {
+                // A full last page may still be the log's first.
+                let older = match before {
+                    Some(b) => !self
+                        .read_events_before(project, Some(b), 1)
+                        .await?
+                        .is_empty(),
+                    None => false,
+                };
+                return Ok((events, older));
+            }
+        }
+    }
+
     /// Up to `limit` events above `after`, oldest first: what a log follows with.
     pub async fn read_events_after(
         &self,

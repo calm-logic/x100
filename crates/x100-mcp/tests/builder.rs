@@ -52,6 +52,11 @@ steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Demo\n- **BRD-1** The builder follows the work over MCP.\n- BRD-4: Read the [release guide](https://example.org/guide).\n" } } },
   { call = { raise_task = { title = "Demo page", ask = "One page that says hello.", attachments = [], serves = { spec = "brd", section = "Demo" }, size = 3 } }, save = "page" },
   { call = { comment = { on = "{{page.task}}", body = "Start with the header." } } },
+  { call = { scratch_write = { text = "make ship needs the VPN", ttl_hours = 1 } } },
+  { call = { scratch_write = { text = "tests live in crates/*/tests" } } },
+  { call = { scratch_write = { text = "the stale guess" } } },
+  { call = { promote = { agent = "{{pack:Your id}}", entry = 1, note = "ship-needs-vpn", prune = true } } },
+  { call = { scratch_prune = { entries = [3] } } },
   { call = { message = { to = "builder", body = "Blue or green?", attachments = [] } }, save = "question" },
   { call = { wait = { on = { reply = { message = "{{question.message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Waiting on the colour.", done = 10 } } } },
 ]
@@ -564,6 +569,34 @@ async fn the_builder_runs_a_project_over_mcp() {
     );
     let activity = call(&mcp, "activity", json!({})).await;
     assert!(activity.contains("calls message"), "{activity}");
+
+    // The chief's memory is two sections, each with its own rows and its own history: the note
+    // the chief promoted is long-term, the entry it kept is short-term, and the promotion and the
+    // prune are in the scratchpad's history, the promotion in the notes' too.
+    let memory = call(&mcp, "memory", json!({})).await;
+    let long = memory
+        .find("## Long-term memory")
+        .expect("the notes' section");
+    let short = memory
+        .find("## Short-term scratchpad")
+        .expect("the scratchpad's");
+    assert!(long < short, "{memory}");
+    let (notes, scratch) = (&memory[long..short], &memory[short..]);
+    assert!(notes.contains("ship-needs-vpn"), "{memory}");
+    assert!(notes.contains("make ship needs the VPN"), "{memory}");
+    assert!(!notes.contains("tests live in crates"), "{memory}");
+    assert!(scratch.contains("Entry 2"), "{memory}");
+    assert!(scratch.contains("1 of 24 entries"), "{memory}");
+    assert!(scratch.contains("tests live in crates/*/tests"), "{memory}");
+    assert!(!scratch.contains("Entry 1 ("), "{memory}");
+    assert!(scratch.contains("expires"), "{memory}");
+    assert!(
+        notes.contains("Promoted scratchpad entry 1")
+            && scratch.contains("Promoted scratchpad entry 1"),
+        "{memory}"
+    );
+    assert!(!notes.contains("Pruned 1 scratchpad entries"), "{memory}");
+    assert!(scratch.contains("Pruned 1 scratchpad entries"), "{memory}");
 
     // A refusal is a result the model reads, with the reason.
     let (refused, is_error) = try_call(&mcp, "task", json!({ "task": "T-999" })).await;
