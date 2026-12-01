@@ -138,7 +138,7 @@ const fn minutes(n: u64) -> Duration {
 impl Default for DaemonSettings {
     fn default() -> Self {
         Self {
-            retire_at_context: percent(70),
+            retire_at_context: percent(50),
             compact_at_context: default_compact_at_context(),
             retire_after_tasks: 10,
             retire_after_age: minutes(4 * 60),

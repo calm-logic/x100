@@ -892,7 +892,7 @@ Room comes from `machines.room`, which the tab asks for every five seconds while
   warm driver continues uncompacted so the provider's KV cache stays intact across related tasks. When compaction
   is needed and the harness cannot compact, the driver is retired (`CannotCompact`) and the next starts from a
   start pack.
-- **Retirement.** A driver is retired between tasks when its context passes `retire_at_context` (default 70%),
+- **Retirement.** A driver is retired between tasks when its context passes `retire_at_context` (default 50%),
   when it has carried `retire_after_tasks` (default 10), when it is older than `retire_after_age` (default 4h),
   or when its warm period ends. Mid-task, passing `retire_at_context` causes a planned handoff instead, since
   compaction waits until a task is accepted.
