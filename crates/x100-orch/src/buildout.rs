@@ -700,7 +700,11 @@ mod tests {
         // Where git cannot say, a worktree's directory stays and any other one goes.
         let bare = dir.path().join("plain");
         target(&bare.join("target"), 1);
-        let o = own(std::slice::from_ref(&bare), std::slice::from_ref(&bare), &[]);
+        let o = own(
+            std::slice::from_ref(&bare),
+            std::slice::from_ref(&bare),
+            &[],
+        );
         assert_eq!(
             remove(&o, &bare.join("target"), || Some(())).unwrap_err(),
             Refused::Tracked

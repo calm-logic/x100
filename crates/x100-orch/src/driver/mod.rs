@@ -620,8 +620,7 @@ impl Actor_ {
         ready: Ready,
         msgs: &mpsc::UnboundedSender<Msg>,
     ) -> Result<(), String> {
-        let (agent, driver, task, mut notes) =
-            (self.agent, self.driver, self.task, ready.notes);
+        let (agent, driver, task, mut notes) = (self.agent, self.driver, self.task, ready.notes);
         // Past the daemon's cap on build output, the turn says so and what to remove. A figure
         // is as of the agent's last turn, so what has gone since (a merge drops a worktree's
         // build output) is left out.

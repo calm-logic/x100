@@ -161,11 +161,21 @@ async fn world_of(cap: ByteCount, alpha_kib: usize, beta_kib: usize, tracked: bo
     World::new(setup).await
 }
 
+/// The worktree an agent builds in: the one for its task (`<agent>-<task>`), or its own.
 fn worktree(w: &World, agent: AgentId) -> std::path::PathBuf {
-    w.project_dir()
-        .join(".x100")
-        .join("worktrees")
-        .join(agent.to_string())
+    let base = w.project_dir().join(".x100").join("worktrees");
+    let own = agent.to_string();
+    let mut found: Vec<_> = std::fs::read_dir(&base)
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            let name = p.file_name().unwrap().to_string_lossy().into_owned();
+            name.strip_prefix(&own).is_some_and(|r| r.starts_with('-'))
+        })
+        .collect();
+    found.sort();
+    found.pop().unwrap_or_else(|| base.join(own))
 }
 
 fn measured(s: &ProjectState, agent: AgentId) -> Option<ByteCount> {
@@ -284,7 +294,13 @@ async fn low_disk_removes_only_the_cargo_target_of_an_agent_that_is_idle() {
     for title in ["alpha-work", "beta-work"] {
         let task = s.tasks().find(|t| t.task.title == title).unwrap().task.id;
         w.orch
-            .comment(w.project, Target::Task(task), "build again".into(), None, None)
+            .comment(
+                w.project,
+                Target::Task(task),
+                "build again".into(),
+                None,
+                None,
+            )
             .await
             .unwrap();
     }
@@ -419,6 +435,10 @@ async fn a_target_git_tracks_is_left_alone_when_the_disk_is_short_and_the_log_sa
     );
     assert!(target.join("CACHEDIR.TAG").exists());
     assert!(target.join("debug/deps/libwork.rlib").exists());
-    assert!(removals(&w).iter().all(|r| r.0 != beta), "{:?}", removals(&w));
+    assert!(
+        removals(&w).iter().all(|r| r.0 != beta),
+        "{:?}",
+        removals(&w)
+    );
     w.finish().await;
 }

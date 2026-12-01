@@ -181,11 +181,13 @@ impl Loop {
                         if matches!(refused, Refused::NotIdle) {
                             not_idle.insert(agent);
                         }
-                        let Some(why) = refused.reason() else { continue };
-                        let first = kept
-                            .lock()
-                            .expect("kept lock")
-                            .insert((agent, dir.path.clone(), why));
+                        let Some(why) = refused.reason() else {
+                            continue;
+                        };
+                        let first =
+                            kept.lock()
+                                .expect("kept lock")
+                                .insert((agent, dir.path.clone(), why));
                         if first {
                             let (c, path) = (Arc::clone(&ctx), dir.path);
                             let _ = blocking(move || {

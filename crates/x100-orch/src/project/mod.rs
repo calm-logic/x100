@@ -134,6 +134,9 @@ pub(crate) enum Msg {
     },
 }
 
+/// A directory the cleanup left alone, and why: said once.
+type KeptDir = (AgentId, std::path::PathBuf, &'static str);
+
 /// Key for a live or resumable driver slot: `(agent, Some(task))` for a lead's or a worker's
 /// driver on a task, `(agent, None)` for the chief's and for one on no task.
 pub(super) type Slot = (AgentId, Option<TaskId>);
@@ -261,7 +264,7 @@ struct Loop {
     /// Agents whose turn waits for a removal to end.
     waiting_for_removal: HashSet<AgentId>,
     /// What the cleanup has said it left alone, so that it says it once.
-    kept: Arc<std::sync::Mutex<HashSet<(AgentId, std::path::PathBuf, &'static str)>>>,
+    kept: Arc<std::sync::Mutex<HashSet<KeptDir>>>,
 }
 
 pub(crate) fn spawn(
