@@ -5,6 +5,43 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A worker is given no more tasks than it may run at once (T-209/T-212, 2026-12-01).** PRD-111 part A, ADD-33
+  items 1, 2 and 5: workers took every task they were delegated In progress and filed `report(failed)` on some
+  to put them off.
+  - A delegation (or a scheduled one) to a worker that manages no one, when it has no slot free, tasks queued
+    already, or a stop of the builder's on it, opens the task `Queued`: no inbox item, no turn, no worktree. The
+    delegate result says `queued` and its place. Leads and manager workers are always delivered.
+  - `ctx::Writer::append` promotes after every append, `TaskEvent::Promoted` with its delivery in one append of
+    its own, urgent first, then normal, then later, then the one queued first. The loop promotes when a project
+    attaches too, for a daemon that stopped in between. A report, a hand-on, a discard and the builder's stop of
+    a task free a slot; a stop of the worker holds its queue. A send-back is never held back and may take a
+    worker past its limit; nothing is promoted until it is under again.
+  - `x100_core::fold::Slots` ("1 of 2 active, 1 stopped, 2 queued") is in a worker's start pack (YOUR QUEUE),
+    its manager's YOUR WORKERS lines, the builder's `team` and `tasks`, and `TeamRow.slots`; the clients show
+    Queued in a muted colour. `discard_task` closes a queued task; a queued task keeps its parent's completed
+    report back and is waited on like any task. The worker guidance and `report` say report(failed) is for real
+    blockers only.
+  - Stored shapes: `TaskState::Queued`, `Opening::Queued`, `TaskEvent::Queued` and `Promoted` are new variants,
+    and `AgentRecord.queued` and `TaskRecord.queued` are new fields left out when empty, so older logs fold as
+    before. No migration and no new fixture.
+  - Tests, each shown failing with its part reverted (eleven reverts, run by a script and restored): x100-orch
+    `queued_delegations` (nine: one at a time in order, priority beats age, a restart mid-queue, a slot freed
+    just before the daemon stopped, a discard, a lead, a send-back past the limit, the builder's stop of a task,
+    a stop of the worker), x100-core `queue` and `transitions` (Queued rows and a queued hand-on), x100-orch
+    `tools::tests::a_task_delegated_to_a_busy_worker_is_queued_and_its_delegator_told_its_place` and
+    `pack::tests::a_queued_task_is_in_its_workers_queue_and_its_managers_list_of_workers`. Each new test file
+    passed 10 runs of 10 alone. Updated to the new behaviour: x100-orch `one_slot_tasks` (an urgent B now
+    waits for A, which took the slot), four `tools::tests` whose Backend already held the API, and x100d
+    `task_sandbox` (it took a queued B for reported).
+  - Open: a task stop also holds its assignee's turns (decided in R8), so a task promoted on a task stop waits
+    in the inbox until the builder starts the stopped work again.
+  - On Linux (WSL2) at 17f019db with these documents, with no `X100_SKIP`: workspace build, Clippy and fmt
+    passed, and `cargo test --workspace --no-fail-fast` passed 1635 with 18 ignored and none failed. An earlier
+    full run failed x100d `capacity` `twenty_agents_run_a_scripted_project_to_the_end_within_the_caps` (a
+    worker's driver stuck Running, nothing queued; the base dacc3703 failed the same way 1 run of 8), and one hung
+    in x100-orch `objective` `a_change_to_the_working_tree_during_the_eval_does_not_change_the_score`, which
+    passed 5 of 5 alone after. Not verified on macOS.
+
 - **A driver failing never fails or abandons work (T-210, 2026-12-01).** PRD-111 part B, with the owner's rule
   on top: a real task (T-214) was reported failed after its drivers failed to start three times, through no
   fault of the work.

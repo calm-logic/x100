@@ -173,7 +173,7 @@ Core entities (aligned with the 20-entity organisation model; stored-log wire na
 | `Sandbox` | Isolated workspace owned by `(Worker, Option<TaskId>)` running on an `Environment` (`Local` or `Homebox`). |
 | `Environment` | First-class execution/deployment target (`0..*` per project): `Local` or `Homebox` remote, with `purpose` (`Compute`, `Preview`, `Development`, `Staging`, `Production`), optional `url`, and `status`. |
 | `SpecDocument` & `Specification` | Chief-owned free-form specification documents (`0..*` per project) and individual specifications (`0..*` per doc) with `category`, optional `subcategory`, `order`, `code`, `status`, and comment thread (`Target::Spec`). Legacy BRD/PRD/ADD `SpecWritten` events fold into these seamlessly. |
-| `Task` | Work item with parent in task tree, linked `spec_ids` (and legacy `serves`/`also_serves`), touched `codebases`, delegator, assignee, effort, status (`NewIdea`, `InProgress`, `InReview`, `Promoting`, `Done`), progress note, report, and thread. Supports `Verdict::Discard` for closing losing swarm tasks without merging. |
+| `Task` | Work item with parent in task tree, linked `spec_ids` (and legacy `serves`/`also_serves`), touched `codebases`, delegator, assignee, effort, status (`NewIdea`, `Queued`, `InProgress`, `InReview`, `Promoting`, `Done`), progress note, report, and thread. Supports `Verdict::Discard` for closing losing swarm tasks without merging. |
 | `Comment` | Note on a `Task` or `Specification` (`Target::Task`, `Target::Spec`, `Target::SpecItem`; standalone `Target::File` comments are refused for new writes while kept foldable for stored logs), with optional `in_reply_to` and explicit `mentions` / `@Role` parsing. Alerts assignees, supervisor on assignee comment, chief on spec comment, and mentioned workers. |
 | `EvidenceItem` | First-class verification evidence (`BrowserRecording`, `Screenshot`, `CommandLog`, `Metric`, `Artifact`) linked to a `Task` and the `Environment` it was captured on (`captured_on`). |
 | `Codebase`, `Branch`, `CommitRecord` | First-class git repositories (`0..*` per project), per-`(Task, Codebase)` branches (one per agent that works on the task, `x100/<agent>-<task>`, with status `Active`/`Merged`/`Discarded`), and commit records linked to `(Codebase, Branch, Task, Worker)`. |
@@ -234,9 +234,14 @@ turn and Warm between turns.
   agent queued behind it waited until its own deadline. A warm driver of another project is not retired for
   this one: a queue behind it waits for its warm period to end.
 
-**Task.** New idea → In progress → In review → Promoting → Done.
+**Task.** New idea → (Queued →) In progress → In review → Promoting → Done.
 
 - A task delegated new starts In progress. `report` moves it to In review.
+- **built (2026-12-01, T-209/T-212, PRD-111 part A)** A task delegated or handed on to a worker that manages no
+  one and has no slot free starts Queued (`Opening::Queued`, or `TaskEvent::Queued` for a raised or held task),
+  and `TaskEvent::Promoted` moves it In progress. Queued → Discarded when it is discarded with `discard_task`;
+  a queued hand-on goes back In progress with the agent that handed it. See "Worker concurrency and the queue"
+  under [Agents and drivers](#agents-and-drivers).
 - Accepting it moves it to Promoting while the assignee's branch is merged, then to Done.
 - In review → In progress when the delegator sends it back, a failed task included.
 - Promoting → In progress when the merge fails. **proposed (2026-11-28, T-064)** The task is back with its
@@ -352,6 +357,34 @@ example, `Optimizer` with `max_concurrency: 3`) to run competing or parallel tas
 When competing strategies report back, the manager accepts the winner (`Verdict::Accept`, merging its branch)
 and discards losing strategies (`Verdict::Discard { reason }`, closing them without merging and marking their
 branches `BranchStatus::Discarded`).
+
+**Worker concurrency and the queue. built (2026-12-01, T-209/T-212, PRD-111 part A, ADD-33 items 1, 2 and
+5)** A worker given more tasks than it
+could run took them all In progress and filed `report(failed)` on some to put them off. Now a worker that
+manages no one (`Position::Worker { manager: false }`) is given no more tasks than its `max_concurrency`. A
+delegation to it (`delegate`, or a scheduled `ProjectJob::Delegate`) when it has no slot free, has tasks queued
+already, or is stopped by the builder opens the task Queued: no inbox item, so no turn, and no worktree or branch,
+which a driver makes when it starts. The delegate result says `queued` and the task's place in the queue. Leads
+and manager workers are never queued: they hold a task while they wait on the reports of the work they gave out.
+
+- One projection, `x100_core::fold::Slots { max, active, stopped, queued }`, from `ProjectState::slots`, says
+  where an agent stands: `active` counts its tasks in progress that no stop covers, `stopped` those a stop
+  covers, which hold no slot, and `words()` reads "1 of 2 active, 1 stopped, 2 queued", or "2 of 1 active" when a
+  send-back has taken it past its limit. The start pack (a worker's own queue, its manager's YOUR WORKERS lines),
+  the builder's `team` and `tasks`, and `TeamRow.slots` read it.
+- The queue is derived from the fold: `AgentRecord.queued` holds the tasks, `TaskRecord.queued` when each went in,
+  and `ProjectState::queue` orders them urgent, normal, later, then the one queued first.
+  `ProjectState::promotions` takes, for each agent, as many from the head of its queue as it has slots free, none
+  for an agent a stop of the builder's names, and none while it is at or over its limit.
+- `ctx::Writer::append` promotes after every append it makes, in an append of its own: `TaskEvent::Promoted`
+  with the `InboxItem::Task` delivery, so a restart never loses a delivery or makes one twice. The loop also
+  promotes when a project attaches, for a daemon that stopped between an append that freed a slot and the
+  promotion after it. A slot frees when a task is reported, handed on, discarded, or stopped by the builder.
+- A send-back, a merge that failed and the builder's reopening are never held back, though they may take a
+  worker past its limit; promotion waits until it is under again.
+- A queued task counts as open work: its parent's completed report is refused, a wait on its report waits, and
+  its worker holds work, so it is not retired. A stop of a task covers only work in progress; a queued one is
+  not stopped, and a stop of the worker holds its whole queue.
 
 Before 2026-11-28 a worker with `max_concurrency == 1` kept one branch and one worktree for all its tasks, so
 the merge of one of its tasks carried the commits of the others, and agents made "forward checkpoint" commits
@@ -1453,6 +1486,7 @@ and only then is it folded away:
 | A task that is | Its status in the tab | While finished work is folded |
 |---|---|---|
 | A new idea | New idea | shown: planned |
+| Waiting in its worker's queue | Queued | shown: planned |
 | In progress, in review or promoting | In progress, In review, Promoting | shown |
 | In progress under a stop of the builder's (R8) | Stopped, with Start again where the stop is its own | shown, and it needs the builder |
 | Reported as not done, waiting for its delegator | Failed, in review | shown |
@@ -1800,7 +1834,8 @@ the builder's task done while its lead's task was in progress, so the work never
 `report` is refused while a task under the reported one is in progress or reported and not yet reviewed. The
 refusal names each by number (`T-007`), id, title and assignee, and says what to do: wait on its report, or
 review it, or, for one under a task already done, who reviews it. Open means delegated and not finished: a task
-only planned (`NewIdea`) holds no work, and a discarded one is done with, so neither keeps the report back. The
+only planned (`NewIdea`) holds no work, and a discarded one is done with, so neither keeps the report back. A
+queued one is open: it was given out, and its report is to come. The
 walk stops at an open task, since what is under it is its assignee's to bring in before that task can be
 reported. One merging into the reporter's branch is the rule above. A failed report always goes, so an agent can
 give up with work still out; that work stays with its assignee and its report comes to the delegator as before.
