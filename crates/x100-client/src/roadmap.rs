@@ -25,6 +25,8 @@ use crate::words;
 pub enum Status {
     Discarded,
     NewIdea,
+    /// Delegated to a worker with no slot free, waiting for one.
+    Queued,
     InProgress,
     /// In progress, and a stop of the builder's covers it.
     Stopped,
@@ -45,6 +47,7 @@ impl Status {
         match &t.state {
             TaskState::NewIdea => Status::NewIdea,
             TaskState::Discarded => Status::Discarded,
+            TaskState::Queued(_) => Status::Queued,
             TaskState::InProgress(_) if p.stop_covering(t.task.id).is_some() => Status::Stopped,
             TaskState::InProgress(_) => Status::InProgress,
             TaskState::InReview(_, r) => Status::InReview { failed: failed(r) },
@@ -58,6 +61,7 @@ impl Status {
         match self {
             Status::NewIdea => "New idea",
             Status::Discarded => "Discarded",
+            Status::Queued => "Queued",
             Status::InProgress => "In progress",
             Status::Stopped => "Stopped",
             Status::InReview { failed: false } => "In review",

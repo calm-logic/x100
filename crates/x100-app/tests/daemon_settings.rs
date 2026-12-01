@@ -31,6 +31,7 @@ fn category_selector(group: Group) -> &'static str {
         Group::Windows => "daemon-category-windows",
         Group::Room => "daemon-category-room",
         Group::Scheduling => "daemon-category-scheduling",
+        Group::Stuck => "daemon-category-stuck",
         Group::Sandbox => "daemon-category-sandbox",
         Group::Decision => "daemon-category-decision",
         Group::App => "daemon-category-app",

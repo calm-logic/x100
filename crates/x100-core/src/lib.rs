@@ -48,6 +48,7 @@ pub mod settings;
 pub mod signal;
 pub mod size;
 pub mod spec;
+pub mod stuck;
 pub mod task;
 pub mod task_search;
 pub mod team;
@@ -83,7 +84,7 @@ pub mod worker {
 pub mod agent_run {
     pub use crate::driver::{
         ContextFill, Driver as AgentRun, DriverEvent as AgentRunEvent,
-        DriverState as AgentRunState, DriverWait, EndReason, FAILURES_BEFORE_GIVING_UP, Failure,
+        DriverState as AgentRunState, DriverWait, EndReason, FAILURES_BEFORE_HOLDING, Failure,
         Handoff, HandoffCause, InFlight, Incompatible, PlannedReason, Purpose, RetireReason,
         StartReason, StopReason, TakeoverCause, Unfit, View, next,
     };

@@ -10,7 +10,7 @@
 use x100_core::action::{Action, ActionEvent, Ended, Request, RoutineEgress};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
-use x100_core::id::{ActionId, AgentId};
+use x100_core::id::ActionId;
 use x100_core::party::Actor;
 use x100_gate::{Ruling, Verdict};
 
@@ -19,7 +19,7 @@ use crate::ctx::{Events, git_of};
 /// The rules' ruling on an action they always settle: a tool call or a merge. Should one ever
 /// need the classifier, it is held, since an action is never let through for want of an answer.
 pub(crate) fn rule(state: &ProjectState, action: &Action) -> Ruling {
-    let workspace = workspace(state, action.agent);
+    let workspace = workspace(state, action);
     match x100_gate::assess(state, action, workspace.as_deref()) {
         Verdict::Ruled(ruling) => ruling,
         Verdict::Ask(pending) => {
@@ -33,10 +33,21 @@ pub(crate) fn rule(state: &ProjectState, action: &Action) -> Ruling {
     }
 }
 
-/// The agent's own worktree, as the path its commands name it by, so a delete inside it is not
-/// flagged. `None` before the project has code.
-pub(crate) fn workspace(state: &ProjectState, agent: AgentId) -> Option<String> {
-    git_of(state).map(|g| g.worktree_path(agent).display().to_string())
+/// The worktree the action's driver works in, its task's or its agent's own, as the path its
+/// commands name it by, so a delete inside it is not flagged. `None` before the project has code.
+pub(crate) fn workspace(state: &ProjectState, action: &Action) -> Option<String> {
+    let driver = match &action.request {
+        Request::Tool { driver, .. }
+        | Request::Command { driver, .. }
+        | Request::Egress { driver, .. } => Some(*driver),
+        Request::Merge { .. } => None,
+    };
+    let task = driver.and_then(|d| state.driver(d)?.driver.task);
+    git_of(state).map(|g| {
+        crate::branches::worktree_dir(&g, action.agent, task)
+            .display()
+            .to_string()
+    })
 }
 
 /// The action proposed and the gate's ruling on it, as the log records them.

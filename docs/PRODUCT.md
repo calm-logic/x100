@@ -105,14 +105,21 @@ These are the product's behaviour, not suggestions. Other documents cite them by
 5. A lead or worker is not started until there is work for it.
 6. Each manager is autonomous inside its budget and effort range, can create manager and non-manager workers under
    it, and can run parallel copies of a single durable worker (`max_concurrency > 1`) across competing tasks in
-   separate per-task branches and sandboxes.
+   separate per-task branches and sandboxes. A worker that manages no one is given no more tasks than its
+   `max_concurrency` at once: a task delegated past that is Queued, with nothing delivered and no branch made,
+   and the delegator is told its place. When a report, a discard or the builder's stop of a task frees a slot,
+   the next queued task starts: urgent first, then normal, then later, and the one queued first within each. A
+   lead or a manager worker is given every task it is delegated, since it holds tasks while it waits on the
+   work it gave out. A send-back always goes to its assignee, even past its limit, and nothing is promoted to it
+   until it is back under. A queued task can be discarded with `discard_task`. Workers are told to report a task
+   failed only for a real blocker, never to put work off.
 7. Non-chief managers are encouraged to delegate and reuse a durable team of workers, though x100 does not hard
    block them from editing code themselves. Non-manager workers (`manager: false`) cannot create workers, raise
    tasks, delegate, or review reports in x100 (their driving coding agent may still use internal subagents inside
    its sandbox).
 8. Work reports up: worker to its manager, manager to chief, chief to builder. A manager reports a task done only
-   once the work it delegated under it is in: while a task under it is in progress or waits for its review, a
-   completed report is refused, naming each such task and what to do. A failed report always goes, so an agent
+   once the work it delegated under it is in: while a task under it is queued, in progress or waits for its
+   review, a completed report is refused, naming each such task and what to do. A failed report always goes, so an agent
    can always give up.
 9. Direct worker-to-worker messages are disallowed: `message` is between the builder and the chief in main chat
    only. All worker-to-worker communication happens through comments on task or specification threads (alerting
@@ -387,7 +394,7 @@ Each item is tagged:
 - **v1** Status rolls up the tree: a branch is in progress while anything in it is, planned while nothing is
   and something is a new idea, and done once all of it is. A task whose failed report was accepted is
   finished but not done: the roll-up counts it as failed ("2 of 6 done, 1 failed").
-- **v1** Statuses, in order: New idea, In progress, In review, Promoting, Done. The tab also says Stopped for
+- **v1** Statuses, in order: New idea, Queued, In progress, In review, Promoting, Done. The tab also says Stopped for
   work in progress that a stop of the builder's holds, "Failed, in review" for a report that the work could
   not be done, and Failed once such a report is accepted.
 - **v1** The Tasks tab is a living roadmap. **Decided (owner, 2026-11-17).** In the owner's words: "old /
@@ -488,7 +495,7 @@ Each item is tagged:
   97% the chief and the leads wait too, and work already begun runs to the end of the window. A turn that stops on
   a limit anyway moves its work to another allowed harness, or queues it until the time the limit names; nothing
   is retried in a loop. A limit that comes back on the same model before the reset it named counts toward the
-  three failures that send a task back to its delegator. **v1 (T-226)** The builder can release a window x100
+  three driver failures that hold an agent for a while. **v1 (T-226)** The builder can release a window x100
   held wrongly with `x100 release-window` or the MCP tool `release_window`. The window then reads as unknown
   until its harness reports it again. When the window resets, queued work starts in order: work in flight, the chief, the leads,
   then workers, urgent before normal before later as the delegator marked them. The thresholds are settings.
@@ -781,17 +788,38 @@ say whether its teams climb better than a lone agent or a team that never change
 - **v1** When a driver fails mid-task (it crashes, hangs, or its provider fails), x100 starts a compatible one,
   from another provider if need be, which carries on from where the work stood. The agent, its task, its files
   and its history are unchanged, and the Log says what happened.
+- **v1 (T-210, owner, 2026-12-01)** A driver failing never fails the work. The agent whose turn failed is told
+  how, in the daemon's own words, and which items it is redoing. A driver that could not start at all (a broken
+  worktree, a full disk, a program that would not run) is told to the agent's delegator at once, since the agent
+  cannot mend it. After three failures in a row the agent is held, keeps its task, and shows in the list of what
+  needs the builder with the last error; it is tried again when something new reaches it, and by itself after a
+  wait that starts at the cool-off and doubles up to an hour.
+- **v1 (owner, 2026-12-01)** Infrastructure never fails a task. An agent that waits for a driver past its
+  deadline (a day past when it was expected to start, by default) keeps its tasks and goes on waiting: it
+  starts by itself once capacity returns, and the list of what needs the builder shows it with the reasons
+  until then. A worker queued behind a weekly usage limit loses nothing.
+- **v1 (T-211, 2026-12-01)** Nothing sits stuck silently. A watchdog looks over each project when something
+  could have become stuck and tells the manager who can act, in one inbox item, most urgent first: a report it
+  has not reviewed (failed, or with nothing under it still going) after an hour, tasks waiting in a busy
+  worker's queue after two hours (with how many, since when and in what order), and an agent waiting for a
+  driver an hour past when it was expected to start, or held after its drivers kept failing. A manager is not
+  told the same thing again for four hours, but is told at once of anything new. Each of these lengths is a
+  daemon setting. A paused project, or one where nothing is stuck, hears nothing.
 - **v1 (T-226, 2026-11-30)** A model that refuses a turn's prompt as longer than its context window ("Prompt
   is too long") is not a usage limit or a provider failure.
   - Nothing is held or cooled off.
   - The next driver prefers an allowed model with a larger window. Without one, it gets a shorter prompt: half of
     the start pack's changing part and of the turn's inbox items. So the same model never gets the same prompt
     twice.
-  - After three refusals in a row, the task goes back to its delegator with the reason.
-  - A turn's inbox items take at most a quarter of the model's window. What does not fit waits, unhandled, for
-    the agent's next turn, which is told how many wait.
-- **v1** x100 also hands work to a new driver on purpose: when a driver's context fills up mid-task, when a
-  task's effort changes, or when the builder turns off the driver's harness or model.
+  - After three refusals in a row, the agent is held as for any three driver failures; its task stays with it.
+  - A turn's inbox items take at most a quarter of the model's window, and never more than 60,000
+    characters. What does not fit waits, unhandled, for the agent's next turn, which is told how many wait.
+- **v1** x100 keeps every driver's context under half its window. Before an agent's next turn, a driver past
+  that share is compacted, or, where its harness cannot compact or compacting leaves it past the share, replaced
+  by a new driver that carries on from the progress note. A wait held open in a turn past the share ends the
+  turn. The Log shows each of these in one line, with the share the context was at.
+- **v1** x100 also hands work to a new driver on purpose: when a task's effort changes, or when the builder turns
+  off the driver's harness or model.
 - **v1** The builder can replace an agent's driver from the agent's view. The work hands off the same way.
 
 ### Control everything from anywhere
@@ -814,8 +842,10 @@ say whether its teams climb better than a lone agent or a team that never change
 - **v1** A waiting action shows what it is, why it was flagged, and Approve and Deny.
 - **v1** One list, across every project, shows everything that waits for the builder (the owner's decision of
   2026-11-17): held actions, every question the chief asked that the builder has not answered, merges to review,
-  budgets reached, agents stuck (an agent nothing allowed can run, a task the daemon gave up for its agent, an
-  agent whose wait for a driver ran out or whose drivers kept failing with what reached it unread, a chief that
+  budgets reached, agents stuck (an agent nothing allowed can run, a task reported failed that its delegator has
+  not reviewed, an agent that has waited too long for a driver, whose work is never given up for it, an agent
+  whose drivers kept failing, named with the
+  last error and when it is tried again, a chief that
   stopped without answering, a project with a team that was never initialized), a harness that cannot be used
   until the builder acts (a refused key, no login, its program gone), work the builder stopped, paused projects,
   and a merge whose check could not run. Each says its project, what it

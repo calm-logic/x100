@@ -1,12 +1,14 @@
 //! M9's check, the planned handoffs, through the daemon as a child process on the fake harness
-//! posing as two providers, on the fake clock with a seed: for each planned reason, a healthy
-//! driver whose agent is mid-task hands off after a last turn that brings its progress note up to
-//! date, and the next driver starts from that note.
+//! posing as two providers, on the fake clock with a seed: for each planned reason with a last
+//! turn, a healthy driver whose agent is mid-task hands off after a last turn that brings its
+//! progress note up to date, and the next driver starts from that note. A driver whose context is
+//! past the daemon's share gets no last turn, which would run past it: `x100-orch`'s
+//! `context_share` tests cover it.
 //!
-//! Each scenario's first driver works on the CEO's task and ends its turn mid-task. Two reasons
-//! come from the turn itself: the context it reports, and the effort it says the task needs. The
-//! other two come from the builder while the turn runs: the turn waits on a file the test writes
-//! once the change is made.
+//! Each scenario's first driver works on the CEO's task and ends its turn mid-task. One reason
+//! comes from the turn itself: the effort it says the task needs. The other two come from the
+//! builder while the turn runs: the turn waits on a file the test writes once the change is
+//! made.
 
 mod common;
 #[path = "handoff/rig.rs"]
@@ -155,13 +157,6 @@ async fn planned(
     );
     assert!(pack.contains("You take over"), "{pack}");
     (rig, task, new)
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_driver_whose_context_fills_mid_task_hands_off() {
-    let work = r#"  { context = 190000 },"#;
-    let (rig, _, _) = planned("CONTEXT", work, PlannedReason::ContextFull, None).await;
-    rig.finish().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

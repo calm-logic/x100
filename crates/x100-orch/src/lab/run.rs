@@ -77,7 +77,7 @@ fn choose(
     let installed = shared.installed();
     let now = shared.clock.now();
     let room = (shared.room)();
-    shared.fleet.allocate(|occupancy| {
+    shared.fleet.allocate(ctx.id, agent, |occupancy| {
         let decided = ctx.store.log.with_state(|p| {
             shared.daemon.with_state(|d| {
                 let world = World {
@@ -141,7 +141,9 @@ async fn room(
                     && why.iter().all(|w| {
                         matches!(
                             w,
-                            Incompatible::MachineFull { .. } | Incompatible::LoginFull { .. }
+                            Incompatible::MachineFull { .. }
+                                | Incompatible::LoginFull { .. }
+                                | Incompatible::LoginKeptForManagers { .. }
                         )
                     }) =>
             {

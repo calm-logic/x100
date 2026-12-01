@@ -250,7 +250,7 @@ pub enum Waits {
     LeadBudget,
     LabBudget,
     NoDriver,
-    WaitRanOut,
+    WaitedTooLong,
     DriversFailed,
     Stopped,
     Paused,

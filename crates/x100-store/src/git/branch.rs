@@ -41,7 +41,8 @@ pub enum MergeOutcome {
 }
 
 impl Git {
-    /// Creates `.x100/worktrees/<agent>/` on a new branch `branch` starting at `from`.
+    /// Creates `.x100/worktrees/<agent>/` on `branch`: a new branch starting at `from`, or the
+    /// branch as it is when it is there already, for a worktree made again.
     pub fn create_worktree(&self, agent: AgentId, branch: &str, from: &str) -> Result<PathBuf> {
         name_ok(branch)?;
         name_ok(from)?;
@@ -51,13 +52,19 @@ impl Git {
         }
         let parent = path.parent().expect("a worktree path has a parent");
         std::fs::create_dir_all(parent).map_err(io(parent))?;
-        let p = path.to_string_lossy();
-        run(
-            &self.project,
-            ["worktree", "add", "-q", "-b", branch, &p, from],
-            &[],
-        )?;
+        self.add_worktree(&path, branch, from)?;
         Ok(path)
+    }
+
+    fn add_worktree(&self, path: &Path, branch: &str, from: &str) -> Result<()> {
+        let p = path.to_string_lossy();
+        let exists = self.resolve_now(&format!("refs/heads/{branch}")).is_ok();
+        let args: Vec<&str> = if exists {
+            vec!["worktree", "add", "-q", &p, branch]
+        } else {
+            vec!["worktree", "add", "-q", "-b", branch, &p, from]
+        };
+        run(&self.project, args, &[]).map(drop)
     }
 
     /// Removes an agent's worktree, with whatever is uncommitted in it. The branch stays.
@@ -72,7 +79,8 @@ impl Git {
         run(&self.project, ["worktree", "remove", "--force", &p], &[]).map(drop)
     }
 
-    /// Creates `.x100/worktrees/<agent>-<task>/` on a new branch `branch` starting at `from`.
+    /// Creates `.x100/worktrees/<agent>-<task>/` on `branch`: a new branch starting at `from`, or
+    /// the branch as it is when it is there already, for a worktree made again.
     pub fn create_task_worktree(
         &self,
         agent: AgentId,
@@ -88,12 +96,7 @@ impl Git {
         }
         let parent = path.parent().expect("a worktree path has a parent");
         std::fs::create_dir_all(parent).map_err(io(parent))?;
-        let p = path.to_string_lossy();
-        run(
-            &self.project,
-            ["worktree", "add", "-q", "-b", branch, &p, from],
-            &[],
-        )?;
+        self.add_worktree(&path, branch, from)?;
         Ok(path)
     }
 

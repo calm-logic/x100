@@ -500,7 +500,7 @@ async fn a_driver_that_fails_is_recorded_with_its_reason_and_its_message_is_kept
     let client = env.client().await;
     let project = create_project(&client, &env, "crash").await;
     client.request(say(project, "CRASH")).await.unwrap();
-    // A driver that fails is replaced, and after three failures in a row the agent stops trying.
+    // A driver that fails is replaced, and after three failures in a row the agent is held.
     // The project is not set up, so there is no task to report failed.
     let failed = client
         .wait_for(WAIT, |s| {
@@ -527,10 +527,30 @@ async fn a_driver_that_fails_is_recorded_with_its_reason_and_its_message_is_kept
         })
         .await
         .unwrap();
-    assert_eq!(inbox.items.len(), 1);
+    // The message waits for the next driver, with word of each turn that failed on it.
     assert!(
-        !inbox.items[0].being_handled,
-        "the message waits for the next driver"
+        inbox.items.iter().all(|i| !i.being_handled),
+        "everything waits for the next driver"
+    );
+    let messages = inbox
+        .items
+        .iter()
+        .filter(|i| matches!(i.item, x100_core::inbox::InboxItem::Message { .. }))
+        .count();
+    let failed: Vec<_> = inbox
+        .items
+        .iter()
+        .filter_map(|i| match &i.item {
+            x100_core::inbox::InboxItem::TurnFailed { task, failure, .. } => {
+                Some((*task, failure.clone()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!((inbox.items.len(), messages), (4, 1));
+    assert_eq!(
+        failed,
+        vec![(None, Failure::ProcessExited { code: Some(3) }); 3]
     );
     // Failed drivers are not started again without end: nothing new reached the agent.
     assert_eq!(drivers(&client.state(), project).len(), 3);

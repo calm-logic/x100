@@ -60,6 +60,7 @@ fn pack_of(state: &ProjectState, agent: AgentId) -> String {
         allowed_drivers: String::new(),
         now: x100_core::time::Timestamp::from_millis(0),
         cap: None,
+        task: None,
     };
     head(state, agent, &for_, None, &history::History::default())
 }
@@ -371,6 +372,7 @@ fn static_system_prompt_puts_shared_project_prefix_first_and_keeps_volatile_stat
         allowed_drivers: String::new(),
         now: x100_core::time::Timestamp::from_millis(0),
         cap: None,
+        task: None,
     };
     let (backend_sys, backend_init) =
         head_split(&s, f.backend, &for_, None, &history::History::default());
@@ -468,6 +470,7 @@ fn imported_folder_start_pack_tells_chief_to_inspect_repo_and_write_project_spec
         allowed_drivers: String::new(),
         now: x100_core::time::Timestamp::from_millis(0),
         cap: None,
+        task: None,
     };
     let (sys, _init) = head_split(&s, ceo, &for_, None, &history::History::default());
     assert!(
@@ -549,6 +552,7 @@ fn specs_summary_lives_in_volatile_init_and_place_flags_dropped_line_items() {
         allowed_drivers: String::new(),
         now: x100_core::time::Timestamp::from_millis(0),
         cap: None,
+        task: None,
     };
     let (sys, init) = head_split(&s, f.tech, &for_, None, &history::History::default());
     assert!(
@@ -589,6 +593,7 @@ fn chief_and_lead_packs_enforce_internal_send_back_and_worker_reuse() {
         allowed_drivers: String::new(),
         now: x100_core::time::Timestamp::from_millis(0),
         cap: None,
+        task: None,
     };
 
     // Chief's guide tells it to send incomplete or failing work back to leads across as many
@@ -622,13 +627,13 @@ fn chief_and_lead_packs_enforce_internal_send_back_and_worker_reuse() {
     );
 
     // Warm turns for a lead carry its existing workers; the chief does not get that line.
-    let tech_turn = turn_input(&s, f.tech, &[], &[]);
+    let tech_turn = turn_input(&s, f.tech, None, &[], &[]);
     assert!(
         tech_turn.contains("Your existing agents (prefer reusing with `delegate`")
             && tech_turn.contains(&format!("Backend ({}", f.backend)),
         "{tech_turn}"
     );
-    let ceo_turn = turn_input(&s, f.ceo, &[], &[]);
+    let ceo_turn = turn_input(&s, f.ceo, None, &[], &[]);
     assert!(!ceo_turn.contains("Your existing agents"), "{ceo_turn}");
 
     // Failed reports instruct the reviewer to send them back rather than casually accepting them.
@@ -665,6 +670,7 @@ fn chief_pack_warns_against_idle_checking_promises_and_shows_failed_epic_recover
         allowed_drivers: String::new(),
         now: x100_core::time::Timestamp::from_millis(0),
         cap: None,
+        task: None,
     };
 
     // Fail the chief's top-level builder task into InReview.
@@ -712,70 +718,6 @@ fn call(n: u128, task: TaskId, note: String) -> history::Call {
     }
 }
 
-fn change(kind: x100_store::git::ChangeKind, path: &str) -> x100_store::git::Change {
-    x100_store::git::Change {
-        path: path.into(),
-        kind,
-    }
-}
-
-fn file_patch(path: &str, body: &str) -> String {
-    format!("diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -1 +1 @@\n{body}")
-}
-
-#[test]
-fn a_vendored_megabyte_is_listed_but_its_hunks_are_not_and_the_small_change_is_shown() {
-    use x100_store::git::ChangeKind::{Added, Modified};
-    let vendored = "+x\n".repeat(700_000);
-    let patch = format!(
-        "{}{}",
-        file_patch("vendor/three/three.core.js", &vendored),
-        file_patch("src/lib.rs", "-old line\n+new line\n"),
-    );
-    let diff = x100_store::git::Diff {
-        files: vec![
-            change(Added, "vendor/three/three.core.js"),
-            change(Modified, "src/lib.rs"),
-        ],
-        patch,
-    };
-    assert!(diff.patch.len() > 2_000_000);
-    let budget = 40_000;
-    let text = diff::section(&diff, "abc123", budget);
-    assert!(text.len() <= budget, "{}", text.len());
-    assert!(
-        text.contains("Added vendor/three/three.core.js (+700000 -0) [hunks skipped: vendored")
-    );
-    assert!(text.contains("Modified src/lib.rs (+1 -1)"));
-    assert!(text.contains("-old line\n+new line"));
-    assert!(!text.contains("+x\n+x\n"));
-}
-
-#[test]
-fn hunks_that_do_not_fit_say_how_to_see_them_with_the_real_base() {
-    use x100_store::git::ChangeKind::Modified;
-    let big = "+y\n".repeat(50_000);
-    let diff = x100_store::git::Diff {
-        files: vec![
-            change(Modified, "src/big.rs"),
-            change(Modified, "src/small.rs"),
-        ],
-        patch: format!(
-            "{}{}",
-            file_patch("src/big.rs", &big),
-            file_patch("src/small.rs", "-a\n+b\n")
-        ),
-    };
-    let text = diff::section(&diff, "deadbeef", 10_000);
-    assert!(text.len() <= 10_000);
-    assert!(text.contains("git diff deadbeef"), "{text}");
-    assert!(text.contains("src/big.rs (+50000 -0)"));
-    assert!(
-        text.contains("-a\n+b"),
-        "a later file that fits is still shown"
-    );
-}
-
 #[test]
 fn five_hundred_long_calls_keep_the_newest_and_count_the_rest() {
     let (f, _) = scenario();
@@ -799,40 +741,28 @@ fn five_hundred_long_calls_keep_the_newest_and_count_the_rest() {
 
 #[test]
 fn the_whole_pack_stays_inside_its_budget_whatever_the_sections_hold() {
-    use x100_store::git::ChangeKind::Modified;
     let (f, _) = scenario();
     let calls: Vec<_> = (0..500)
         .map(|i| call(i + 1, f.api, "q".repeat(5_000)))
         .collect();
-    let diff = x100_store::git::Diff {
-        files: vec![change(Modified, "src/a.rs")],
-        patch: file_patch("src/a.rs", &"+w\n".repeat(1_000_000)),
-    };
     let budget = 60_000;
     let split = assemble(
         "S".repeat(5_000),
         "head\n".repeat(2_000),
         &calls,
-        Some(("base1", &diff)),
         budget,
         |room| "tail line\n".repeat(room / 5),
     );
     assert!(split.system.len() + split.initial.len() <= budget);
     assert!(split.initial.contains("DAEMON TOOL CALLS"));
-    assert!(split.initial.contains("YOUR WORK SINCE THE TASK BEGAN"));
-    assert!(split.initial.contains("src/a.rs (+1000000 -0)"));
+    assert!(split.initial.contains("YOUR TRANSCRIPT, LATEST LAST"));
 }
 
 #[test]
 fn a_head_alone_over_the_budget_is_cut_with_a_note() {
-    let split = assemble(
-        "S".repeat(100),
-        "h".repeat(10_000),
-        &[],
-        None,
-        1_000,
-        |_| String::new(),
-    );
+    let split = assemble("S".repeat(100), "h".repeat(10_000), &[], 1_000, |_| {
+        String::new()
+    });
     assert!(split.system.len() + split.initial.len() <= 1_000);
     assert!(
         split
@@ -890,6 +820,7 @@ fn pack_split_of(
         allowed_drivers: String::new(),
         now,
         cap: None,
+        task: None,
     };
     head_split(state, agent, &for_, None, &history::History::default())
 }
@@ -1112,4 +1043,130 @@ fn managers_are_told_to_size_tasks_with_the_scale_and_workers_are_not() {
     }
     let worker = pack_of(&s, f.backend);
     assert!(!worker.contains("Sizing."), "{worker}");
+}
+
+/// A driver started for a task names that task as current on each turn, not whatever task its
+/// agent took up last: an agent that handed its task on whole holds none, yet its driver for that
+/// task still has its waits and merges to act on.
+#[test]
+fn a_turn_names_the_task_its_driver_was_started_for() {
+    let (f, s) = scenario();
+    let current = s.current_task(f.tech).map(|t| t.task.id);
+    let other = [f.site, f.api, f.landing, f.schema]
+        .into_iter()
+        .find(|t| Some(*t) != current)
+        .unwrap();
+    let turn = turn_input(&s, f.tech, Some(other), &[], &[]);
+    assert!(turn.ends_with(&format!("Current task: {other}")), "{turn}");
+    if let Some(current) = current {
+        assert!(
+            !turn.contains(&format!("Current task: {current}")),
+            "{turn}"
+        );
+        let unstarted = turn_input(&s, f.tech, None, &[], &[]);
+        assert!(
+            unstarted.ends_with(&format!("Current task: {current}")),
+            "{unstarted}"
+        );
+    }
+}
+
+/// A failed report waits for its delegator: Tech's start pack says so under open business, with
+/// the reason and what closes it, until Tech reviews it.
+#[test]
+fn a_failed_report_stays_in_its_delegators_open_business_until_reviewed() {
+    let (f, mut s) = scenario();
+    let reason = "The schema needs a decision I cannot make.";
+    let report = Report {
+        outcome: Outcome::Failed(x100_core::task::TaskFailure::Assignee {
+            reason: reason.into(),
+        }),
+        summary: "Stopped at the schema.".into(),
+        shown: Shown::Nothing,
+    };
+    push(
+        &mut s,
+        &f,
+        Actor::Agent(f.backend),
+        ProjectEvent::Task {
+            task: f.api,
+            event: TaskEvent::Reported(report),
+        },
+    );
+    let line = format!(
+        "  Reported failed: {reason}. It stays open until you `review` it: send it back, discard \
+         it, or accept it as failed.\n"
+    );
+    let business = open_business(&s, f.tech);
+    assert!(
+        business.contains(&format!("InReview\n{line}")),
+        "{business}"
+    );
+    assert!(!open_business(&s, f.backend).contains("Reported failed"));
+    push(
+        &mut s,
+        &f,
+        Actor::Agent(f.tech),
+        ProjectEvent::Task {
+            task: f.api,
+            event: TaskEvent::Reviewed(x100_core::task::Verdict::SendBack {
+                note: "Pick the simpler schema.".into(),
+                effort: None,
+            }),
+        },
+    );
+    assert!(!open_business(&s, f.tech).contains("Reported failed"));
+}
+
+/// A worker's queue is in its own start pack, in the order it starts, and its manager sees how
+/// full its slots are among its workers.
+#[test]
+fn a_queued_task_is_in_its_workers_queue_and_its_managers_list_of_workers() {
+    let (f, mut s) = scenario();
+    let tech = f.tech;
+    assert!(
+        s.current_task(f.backend).is_some(),
+        "Backend's one slot is taken"
+    );
+    let queued = TaskId::from_u128(0x71);
+    push(
+        &mut s,
+        &f,
+        Actor::Agent(tech),
+        ProjectEvent::TaskOpened {
+            task: Task {
+                id: queued,
+                title: "Paginate the API".into(),
+                ask: "Pages of fifty.".into(),
+                part: None,
+                raised_by: Party::Agent(tech),
+                attachments: vec![],
+                parent: Some(f.site),
+                serves: None,
+                also_serves: vec![],
+                spec_ids: vec![],
+                codebases: vec![],
+            },
+            opening: Opening::Queued(x100_core::task::Assignment::new(
+                Party::Agent(tech),
+                f.backend,
+                x100_core::effort::Effort::Low,
+            )),
+        },
+    );
+    let worker = pack_of(&s, f.backend);
+    let number = x100_core::task::task_code(s.task(queued).unwrap().seq + 1);
+    assert!(
+        worker.contains("YOUR QUEUE (tasks given to you that start")
+            && worker.contains(&format!("- {number} {queued} (Paginate the API)\n")),
+        "{worker}"
+    );
+    let manager = pack_of(&s, tech);
+    assert!(
+        manager.contains("; tasks: 1 of 1 active, 1 queued"),
+        "{manager}"
+    );
+    // A lead is given everything it is delegated, so its own slots are not shown.
+    let chief = pack_of(&s, f.ceo);
+    assert!(!chief.contains("; tasks: "), "{chief}");
 }

@@ -782,6 +782,16 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 limit: None,
             },
         ],
+        Tool::ReadTranscript => vec![
+            ToolCall::ReadTranscript {
+                before: Some(40),
+                limit: Some(10),
+            },
+            ToolCall::ReadTranscript {
+                before: None,
+                limit: None,
+            },
+        ],
         Tool::FormTeam => vec![ToolCall::FormTeam {
             leads: vec![lead(), lead()],
         }],

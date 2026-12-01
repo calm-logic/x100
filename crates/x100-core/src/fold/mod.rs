@@ -39,11 +39,11 @@ pub use project::{
 };
 pub use records::{
     ActionRecord, AgentRecord, Answer, Approved, Candidate, ChatEntry, ChatItem, DriverRecord,
-    EvidenceEntry, FileRecord, JobRecord, LoadedSkill, MessageRecord, ReflectionRecord,
+    EvidenceEntry, FileRecord, JobRecord, LoadedSkill, MessageRecord, Queueing, ReflectionRecord,
     RunningProcess, SkillRecord, SpecDocRecord, SpecItemRecord, SpecRecord, Spent, TaskOutcome,
     TaskRecord, TrialRecord,
 };
-pub use views::{BudgetLine, BudgetView, CacheSummary, RoleCache, RoleGroup, TeamRow};
+pub use views::{BudgetLine, BudgetView, CacheSummary, RoleCache, RoleGroup, Slots, TeamRow};
 
 use crate::Rejected;
 use crate::effort::{Effort, EffortRange};

@@ -169,11 +169,11 @@ Core entities (aligned with the 20-entity organisation model; stored-log wire na
 | Entity | What it holds |
 |---|---|
 | `Worker` (wire: `Agent`) | Durable org-chart seat: position (`Ceo`, `Lead`, or `Worker { manager, budget }`), parent, role, charter, effort range, `max_concurrency` (default 1; `> 1` enables parallel swarm copies), appearance. No harness, provider or model is pinned to it: the router chooses each driver. Owns memories, skills, inbox, and sandboxes. |
-| `Agent` (wire: `Driver`) | Swappable runtime driving a worker's turn: one harness running one model at one effort level on one environment/machine, optionally pinned to one `TaskId` when running in swarm concurrency (`max_concurrency > 1`). |
+| `Agent` (wire: `Driver`) | Swappable runtime driving a worker's turn: one harness running one model at one effort level on one environment/machine, started for one `TaskId` for a lead or a worker (none for the chief, or for a driver given only items on no task). |
 | `Sandbox` | Isolated workspace owned by `(Worker, Option<TaskId>)` running on an `Environment` (`Local` or `Homebox`). |
 | `Environment` | First-class execution/deployment target (`0..*` per project): `Local` or `Homebox` remote, with `purpose` (`Compute`, `Preview`, `Development`, `Staging`, `Production`), optional `url`, and `status`. |
 | `SpecDocument` & `Specification` | Chief-owned free-form specification documents (`0..*` per project) and individual specifications (`0..*` per doc) with `category`, optional `subcategory`, `order`, `code`, `status`, and comment thread (`Target::Spec`). Legacy BRD/PRD/ADD `SpecWritten` events fold into these seamlessly. |
-| `Task` | Work item with parent in task tree, linked `spec_ids` (and legacy `serves`/`also_serves`), touched `codebases`, delegator, assignee, effort, status (`NewIdea`, `InProgress`, `InReview`, `Promoting`, `Done`), progress note, report, and thread. Supports `Verdict::Discard` for closing losing swarm tasks without merging. |
+| `Task` | Work item with parent in task tree, linked `spec_ids` (and legacy `serves`/`also_serves`), touched `codebases`, delegator, assignee, effort, status (`NewIdea`, `Queued`, `InProgress`, `InReview`, `Promoting`, `Done`), progress note, report, and thread. Supports `Verdict::Discard` for closing losing swarm tasks without merging. |
 | `Comment` | Note on a `Task` or `Specification` (`Target::Task`, `Target::Spec`, `Target::SpecItem`; standalone `Target::File` comments are refused for new writes while kept foldable for stored logs), with optional `in_reply_to` and explicit `mentions` / `@Role` parsing. Alerts assignees, supervisor on assignee comment, chief on spec comment, and mentioned workers. |
 | `EvidenceItem` | First-class verification evidence (`BrowserRecording`, `Screenshot`, `CommandLog`, `Metric`, `Artifact`) linked to a `Task` and the `Environment` it was captured on (`captured_on`). |
 | `Codebase`, `Branch`, `CommitRecord` | First-class git repositories (`0..*` per project), per-`(Task, Codebase)` branches (one per agent that works on the task, `x100/<agent>-<task>`, with status `Active`/`Merged`/`Discarded`), and commit records linked to `(Codebase, Branch, Task, Worker)`. |
@@ -215,10 +215,11 @@ turn and Warm between turns.
   counts toward its worker's concurrency limit. In concurrent mode, other slots can still run within the
   fleet's existing machine and login limits.
 - The task a work driver acts for is one rule, `x100_core::driver::acts_for`, which the orchestrator's driver
-  slots and the fold's refusal of a second driver for a task both read. A driver started for a task (a worker
-  with `max_concurrency > 1` starts one per task) acts for that task alone, whatever its agent took up last. One
-  started for no task acts for its agent's current task when the agent runs one driver at a time, and for none
-  when it runs several. Each turn's cost is charged to the task its driver acts for.
+  slots and the fold's refusal of a second driver for a task both read. A driver started for a task (every
+  driver of a lead or a worker that is given a task's items) acts for that task alone, whatever its agent took
+  up last. One started for no task, the chief's or one given only items on no task, acts for its agent's
+  current task when the agent runs one driver at a time, and for none when it runs several. Each turn's cost
+  is charged to the task its driver acts for.
 - A start the log refuses, decided on a state that changed before the start was written, is no failure:
   nothing ran, so it does not count toward the three that give a task up and hands nothing on. The agent is
   tried again once one of its drivers ends, something new reaches it, or something that could help happens.
@@ -233,9 +234,14 @@ turn and Warm between turns.
   agent queued behind it waited until its own deadline. A warm driver of another project is not retired for
   this one: a queue behind it waits for its warm period to end.
 
-**Task.** New idea → In progress → In review → Promoting → Done.
+**Task.** New idea → (Queued →) In progress → In review → Promoting → Done.
 
 - A task delegated new starts In progress. `report` moves it to In review.
+- **built (2026-12-01, T-209/T-212, PRD-111 part A)** A task delegated or handed on to a worker that manages no
+  one and has no slot free starts Queued (`Opening::Queued`, or `TaskEvent::Queued` for a raised or held task),
+  and `TaskEvent::Promoted` moves it In progress. Queued → Discarded when it is discarded with `discard_task`;
+  a queued hand-on goes back In progress with the agent that handed it. See "Worker concurrency and the queue"
+  under [Agents and drivers](#agents-and-drivers).
 - Accepting it moves it to Promoting while the assignee's branch is merged, then to Done.
 - In review → In progress when the delegator sends it back, a failed task included.
 - Promoting → In progress when the merge fails. **proposed (2026-11-28, T-064)** The task is back with its
@@ -331,7 +337,99 @@ on lives in the daemon, in a form no provider owns, so any compatible driver can
 warm driver keeps the cache, compaction shrinks it, retirement drops it, and a handoff rebuilds it on another
 driver.
 
-**decided (owner, 2026-11-26)** A driver works for one worker for its whole life and is never moved to another, since its context is that worker's. By default (`max_concurrency == 1`), a worker has at most one active driver at a time (`Slot = (AgentId, None)`). A manager can configure a durable worker with `max_concurrency > 1` (for example, `Optimizer` with `max_concurrency: 3`) to run competing or parallel tasks concurrently: each concurrent task gets its own `Slot = (AgentId, Some(TaskId))`, its own driver (`Driver.task = Some(task)`), its own `(Worker, Task)` sandbox, and its own per-task git branch (`x100/<agent>-<task>`, as below), while sharing the worker's serialized memories and skills. When competing strategies report back, the manager accepts the winner (`Verdict::Accept`, merging its branch) and discards losing strategies (`Verdict::Discard { reason }`, closing them without merging and marking their branches `BranchStatus::Discarded`).
+**decided (owner, 2026-11-26; per-task slots for every lead and worker decided by the owner, 2026-11-28)** A
+driver works for one worker for its whole life and is never moved to another, since its context is that
+worker's. A lead's or a worker's driver is also started for one task, and works for it alone: every task it
+holds has its own `Slot = (AgentId, Some(TaskId))`, its own driver (`Driver.task = Some(task)`), its own
+`(Worker, Task)` sandbox over its own worktree, and its own git branch (`x100/<agent>-<task>`, as below), while
+the worker's memories and skills are shared and serialized. By default (`max_concurrency == 1`) a worker runs
+one such driver at a time: before a driver for another task starts, its idle driver gives up its slot
+(`RetireReason::SlotNeeded`). It takes its tasks in priority order (urgent, normal, later), then oldest first.
+An item about another task (a report on a task it delegated, a comment in another task's thread) goes with its
+own task above that one, or with that task itself when it handed it on whole and its branch for it is still
+active, since the report merges there and the task comes back to it. Items on no task of its own (a message, a
+wait that ended) go to a driver it has, or with its current task's, or with the last task it handed on whole;
+only an agent with none of these takes them on a driver for no task, in its own worktree on `x100/<agent>`.
+Each turn's input names the task its driver was started for on its "Current task" line. The chief
+keeps one slot, `(AgentId, None)`, and one branch with its settled ref (see [Delegation, the inbox and
+waiting](#delegation-the-inbox-and-waiting)). A manager can configure a durable worker with `max_concurrency > 1` (for
+example, `Optimizer` with `max_concurrency: 3`) to run competing or parallel tasks at once, each in its slot.
+When competing strategies report back, the manager accepts the winner (`Verdict::Accept`, merging its branch)
+and discards losing strategies (`Verdict::Discard { reason }`, closing them without merging and marking their
+branches `BranchStatus::Discarded`).
+
+**Worker concurrency and the queue. built (2026-12-01, T-209/T-212, PRD-111 part A, ADD-33 items 1, 2 and
+5)** A worker given more tasks than it
+could run took them all In progress and filed `report(failed)` on some to put them off. Now a worker that
+manages no one (`Position::Worker { manager: false }`) is given no more tasks than its `max_concurrency`. A
+delegation to it (`delegate`, or a scheduled `ProjectJob::Delegate`) when it has no slot free, has tasks queued
+already, or is stopped by the builder opens the task Queued: no inbox item, so no turn, and no worktree or branch,
+which a driver makes when it starts. The delegate result says `queued` and the task's place in the queue. Leads
+and manager workers are never queued: they hold a task while they wait on the reports of the work they gave out.
+
+- One projection, `x100_core::fold::Slots { max, active, stopped, queued }`, from `ProjectState::slots`, says
+  where an agent stands: `active` counts its tasks in progress that no stop covers, `stopped` those a stop
+  covers, which hold no slot, and `words()` reads "1 of 2 active, 1 stopped, 2 queued", or "2 of 1 active" when a
+  send-back has taken it past its limit. The start pack (a worker's own queue, its manager's YOUR WORKERS lines),
+  the builder's `team` and `tasks`, and `TeamRow.slots` read it.
+- The queue is derived from the fold: `AgentRecord.queued` holds the tasks, `TaskRecord.queued` when each went in,
+  and `ProjectState::queue` orders them urgent, normal, later, then the one queued first.
+  `ProjectState::promotions` takes, for each agent, as many from the head of its queue as it has slots free, none
+  for an agent a stop of the builder's names, and none while it is at or over its limit.
+- `ctx::Writer::append` promotes after every append it makes, in an append of its own: `TaskEvent::Promoted`
+  with the `InboxItem::Task` delivery, so a restart never loses a delivery or makes one twice. The loop also
+  promotes when a project attaches, for a daemon that stopped between an append that freed a slot and the
+  promotion after it. A slot frees when a task is reported, handed on, discarded, or stopped by the builder.
+- A send-back, a merge that failed and the builder's reopening are never held back, though they may take a
+  worker past its limit; promotion waits until it is under again.
+- A queued task counts as open work: its parent's completed report is refused, a wait on its report waits, and
+  its worker holds work, so it is not retired. A stop of a task covers only work in progress; a queued one is
+  not stopped, and a stop of the worker holds its whole queue.
+
+**The watchdog. built (2026-12-01, T-211, PRD-111 part D, ADD-33 item 6)** Nothing sits stuck silently. Each
+project has at most one `ProjectRoutine::Watchdog` job (`x100-orch` `watchdog.rs`). A sweep finds work stuck past
+a daemon setting and tells the manager who can act on it, with one `InboxItem::Stuck { at, work }` listing every
+piece of stuck work under it, urgent before normal before later, then the oldest first:
+
+- `StuckWork::Review { task, failed, since }`: a task in review its delegator has not reviewed for
+  `stuck_review_after` (default 1h), counted from the report. A failed report counts whatever is under it; a
+  completed one only when nothing under it is queued, in progress or in review. Told to the delegator.
+- `StuckWork::Queue { worker, tasks, since }`: tasks in a worker's queue for `stuck_queue_after` (default 2h),
+  behind a worker that is full, stopped by the builder or not finishing. `tasks` is the queue in the order it is
+  promoted, so the item carries its depth, `since` how long the oldest has waited. A queued task a free slot
+  could take is not told: the tick promotes it (`tools::promoted`), catching anything the promotion after each
+  append missed. Told to the worker's manager.
+- `StuckWork::Driver { agent, held, since }`: an agent waiting for a driver for `stuck_driver_after` (default 1h)
+  past when it was expected to start (a usage window's reset, so a known weekly wait is not stuck while it runs),
+  or held that long after its drivers kept failing. A wait on the round's end is the daemon's own and never
+  told. Told to the agent's manager, and an agent named as waiting is listed for the builder as "waited too
+  long" until its wait ends.
+
+The builder is no one's manager here: the chief's own waits, and reports the builder has not reviewed, are on
+the builder's list instead. A task the builder stopped, or an agent a stop holds, is not stuck.
+
+Throttle. A manager is told again of a set it was told only after `stuck_renudge_after` (default 4h); a set with
+anything new in it is told at once, and a set that only shrank is not news. The fold keeps each manager's last
+nudge (`ProjectState::stuck_told`), derived from the delivery in the log, so a restart forgets nothing and tells
+nobody again.
+
+Scheduling. The job is `Schedule::Once`, due when the next piece of work would become stuck or be told again,
+and no sooner. `ctx::Writer::append` re-arms it after every append (`watchdog::armed`): it keeps a job due no
+later than that time, and otherwise cancels and schedules one; it cancels every one in a paused project or where
+nothing could become stuck, so a project at rest has none. The tick (`watchdog::tick`) promotes, tells, and
+schedules the next. When a project attaches, the loop arms it too, with the settings in force, for a daemon that
+stopped between an append and its arming. A paused project's jobs do not fire, and a tick that finds the project
+paused does nothing. The thresholds and the window are daemon settings, changed as any other is. The nudge is a
+new inbox kind rather than a `Nudge` (which is one task's assignee's) or a notice to the builder (which no agent
+reads), so it reaches the one agent that can act, with ids it can use.
+
+Before 2026-11-28 a worker with `max_concurrency == 1` kept one branch and one worktree for all its tasks, so
+the merge of one of its tasks carried the commits of the others, and agents made "forward checkpoint" commits
+by hand to keep merges apart. The first start of a build with per-task branches moves that layout over
+(`branches::adopt`): for each lead or worker that has its own worktree and holds tasks with no branch, the
+daemon commits what the worktree has uncommitted to its branch, starts each such task's branch from it, and
+removes the worktree. Nothing is lost, but the first merge of each of those tasks may still carry the other
+tasks' commits that were already on the shared branch.
 
 **decided (owner, 2026-11-28, PRD-89)** A task handed on whole between two
 agents that each run several tasks at once has a branch for each of them: an agent's branch for a task is
@@ -342,9 +440,20 @@ starts from the hander's branch for the task, so the work begun before the hand-
 The worker's accepted work merges into the hander's branch for the task when it has one
 (`branches::Target::Task`), and the hander's report merges its own branch for the task, so nothing of the
 hander's other tasks goes with it. A send-back leaves the worker on its branch, and its next report merges
-from there. An agent with `max_concurrency == 1` still has one branch for all its tasks, so a merge of one of
-them carries the others' commits; giving every task a branch of its own for such agents would change the
-decided default above. The owner approved that change on 2026-11-28; it is not built yet.
+from there.
+
+**decided (owner, 2026-11-28)** The same holds for every task of a lead or a worker, whatever its
+`max_concurrency`: a task delegated as a part of the delegator's task starts from the delegator's branch for
+that task, or for the nearest task above it that the delegator has a branch for (`branches::branch_task`), and
+its accept merges back there (`Target::Task`); only the chief's branch takes its leads' work as a whole. The
+working directory, the checkpoint (`refs/x100/checkpoints/<agent>-<task>`), the start pack's current task and
+diff, the sandbox's mounts and the merges all follow the task the driver was started for, so a sandbox never
+shows another task's worktree. A worktree removed while its branch stays is made again on that branch.
+
+**decided (owner, 2026-11-28)** A task's worktree goes once the task is done: when its branch is merged or
+discarded, its ignored build output is moved aside at once (if its agent runs no process), and once no driver
+of its slot is running and its agent runs no process, its sandbox is destroyed and its worktree removed, with
+the build output in it. The branch stays for the merges above it.
 
 ## Harnesses
 
@@ -416,6 +525,24 @@ How one login is shared among many drivers is open until M3T tries it on a real 
 and their limits assume one person's use. So the builder sets how many terminal drivers may run at once on each
 login, 4 by default (the owner's choice, 2026-11-12), and the router counts it like a machine's cap.
 
+**proposed (2026-12-01)** The chief, the leads and the workers share that cap. Workers that started first once
+held every slot of a login mid-turn while their lead waited to review and merge, so the whole team stalled. So a
+login keeps a slot for each chief and lead that has no live driver, of every project that may run on it (one that
+allows a harness on the login and is not paused; an agent the builder stopped keeps nothing, and so does one with
+nothing in reach, neither working nor waiting and with nothing in its inbox, so an idle project on a shared login
+holds back no other project's workers). A worker's new driver
+starts only if those slots are still free after it starts; otherwise the worker waits with
+`LoginKeptForManagers`, a capacity reason like `LoginFull`. The chief and the leads use the whole cap, and a
+warm driver keeps its slot whoever its agent is. At most all but one slot is kept, so a team with at least as
+many managers as the cap still gets its workers' work done. Each project's turn loop tells the daemon's fleet
+its chief and leads and its logins on every pass, and the fleet counts them across projects as it counts drivers.
+
+Nothing is ended mid-turn: the kept slots stop the starved state from arising. It can still arise where the cap
+is lowered while drivers run, where more managers wait than the cap less one, or in the moment before a
+project's loop has said that a new lead joined. Then the manager waits for a driver to end or go warm, and a
+warm worker's driver is retired for it (`SlotNeeded`, below). A worker held back by a login never retires a
+manager's warm driver, since the login would keep that slot for the manager.
+
 **proposed** Three parts of the daemon need a model's answer without an agent: the gate's classifier, the lab's
 judge, and the rating of the builder's requests (see [The chief's model and
 effort](#the-chiefs-model-and-effort)). None runs in a harness. Each is a **one-off call** to a decision model
@@ -440,7 +567,7 @@ rating names the chief and no driver, since the chief has none yet.
 | Its inbox | Everything delivered to it and not yet handled. |
 | Its open business | Waits, jobs it scheduled, tasks it delegated and has not accepted, messages awaiting a reply, held actions. |
 | Its transcript | Every turn of every driver it has had (text, tool calls, results, usage), recorded by the daemon in x100's own format as the driver streams it. No provider's own transcript is relied on. |
-| Its work | The worktree in its sandbox. The daemon commits it to a hidden checkpoint ref at the end of every turn, so the diff since the task began is always known. |
+| Its work | The worktree in its sandbox. The daemon commits it to a hidden checkpoint ref at the end of every turn, so the work is never lost with a driver. |
 | Its spend | In the ledger. |
 
 The progress note is the driver's own short account of where the task stands: what is done, what is next, what
@@ -459,13 +586,16 @@ two parts so the provider's prompt cache stays hot across agents and restarts (R
   1. The agent's memory index, then its scratchpad excerpt in a section of its own (`YOUR SCRATCHPAD`, at most
      2000 characters, ADD-34), and a compact summary of the project's written specs (headings and line items).
   2. The current task, its place in the task tree (the tasks above it and the spec sections or line items its
-     branch serves), its progress note and the end of its thread. The chief also receives its latest epics and
-     recent chat.
+     branch serves), its progress note, the end of its thread, and the branch its work merges into when
+     accepted, with the `git diff --stat <branch>...HEAD` and `git diff <branch>...HEAD -- <path>` that show the
+     agent's own work (none for a task that merges into main). The agent's other open tasks follow, one line
+     each with the progress note cut to 160 characters; `read_task` gives one in full. The chief also receives
+     its latest epics and recent chat.
   3. Open business (waits, jobs, delegated tasks, awaited messages, held actions) and unhandled inbox items.
   4. Why this driver is starting: a new task, a wake, a planned handoff and its reason, or a takeover with what
      failed and what was in flight.
-  5. Running sandbox processes, the daemon tool calls made in the task with their results, the worktree's diff
-     since the task began, and as much of the transcript's tail as fits.
+  5. Running sandbox processes, the daemon tool calls made in the task with their results, and the
+     transcript's tail.
 
 **proposed (2026-11-28, tsk_01M8JSPG12S5G1Y1P6Z1SRF5FP)** Every file the pack or an inbox item shows is named
 with its id, so the agent can pass it on in `attachments` or as `comment` evidence: a message's or a task's files
@@ -475,14 +605,18 @@ chief's recent chat as `[attached: name (fil_…), …]`. The current task lists
 opens one by its id with `read_file`, among the agents' tools below.
 
 The pack takes at most a set share of the new model's context window, and no section can push it past that.
-The tool calls take at most 10% of it: the latest 20 are shown with their arguments and results clipped to
+**proposed (2026-11-30, the owner)** It also takes at most 100,000 characters, about 25,000 tokens, whatever
+the window (`pack::PACK_CHARS`): the owner keeps a driver's context under half its window, and a pack of
+100,000 tokens on a million-token model was already pushing that before the work began. The share applies
+when it is smaller. The tool calls take at most 10% of the budget, 10,000 characters at the cap: the latest 20 are shown with their arguments and results clipped to
 300 characters, and earlier ones are counted by tool (a brief lives in its task, so clipping loses nothing
-durable). The diff takes at most 25%: every changed file is listed with its kind and line counts, and hunks are
-shown only for text source files that fit, never for vendored or third-party trees, generated or minified
-files, lockfiles or binaries, which the list marks as skipped. Where hunks are left out the pack names the base
-commit for `git diff <base>` in the working directory. The transcript tail gets what is left, and a final hard
-ceiling cuts the volatile part to what the system prompt leaves of the budget. Older transcript is what gets
-cut, which is why the progress note matters. A fresh task, a wake after a long wait, a planned handoff and a takeover after
+durable). **proposed (2026-11-30)** The pack carries no diff of the agent's work. A diff from the commit the
+task began on counted everything the branch had merged since, and reached 500,000 characters; the agent asks
+git for its own work against the branch named in its task instead. The transcript tail gets what is left, at
+most 20,000 characters whatever the window, each text entry cut to 4,000, and ends with the position to read
+back from with `read_transcript`. A final hard ceiling cuts the volatile part to what the system prompt leaves
+of the budget, with a note saying so. The system prompt is never cut: it is the guide, the role and
+the charter, and each of its sections is bounded. Older transcript is what gets cut, which is why the progress note matters. A fresh task, a wake after a long wait, a planned handoff and a takeover after
 a crash all start a driver the same way. They differ only in what the records hold.
 
 **proposed** A failure takeover always rebuilds from the start pack, even when the new driver uses the same
@@ -541,7 +675,8 @@ work when all of these hold:
 5. Every usage window of the login it runs on is below where this kind of work stops (see
    [Capacity](#capacity-usage-windows-room-and-the-queue)).
 6. Its machine can run the agent's sandbox, is under its cap on live drivers, and has more free memory and disk
-   than its floors. In v1 there is one machine.
+   than its floors. In v1 there is one machine. A terminal driver's login is under its cap, and a worker's
+   leaves a slot for each chief and lead without a driver (see [Harnesses](#harnesses)).
 7. The lead's budget and the project's both allow it, and so does the objective's round, if the project has
    one (see [Objective and rounds](#objective-and-rounds)).
 
@@ -721,7 +856,8 @@ decision, and the parent is told as before. A budget holds every driver alike, s
 its reasons is not queued, whatever else it holds. What a refusal comes to is one function, `DriverWait::of` in
 `x100-core`, which the orchestrator, the Budget tab's queue and the list of what needs the builder all ask
 (proposed R8, round 2). A queued agent's wait deadline is the daemon's default wait past its expected start, so a queue
-for a weekly window does not fail its work after a day. When anything frees, each project's turn loop tries its
+for a weekly window is not listed as waiting too long after a day. The deadline fails nothing (see "Nobody
+working and nothing listed"). When anything frees, each project's turn loop tries its
 queued agents first, in rank order:
 
 1. Work in flight before new work.
@@ -753,7 +889,7 @@ before it, `limits::limit_notice`). The screen also shows the prompt the driver 
 tools' output. On 2026-11-30 a line of the App worker's inbox about a 7-day usage window was read as the notice,
 and held the login's 7-day window at 100% until its real reset (T-226). Codex's `usageLimitExceeded` gets its
 reset from the windows it last reported. A limit is not an outage, so nothing cools off, and not the work's
-fault, so it does not count toward the three failures that give a task up while its hold keeps its harness and
+fault, so it does not count toward the three failures that hold an agent while its hold keeps its harness and
 model out. A report of the account's real usage replaces a hold. If the same pair is let back in before the
 reset its last limit named and stops on a limit again, the hold did not take: that limit counts toward the
 three and the pair is skipped, so a limit that does not hold cannot repeat without end. The window it names is recorded at 100% until the time the words name, read by
@@ -809,10 +945,12 @@ room. The floor stops new drivers; it does not stop builds already running from 
 of the third: see [A repository x100 did not create](#a-repository-x100-did-not-create).) Three steps, cheapest
 first. A worker's ignored build output
 (`target`, `node_modules`, `.next`) is deleted when the worker is retired, since its branch holds the work and the
-next worker builds again. A shared cache of compiled crates was the second step; ADD-29 decided against it and
+next worker builds again. Since 2026-11-28 each task has a worktree of its own, which goes once the task is done
+(see [Agents and drivers](#agents-and-drivers)), build output and all. A shared cache of compiled crates was the second step; ADD-29 decided against it and
 made each build smaller instead, and shares the builder's toolchain and registry read-only (see [A repository x100
 did not create](#a-repository-x100-did-not-create), Disk). And a driver whose sandbox's disk use passes a
-per-worker quota is told to clean up before it is stopped.
+per-worker quota is told to clean up before it is stopped: built as [Build output](#a-repository-x100-did-not-create),
+measured after each turn, a note in the turn input past a cap, and a removal from idle agents when the disk runs low.
 
 **What the builder sees.** The Budget tab, in the app and in the terminal interface, shows each account the
 project can run on with its windows (how full, when each resets, what it said when a turn stopped on it, in red
@@ -837,22 +975,37 @@ Room comes from `machines.room`, which the tab asks for every five seconds while
   minutes). The end of that time is a job. Chief and lead drivers request extended cache TTL where their harness
   supports it, since their turns are separated by worker waits, while workers keep the short sliding cache.
 - **Session resume and LRU slot eviction.** Provider session continuity is decoupled from a live OS process.
-  When a working agent hits a machine or login concurrency cap (`terminal_drivers_per_login`), the daemon evicts
-  the oldest idle warm driver (`RetireReason::SlotNeeded`) to free its slot. On `SlotNeeded` or
+  When a working agent hits a machine or login concurrency cap (`terminal_drivers_per_login`), or a login's slots
+  kept for managers, the daemon evicts the oldest idle warm driver (`RetireReason::SlotNeeded`) to free its slot,
+  never a chief's or a lead's for a worker held back by a login. On `SlotNeeded` or
   `SandboxChanged`, the orchestrator remembers the driver's provider session id (`Ready.session`) until its cache
   expires; if the agent wakes before expiry on the same harness, model, effort and machine, the next driver
   resumes that provider session (`claude --resume`, Codex `thread/resume`, or Antigravity `session/resume`,
   recorded as `StartReason::Resumed { from }`) and falls back to a fresh cold start if resume fails.
+- **A driver's context stays under half its window (decided by the owner, 2026-11-30).** No turn starts on a
+  driver whose last reported context is past the daemon setting `retire_at_context` (default 50%), whatever its
+  agent (the chief, a lead or a worker) and whether it is mid-task or between tasks. When the router decides the
+  agent's next turn and the warm driver is past the share, it compacts first where its harness can (Claude Code,
+  Codex and Antigravity do), and the turn is decided again once it has. Where the harness cannot compact, or a
+  compaction leaves the reported context still past the share, the driver is retired (`ContextFull`) and a new
+  one takes the turn. A driver mid-task gives its work to the new one as a planned handoff with no last turn,
+  which would run past the share: the new driver starts from the progress note and the transcript's tail. The
+  log records each of these as `DriverEvent::OverShare`, with the fill and the share it was past, which the Log
+  shows in one line. Compaction clears the driver's recorded context until its harness reports it again: Claude
+  Code headless and Antigravity report it as the compaction ends; Codex and Claude Code in a terminal report it
+  with the next turn's end, so a compaction that leaves one of those past the share is found at the turn after. A driver past
+  the share that gives up its slot (`SlotNeeded`, `SandboxChanged`) leaves no session to resume. A `wait` held
+  open in a turn ends the turn once the driver is past the share (below).
 - **Context-gated post-task compaction.** After a task's delegator accepts and merges it, the driver is compacted
-  before its next turn only when its reported context fill is at or above the daemon setting
-  `compact_at_context` (default 50%; setting 0 compacts after every accepted task). Below that threshold the
+  before its next turn when its reported context fill is at or above the daemon setting `compact_at_context`
+  (default 40%; setting 0 compacts after every accepted task). It is below `retire_at_context` so a warm driver
+  compacts where a task ends, before it would be forced to at a turn boundary mid-task. Below that threshold the
   warm driver continues uncompacted so the provider's KV cache stays intact across related tasks. When compaction
   is needed and the harness cannot compact, the driver is retired (`CannotCompact`) and the next starts from a
   start pack.
-- **Retirement.** A driver is retired between tasks when its context passes `retire_at_context` (default 70%),
-  when it has carried `retire_after_tasks` (default 10), when it is older than `retire_after_age` (default 4h),
-  or when its warm period ends. Mid-task, passing `retire_at_context` causes a planned handoff instead, since
-  compaction waits until a task is accepted.
+- **Retirement.** A driver is retired between tasks when it has carried `retire_after_tasks` (default 10), when
+  it is older than `retire_after_age` (default 4h), or when its warm period ends. Its context is judged only when
+  its agent's next turn is decided, as above, so a driver never needed again is not paid to compact.
 - **Chief session permanence.** While any project task is active (or an objective is running), the chief's warm
   driver stays open past normal `WarmTooLong`, `TooManyTasks` and `TooOld` thresholds, and LRU slot eviction
   evicts non-chief drivers before the chief. The chief's system guide instructs it to delegate incoming inbox
@@ -867,7 +1020,8 @@ Room comes from `machines.room`, which the tab asks for every five seconds while
 
 These thresholds are settings with defaults, measured and tuned in M17. They are daemon settings, the same for
 every project, along with `compact_at_context`, the stall timeout, the default wait deadline, the minimum repeat,
-the start pack's share and the limit on turns that neither report nor wait. Changing one is an event in the
+the start pack's share, the limit on turns that neither report nor wait, and the watchdog's thresholds and window
+(`stuck_review_after`, `stuck_queue_after`, `stuck_driver_after`, `stuck_renudge_after`). Changing one is an event in the
 daemon's log.
 
 ## Handoff
@@ -881,13 +1035,15 @@ reason, except for whether the old driver can help:
 | Kind | When |
 |---|---|
 | Takeover | The old driver cannot help. It failed: its process exited, its stream broke, it reported a provider error it cannot retry, or it was silent for longer than the stall timeout (longer while a command it started is still running). Or the builder replaced it from the agent's view. Or the daemon restarted. |
-| Planned | The old driver is healthy but should not go on. Its context passes the threshold mid-task, its task's effort changes and it no longer fits, or the builder disallows its harness or narrows the agent's range below it. |
+| Planned | The old driver is healthy but should not go on. Its context is past `retire_at_context` mid-task and compacting cannot bring it under, its task's effort changes and it no longer fits, or the builder disallows its harness or narrows the agent's range below it. |
 
 **proposed** A handoff runs in this order:
 
 1. A planned handoff waits for the current turn to end, then gives the old driver one last turn, with a time
    limit, to bring its progress note up to date and remember what it should. The driver is in Handing off for
-   that turn. If the turn fails or runs out of time, the handoff becomes a takeover.
+   that turn. If the turn fails or runs out of time, the handoff becomes a takeover. A driver whose context is
+   past `retire_at_context` gets no last turn: it is retired as its agent's next turn is decided, and the new
+   driver starts from the note as it stands and the transcript's tail.
 2. The old driver is fenced off. It is marked Ended or Failed and stopped, with the command it was running in
    the foreground. Each driver reaches the daemon's tools at its own address, and the daemon refuses calls from
    any driver that is not the agent's current one, so a driver that is slow to die changes nothing.
@@ -895,7 +1051,7 @@ reason, except for whether the old driver can help:
 4. The router finds a compatible driver as for any start, skipping any that are cooling off, and skipping a
    harness and model whose driver already failed on this task. A driver the builder replaced or a daemon
    restart ended does not count against its harness. If that skip leaves nothing compatible, it is dropped, so
-   the limit of three failures below is what ends the attempts.
+   the limit of three failures below is what holds the attempts.
 5. The new driver starts from the start pack, which says why the last one stopped and what was in flight: a
    daemon tool call, which the daemon finishes and whose result is in the pack, or a command, whose outcome is
    unknown.
@@ -906,8 +1062,10 @@ Throughout, the agent keeps its sandbox and its task, and stays Working unless n
 found, in which case it waits for one. Inbox items stay unhandled until a turn on the new driver completes. Its
 workers, messages, jobs and held actions belong to the agent, not to the driver, so they carry on untouched.
 
-**proposed** After three failures in a row on one task, with no turn completed between them, the agent stops
-trying and the task is reported failed to its delegator, with each failure.
+**decided (owner, 2026-12-01)** A driver failing never gives work up: nothing about the work failed. After three
+failures in a row, with no turn completed between them, the agent is held and its task stays with it, in
+progress. A real task (T-214) was reported failed after its drivers failed to start three times, through no
+fault of the work, and so this replaced the earlier rule that reported the task failed to its delegator.
 
 **proposed** Drivers are child processes of the daemon and do not outlive it. When the daemon restarts, every
 driver the log shows as Starting, Running, Compacting or Handing off is marked Failed, warm ones are Ended, and
@@ -930,7 +1088,26 @@ every Working agent is taken over as above.
   the same model again and stopped after three (T-011). A spent account and a blocked harness are not in the skip:
   the router already keeps them out, and they do not count toward the three.
 - `agents.replace_driver` is the builder's replacement. Every method in the protocol is now served.
-- **Limit.** An agent whose task was given up after three failures stays Working and starts no more drivers.
+- **Who hears of a failure (T-210).** Every failure reaches someone who can act on it, with the daemon's own
+  words, cleared of credential values:
+  - *A turn that failed after its driver started* (a crash, a broken stream, a stall, an error): the agent is
+    told in the same append as the driver's `Failed`, with `InboxItem::TurnFailed { task, failure, redoing }`.
+    `redoing` lists what the failed turn held, which waits for its next turn again, so the next turn says what it
+    redoes and that the failed one may have done part of it. A planned handoff's last turn holds nothing and is
+    not told; the takeover says it.
+  - *A driver that never started* (its worktree could not be made ready, its sandbox could not be placed, its
+    harness is not registered or would not start): the agent cannot mend that, so the delegator of its task is
+    told at once, with `InboxItem::CouldNotStart { agent, task, failure }`, on the first such failure since a turn
+    of the agent's completed. The delegator may wait, comment, or tell its own delegator. The builder's own task
+    has no inbox to go to; the list below shows it once the agent is held.
+- **Hold.** After three failures in a row the agent is held: no driver starts for it, its task stays with it,
+  and the builder's list shows it as "Stuck: drivers failed", with the count, the task and the last failure. It
+  is tried again when something new reaches it (word of its own turn failing is not new, or each failure would
+  start the next driver), or when its retry job (`ProjectRoutine::RetryDrivers`) fires: the daemon's cool-off
+  after the first hold, twice as long each hold after, up to an hour, so a fault that mends by itself or that
+  someone mends (WSL interop, a full disk, a broken worktree) does not leave the work stopped. Something new
+  calls the job off. A held agent tried again is held again on its next failure, until a turn of its completes.
+  The hold and its backoff are kept in memory: after a restart the agent is tried again at once.
 - **A prompt too long (T-226).** A model that refuses the prompt as longer than its context window fails as
   `Failure::PromptTooLong`. Its words are Claude Code's "Prompt is too long", Codex's `contextWindowExceeded`
   ("Codex ran out of room in the model's context window") and Gemini's "The input token count (N) exceeds the
@@ -942,10 +1119,9 @@ every Working agent is taken over as above.
     order for the next driver (`Need::wider_than`).
   - A driver whose window is no larger gets at most half of each of those parts, so the same model never gets
     the same prompt again. The system half (role, charter, rules) is the same for every driver.
-  - It ends when a turn of the agent's completes. After the third refusal, the task goes to its delegator with
-    each refusal.
-- **A turn's input is bounded.** A turn's inbox items take at most a quarter of the model's window
-  (`pack::turn_input_within`). They are given in order while they fit, always the first, which is cut if it alone
+  - It ends when a turn of the agent's completes. After the third refusal, the agent is held as for any failure.
+- **A turn's input is bounded.** A turn's inbox items take at most a quarter of the model's window and at
+  most 60,000 characters on any window (`pack::turn_input_within`). They are given in order while they fit, always the first, which is cut if it alone
   is over. The rest stay unhandled in the inbox for the next turn, and the turn says how many wait. A backlog
   given at once had made every driver's prompt too long for its model.
 - **Releasing a hold.** `harnesses.release_window`, the builder's alone, ends a usage window's hold that x100
@@ -1152,7 +1328,9 @@ with `DriverEvent::ItemsGiven` (`via: wait`), so the inbox hands it out once, th
 fails or is stopped gives it back, as a turn's start items are. At the hold's end the answer says nothing came
 yet, and a `wait` on the same thing resumes the open wait instead of opening another. After 30 minutes held with
 nothing (`desk::hold::IDLE_LIMIT`) the answer tells the agent to end its turn, which ends with its wait open as
-above. The hold is four minutes because Claude Code ends a call after 60 s unless `MCP_TOOL_TIMEOUT` says
+above. A held turn can grow for that long, so a hold also ends, before anything more is given to it, once the
+driver's reported context is past `retire_at_context`: the answer tells the agent to end its turn with its wait
+open, and what it waits for brings the next turn, before which the driver compacts or is replaced. The hold is four minutes because Claude Code ends a call after 60 s unless `MCP_TOOL_TIMEOUT` says
 otherwise and Codex's `exec` gives its model a running cell after about 31 s (both measured on the fake provider,
 2026-11-28, by the `#[ignore]`d `how_long_*_keeps_a_tool_call_open` tests). So the drivers set
 `MCP_TOOL_TIMEOUT` and `tool_timeout_sec` to ten minutes, and the guide asks a model whose tools run inside
@@ -1215,7 +1393,7 @@ acts on one of the [API resources](#api-resources):
 | `/evidence/` & `/files/` | `read_file` (**proposed (Tech, 2026-11-29)**), `add_file`, `record_evidence`, `add_evidence` | | |
 | `/vault/` | `list_secrets` (placeholder refs only) | | |
 | Sandbox | `start_process`, `stop_process`, `request_access` | | |
-| `/memories/` & `/skills/` | `remember`, `read_note`, `search_notes`, `search_log`, `load_skill`, `scratch_write`, `scratch_update`, `scratch_prune`, `read_memories` (its own, a manager's direct reports', the chief's anyone's) | `promote`, `scratch_prune` of a direct report's | `read_log`, `propose_change` |
+| `/memories/` & `/skills/` | `remember`, `read_note`, `search_notes`, `search_log`, `read_transcript` (its own), `load_skill`, `scratch_write`, `scratch_update`, `scratch_prune`, `read_memories` (its own, a manager's direct reports', the chief's anyone's) | `promote`, `scratch_prune` of a direct report's | `read_log`, `propose_change` |
 | `/workers/` | | `create_worker` | `form_team`, `set_effort`, `set_budget` |
 | `/integrations/` | | | `list_integrations`, `link_project`, `deploy` |
 
@@ -1348,6 +1526,7 @@ and only then is it folded away:
 | A task that is | Its status in the tab | While finished work is folded |
 |---|---|---|
 | A new idea | New idea | shown: planned |
+| Waiting in its worker's queue | Queued | shown: planned |
 | In progress, in review or promoting | In progress, In review, Promoting | shown |
 | In progress under a stop of the builder's (R8) | Stopped, with Start again where the stop is its own | shown, and it needs the builder |
 | Reported as not done, waiting for its delegator | Failed, in review | shown |
@@ -1695,7 +1874,8 @@ the builder's task done while its lead's task was in progress, so the work never
 `report` is refused while a task under the reported one is in progress or reported and not yet reviewed. The
 refusal names each by number (`T-007`), id, title and assignee, and says what to do: wait on its report, or
 review it, or, for one under a task already done, who reviews it. Open means delegated and not finished: a task
-only planned (`NewIdea`) holds no work, and a discarded one is done with, so neither keeps the report back. The
+only planned (`NewIdea`) holds no work, and a discarded one is done with, so neither keeps the report back. A
+queued one is open: it was given out, and its report is to come. The
 walk stops at an open task, since what is under it is its assignee's to bring in before that task can be
 reported. One merging into the reporter's branch is the rule above. A failed report always goes, so an agent can
 give up with work still out; that work stays with its assignee and its report comes to the delegator as before.
@@ -1755,9 +1935,9 @@ a fact of the log, never by a mark the builder sets:
 | Question | The chief's message to the builder that asks a written question and calls for a reply, or a message with an explicit structured question when question cards are available. Each is its own item, however many are open. | The builder answers it with a message in reply to it. Clients select the newest open question for an ordinary send; a new thread answers none. | Answer |
 | Budget reached | The project's, a lead's or the lab's line stops turns. | It is raised past what was spent: by the builder, or a lead's by the chief, within the project's total. | Raise the budget |
 | Stuck: no driver | An agent waits for a driver and only a setting clears the wait: nothing it may run on is allowed, or nothing runs in its effort range (`DriverWait::Setting`). | A driver is found, or the wait's reasons come to something that clears by itself or is an item of its own. | Look at the agent |
-| Stuck: wait ran out | An agent's wait for a driver ran out, and what reached it (the builder's message, for the chief) is still unread in its inbox. | A driver of its starts, or anything new reaches it. | Look at the agent |
-| Stuck: drivers failed | An agent on no task, a reflection aside, whose drivers failed three times running, so the daemon stopped starting them, with what reached it still unread and nothing new since. An agent on a task has it "given up" instead, and is not listed here in the moment before; a reflection given up closes and is not listed, so a chief holding only one is listed at once. | A turn of its ends, or anything new reaches it, which has it try again. | Look at the agent |
-| Stuck: given up | The daemon reported a task failed for its agent: three driver failures, the turns without progress, or a wait for a driver that ran out. Not a reflection, whose failed report closes it in the same append. | Its delegator reviews the report; for the builder's own task, the builder writes to the chief after it. | Look at the agent |
+| Stuck: waited too long | An agent that still waits for a driver after its wait's deadline fired, or after the watchdog told its manager of the wait. Nothing is given up: its tasks stay in progress with it (the owner's rule of 2026-12-01, infrastructure never fails a task). Not listed while it is listed as "no driver". | A driver is found and its wait ends. | Look at the agent |
+| Stuck: drivers failed | An agent whose drivers failed three times running, so the daemon holds it, with what reached it still unread and nothing new since (word of its own turn failing is not new). It names the count, the task the last driver was on, the last failure in the daemon's own words, and when the daemon tries it again. Its task stays with it. Not listed while a driver of its tries again. | A turn of its ends, or anything new reaches it, which has it try again. | Look at the agent |
+| Stuck: given up | A task reported failed: by its assignee, or by the daemon for it after the turns without progress. Not a reflection, whose failed report closes it in the same append. | Its delegator reviews the report; for the builder's own task, the builder writes to the chief after it. | Look at the agent |
 | Stuck: unanswered | The chief is idle, or holds only a reflection and is idle or waiting in it (R6a's reminders count a reflection as no work of the builder's), and is out of reminders (R6a's `Unanswered`), with messages of the builder's it was reminded of still neither answered nor taken up. A log from before the reminders holds none, so its old messages are never brought up. | It answers them or takes work up, or anything new reaches it. | Answer, Look at the agent |
 | Stopped | A stop of the builder's. | The builder starts it again. | Start again |
 | Paused | The project is paused. | The builder resumes it. | Resume |
@@ -1776,8 +1956,11 @@ events.
 
 What is not in the list, and why: work queued for a usage window, the machine's room, a login's cap or a cool-off
 starts by itself when that clears and needs no decision; the Budget tab shows it. A round that ended at its budget
-is scored and the next one opened by the daemon. A failed report on a task an agent delegated waits for that
-agent, not the builder, unless the daemon made it, which is "given up".
+is scored and the next one opened by the daemon.
+
+A failed report on a task an agent delegated is listed too (T-210): it waits for that agent's `review`, and a
+delegator that never reviews it no longer hides it. The delegator's start pack lists it under open business,
+with the reason and that it stays open until reviewed.
 
 **A wait for a driver needs the builder only when nothing would clear it by itself** (proposed R8, round 2). The
 router gives one reason per candidate driver, so a harness the builder disallowed, an ordinary setting, puts
@@ -1802,22 +1985,26 @@ builder's "try it again" (`harnesses.try_again`), after a login or with the prog
 replaced or given a new scope unblocks a refused key too, since the log cannot say which credential is which
 harness's, and a rescan that changed what it found unblocks everything; each is a new try, and the harness is
 blocked again if it fails the same way. Such a failure is `Failure::Unusable` for a start, or the provider's
-`KeyRefused`; `Failure::blocks` says which, and neither counts toward the three failures that give work up, since
-nothing about the work failed. The item is the daemon's, listed once, while any project allows the harness.
+`KeyRefused`; `Failure::blocks` says which, and neither counts toward the three failures that hold an agent,
+since nothing about the work failed. The item is the daemon's, listed once, while any project allows the harness.
 
 **Nobody working and nothing listed.** Every way an agent can be left idle or waiting with no driver of its own,
 and why the builder is not needed or which item says so:
 
-- *A wait for a driver that ran out.* Its tasks are reported failed to their delegators, each listed as "given
-  up" until reviewed, whoever the delegator is, so a stuck delegator does not hide it; what reached the agent
-  stays unread in its inbox and is listed as "wait ran out" until a driver of its starts. It tries again
-  whenever something could let it find a driver, as a waiting agent does, and an idle agent that finds none
-  records nothing, so no new wait or deadline begins. For the chief the chat says so: "No driver was found for
-  the chief in time: ... It has stopped trying, and what you wrote waits unread in its inbox until a driver is
-  found". The builder's message is never dropped: it is read by the chief's next driver.
-- *A chief with no task whose drivers failed three times running.* Nothing is reported, since there is no task:
-  "drivers failed" lists it until a turn ends. A message that reaches it after the third failure is something
-  new, and it tries again, even when the loop hears of the failure after the message.
+- *A wait for a driver past its deadline.* **decided (owner, 2026-12-01): infrastructure never fails a
+  task.** The deadline (`ProjectRoutine::DriverWaitDeadline`, the daemon's default wait past the expected
+  start) gives nothing up: the agent goes on waiting with its tasks in progress and is tried again whenever
+  capacity changes, as any waiting agent is. Its firing marks the wait, which is listed as "waited too long"
+  with its reasons until a driver is found. The delegator was told when the wait began (`InboxItem::NoDriver`,
+  for a wait that needs a decision), and the watchdog tells it again while the wait lasts. For the chief the
+  chat says so: "The chief has waited for a driver past its deadline: ... Nothing is given up". The
+  builder's message is never dropped: it is read by the chief's next driver. Before 2026-12-01 the deadline
+  reported every open task of the agent failed (`TaskFailure::NoDriver`) and left it idle: a worker queued
+  behind a weekly usage limit lost its tasks. No stored log held such a report, so the variant is gone.
+- *An agent whose drivers failed three times running*, on a task or not. Nothing is reported: "drivers
+  failed" lists it until a turn ends, and its retry job tries it again by itself. A message that reaches it
+  after the third failure is something new, and it tries again, even when the loop hears of the failure after
+  the message.
 - *Every harness cooling off.* A cool-off ends at a time, by a job, so the wait clears by itself; if it keeps
   failing, its wait's deadline runs out and the case above lists it. A refused key no longer cools off.
 - *A held action whose agent was retired or stopped.* It stays a held item until the builder decides it: the
@@ -1953,8 +2140,8 @@ reaches them, and the tool catalogue's test holds that no agent tool is named fo
 are new variants, which no earlier log holds. Round 2 adds `DaemonEvent::HarnessBlocked` and `HarnessUnblocked`,
 `Incompatible::HarnessBlocked`, `Unfit::HarnessBlocked` and `Failure::Unusable`, new variants too: an earlier log
 cooled a refused key off and tried it again, so whether it was mended since cannot be read from it, and its
-harnesses are not blocked. "Wait ran out" and "drivers failed" are derived from events every build wrote, so an
-earlier log shows them too. `Project.paused` in the folded state defaults to not paused, and
+harnesses are not blocked. "Waited too long" and "drivers failed" are derived from events every build wrote (a
+deadline job's firing, the failures), so an earlier log shows them too. `Project.paused` in the folded state defaults to not paused, and
 `DaemonSettings.desktop_notifications` to on. The fold's two maps keyed by an enum are written as lists of pairs
 in a snapshot, since JSON keys are strings.
 
@@ -2430,7 +2617,8 @@ if there is none, a first commit if it has none, and the line `.x100/` in `.git/
 says it in words. A folder with no branch checked out is refused, since the builder's tasks merge into that
 branch, and asked before `prepare`, so a refused folder is left as it was. Beyond that:
 
-- Agents' branches are `x100/<agent>` and their worktrees `.x100/worktrees/<agent>`, as for any project. Main is
+- Agents' branches are `x100/<agent>-<task>` and their worktrees `.x100/worktrees/<agent>-<task>`, the chief's
+  `x100/<agent>` in `.x100/worktrees/<agent>`, as for any project. Main is
   whatever branch the folder has checked out, whatever it is called (`branches::branch_of`, unchanged).
 - A merge into main lands by a fast-forward of the builder's checkout (R7). Uncommitted work it does not touch
   stays; work it would overwrite makes git refuse it, and the merge goes back as a failed one does.
@@ -2518,6 +2706,7 @@ one folder. Three daemon settings, shown with the others in `daemon_settings`:
   inside a credential location of the builder's, x100's data (but its own `sb/builds`) or a project's folder,
   its worktrees among it (x100d `build_slots` tests each);
 - `build_memory_floor`, the free memory a build waits for once it has its slot (8 GB).
+- `build_output_cap` (30 GB) and `build_cleanup_margin` (20 GB), the settings of the build output below.
 
 At start the daemon writes `sb/builds/bin/cargo`, a shim that runs the cargo in `~/.cargo/bin`, else the first
 on the daemon's `PATH` (`x100d::contain::build_shim`), and its own slots beside it. A sandbox that does not show
@@ -2527,7 +2716,8 @@ to show the toolchain and exits 127, as a missing command does. Before a sandbox
 `slot0` to `slot<n-1>` missing in the folder (`ensure_slots`), leaving the others as they are. Every agent's, lab
 driver's, check's and preview's sandbox, and every process an agent starts, shows both folders read-only, with
 the shim's `bin` first on its `PATH` and the slots, their number and the floor in `X100_BUILD_SLOTS`,
-`X100_BUILD_SLOT_COUNT` and `X100_BUILD_MEMORY_FLOOR` (`Sandboxes::build_env`). For a command that compiles
+`X100_BUILD_SLOT_COUNT` and `X100_BUILD_MEMORY_FLOOR`, and the agent's lock in `X100_BUILD_LOCK`
+(`Sandboxes::build_env`). For a command that compiles
 (`build`, `check`, `clippy`, `test`, `bench`, `doc`, `rustc`, `fix`) the shim takes the first free slot and holds
 it with `flock -o` while cargo runs. Inside it, it waits for the memory floor (not on a machine with less memory
 than that in all), then runs cargo under `nice -n 19` and `ionice -c 2 -n 7`, or `taskpolicy -b` where there is no `ionice`, as
@@ -2558,6 +2748,61 @@ What it does not do:
 - **The builder's own builds count only through the builder's own wrapper,** pointed at the same folder.
 - **Not verified on macOS,** where a container backend's mounts cross a virtual machine and `flock` across it
   was not tried.
+
+**Build output, measured and capped (ADD-29, T-228, 2026-11-30).** Two builds at a time still left the disk
+filling: the builder's disk fell under the start floor with about 340 GB of the team's build output. So the
+daemon watches what each agent's builds leave, in three steps.
+- **Measured after every turn.** When an agent's turn ends the project loop walks its build output off the
+  project's writer lock, on the blocking pool, and records the result as `BuildOutputMeasured` when it changed.
+  It is a fact folded into the agent's record (`AgentRecord::build_output`): its cargo target directories with
+  the disk each takes, largest first. The Team view's row, the app's agent row and the builder MCP's `team` say
+  `builds 12.3 GB`, and `over the 30.0 GB cap` past the cap. The walk covers the agent's worktrees
+  (`.x100/worktrees/<agent>` and one for each task it ran at once) and each of its sandboxes' home and `/tmp`,
+  to six levels, reading at most 4 million entries; past that the figure says `at least`. A cargo target is a
+  directory cargo marked: a `CACHEDIR.TAG` that has the cache-directory signature and says cargo made it, or a
+  `debug/.fingerprint` (`x100_orch::buildout::is_cargo_target`). Never a folder's name or size: a Java
+  project's `target` is not one. It never follows a symlink, skips `.git` and `node_modules`, counts the
+  blocks a file holds, and counts a file with several links once.
+- **The cap.** `build_output_cap` (30 GB; 0 limits nothing). Past it the agent's next turn input carries a
+  note that names each directory and its size and says to run `cargo clean` or remove them
+  (`BuildOutput::over`). A directory that has gone since the measure, as a merge's removal of ignored files
+  takes a worktree's `target`, is left out of the note, and the note with it when nothing is left over the cap.
+- **Low-disk cleanup.** When free disk falls under `disk_floor` plus `build_cleanup_margin` (20 GB), the
+  project loop, tried every `room_recheck` (30 seconds), removes cargo target directories, largest first, and
+  stops at the first removal that puts the disk above it. Candidates are only an agent that is idle or between
+  tasks: not `Working`, with no driver that is not warm (mid-turn, starting or stopping), and no process of its
+  own running (`buildout::idle_targets`). One cleanup runs at a time on the machine (`Shared::cleaning`). The
+  candidates are chosen from the last measure, so each removal checks again, in this order
+  (`buildout::remove`), holding what it checks:
+  1. **The agent's building locks.** The cargo shim of the build slots holds `X100_BUILD_LOCK`, the file
+     `.x100-building` in the sandbox's home, shared, for as long as a build that took a slot runs. The daemon
+     takes it exclusively without waiting; a held lock refuses the removal, and a build that starts during one
+     waits for it.
+  2. **The agent is idle now, and stays so.** A lock knows nothing of a cargo that is not the shim, `cargo run`
+     or a sandbox with `build_slots` 0. So the removal also claims the agent in the project's `Gate`
+     (`buildout::Gate`): the project loop marks an agent busy, under the gate's mutex, at the moment it starts a
+     turn on it, and the claim is refused for an agent so marked. While the claim is held the loop starts no
+     turn on the agent (the turn waits and goes on when the claim is dropped), and the agent's state is read
+     again from the log: not `Working` and no process. A turn that begins mid-cleanup therefore never loses
+     its target, whichever cargo it runs.
+  3. **The path is the agent's.** Inside its own worktrees, sandbox home or sandbox `/tmp` by a path with no
+     link in it, and still a cargo target by what cargo wrote in it. Granted or shown folders are not roots:
+     a sandbox's mounts of them hold nothing on the host side of its home.
+  4. **Git tracks nothing under it.** The daemon asks git on the host (`git ls-files -z -- <dir>` in the
+     directory's parent). A target someone committed is source as far as git is concerned and is never
+     removed; where git cannot answer for a path in a worktree, it is left alone.
+  Then it is removed. Source, refs, logs, the `.git` directory and any other folder are never named. Each
+  removal is a `BuildOutputRemoved` event (agent, path, bytes) that the Log shows, and it takes the directory
+  out of the agent's figure. A directory left alone for a reason the builder could want to know (tracked, the
+  agent no longer idle, no longer a cargo target) is a `BuildOutputKept` event, said once for each directory
+  and reason and not at every try. A running build is not said at all.
+- **A missing lock file is safe.** `flock(1)` makes `.x100-building` when the first build that takes a slot
+  starts, so a sandbox without it has had no such build, and nothing starts one afterwards without a turn or a
+  process of the agent's, which the claim of step 2 holds back. The daemon never makes it: a file made in a
+  home that is gone would be a stray. The lock covers only what takes a slot; the claim and the process check
+  cover the rest.
+Not verified on macOS. Not built: a limit that stops a build at the cap; the cap is a request to the agent, and
+the cleanup is for what it did not heed.
 
 **Decided against for now (ADD-29, 2026-11-28): a cache of compiled artifacts shared between agents' builds.**
 - A shared Cargo build directory (`build.build-dir` or `CARGO_TARGET_DIR`) does not keep branches apart. Cargo
@@ -2716,9 +2961,9 @@ is linked to its task by construction.
   recordings when it reviews, and may record the work it has accepted from several workers together, but its
   own report is covered by the recordings of the agents under it: a chief's by its leads' workers'.
 - **Target.** Either an address the project exposed with `start_process` and a port, or a page under it, or a
-  file in the agent's own worktree, which the recorder serves read-only on a loopback port of its own for that
-  recording only. It refuses `..` and links that lead out of the worktree. Any other address is refused. An
-  exposed server is given up to 15 seconds to answer its first request, since an agent records right after it
+  file in the worktree the agent's driver works in, its task's, which the recorder serves read-only on a
+  loopback port of its own for that recording only. It refuses `..` and links that lead out of the worktree.
+  Any other address is refused. An exposed server is given up to 15 seconds to answer its first request, since an agent records right after it
   starts one.
 - **Steps.** `click` a selector, `type` text into a selector a key at a time, `press` a key, `wait` up to 5
   seconds, `visit` another path of the same address. At most 30. A frame follows each step, and a ring marks where
@@ -2963,7 +3208,8 @@ a link to something in an integration. Connections and links are events and fiel
 
 <code dir>/                           the project's git repository
   .x100/specs/  BRD.md PRD.md ADD.md  written from the event log for people to read
-  .x100/worktrees/<agent-id>/         each agent's worktree
+  .x100/worktrees/<agent-id>-<task>/  a lead's or a worker's worktree for one task
+  .x100/worktrees/<agent-id>/         the chief's worktree, and an agent's own for work on no task
   .x100/agents/<agent-id>/memory/     one note per file, with front matter (M13)
   .x100/agents/<agent-id>/skills/     (M13)
   .x100/skills/<name>/SKILL.md        shared in the project (M13)
@@ -3013,9 +3259,13 @@ machine.
 - Agents load from `main`. A change on trial sits on a `trial/...` branch, written with git plumbing so the
   checkout never shows it. Reads come from commits, never from the checkout, so a hand edit reaches agents only
   once it is committed.
-- Tools: `remember` with the events a note cites, which must be in the log; `read_note`, `search_notes` and
-  `search_log`, one low-risk gate row; `load_skill`. Each note read is a `NoteRead` event and each skill load a
-  `SkillLoaded` event. `search_log` covers messages, tasks, reports, progress notes and specs, not transcripts.
+- Tools: `remember` with the events a note cites, which must be in the log; `read_note`, `search_notes`,
+  `search_log` and `read_transcript`, one low-risk gate row; `load_skill`. Each note read is a `NoteRead` event
+  and each skill load a `SkillLoaded` event. `search_log` covers messages, tasks, reports, progress notes and
+  specs, not transcripts. `read_transcript { before?, limit? }` pages back through the caller's own transcript:
+  the entries before position `before`, or the latest, at most `limit` (50 by default, 200 at most) and 20,000
+  characters, oldest first with their positions, ending with the `before` of the page before. It appends
+  nothing and reads no other agent's transcript.
 - A start pack carries the note index, at most 4 KiB with the newest first, and the skills list, at most 6 KiB
   with only the always-loaded skills in full. Note bodies are never in a pack.
 - A skill or memory change committed without a trial has `trial: None` in its event. `skills.write` is the
@@ -3160,7 +3410,7 @@ in `docs/BENCHMARK.md`, and what Track C, learning across tasks, measures.
   |---|---|---|---|
   | Sent back | `review` with a send-back | the assignee | medium; strong from the second return of the same task |
   | Redone | an accepted task's merge failing | the assignee | medium |
-  | Failed | a report with a failed outcome, the assignee's or the daemon's for it (drivers failing, no driver, no progress) | the assignee | strong |
+  | Failed | a report with a failed outcome, the assignee's or the daemon's for it (no driver, no progress; drivers failing in logs from before T-210) | the assignee | strong |
   | Denied | the builder's Deny of a held action | the agent that asked, and its current task | strong |
   | Corrected | the builder's first message after the chief reported the builder's task | the chief and that task | medium |
   | Steered | the builder's message while the chief works on the builder's task | the chief and that task | weak |
@@ -3913,7 +4163,8 @@ None of these blocks work. Each is built as written unless the owner says otherw
 5. A takeover always rebuilds the new driver's context from x100's own records, never from a provider's own
    resume, even on the same harness.
 6. Drivers do not outlive the daemon, so a daemon restart is a takeover for every working agent.
-7. After three driver failures in a row on one task, the task is reported failed to its delegator.
+7. After three driver failures in a row the agent is held and tried again after a backoff; its task is never
+   reported failed for it (the owner overruled the earlier default on 2026-12-01, after T-214).
 8. A compatible driver only has to meet the task's effort, so a takeover may run at a lower effort level than the
    driver it replaces when the task needs no more.
 9. Trial before commit is off for a new project. A trial runs each arm three times, and a change needs to be no
