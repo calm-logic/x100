@@ -17,9 +17,9 @@
 //! candidates for the chief's new drivers before the rules are asked, and gives no reason.
 //!
 //! Cheapest compares a blended list price: what a reference turn of three input tokens to every
-//! output token costs at the model's base rates for that effort level. Ties go to the newest model
-//! (see [`model_version`]), then the lower effort, then the harness id, the model name and the
-//! machine id, so the same state always gives the same driver.
+//! output token costs at the model's base rates for that effort level. Ties go to the lower effort,
+//! then the harness id, then the newest model of that harness (see [`model_version`]), the model
+//! name and the machine id, so the same state always gives the same driver.
 
 use std::cmp::Reverse;
 
@@ -61,23 +61,24 @@ impl Candidate<'_> {
 
     /// The order "cheapest" sorts by. A real price comes first, so newness only breaks a tie in
     /// it: discovery gives every model of a tier the same inferred price, and the name alone would
-    /// send each worker to the oldest one.
+    /// send each worker to the oldest one. Newness comes after the harness because version
+    /// numbers compare only within one provider's ids: gpt-6 is not newer than claude-sonnet-5-5.
     pub fn cost_key(
         &self,
     ) -> (
         u128,
-        Reverse<Vec<u64>>,
         Effort,
         HarnessId,
+        Reverse<Vec<u64>>,
         &ModelName,
         MachineId,
     ) {
         let price = self.price.map_or(u128::MAX, blended);
         (
             price,
-            Reverse(model_version(&self.model.0)),
             self.effort,
             self.harness,
+            Reverse(model_version(&self.model.0)),
             self.model,
             self.machine,
         )
