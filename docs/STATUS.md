@@ -5,6 +5,289 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **The daemon measures, caps and cleans each agent's build output, and sandboxed cargo keeps no incremental data
+  (T-228, T-229, 2026-12-01, ADD-29).** The builder's disk alert of 2026-11-30: free disk fell to 39 GB, under the
+  50 GB start floor, with about 340 GB of team build output.
+  - After every turn the daemon records each agent's cargo target directories (its worktrees, sandbox home and
+    sandbox `/tmp`), found by what cargo wrote in them, not by name, as a `BuildOutputMeasured` fact the Team row
+    and MCP `team` show. Past `build_output_cap` (30 GB) the agent's next turn input says to run `cargo clean` or
+    remove the named directories.
+  - When free disk falls under `disk_floor` plus `build_cleanup_margin` (20 GB), the daemon removes target
+    directories of idle agents only, largest first, until it is above again. Each removal takes the agent's
+    `.x100-building` locks first, then claims the agent so the loop starts no turn on it, reads its state again,
+    and checks that the path is inside the agent's own folders with no symlink, is still a cargo target, and holds
+    no file git tracks. Each removal is a `BuildOutputRemoved` event in the Log; a directory left alone for a
+    reason worth knowing is one `BuildOutputKept` event.
+  - `Sandboxes::build_env` sets `CARGO_INCREMENTAL=0` for every sandboxed process, so it holds for any target
+    directory an agent builds into, including one under `/tmp` set by hand (T-119 closed into this).
+  - Stored shapes: three new event kinds and two daemon settings, additive; `stored_logs` passes, no migration.
+  - Not covered: a cargo started outside x100's shim and turns (only the process check and the turn gate hold
+    it), git submodules in the tracked check.
+  - Checked by Tech on the merged tree (Linux/WSL2, `X100_SKIP=browser,containers`, `CARGO_INCREMENTAL=0`, no
+    SKIPPED lines): workspace build, workspace Clippy `--all-targets -D warnings` and `cargo fmt --check` clean;
+    core 300, store `stored_logs` 8, orch 402, proto 27 (1 ignored), client, mcp and tui 147, x100d lib, bins,
+    `daemon_socket`, `build_slots`, `capacity`, `task_sandbox` and `sandbox` 22, all passed. The whole workspace,
+    x100d `access`, `expose` and `objective` and x100-app `access` and `output` were not run on this tree. Not
+    verified on macOS or Windows.
+- **Nothing sits stuck silently, and infrastructure fails no task (T-211, 2026-12-01).** PRD-111 part D,
+  items 8 to 12, and ADD-33 item 6, with the owner's rule on top: a wait for a driver past its deadline
+  reported every open task of the agent failed, so a worker queued behind a weekly usage limit lost its work.
+  - The deadline (`ProjectRoutine::DriverWaitDeadline`) fails nothing now. The agent stays waiting with its
+    tasks in progress and is tried again whenever capacity changes; the job's firing marks the wait, listed for
+    the builder as "waited too long" (`Stuck::WaitedTooLong`, was `WaitRanOut`) until a driver is found. The
+    chief's notice in the chat stays, reworded. `TaskFailure::NoDriver` is gone: no fixture and neither of this
+    machine's project logs held it.
+  - The watchdog (`x100-orch` `watchdog.rs`): one `ProjectRoutine::Watchdog` job per project, due when the next
+    piece of work would become stuck or be told again. Its tick promotes what a free slot can take and gives
+    each manager one `InboxItem::Stuck { at, work }`, urgent before normal before later, then the oldest:
+    reports not reviewed (failed, or with nothing under them going) after `stuck_review_after` (1h), a
+    worker's queue after `stuck_queue_after` (2h) with its tasks in promotion order, and an agent waiting for a
+    driver `stuck_driver_after` (1h) past its expected start, or held after its drivers kept failing. An agent
+    named as waiting is listed for the builder as "waited too long" too.
+  - Throttle: the same set again only after `stuck_renudge_after` (4h), anything new at once, a set that only
+    shrank not at all. The last nudge per manager is folded from its delivery (`ProjectState::stuck_told`), so
+    a restart tells nobody again. `ctx::Writer::append` re-arms the job after every append and the loop when a
+    project attaches; a paused project, or one where nothing could become stuck, has none.
+  - The four thresholds are daemon settings with defaults, a "Stuck work" group in both clients, refused at
+    zero, and in `PROTOCOL.md`.
+  - Stored shapes: `InboxItem::Stuck`, `ProjectRoutine::Watchdog` and the four `DaemonSetting`s are new
+    variants, and `DaemonSettings`' new fields read with their defaults; `TaskFailure::NoDriver` is removed,
+    which no stored log holds. The fold's `driver_wait_ran_out` became `driver_wait_overdue` and
+    `stuck_told` is new, both derived. No migration and no new fixture.
+  - Tests, each shown failing with its part reverted (twelve reverts, run by a script and restored):
+    x100-orch `capacity`
+    `a_queued_agent_whose_wait_passes_its_deadline_keeps_its_task_and_starts_when_capacity_returns` and
+    `router` `a_wait_for_a_driver_past_its_deadline_gives_nothing_up` (the old deadline put back); x100-orch
+    `watchdog` (seven: a queue told with depth, wait and order; reports told urgent first, a failed one
+    marked; no re-nudge in the window though a tick fires in it; a new piece told at once; a restart tells
+    nobody again and promotes a slot freed meanwhile; a paused project schedules no tick; nothing told and
+    no tick at rest when work flows); `watchdog::tests` (a driver wait past the threshold, a window's wait
+    counted from its reset, the round's end never stuck, the nudge's words); x100-core `waiting`
+    `an_agent_the_watchdog_told_its_manager_of_is_listed_as_waiting_too_long`. Updated to the new behaviour:
+    x100-core `waiting` (the deadline and retirement tests), x100d `needs_drivers` (the chief past its
+    deadline goes on waiting), x100-store `stored_logs` (`WaitedTooLong` from the `refused` fixture), the
+    `verify::takeover` model (a task done after its wait passed its deadline), x100-mcp `builder` (29
+    settings).
+  - x100-orch `watchdog` passed 10 runs of 10 alone, and `capacity` 10 of 10. On Linux (WSL2) at this
+    change, with no `X100_SKIP`: workspace build, Clippy and fmt passed, and `cargo test --workspace
+    --no-fail-fast` passed 1646 with 18 ignored and 1 failed, x100-orch `handed_merge`
+    `a_failed_merge_of_a_handed_on_task_tells_each_agent_what_is_its_to_do`, the known intermittent one
+    under load (timed out waiting for the task back with Tech), which passed 10 of 10 alone after. The run
+    before it passed everything but x100-mcp `builder`'s count of the settings, since corrected. Not
+    verified on macOS.
+
+- **A worker is given no more tasks than it may run at once (T-209/T-212, 2026-12-01).** PRD-111 part A, ADD-33
+  items 1, 2 and 5: workers took every task they were delegated In progress and filed `report(failed)` on some
+  to put them off.
+  - A delegation (or a scheduled one) to a worker that manages no one, when it has no slot free, tasks queued
+    already, or a stop of the builder's on it, opens the task `Queued`: no inbox item, no turn, no worktree. The
+    delegate result says `queued` and its place. Leads and manager workers are always delivered.
+  - `ctx::Writer::append` promotes after every append, `TaskEvent::Promoted` with its delivery in one append of
+    its own, urgent first, then normal, then later, then the one queued first. The loop promotes when a project
+    attaches too, for a daemon that stopped in between. A report, a hand-on, a discard and the builder's stop of
+    a task free a slot; a stop of the worker holds its queue. A send-back is never held back and may take a
+    worker past its limit; nothing is promoted until it is under again.
+  - `x100_core::fold::Slots` ("1 of 2 active, 1 stopped, 2 queued") is in a worker's start pack (YOUR QUEUE),
+    its manager's YOUR WORKERS lines, the builder's `team` and `tasks`, and `TeamRow.slots`; the clients show
+    Queued in a muted colour. `discard_task` closes a queued task; a queued task keeps its parent's completed
+    report back and is waited on like any task. The worker guidance and `report` say report(failed) is for real
+    blockers only.
+  - Stored shapes: `TaskState::Queued`, `Opening::Queued`, `TaskEvent::Queued` and `Promoted` are new variants,
+    and `AgentRecord.queued` and `TaskRecord.queued` are new fields left out when empty, so older logs fold as
+    before. No migration and no new fixture.
+  - Tests, each shown failing with its part reverted (eleven reverts, run by a script and restored): x100-orch
+    `queued_delegations` (nine: one at a time in order, priority beats age, a restart mid-queue, a slot freed
+    just before the daemon stopped, a discard, a lead, a send-back past the limit, the builder's stop of a task,
+    a stop of the worker), x100-core `queue` and `transitions` (Queued rows and a queued hand-on), x100-orch
+    `tools::tests::a_task_delegated_to_a_busy_worker_is_queued_and_its_delegator_told_its_place` and
+    `pack::tests::a_queued_task_is_in_its_workers_queue_and_its_managers_list_of_workers`. Each new test file
+    passed 10 runs of 10 alone. Updated to the new behaviour: x100-orch `one_slot_tasks` (an urgent B now
+    waits for A, which took the slot), four `tools::tests` whose Backend already held the API, and x100d
+    `task_sandbox` (it took a queued B for reported).
+  - Open: a task stop also holds its assignee's turns (decided in R8), so a task promoted on a task stop waits
+    in the inbox until the builder starts the stopped work again.
+  - On Linux (WSL2) at 17f019db with these documents, with no `X100_SKIP`: workspace build, Clippy and fmt
+    passed, and `cargo test --workspace --no-fail-fast` passed 1635 with 18 ignored and none failed. An earlier
+    full run failed x100d `capacity` `twenty_agents_run_a_scripted_project_to_the_end_within_the_caps` (a
+    worker's driver stuck Running, nothing queued; the base dacc3703 failed the same way 1 run of 8), and one hung
+    in x100-orch `objective` `a_change_to_the_working_tree_during_the_eval_does_not_change_the_score`, which
+    passed 5 of 5 alone after. Not verified on macOS.
+
+- **A driver failing never fails or abandons work (T-210, 2026-12-01).** PRD-111 part B, with the owner's rule
+  on top: a real task (T-214) was reported failed after its drivers failed to start three times, through no
+  fault of the work.
+  - No driver failure, before or after launch, reports a task failed any more. After three in a row the
+    project's loop holds the agent: no driver starts for it, its task stays in progress with it, and a
+    `ProjectRoutine::RetryDrivers` job tries it again after the daemon's cool-off, doubled each hold up to an
+    hour. Anything new delivered to it releases the hold and calls the job off; word of its own turn failing
+    (`InboxItem::is_failure_notice`) does not, so failures cannot start each other.
+  - A turn that fails after launch delivers `InboxItem::TurnFailed { task, failure, redoing }` to the agent in
+    the same append as `DriverEvent::Failed`; `redoing` lists the items the failed turn held, which wait again,
+    and the turn input names each one. A planned handoff's last turn is not told.
+  - A driver that never started (worktree not ready, sandbox not placed, harness unregistered or not starting)
+    delivers `InboxItem::CouldNotStart { agent, task, failure }` to the delegator of its task, on the first
+    such failure since a turn of the agent's completed. A blocked harness and a usage limit tell no one: the
+    harness item and the queue already show them.
+  - The builder's list shows a held agent as "Stuck: drivers failed" on a task or not, now with the task, the
+    last failure in the daemon's words (redacted as before) and the retry time. It follows the retry job too,
+    so a usage limit that came back before its hold's reset, which only the loop counts, is listed.
+  - An assignee's own failed report is listed as "given up" until its delegator reviews it (it was skipped
+    before), and the delegator's start pack says so under open business.
+  - Stored shapes: `TurnFailed`, `CouldNotStart` and `RetryDrivers` are new variants, which older logs never
+    hold. `TaskFailure::DriverFailures` stays, since logs hold it (T-214's report among them), though nothing
+    makes it now. No migration and no new fixture.
+  - Tests, each shown failing with its part of the change reverted: x100-orch `failures`
+    `a_task_whose_driver_crashes_is_finished_by_the_next_and_reported` (extended),
+    `a_worker_whose_drivers_keep_crashing_is_held_with_its_task_and_tries_again_on_news`,
+    `a_worker_that_cannot_start_is_held_its_delegator_told_and_it_starts_once_mended`; x100-core `waiting`
+    `a_failed_report_waits_until_its_delegator_reviews_it`; x100-orch
+    `pack::tests::a_failed_report_stays_in_its_delegators_open_business_until_reviewed`. Updated to the new
+    behaviour: x100-orch `failures` (the old give-up test replaced), `prompt_too_long` (two tests: the third
+    refusal and a limit that did not hold now hold Dev), x100d `needs_drivers`
+    `a_chief_whose_drivers_failed_three_times_is_listed_until_a_turn_of_its_ends`, x100-core `waiting`
+    `an_agent_whose_drivers_failed_three_times_waits_until_a_turn_of_its_ends`, x100-app `roadmap` (two
+    tests count the failed Waitlist form as needing the builder), and the `verify::takeover` model (held, then
+    done; a driver failure never reports the task failed).
+  - The fake harness's scripts match turn input by words, and the new notice says "waits for you again", so
+    x100-orch `capacity` `a_chief_with_no_task_whose_drivers_fail_stops_after_three` now answers "Try once
+    more." instead of "again"; x100-orch `reflection`'s chief test now keeps its reflection open and is listed
+    from the third failure; x100d `process` and `handoff_restart` expect the held agent and the notices.
+  - On Linux (WSL2) at 69f12847, with no `X100_SKIP`: workspace build, Clippy and fmt passed, and `cargo test
+    --workspace --no-fail-fast` passed 1621 with 18 ignored and 1 failed, x100-mcp `builder`
+    `a_daemon_gone_or_of_another_build_is_never_answered_from_the_last_snapshot`, the known intermittent one,
+    which passed alone after (9 of 9). Not verified on macOS.
+
+- **A login keeps a slot for each chief and lead without a driver (2026-12-01).** Seen in a real project with
+  `terminal_drivers_per_login` at 4 to 5 on one Claude login: workers started first and held every slot
+  mid-turn, and the lead Tech waited with `LoginFull` to review and merge, so the whole team stalled. Retiring
+  idle warm drivers (`SlotNeeded`) could not help, since busy workers never yield.
+  - Rule 6 in `x100_router::rules::machine`: a worker's new driver on a login starts only if, after it, the
+    login still has a free slot for each chief and lead without a live driver, of every project that may run on
+    the login (allows a harness on it, not paused, the agent not stopped or retired, and with work in reach:
+    working, waiting, or an item in its inbox). Otherwise the worker waits
+    with the new capacity reason `Incompatible::LoginKeptForManagers { login }`, worded in the Log and in the
+    agent's wait. The chief and the leads use the whole cap, a warm driver keeps its slot, and a lab driver
+    counts as a worker. At most all but one slot is kept, so a team with as many managers as the cap still
+    gets worker work done. Manager workers (`Position::Worker { manager: true }`) count as workers, as they do
+    for the usage-window share.
+  - `x100_router::Occupancy` counts the kept slots (`Managers`, `keep_for`, `kept_on`). In the daemon,
+    `x100-orch`'s fleet records whose agent holds each slot, and each project's turn loop tells it its
+    managers and logins on every pass; a change wakes every project's waiting agents, and a deleted project is
+    forgotten. A worker held back by a login no longer retires a chief's or a lead's warm driver, which would
+    only have moved the slot into the kept ones.
+  - Nothing is ended mid-turn. A manager can still wait where the cap is lowered while drivers run, where more
+    managers wait than the cap less one, or before a project's loop has passed since a new lead joined; then
+    a driver ending, or a warm worker's driver retired for it, frees a slot.
+  - No stored event changed shape for an existing log: `LoginKeptForManagers` is a new `Incompatible` variant,
+    which older logs never hold. No migration and no new fixture.
+  - New tests, each failing with the rule reverted: x100-router `choice`
+    `workers_leave_a_slot_on_the_login_for_each_chief_and_lead_without_a_driver`,
+    `a_chief_or_lead_is_never_refused_for_the_slots_kept_for_managers` and
+    `another_projects_workers_leave_the_slots_kept_for_managers`, and, failing with the work-in-reach filter
+    removed, `an_idle_projects_chief_and_lead_keep_no_slots`: an idle project's three managers (as ML Tutor's
+    were) would otherwise have kept all but one slot of a cap of 5 from another project's workers. x100-orch's
+    unit test
+    `fleet::tests::a_login_keeps_a_slot_for_each_manager_until_its_driver_holds_room` checks the fleet's
+    bookkeeping. No test drives the whole daemon through the starved state.
+  - The loop reads its managers inside the read each pass already makes. A separate read on every pass delayed
+    the loop's own turn-end messages behind a fired warm-period job, which then found the driver still busy and
+    left it warm: x100-orch `prompt_cache` and `reflection` failed that way, 1 to 2 runs in 10 with the read
+    in place and every run with it on a blocking thread, and 0 in 10 on the base or as built. The job's reliance
+    on the loop having heard of the turn's end is older than this change and is left as it was.
+  - On Linux (WSL2) at e7acd209, with no `X100_SKIP`: workspace build, Clippy and fmt passed, and `cargo test
+    --workspace --no-fail-fast` passed 1618 with 18 ignored and none failed. Not verified on macOS.
+
+- **Every driver's context stays under half its window (2026-11-30).** Decided by the owner: a session forced
+  over 50% is compacted, or reset to a new driver, before its next turn. One rule for the chief, leads and
+  workers, mid-task or between tasks, in `x100_router::choose`'s `keep`: when the next turn is decided and the
+  warm driver's last reported context is past `retire_at_context` (50%), it compacts first; where its harness
+  cannot compact, or compacting leaves it past the share, it is retired (`ContextFull`) and a new driver takes
+  the turn, mid-task as a planned handoff (`Planned(ContextFull)`) with no last turn on the full driver.
+  - The turn's end no longer judges context: the mid-task `ContextFull` handoff with a last turn, and the
+    between-tasks `ContextFull` retirement, are gone (`x100_router::hand_off`, `worn`). Compaction clears the
+    driver's recorded context until the harness reports it again, so "still past" is judged on a fresh report.
+  - A `wait` held open (T-055) ends the turn, before anything more is given to it, once the driver is past the
+    share (`desk/hold.rs`, `OVER_SHARE`). What it waits for brings the next turn, which the rule above governs.
+  - A driver past the share that gives up its slot leaves no session to resume.
+  - The Log shows each forced compaction or reset in one line, from the new `DriverEvent::OverShare` (the
+    fill, the share, and compact, cannot compact, or still past after compacting).
+  - `compact_at_context` stays, as the voluntary threshold after an accepted task, with its default lowered
+    from 50% to 40%, so a warm driver compacts where a task ends before it is forced to mid-task. This resolves
+    the open question of the start-pack entry below. No stored setting was renamed or removed, so there is no
+    migration; the stored-log test lists the changed default.
+  - No stored event changed shape: `OverShare` is a new `DriverEvent` variant, which older logs never hold. No
+    new fixture.
+  - New tests, each failing without its fix (checked by reverting each piece): x100-orch `context_share` (3:
+    a worker mid-task compacts; a harness that cannot compact gets a new driver; one still past after
+    compacting gets a new driver, which without its fix compacts again without end and never finishes),
+    x100d `keep_session::a_chief_past_half_its_window_in_a_held_wait_ends_the_turn_and_compacts_before_the_next`,
+    x100-orch `prompt_cache::a_warm_driver_past_the_share_evicted_on_slot_pressure_starts_fresh`, and five
+    cases in x100-router `choice`. x100-orch `router`'s between-tasks test and x100-router `upkeep`'s tables
+    were rewritten for the new rule, and x100d `handoff_planned`'s context case, whose last turn no longer
+    exists, was removed.
+  - On Linux (WSL2) at 00451d76, with no `X100_SKIP`: workspace build, Clippy and fmt passed, and `cargo test
+    --workspace --no-fail-fast` passed 1612 with 18 ignored and two failures. x100d `access`'s
+    mention-with-a-space test passed when run alone. x100-mcp's build-mismatch test, intermittent since T-226,
+    passed 5 of 8 runs alone on this branch and 3 of 8 on 901b3943. An earlier full run failed x100d
+    `capacity`'s 240-second scripted project, whose script reports no context, and it passed alone three times
+    in under 5 seconds. Not verified on macOS.
+
+- **A start pack fits in 100,000 characters (2026-11-30).** Measured by the builder on 9 agent sessions:
+  six first prompts were over 200,000 characters, median 282,000, and `claude-sonnet-4-6` and
+  `claude-opus-4-6` refused theirs as too long. The diff "since the task began" (median 136,000, at most
+  500,000) counted everything the branch had merged from main, the transcript tail took what the budget left
+  (median 107,000), and each other open task carried its whole note.
+  - The pack carries no diff. The current task names the branch its work merges into when accepted, with
+    `git diff --stat <branch>...HEAD` and `git diff <branch>...HEAD -- <path>` (`branches::merge_target`),
+    and nothing for a task that merges into main.
+  - The whole pack takes at most 100,000 characters (`pack::PACK_CHARS`), as the owner asked: keep a
+    driver's context under half its window. The tail takes at most 20,000 and ends with the position to read
+    back from with the new agent tool `read_transcript`, a low-risk recall of the caller's own transcript, at
+    most 200 entries and 20,000 characters a call. Each other open task is one line, its note cut to 160
+    characters, pointing to `read_task`. A turn's input takes at most 60,000 characters.
+  - Claude 4 models are offered a 200,000-token window and Claude 5 models a million
+    (`claude::context_window`, for the listed and the discovered models alike).
+  - `retire_at_context` defaults to 50%, not 70%, decided by the owner. Kept stored-log fixtures folded the old
+    default; the stored-log test expects the new one for those by a named list of changed defaults.
+  - No stored event changed shape: `read_transcript` is a new `ToolCall` variant, which older logs never hold,
+    as `read_file` was. No migration and no new fixture.
+  - New tests, each failing without its fix: x100-orch `pack::bounds_tests` (9; the diff test failed on
+    main's own pack sources, the rest under a mutation of their fix, except
+    `a_task_that_merges_into_main_names_no_branch`, which guards the skip and fails only when the skip is
+    removed), and x100-drivers `claude_4_models_have_a_200k_window_and_claude_5_models_a_million`.
+  - On Linux (WSL2) at 8854515d, with no `X100_SKIP`: workspace build, Clippy and fmt passed, and `cargo test
+    --workspace --no-fail-fast` passed 1610 with 18 ignored and none failed. Not verified on macOS.
+  - With `compact_at_context` also at 50%, a warm driver past half its window between tasks was retired
+    rather than compacted. Settled by the entry above.
+
+- **Every task of a lead or a worker on its own branch (T-093, 2026-11-30).** Decided by the owner on
+  2026-11-28, which changed the decided default in `docs/ARCHITECTURE.md`. Every task a lead or a worker holds
+  now runs on its own branch, `x100/<agent>-<task>`, in its own worktree, whatever its `max_concurrency`.
+  Accepting a task merges only that task's commits, so no "forward checkpoint" commits are needed. A one-slot
+  agent runs one driver at a time: its idle driver gives up its slot before the next task's starts, and it
+  takes its tasks by priority, then oldest first. The working directory, checkpoint, start pack, each turn's
+  "Current task" line, sandbox, recorded pages, the gate's workspace and merges follow the task, and a
+  subtask's branch starts from, and merges back into, the delegator's branch for the task above it. An item
+  about a task the agent handed on whole goes to its slot for that task. A done task's worktree, build output
+  and sandbox go once no driver works in it, its agent runs no process and holds the task no more. The branch
+  stays. On the first start of this build, each lead or worker that has its own worktree and holds tasks with
+  no branch has its uncommitted work committed, and each such task's branch starts from its branch
+  (`branches::adopt`). Nothing is lost, but the first merge of each of those tasks may still carry the commits
+  the tasks shared. After a restart, each open task whose driver the restart ended is taken over on its own
+  slot, one at a time for a one-slot agent
+  (`one_slot_tasks::after_a_restart_mid_task_a_one_slot_worker_takes_up_both_its_tasks_in_turn`). No stored
+  event changed shape, so there is no migration and no new fixture. New tests, each failing before the change:
+  x100-orch `one_slot_tasks` (4), the unit tests `a_report_on_a_task_handed_on_whole_goes_to_that_tasks_slot`
+  and `a_turn_names_the_task_its_driver_was_started_for`, and x100d `task_sandbox` (1). `task_branches` failed
+  5 of 8 copies run side by side before the routing fix, and 0 of 18 after it; main passed 8 of 8.
+  `prompt_too_long` and `repair_head`, from main, were rewritten for per-task slots. On Linux (WSL2) at
+  615266d5, with no `X100_SKIP`: workspace build, Clippy and fmt passed, and `cargo test --workspace
+  --no-fail-fast` passed 1559 with 18 ignored and one failure, x100-mcp's build-mismatch test, which T-226
+  found intermittent and which failed once and passed twice when run alone. The `merge_review` checks that run
+  against the wall clock (`checks_of_merges_into_different_branches_run_side_by_side` and the two
+  running-check tests) fail under heavy load on main's build as well as this one. The chief still keeps one
+  branch for all the builder's tasks, so a builder task's work reaches main with whatever else is on it: see
+  Open questions. Not verified on macOS or Windows.
 - **Queued agents released by one reset start in priority order under load (T-227, 2026-11-30).** `route::decide`
   read the clock afresh for each agent of a pass, so a reset the clock passed mid-pass let a lower rank start before
   the one ranked above it. This was seen on the builder's host at load about 30, and beside 48 busy loops.
@@ -3315,6 +3598,15 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   the builder installs `libwebkit2gtk-4.1-dev`. Unanswered messages keep the reminders and the notice; a message
   that asks nothing ("No reply needed") never counts as unanswered; at the limit the builder is only told (built).
   A wait on something that has already happened is over at once, its answer saying what happened (built).
+- **Not built: a branch per builder task for the chief.** The owner wants each builder task's work to
+  reach main on its own. The chief still merges every lead's accepted work into its one branch, and its
+  report on any builder task merges that whole branch into main. Giving it a branch per builder task needs
+  more than the leads' and workers' change did: the chief never writes, so its task branches would be refs
+  with no worktree, which `branches::land` cannot move today (it fast-forwards a worktree); its settled ref
+  and own-changes check would stay on its own worktree; its own branch would still have to take the
+  accepted work, or be refreshed from main, so it can read and run what its leads made; and its branch for
+  a builder task would be made when it takes the task up, so that `branches::branch_task` finds it for the
+  leads' tasks under it. A test would have two builder tasks each land on main alone, in either order.
 - **Pending, the owner's: the least budget for a lead the chief adds (R3).** The owner kept R3's other bounds on
   2026-11-28 and left the $1 minimum (`CHIEF_LEAST_BUDGET` in `x100-gate`) to the Usage task
   (tsk_01M8HHRC81618E1X90V92GTY25).
@@ -3591,6 +3883,11 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
 
 Each failed under heavy load and passed alone.
 
+- `x100d/tests/capacity.rs`, `twenty_agents_run_a_scripted_project_to_the_end_within_the_caps`: "the project
+  did not finish" at line 564, also when run alone. Found on 2026-12-01 while building T-210, and present before
+  it: on d76fda8d it failed 3 runs in 8 alone, and on T-210's build 7 in 18 (a
+  whole-workspace run, then 1 alone, 5 alone, 3 at once and 8 alone: 1, 1, 0, 0 and 5 failed). Each time one worker's single driver
+  stays Running with its part's task in progress, nothing failed, and the rest of the project done. Not traced.
 - `x100-orch/tests/merge_review.rs`, `checks_of_merges_into_the_same_branch_run_one_after_another_on_what_landed`: at
   line 1904, "one after another", the two checks' times overlapping, the one holding both files having started first.
   Once in the orchestrator's whole-workspace run on 2026-11-20 with R16 staged, at a load of 3 to 6; 20 passes alone
@@ -3970,6 +4267,12 @@ One line each, kept because each changed something.
 - **2026-11-14. A real file dialog and drag and drop.** The owner: "when you click + for a file it should not
   say "path to a file" it should show a file dialog. you shoudl also support drag and drop into the field". This
   added a decided line to ARCHITECTURE's Interface section and the platforms to PRODUCT's chat attachments.
+
+- **2026-12-01. Infrastructure failures never give a task up.** After T-214 was reported failed because its
+  drivers failed to start three times, the owner ruled that driver failures, of any kind, must not report a task
+  failed: the agent is held and shown as stuck with the last error, tried again on anything new and by itself
+  after a backoff (the cool-off, doubled, up to an hour), and a driver that cannot start is told to the
+  delegator at once. This overrules ARCHITECTURE's default 7 and the proposed limit of three failures (T-210).
 
 ## Decisions that changed a document
 

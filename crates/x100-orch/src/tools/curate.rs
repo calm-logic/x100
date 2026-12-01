@@ -97,15 +97,22 @@ pub(super) fn discard(at: &At, task: TaskId, reason: &str) -> Result<Plan, Refus
         .state
         .task(task)
         .ok_or_else(|| format!("there is no task {task}"))?;
-    if rec.state != TaskState::NewIdea {
-        return Err(format!(
-            "task {task} is {}: only a planned task can be discarded with `discard_task`",
-            rec.state.name()
-        ));
-    }
+    // A queued task was given out, but nothing of it was delivered or begun.
+    let queued = match &rec.state {
+        TaskState::NewIdea => None,
+        TaskState::Queued(a) => Some(a),
+        other => {
+            return Err(format!(
+                "task {task} is {}: only a planned or a queued task can be discarded with \
+                 `discard_task`",
+                other.name()
+            ));
+        }
+    };
     let me = at.id();
     let owner = at.state.hands_out(rec.task.parent);
-    if !at.is_ceo() && !at.state.holds_branch(me, task) && owner != Some(me) {
+    let delegated = queued.is_some_and(|a| a.delegator == Party::Agent(me));
+    if !at.is_ceo() && !delegated && !at.state.holds_branch(me, task) && owner != Some(me) {
         let owner = owner.map_or_else(
             || "the chief".to_owned(),
             |a| who(at.state, Party::Agent(a)),
@@ -135,21 +142,30 @@ pub(super) fn discard(at: &At, task: TaskId, reason: &str) -> Result<Plan, Refus
         stack.extend(child.children.iter().copied());
     }
 
-    Ok(Plan {
-        events: planned
-            .into_iter()
-            .map(|task| {
-                (
-                    Actor::Agent(me),
-                    ProjectEvent::Task {
-                        task,
-                        event: TaskEvent::Discarded {
-                            reason: reason.to_owned(),
-                        },
+    let mut events: crate::ctx::Events = planned
+        .into_iter()
+        .map(|task| {
+            (
+                Actor::Agent(me),
+                ProjectEvent::Task {
+                    task,
+                    event: TaskEvent::Discarded {
+                        reason: reason.to_owned(),
                     },
-                )
-            })
-            .collect(),
+                },
+            )
+        })
+        .collect();
+    // A task handed on and still queued is back with the agent that handed it, to do itself.
+    if let Some(from) = queued.and_then(|a| a.handed_from.as_deref()) {
+        events.push(crate::settle::deliver(
+            at.ctx.clock,
+            from.assignee,
+            x100_core::inbox::InboxItem::Task { task },
+        ));
+    }
+    Ok(Plan {
+        events,
         ..Plan::default()
     })
 }

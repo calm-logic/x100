@@ -73,7 +73,7 @@ the server's own build answers again, the calls answer from it.
 | `read_file` | Returns a text file inline, and saves a binary one on this machine and gives its path. |
 | `inbox` | Lists what waits for the builder across projects: every question of the chief's not yet answered, one line each, with the `in_reply_to` that answers it, and the rest of the list `x100 waiting` and the app show. |
 | `decide` | Approves or denies a held action. |
-| `team` | Reads the team tree with each agent's state, task and driver. |
+| `team` | Reads the team tree with each agent's state, task and driver, and what its builds take on the disk once measured (`builds 12.3 GB`, and past the daemon's `build_output_cap`, `over the 30.0 GB cap`). |
 | `memory` | Reads an agent's memory (the chief's unless named) as two separate sections, `## Long-term memory` and `## Short-term scratchpad`, as the app and the terminal show them: each note or entry with its text, the scratchpad's bounds and when each entry expires, and under each section its history from the log (the newest 2000 events, and it says when older changes are left out). A promotion is in the history of both tiers, a prune in the scratchpad's. |
 | `log` | Reads the Log after a point, or its latest lines. |
 | `pause`, `resume` | Pauses or resumes a project. |

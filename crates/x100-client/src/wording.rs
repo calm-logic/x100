@@ -408,6 +408,22 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
         P::Checkpointed { agent, .. } => {
             format!("Saved a checkpoint of {}'s work", n.agent(*agent))
         }
+        P::BuildOutputMeasured { agent, output } => format!(
+            "{}'s builds take {}{}",
+            n.agent(*agent),
+            output.total(),
+            if output.partial { " at least" } else { "" }
+        ),
+        P::BuildOutputRemoved { agent, path, bytes } => format!(
+            "Removed {}'s build output {} ({bytes}) because the disk was low",
+            n.agent(*agent),
+            path.display()
+        ),
+        P::BuildOutputKept { agent, path, why } => format!(
+            "Left {}'s build output {} alone while the disk is low: {why}",
+            n.agent(*agent),
+            path.display()
+        ),
         P::BranchRefreshed { agent, from, .. } => format!(
             "Brought {}'s branch up to date with {}'s work",
             n.agent(*agent),
@@ -450,6 +466,11 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
                     "Gave {} the task {}{place}",
                     n.agent(a.assignee),
                     quote(&task.title)
+                ),
+                Opening::Queued(a) => format!(
+                    "Queued the task {}{place} for {}, who has no slot free",
+                    quote(&task.title),
+                    n.agent(a.assignee)
                 ),
             }
         }
@@ -1080,6 +1101,25 @@ pub fn inbox(n: &Names, item: &InboxItem) -> String {
         InboxItem::NotMerged { task, .. } => {
             format!("word that {} did not merge", n.task(*task))
         }
+        InboxItem::TurnFailed { failure, .. } => {
+            format!("word that its turn failed: {}", drivers::failure(failure))
+        }
+        InboxItem::CouldNotStart {
+            agent,
+            task,
+            failure,
+        } => format!(
+            "word that {} could not start on {}: {}",
+            n.agent(*agent),
+            n.task(*task),
+            drivers::failure(failure)
+        ),
+        InboxItem::Stuck { work, .. } => format!(
+            "word from the watchdog that {} piece{} of work under it {} stuck",
+            work.len(),
+            if work.len() == 1 { "" } else { "s" },
+            if work.len() == 1 { "is" } else { "are" }
+        ),
         InboxItem::Comment { on, .. } => match on {
             Target::Task(t) => format!("a comment on {}", n.task(*t)),
             Target::File(f) => format!("a comment on {}", n.file(*f)),
@@ -1107,6 +1147,11 @@ fn task_event(n: &Names, task: TaskId, event: &TaskEvent) -> String {
     let title = n.task(task);
     match event {
         TaskEvent::Delegated(a) => format!("Gave {title} to {}", n.agent(a.assignee)),
+        TaskEvent::Queued(a) => format!(
+            "Queued {title} for {}, who has no slot free",
+            n.agent(a.assignee)
+        ),
+        TaskEvent::Promoted => format!("Started {title}: a slot of its assignee's freed"),
         TaskEvent::ProgressNoted(p) => match p.done {
             Some(done) => format!(
                 "Progress on {title}, {}%: {}",
@@ -1200,6 +1245,15 @@ pub fn job(n: &Names, does: &ProjectJob) -> String {
             format!("the end of round {round}'s time")
         }
         ProjectJob::Routine(ProjectRoutine::Reflect) => "the scheduled reflection".into(),
+        ProjectJob::Routine(ProjectRoutine::Watchdog) => {
+            "the watchdog's next look for stuck work".into()
+        }
+        ProjectJob::Routine(ProjectRoutine::RetryDrivers { agent }) => {
+            format!(
+                "another try for {}, whose drivers kept failing",
+                n.agent(*agent)
+            )
+        }
     }
 }
 

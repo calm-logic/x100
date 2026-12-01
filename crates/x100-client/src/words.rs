@@ -215,6 +215,26 @@ pub fn context(fill: Option<ContextFill>) -> String {
     }
 }
 
+/// What an agent's builds take on the disk, for a row of the team: `builds 12.3 GB`, and past the
+/// daemon's cap on it, `builds 41.0 GB (over the 30.0 GB cap)`. `None` before it was measured, or
+/// when there is nothing.
+pub fn builds(
+    output: Option<&x100_core::sandbox::BuildOutput>,
+    cap: x100_core::capacity::ByteCount,
+) -> Option<String> {
+    let output = output?;
+    let total = output.total();
+    if total.0 == 0 {
+        return None;
+    }
+    let least = if output.partial { "at least " } else { "" };
+    Some(if cap.0 > 0 && total > cap {
+        format!("builds {least}{total} (over the {cap} cap)")
+    } else {
+        format!("builds {least}{total}")
+    })
+}
+
 pub fn size(bytes: u64) -> String {
     match bytes {
         0..1_000 => format!("{bytes} B"),

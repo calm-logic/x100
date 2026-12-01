@@ -49,6 +49,10 @@ M3's real runs settle the unknowns; delete each from this file once it is settle
   (`CLAUDE_CODE_MAX_RETRIES`) before a turn fails with `terminal_reason: "api_error"`. A prompt longer than the
   model's window fails with the words "Prompt is too long" (seen on x100's App worker, 2026-11-30), which x100
   reads as `Failure::PromptTooLong` before any category.
+- **Context windows (2026-11-30).** x100 offers a Claude 5 model a window of 1,000,000 tokens and a Claude 4
+  or earlier model 200,000 (`claude::context_window`, for the listed models and for any `claude-` model only
+  discovery names). Claude Code refused 231,000 and 249,000 tokens to `claude-sonnet-4-6` and refused
+  `claude-opus-4-6` as too long, and took 361,000 to `claude-opus-5-5`.
 - **Login.** `ANTHROPIC_API_KEY` (sent as `X-Api-Key`), `ANTHROPIC_AUTH_TOKEN` (Bearer),
   `CLAUDE_CODE_OAUTH_TOKEN` (a subscription token from `claude setup-token`), or the stored login. `--bare`
   reads only the API key. Anthropic's terms do not let third-party products offer claude.ai login without

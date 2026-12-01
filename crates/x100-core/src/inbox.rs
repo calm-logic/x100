@@ -10,12 +10,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::action::Decision;
 use crate::comment::Target;
-use crate::driver::Incompatible;
+use crate::driver::{Failure, Incompatible};
 use crate::event::Seq;
 use crate::id::{
     ActionId, AgentId, CommentId, DriverId, InboxItemId, JobId, MessageId, TaskId, WaitId,
 };
 use crate::objective::RoundNo;
+use crate::stuck::StuckWork;
+use crate::time::Timestamp;
 use crate::wait::WaitEnd;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -76,6 +78,34 @@ pub enum InboxItem {
     /// The merge of a task it accepted did not land in its branch before any action stood for
     /// it, such as when its check failed: the task went back to its assignee, for `why`.
     NotMerged { task: TaskId, why: String },
+    /// One of its turns failed after its driver started: how, with the daemon's own words, and
+    /// the items that turn held, which wait for its next turn again. `task` is the one its driver
+    /// was on, if any. It is not news: an agent whose drivers keep failing is not tried again for
+    /// it, or every failure would start the next.
+    TurnFailed {
+        task: Option<TaskId>,
+        failure: Failure,
+        redoing: Vec<InboxItemId>,
+    },
+    /// For a delegator: a driver for `agent`, to whom it gave `task`, could not start, so no turn
+    /// on it began: how, with the daemon's own words. The task stays with `agent`, which is tried
+    /// again. Told on the first such failure since a turn of the agent's last completed.
+    CouldNotStart {
+        agent: AgentId,
+        task: TaskId,
+        failure: Failure,
+    },
+    /// For a manager, from the watchdog: work under it has been stuck past the daemon's
+    /// thresholds, most urgent first and then the oldest. It is told again of the same work only
+    /// after the daemon's window, and at once of anything new. `at` is when the watchdog looked.
+    Stuck { at: Timestamp, work: Vec<StuckWork> },
+}
+
+impl InboxItem {
+    /// Whether it tells an agent only that its own turn failed, which is no reason to try again.
+    pub fn is_failure_notice(&self) -> bool {
+        matches!(self, InboxItem::TurnFailed { .. })
+    }
 }
 
 /// Which items an agent has been given and not yet handled.

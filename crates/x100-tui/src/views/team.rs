@@ -59,6 +59,12 @@ pub fn agent_line(c: &Ctx, id: AgentId, depth: usize) -> Option<Line<'static>> {
     if c.width >= 120 {
         line.push(span(cell(&driver, 38), DIM));
         line.push(span(range, DIM));
+        if let Some(builds) = words::builds(
+            row.agent.build_output.as_ref(),
+            c.d.settings().build_output_cap,
+        ) {
+            line.push(span(format!("  {builds}"), DIM));
+        }
     }
     Some(spans(line))
 }

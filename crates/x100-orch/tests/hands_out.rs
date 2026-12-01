@@ -201,13 +201,20 @@ async fn a_chief_that_writes_files_itself_cannot_report_them() {
     assert_eq!(reports[1], None, "the report after the undo goes through");
 
     // The worker started without the chief's committed file, and only its work is on main.
-    let seen = read(
-        &w.project_dir()
-            .join(".x100/worktrees")
-            .join(page.to_string())
-            .join("seen.txt"),
-    )
-    .expect("the worker listed its files");
+    let branch = s
+        .branches()
+        .find(|b| b.worker == page)
+        .expect("the worker's branch for its task")
+        .name
+        .clone();
+    let shown = std::process::Command::new("git")
+        .arg("-C")
+        .arg(w.project_dir())
+        .args(["show", &format!("{branch}:seen.txt")])
+        .output()
+        .unwrap();
+    assert!(shown.status.success(), "the worker listed its files");
+    let seen = String::from_utf8(shown.stdout).unwrap();
     assert!(!seen.contains("own.txt"), "the worker got {seen}");
     assert!(matches!(s.task(task).unwrap().state, TaskState::Done(..)));
     assert_eq!(
@@ -385,7 +392,8 @@ steps = [
     // Plant a legacy settled ref on Tech (as an earlier build where leads were `hands_out` did).
     let tech = agent(&w.state(), "Tech");
     let git = x100_store::Git::new(w.project_dir());
-    let tech_head = git.resolve(&format!("x100/{tech}")).unwrap();
+    // Leads work on branches of their own per task now, so the ref points where main is.
+    let tech_head = git.resolve("HEAD").unwrap();
     let legacy_ref = format!("refs/x100/settled/{tech}");
     git.set_ref(&legacy_ref, &tech_head).unwrap();
     assert!(git.resolve(&legacy_ref).is_ok());

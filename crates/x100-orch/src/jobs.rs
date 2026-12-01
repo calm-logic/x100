@@ -69,19 +69,27 @@ pub(crate) fn fired(
                     spec_ids: Vec::new(),
                     codebases: Vec::new(),
                 };
-                let opening = Opening::Delegated(Assignment {
+                let assignment = Assignment {
                     delegator: Party::Agent(*scheduled_by),
                     assignee: *to,
                     effort: range.clamp(*effort),
                     models: vec![],
                     parent_tier: *parent_tier,
                     handed_from: None,
-                });
+                };
+                let queues = state.delegation_queues(*to);
+                let opening = if queues {
+                    Opening::Queued(assignment)
+                } else {
+                    Opening::Delegated(assignment)
+                };
                 out.push((
                     Actor::Agent(*scheduled_by),
                     ProjectEvent::TaskOpened { task, opening },
                 ));
-                out.push(deliver(clock, *to, InboxItem::Task { task: id }));
+                if !queues {
+                    out.push(deliver(clock, *to, InboxItem::Task { task: id }));
+                }
             }
         }
         ProjectJob::Routine(ProjectRoutine::DriverWaitDeadline { agent }) => {
@@ -90,13 +98,20 @@ pub(crate) fn fired(
         ProjectJob::Routine(ProjectRoutine::RoundTime { round }) => {
             out.extend(crate::rounds::ended_by_time(state, *round));
         }
+        ProjectJob::Routine(ProjectRoutine::Watchdog) => {
+            let limits = crate::watchdog::Limits::of(daemon.settings());
+            out.extend(crate::watchdog::tick(state, clock, limits));
+        }
         ProjectJob::Routine(ProjectRoutine::Reflect) => {
             let reflection = crate::reflect::scheduled(state, clock, &out);
             out.extend(reflection);
         }
-        // A wait's own deadline is closed by `settle`, like any other event that ends a wait.
+        // A wait's own deadline is closed by `settle`, like any other event that ends a wait. The
+        // turn loop lets a held agent go, which records nothing.
         ProjectJob::Routine(
-            ProjectRoutine::WaitDeadline { .. } | ProjectRoutine::EndWarmPeriod { .. },
+            ProjectRoutine::WaitDeadline { .. }
+            | ProjectRoutine::EndWarmPeriod { .. }
+            | ProjectRoutine::RetryDrivers { .. },
         ) => {}
     }
     out

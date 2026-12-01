@@ -4,7 +4,9 @@
 use std::collections::BTreeSet;
 
 use x100_core::capacity::Account;
-use x100_core::driver::{Chosen, Incompatible, Purpose, RetireReason, Unfit};
+use x100_core::driver::{
+    BringUnder, Chosen, Incompatible, OverShare, Purpose, RetireReason, Unfit,
+};
 use x100_core::effort::Effort;
 use x100_core::fold::{ProjectState, TaskRecord};
 use x100_core::harness::{HarnessModel, ModelChoice, ModelName, Tier};
@@ -37,6 +39,8 @@ pub struct Warm {
     pub carried: BTreeSet<TaskId>,
     /// A task it carried was accepted since it last compacted.
     pub accepted: bool,
+    /// It compacted since its last turn.
+    pub compacted: bool,
 }
 
 /// Whose turn is being decided.
@@ -79,9 +83,11 @@ impl Need {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Decision {
-    /// Give the turn to the agent's warm driver, compacting it first if a task it carried was
-    /// accepted since it last compacted.
-    Reuse { driver: DriverId, compact: bool },
+    /// Give the turn to the agent's warm driver, compacting it first if it must.
+    Reuse {
+        driver: DriverId,
+        compact: Option<Compact>,
+    },
     /// Start this driver, after ending the agent's warm one if there is one.
     Start {
         choice: Choice,
@@ -89,11 +95,25 @@ pub enum Decision {
     },
 }
 
+/// Why a warm driver compacts before its agent's next turn. The turn is decided again once it
+/// has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Compact {
+    /// A task it carried was accepted, and its context reached the daemon's
+    /// `compact_at_context`.
+    Accepted,
+    /// Its context is past the daemon's `retire_at_context`.
+    OverShare(OverShare),
+}
+
 /// A warm driver that must be retired before its agent's next driver starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Ending {
     pub driver: DriverId,
     pub why: RetireReason,
+    /// Its context is past the daemon's `retire_at_context`, and compacting cannot bring it
+    /// under.
+    pub over: Option<OverShare>,
 }
 
 /// Decides `need`'s next turn. `Err` lists, rule by rule, every reason that excluded a driver, so
@@ -112,7 +132,8 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
         Purpose::Lab { .. } => Some(Payer::Lab),
     }
     .ok_or_else(|| vec![Incompatible::NothingAllowed])?;
-    let stops_at = rank(world.project, need).stops_at(world.daemon.settings());
+    let rank = rank(world.project, need);
+    let stops_at = rank.stops_at(world.daemon.settings());
     let task = need.task_in(world.project);
     let assignment = task
         .and_then(|task| match &task.state {
@@ -126,6 +147,7 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
     ask.model.clone_from(&need.model);
     ask.effort = need.effort;
     ask.wider_than = need.wider_than;
+    ask.manager = need.purpose == Purpose::Work && rank.role >= crate::rank::Role::Lead;
     let picked = ask.model.is_some() || ask.effort.is_some();
     let list = assignment
         .filter(|_| !picked)
@@ -165,19 +187,20 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
             holds_slot: true,
         };
         let kept = keep(&ask, &candidate, rec, warm, task, list.is_empty());
-        let why = match kept {
+        let (why, over) = match kept {
             Ok(compact) => {
                 reuse = Some(OptionToRun {
                     candidate,
                     warm: Some((warm.driver, compact)),
                 });
-                RetireReason::Unfit(Unfit::PreferredModel)
+                (RetireReason::Unfit(Unfit::PreferredModel), None)
             }
-            Err(why) => why,
+            Err(retired) => retired,
         };
         ending = Some(Ending {
             driver: warm.driver,
             why,
+            over,
         });
         // A replacement can take the room this driver gives back.
         ask.occupancy
@@ -237,9 +260,14 @@ fn delegated_parent_tier(world: &World, assignment: &x100_core::task::Assignment
 
 /// Whether the warm driver may take the next turn: rules 1 to 5 (it holds its room, and the
 /// budget is the same for any driver), and, if the turn begins a task it has not carried, not
-/// worn out by the daemon's thresholds. `Ok(true)` if it must compact first: a task it carried
-/// was accepted, and compaction waits for the next turn, so a driver never needed again is not
-/// paid to compact. One whose harness cannot compact is retired instead.
+/// worn out by the daemon's thresholds. `Ok(Some(_))` if it must compact first. Compaction
+/// waits for the next turn, so a driver never needed again is not paid to compact.
+///
+/// No turn starts on a driver whose context is past the daemon's `retire_at_context`, whoever
+/// its agent is and whether or not it is mid-task. It compacts, and once it has, the turn is
+/// decided again; one whose harness cannot compact, or still past the share after compacting,
+/// is retired for a new driver. Below the share, one whose task was accepted compacts once its
+/// context reaches `compact_at_context`, and is retired if its harness cannot.
 fn keep(
     ask: &Ask,
     c: &Candidate,
@@ -247,33 +275,47 @@ fn keep(
     warm: &Warm,
     task: Option<TaskId>,
     automatic: bool,
-) -> Result<bool, RetireReason> {
+) -> Result<Option<Compact>, (RetireReason, Option<OverShare>)> {
+    let retired = |why| Err((why, None));
     if ask.model.as_ref().is_some_and(|wanted| c.model != wanted) {
-        return Err(RetireReason::Unfit(Unfit::NotPicked));
+        return retired(RetireReason::Unfit(Unfit::NotPicked));
     }
     if !ask.range.contains(c.effort) && ask.effort != Some(c.effort) {
-        return Err(RetireReason::Unfit(Unfit::RangeNarrowed));
+        return retired(RetireReason::Unfit(Unfit::RangeNarrowed));
     }
     if automatic && rules::effort(ask, c).is_err() {
-        return Err(RetireReason::Unfit(Unfit::EffortChanged));
+        return retired(RetireReason::Unfit(Unfit::EffortChanged));
     }
-    unfit(ask, c)?;
+    unfit(ask, c).map_err(|why| (why, None))?;
     let new_task = task.is_none_or(|t| !warm.carried.contains(&t));
     if let Some(reason) = worn(&ask.world, rec, warm).filter(|_| new_task) {
-        return Err(reason);
-    }
-    if !warm.accepted || !should_compact(&ask.world, rec) {
-        return Ok(false);
+        return retired(reason);
     }
     let compacts = ask
         .world
         .daemon
         .harness(c.harness)
         .is_some_and(|h| h.support.compaction);
+    let share = ask.world.daemon.settings().retire_at_context;
+    if let Some(fill) = rec.context.filter(|fill| fill.past(share)) {
+        let then = match (compacts, warm.compacted) {
+            (false, _) => BringUnder::CannotCompact,
+            (true, true) => BringUnder::StillOver,
+            (true, false) => BringUnder::Compact,
+        };
+        let over = OverShare { fill, share, then };
+        return match then {
+            BringUnder::Compact => Ok(Some(Compact::OverShare(over))),
+            _ => Err((RetireReason::ContextFull, Some(over))),
+        };
+    }
+    if !warm.accepted || !should_compact(&ask.world, rec) {
+        return Ok(None);
+    }
     if compacts {
-        Ok(true)
+        Ok(Some(Compact::Accepted))
     } else {
-        Err(RetireReason::CannotCompact)
+        retired(RetireReason::CannotCompact)
     }
 }
 
@@ -304,7 +346,7 @@ pub(crate) fn unfit(ask: &Ask, c: &Candidate) -> Result<(), RetireReason> {
 #[derive(Clone)]
 struct OptionToRun<'a> {
     candidate: Candidate<'a>,
-    warm: Option<(DriverId, bool)>,
+    warm: Option<(DriverId, Option<Compact>)>,
 }
 
 fn allocate(
