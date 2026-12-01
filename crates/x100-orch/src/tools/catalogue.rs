@@ -39,6 +39,7 @@ pub(crate) enum Tool {
     ReadNote,
     SearchNotes,
     SearchLog,
+    ReadTranscript,
     FormTeam,
     SetEffort,
     SetBudget,
@@ -103,7 +104,7 @@ pub(crate) const ON_MAIN: &str = "Your work is on the project's main branch now.
      inbox.";
 
 impl Tool {
-    pub const ALL: [Tool; 61] = [
+    pub const ALL: [Tool; 62] = [
         Tool::Delegate,
         Tool::Review,
         Tool::Report,
@@ -135,6 +136,7 @@ impl Tool {
         Tool::ReadNote,
         Tool::SearchNotes,
         Tool::SearchLog,
+        Tool::ReadTranscript,
         Tool::FormTeam,
         Tool::SetEffort,
         Tool::SetBudget,
@@ -200,6 +202,7 @@ impl Tool {
             ToolCall::ReadNote { .. } => Tool::ReadNote,
             ToolCall::SearchNotes { .. } => Tool::SearchNotes,
             ToolCall::SearchLog { .. } => Tool::SearchLog,
+            ToolCall::ReadTranscript { .. } => Tool::ReadTranscript,
             ToolCall::FormTeam { .. } => Tool::FormTeam,
             ToolCall::SetEffort { .. } => Tool::SetEffort,
             ToolCall::SetBudget { .. } => Tool::SetBudget,
@@ -272,6 +275,7 @@ impl Tool {
             Tool::ReadNote => "read_note",
             Tool::SearchNotes => "search_notes",
             Tool::SearchLog => "search_log",
+            Tool::ReadTranscript => "read_transcript",
             Tool::FormTeam => "form_team",
             Tool::SetEffort => "set_effort",
             Tool::SetBudget => "set_budget",
@@ -359,6 +363,7 @@ impl Tool {
                 | Tool::ReadNote
                 | Tool::SearchNotes
                 | Tool::SearchLog
+                | Tool::ReadTranscript
                 | Tool::ReadMemories
                 | Tool::ReadLog
                 | Tool::ListSecrets
@@ -681,6 +686,13 @@ impl Tool {
                  tasks, reports, specs, decisions. It is the ground truth; notes only summarise \
                  it. Every word of `query` must appear in an event. Returns the newest matches \
                  first, each with its number, which `remember` takes as a source."
+            }
+            Tool::ReadTranscript => {
+                "Read back your own transcript, the record of what your drivers said, called and \
+                 got back, for what your start pack's tail has no room for. Gives the entries \
+                 before position `before`, or the latest without it, at most `limit` (50 if left \
+                 out, 200 at most) and 24,000 characters, oldest first, each with its position. \
+                 The last line names the `before` that reads on back."
             }
             Tool::FormTeam => {
                 "Chief only. Form the first team, before any work is handed out, since the chief \

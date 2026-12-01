@@ -479,7 +479,7 @@ rating names the chief and no driver, since the chief has none yet.
 | Its inbox | Everything delivered to it and not yet handled. |
 | Its open business | Waits, jobs it scheduled, tasks it delegated and has not accepted, messages awaiting a reply, held actions. |
 | Its transcript | Every turn of every driver it has had (text, tool calls, results, usage), recorded by the daemon in x100's own format as the driver streams it. No provider's own transcript is relied on. |
-| Its work | The worktree in its sandbox. The daemon commits it to a hidden checkpoint ref at the end of every turn, so the diff since the task began is always known. |
+| Its work | The worktree in its sandbox. The daemon commits it to a hidden checkpoint ref at the end of every turn, so the work is never lost with a driver. |
 | Its spend | In the ledger. |
 
 The progress note is the driver's own short account of where the task stands: what is done, what is next, what
@@ -498,13 +498,16 @@ two parts so the provider's prompt cache stays hot across agents and restarts (R
   1. The agent's memory index, then its scratchpad excerpt in a section of its own (`YOUR SCRATCHPAD`, at most
      2000 characters, ADD-34), and a compact summary of the project's written specs (headings and line items).
   2. The current task, its place in the task tree (the tasks above it and the spec sections or line items its
-     branch serves), its progress note and the end of its thread. The chief also receives its latest epics and
-     recent chat.
+     branch serves), its progress note, the end of its thread, and the branch its work merges into when
+     accepted, with the `git diff --stat <branch>...HEAD` and `git diff <branch>...HEAD -- <path>` that show the
+     agent's own work (none for a task that merges into main). The agent's other open tasks follow, one line
+     each with the progress note cut to 160 characters; `read_task` gives one in full. The chief also receives
+     its latest epics and recent chat.
   3. Open business (waits, jobs, delegated tasks, awaited messages, held actions) and unhandled inbox items.
   4. Why this driver is starting: a new task, a wake, a planned handoff and its reason, or a takeover with what
      failed and what was in flight.
-  5. Running sandbox processes, the daemon tool calls made in the task with their results, the worktree's diff
-     since the task began, and as much of the transcript's tail as fits.
+  5. Running sandbox processes, the daemon tool calls made in the task with their results, and the
+     transcript's tail.
 
 **proposed (2026-11-28, tsk_01M8JSPG12S5G1Y1P6Z1SRF5FP)** Every file the pack or an inbox item shows is named
 with its id, so the agent can pass it on in `attachments` or as `comment` evidence: a message's or a task's files
@@ -516,12 +519,12 @@ opens one by its id with `read_file`, among the agents' tools below.
 The pack takes at most a set share of the new model's context window, and no section can push it past that.
 The tool calls take at most 10% of it: the latest 20 are shown with their arguments and results clipped to
 300 characters, and earlier ones are counted by tool (a brief lives in its task, so clipping loses nothing
-durable). The diff takes at most 25%: every changed file is listed with its kind and line counts, and hunks are
-shown only for text source files that fit, never for vendored or third-party trees, generated or minified
-files, lockfiles or binaries, which the list marks as skipped. Where hunks are left out the pack names the base
-commit for `git diff <base>` in the working directory. The transcript tail gets what is left, and a final hard
-ceiling cuts the volatile part to what the system prompt leaves of the budget. Older transcript is what gets
-cut, which is why the progress note matters. A fresh task, a wake after a long wait, a planned handoff and a takeover after
+durable). **proposed (2026-11-30)** The pack carries no diff of the agent's work. A diff from the commit the
+task began on counted everything the branch had merged since, and reached 500,000 characters; the agent asks
+git for its own work against the branch named in its task instead. The transcript tail gets what is left, at
+most 24,000 characters whatever the window, each text entry cut to 4,000, and ends with the position to read
+back from with `read_transcript`. A final hard ceiling cuts the volatile part to what the system prompt leaves
+of the budget. Older transcript is what gets cut, which is why the progress note matters. A fresh task, a wake after a long wait, a planned handoff and a takeover after
 a crash all start a driver the same way. They differ only in what the records hold.
 
 **proposed** A failure takeover always rebuilds from the start pack, even when the new driver uses the same
@@ -984,8 +987,8 @@ every Working agent is taken over as above.
     the same prompt again. The system half (role, charter, rules) is the same for every driver.
   - It ends when a turn of the agent's completes. After the third refusal, the task goes to its delegator with
     each refusal.
-- **A turn's input is bounded.** A turn's inbox items take at most a quarter of the model's window
-  (`pack::turn_input_within`). They are given in order while they fit, always the first, which is cut if it alone
+- **A turn's input is bounded.** A turn's inbox items take at most a quarter of the model's window and at
+  most 120,000 characters on any window (`pack::turn_input_within`). They are given in order while they fit, always the first, which is cut if it alone
   is over. The rest stay unhandled in the inbox for the next turn, and the turn says how many wait. A backlog
   given at once had made every driver's prompt too long for its model.
 - **Releasing a hold.** `harnesses.release_window`, the builder's alone, ends a usage window's hold that x100
@@ -1255,7 +1258,7 @@ acts on one of the [API resources](#api-resources):
 | `/evidence/` & `/files/` | `read_file` (**proposed (Tech, 2026-11-29)**), `add_file`, `record_evidence`, `add_evidence` | | |
 | `/vault/` | `list_secrets` (placeholder refs only) | | |
 | Sandbox | `start_process`, `stop_process`, `request_access` | | |
-| `/memories/` & `/skills/` | `remember`, `read_note`, `search_notes`, `search_log`, `load_skill`, `scratch_write`, `scratch_update`, `scratch_prune`, `read_memories` (its own, a manager's direct reports', the chief's anyone's) | `promote`, `scratch_prune` of a direct report's | `read_log`, `propose_change` |
+| `/memories/` & `/skills/` | `remember`, `read_note`, `search_notes`, `search_log`, `read_transcript` (its own), `load_skill`, `scratch_write`, `scratch_update`, `scratch_prune`, `read_memories` (its own, a manager's direct reports', the chief's anyone's) | `promote`, `scratch_prune` of a direct report's | `read_log`, `propose_change` |
 | `/workers/` | | `create_worker` | `form_team`, `set_effort`, `set_budget` |
 | `/integrations/` | | | `list_integrations`, `link_project`, `deploy` |
 
@@ -3045,9 +3048,13 @@ machine.
 - Agents load from `main`. A change on trial sits on a `trial/...` branch, written with git plumbing so the
   checkout never shows it. Reads come from commits, never from the checkout, so a hand edit reaches agents only
   once it is committed.
-- Tools: `remember` with the events a note cites, which must be in the log; `read_note`, `search_notes` and
-  `search_log`, one low-risk gate row; `load_skill`. Each note read is a `NoteRead` event and each skill load a
-  `SkillLoaded` event. `search_log` covers messages, tasks, reports, progress notes and specs, not transcripts.
+- Tools: `remember` with the events a note cites, which must be in the log; `read_note`, `search_notes`,
+  `search_log` and `read_transcript`, one low-risk gate row; `load_skill`. Each note read is a `NoteRead` event
+  and each skill load a `SkillLoaded` event. `search_log` covers messages, tasks, reports, progress notes and
+  specs, not transcripts. `read_transcript { before?, limit? }` pages back through the caller's own transcript:
+  the entries before position `before`, or the latest, at most `limit` (50 by default, 200 at most) and 24,000
+  characters, oldest first with their positions, ending with the `before` of the page before. It appends
+  nothing and reads no other agent's transcript.
 - A start pack carries the note index, at most 4 KiB with the newest first, and the skills list, at most 6 KiB
   with only the always-loaded skills in full. Note bodies are never in a pack.
 - A skill or memory change committed without a trial has `trial: None` in its event. `skills.write` is the

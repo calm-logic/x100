@@ -571,6 +571,7 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
         ToolCall::ReadNote { note } => memory::read_note(&at, note),
         ToolCall::SearchNotes { query } => memory::search_notes(&at, query),
         ToolCall::SearchLog { query, limit } => memory::search_log(&at, query, *limit),
+        ToolCall::ReadTranscript { before, limit } => Ok(memory::read_transcript(*before, *limit)),
         ToolCall::LoadSkill { skill } => memory::load_skill(&at, skill),
         ToolCall::ReadMemories { agent } => memory::read_memories(&at, *agent),
         ToolCall::ReadLog { from, to } => reflect::read_log(&at, *from, *to),

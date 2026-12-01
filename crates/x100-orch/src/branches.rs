@@ -326,6 +326,28 @@ fn target_rev(git: &Git, into: Target) -> String {
     }
 }
 
+/// What `agent`'s work on `task` merges into once accepted, as git names it, for the agent to
+/// compare its own work against: its delegator's branch, as [`crate::tools::MergePlan`] works it
+/// out for the latest holder. `None` for a task the builder gave, which merges into the
+/// project's checkout, and for a task `agent` never held.
+pub(crate) fn merge_target(
+    git: &Git,
+    state: &ProjectState,
+    agent: AgentId,
+    task: TaskId,
+) -> Option<String> {
+    let held = state
+        .task(task)?
+        .state
+        .assignment()?
+        .chain()
+        .find(|a| a.assignee == agent)?;
+    match held.delegator {
+        Party::Agent(delegator) => Some(target_rev(git, Target::accepting(state, delegator, task))),
+        Party::Builder => None,
+    }
+}
+
 /// Makes `from`'s merge into `into` ready in a worktree of its own under `scratch`, so nothing
 /// moves until it lands. When `from` has a branch of its own for `task` ([`task_branch`]), merges
 /// that branch instead of `from`'s agent branch, so the merge carries that task's work and no
@@ -694,19 +716,6 @@ pub(crate) fn pages(
         .filter(|c| c.kind != ChangeKind::Deleted && x100_core::evidence::is_page(&c.path))
         .map(|c| c.path)
         .collect())
-}
-
-/// What the worktree the agent works in for `task`, or its own, has changed since `base`, for its
-/// start pack to summarise.
-pub(crate) fn diff_since(
-    git: &Git,
-    agent: AgentId,
-    task: Option<TaskId>,
-    base: &CommitId,
-) -> Option<x100_store::git::Diff> {
-    let dir = worktree_dir(git, agent, task);
-    let diff = git.diff_since(&dir, base).ok()?;
-    (!diff.files.is_empty()).then_some(diff)
 }
 
 /// Who delegated the tasks among `items` that are in progress with `agent`.

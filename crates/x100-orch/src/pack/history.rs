@@ -1,9 +1,8 @@
 //! What the log says about an agent's current task that the folded state does not keep: every
-//! daemon tool call made in it with its result, and the commit its work started from.
+//! daemon tool call made in it with its result.
 
 use x100_core::action::{ActionEvent, Request};
 use x100_core::event::{ProjectEvent, Seq};
-use x100_core::git::CommitId;
 use x100_core::id::{ActionId, AgentId, TaskId};
 use x100_core::task::TaskEvent;
 use x100_core::tool::ToolCall;
@@ -41,7 +40,7 @@ impl Call {
 
 /// `s` cut to `max` bytes with how much was left off.
 fn clip(s: &str, max: usize) -> String {
-    let kept = super::diff::cut(s, max);
+    let kept = super::cut(s, max);
     if kept.len() == s.len() {
         s.to_owned()
     } else {
@@ -52,12 +51,9 @@ fn clip(s: &str, max: usize) -> String {
 #[derive(Default)]
 pub(crate) struct History {
     pub calls: Vec<Call>,
-    /// The agent's branch when the task first reached it, for the diff since.
-    pub base: Option<CommitId>,
 }
 
-/// Reads the log back to where `task` began, then forward, keeping `agent`'s calls and the first
-/// refresh of its branch. The events of one call are appended together, so a call's effects are
+/// Reads the log back to where `task` began, then forward, keeping `agent`'s calls. The events of one call are appended together, so a call's effects are
 /// the events between its allowing and its end.
 pub(crate) fn history(store: &ProjectStore, agent: AgentId, task: TaskId) -> History {
     let mut events = Vec::new();
@@ -119,11 +115,6 @@ pub(crate) fn history(store: &ProjectStore, agent: AgentId, task: TaskId) -> His
                 if let Some((i, r)) = result {
                     history.calls[i].result = Some(r);
                 }
-            }
-            ProjectEvent::BranchRefreshed {
-                agent: a, commit, ..
-            } if *a == agent && history.base.is_none() => {
-                history.base = Some(commit.clone());
             }
             _ => {
                 if let Some((_, _, effects)) = &mut open {

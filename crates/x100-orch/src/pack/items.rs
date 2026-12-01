@@ -54,7 +54,7 @@ pub fn turn_input_within(
             let mut text = describe(state, agent, item);
             if given.is_empty() && text.len() > budget {
                 const CUT: &str = "\n[cut: this item is longer than a turn may be]";
-                let kept = super::diff::cut(&text, budget.saturating_sub(CUT.len())).len();
+                let kept = super::cut(&text, budget.saturating_sub(CUT.len())).len();
                 text.truncate(kept);
                 text.push_str(CUT);
             }

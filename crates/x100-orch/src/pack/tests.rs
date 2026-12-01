@@ -718,70 +718,6 @@ fn call(n: u128, task: TaskId, note: String) -> history::Call {
     }
 }
 
-fn change(kind: x100_store::git::ChangeKind, path: &str) -> x100_store::git::Change {
-    x100_store::git::Change {
-        path: path.into(),
-        kind,
-    }
-}
-
-fn file_patch(path: &str, body: &str) -> String {
-    format!("diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -1 +1 @@\n{body}")
-}
-
-#[test]
-fn a_vendored_megabyte_is_listed_but_its_hunks_are_not_and_the_small_change_is_shown() {
-    use x100_store::git::ChangeKind::{Added, Modified};
-    let vendored = "+x\n".repeat(700_000);
-    let patch = format!(
-        "{}{}",
-        file_patch("vendor/three/three.core.js", &vendored),
-        file_patch("src/lib.rs", "-old line\n+new line\n"),
-    );
-    let diff = x100_store::git::Diff {
-        files: vec![
-            change(Added, "vendor/three/three.core.js"),
-            change(Modified, "src/lib.rs"),
-        ],
-        patch,
-    };
-    assert!(diff.patch.len() > 2_000_000);
-    let budget = 40_000;
-    let text = diff::section(&diff, "abc123", budget);
-    assert!(text.len() <= budget, "{}", text.len());
-    assert!(
-        text.contains("Added vendor/three/three.core.js (+700000 -0) [hunks skipped: vendored")
-    );
-    assert!(text.contains("Modified src/lib.rs (+1 -1)"));
-    assert!(text.contains("-old line\n+new line"));
-    assert!(!text.contains("+x\n+x\n"));
-}
-
-#[test]
-fn hunks_that_do_not_fit_say_how_to_see_them_with_the_real_base() {
-    use x100_store::git::ChangeKind::Modified;
-    let big = "+y\n".repeat(50_000);
-    let diff = x100_store::git::Diff {
-        files: vec![
-            change(Modified, "src/big.rs"),
-            change(Modified, "src/small.rs"),
-        ],
-        patch: format!(
-            "{}{}",
-            file_patch("src/big.rs", &big),
-            file_patch("src/small.rs", "-a\n+b\n")
-        ),
-    };
-    let text = diff::section(&diff, "deadbeef", 10_000);
-    assert!(text.len() <= 10_000);
-    assert!(text.contains("git diff deadbeef"), "{text}");
-    assert!(text.contains("src/big.rs (+50000 -0)"));
-    assert!(
-        text.contains("-a\n+b"),
-        "a later file that fits is still shown"
-    );
-}
-
 #[test]
 fn five_hundred_long_calls_keep_the_newest_and_count_the_rest() {
     let (f, _) = scenario();
@@ -805,40 +741,28 @@ fn five_hundred_long_calls_keep_the_newest_and_count_the_rest() {
 
 #[test]
 fn the_whole_pack_stays_inside_its_budget_whatever_the_sections_hold() {
-    use x100_store::git::ChangeKind::Modified;
     let (f, _) = scenario();
     let calls: Vec<_> = (0..500)
         .map(|i| call(i + 1, f.api, "q".repeat(5_000)))
         .collect();
-    let diff = x100_store::git::Diff {
-        files: vec![change(Modified, "src/a.rs")],
-        patch: file_patch("src/a.rs", &"+w\n".repeat(1_000_000)),
-    };
     let budget = 60_000;
     let split = assemble(
         "S".repeat(5_000),
         "head\n".repeat(2_000),
         &calls,
-        Some(("base1", &diff)),
         budget,
         |room| "tail line\n".repeat(room / 5),
     );
     assert!(split.system.len() + split.initial.len() <= budget);
     assert!(split.initial.contains("DAEMON TOOL CALLS"));
-    assert!(split.initial.contains("YOUR WORK SINCE THE TASK BEGAN"));
-    assert!(split.initial.contains("src/a.rs (+1000000 -0)"));
+    assert!(split.initial.contains("YOUR TRANSCRIPT, LATEST LAST"));
 }
 
 #[test]
 fn a_head_alone_over_the_budget_is_cut_with_a_note() {
-    let split = assemble(
-        "S".repeat(100),
-        "h".repeat(10_000),
-        &[],
-        None,
-        1_000,
-        |_| String::new(),
-    );
+    let split = assemble("S".repeat(100), "h".repeat(10_000), &[], 1_000, |_| {
+        String::new()
+    });
     assert!(split.system.len() + split.initial.len() <= 1_000);
     assert!(
         split
