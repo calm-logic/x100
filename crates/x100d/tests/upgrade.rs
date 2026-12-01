@@ -118,11 +118,14 @@ impl Install {
     }
 
     /// Installs a program that starts this build's daemon once the test says so, with the
-    /// arguments it is given and `extra` after them.
+    /// arguments it is given and `extra` after them. It gives up when the test's folder goes, so
+    /// a failed test leaves nothing waiting with its output open.
     fn replace(&self, extra: &str) {
         let script = format!(
-            "#!/bin/sh\nwhile [ ! -e '{go}' ]; do sleep 0.05; done\nexec '{daemon}' \"$@\" {extra}\n",
+            "#!/bin/sh\nwhile [ ! -e '{go}' ]; do [ -d '{bin}' ] || exit 1; sleep 0.05; done\nexec \
+             '{daemon}' \"$@\" {extra}\n",
             go = self.go.display(),
+            bin = self.bin.display(),
             daemon = env!("CARGO_BIN_EXE_x100d"),
         );
         self.replace_with(&script);
@@ -618,11 +621,12 @@ async fn an_after_merge_command_that_installs_the_daemon_is_recorded_once_by_the
         &format!("#!/bin/sh\nexec '{}' \"$@\"\n", env!("CARGO_BIN_EXE_x100d")),
     );
     let command = format!(
-        "cp '{new}' '{bin}.tmp' && mv -f '{bin}.tmp' '{bin}'\nwhile [ ! -e '{done}' ]; do sleep \
-         0.05; done\necho installed",
+        "cp '{new}' '{bin}.tmp' && mv -f '{bin}.tmp' '{bin}'\nwhile [ ! -e '{done}' ]; do [ -d \
+         '{marks}' ] || exit 1; sleep 0.05; done\necho installed",
         new = new.display(),
         bin = install.program().display(),
         done = marks.join("finish").display(),
+        marks = marks.display(),
     );
     client
         .change_setting(
