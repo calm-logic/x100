@@ -1186,18 +1186,17 @@ fn transcript_tail(
     else {
         return String::new();
     };
-    let (mut out, oldest) = lines_back(
+    let (mut out, stopped) = lines_back(
         state,
         &entries,
         room.saturating_sub(EARLIER.len() + 20),
         false,
     );
-    let oldest = oldest.unwrap_or(last.0 + 1);
-    if oldest > 1 {
+    if let Some(before) = stopped.or(after.map(|a| a.0 + 1)) {
         if !out.is_empty() {
             out.push('\n');
         }
-        let _ = write!(out, "{EARLIER}{oldest}]");
+        let _ = write!(out, "{EARLIER}{before}]");
     }
     out
 }
@@ -1232,18 +1231,17 @@ pub(crate) fn read_transcript(
         .read(agent, after, (end - from) as usize)
         .map_err(fail)?;
     let state = store.log.state();
-    let (mut out, oldest) = lines_back(
+    let (mut out, stopped) = lines_back(
         &state,
         &entries,
         TAIL_CHARS.saturating_sub(EARLIER.len() + 20),
         true,
     );
-    let oldest = oldest.unwrap_or(end);
     if !out.is_empty() {
         out.push('\n');
     }
-    if oldest > 1 {
-        let _ = write!(out, "{EARLIER}{oldest}]");
+    if let Some(before) = stopped.or((from > 1).then_some(from)) {
+        let _ = write!(out, "{EARLIER}{before}]");
     } else {
         out.push_str("[this is the start of your transcript]");
     }
@@ -1251,8 +1249,9 @@ pub(crate) fn read_transcript(
 }
 
 /// As many of `entries` as fit in `room` characters, counting back from the newest, oldest first
-/// and with each one's position if `numbered`, and the position of the oldest one taken. A lab
-/// driver's entries are left out.
+/// and with each one's position if `numbered`, and the `before` that reads on from the first one
+/// that did not fit. A lab driver's entries, and the kinds [`entry_line`] does not show, are left
+/// out, so a transcript of a start pack alone points nowhere.
 fn lines_back(
     state: &ProjectState,
     entries: &[(x100_core::transcript::Pos, Entry)],
@@ -1266,7 +1265,7 @@ fn lines_back(
     };
     let mut lines: Vec<String> = Vec::new();
     let mut used = 0;
-    let mut oldest = None;
+    let mut stopped = None;
     for (pos, entry) in entries.iter().rev() {
         if lab(entry.driver) {
             continue;
@@ -1280,14 +1279,14 @@ fn lines_back(
             line
         };
         if used + line.len() + 1 > room {
+            stopped = Some(pos.0 + 1);
             break;
         }
         used += line.len() + 1;
         lines.push(line);
-        oldest = Some(pos.0);
     }
     lines.reverse();
-    (lines.join("\n"), oldest)
+    (lines.join("\n"), stopped)
 }
 
 /// `s` on one line, its whitespace collapsed, cut to `max` characters with an ellipsis.

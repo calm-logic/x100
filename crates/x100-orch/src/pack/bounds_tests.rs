@@ -195,6 +195,31 @@ fn the_transcript_tail_stays_within_its_cap_on_a_million_token_window() {
     assert!(tail.contains("tail entry 1999 "));
 }
 
+/// A new driver's transcript holds the start pack it was given, which the tail never shows: no
+/// section and no pointer to entries that are not there.
+#[test]
+fn a_transcript_of_a_start_pack_alone_has_no_tail() {
+    let f = fernleaf();
+    let (_store_dir, store) = store_of(&f);
+    let pack = Entry {
+        item: Item::StartPack {
+            text: "the pack".into(),
+        },
+        ..said(&f, String::new())
+    };
+    store.transcripts.append(f.backend, pack).unwrap();
+    let split = build_split(&store, None, f.backend, &million(&f, None));
+    assert!(
+        !split.initial.contains("YOUR TRANSCRIPT"),
+        "{}",
+        split.initial
+    );
+    assert_eq!(
+        read_transcript(&store, f.backend, None, READ_ENTRIES).unwrap(),
+        "[this is the start of your transcript]"
+    );
+}
+
 /// Each other open task is one line, its note cut to 160 characters, and the section says which
 /// tool reads one in full.
 #[test]
