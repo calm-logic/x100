@@ -92,6 +92,17 @@ steps = [
 ]
 "#;
 
+/// Coder's turn on A ends waiting on a wake far off, so it is idle with A in progress.
+const CODER_WAITS_ON_A: &str = r#"
+[[turn]]
+when = { start_pack_contains = "ROLE: Coder\n", input_contains = "A task for you: Feature A" }
+steps = [
+  { write = "begun.txt", content = "A begun.\n" },
+  { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
+  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Task}}", progress = { note = "A waits.", done = 10 } } } },
+]
+"#;
+
 fn script(priorities: [&str; 3], then: &str, coder: &str) -> String {
     let delegate = DELEGATE
         .replace("{A}", priorities[0])
@@ -302,13 +313,24 @@ async fn a_restart_mid_queue_loses_no_queued_task_and_delivers_none_twice() {
 }
 
 /// A daemon that appended what freed a slot and stopped before the promotion after it promotes
-/// when the project attaches again: here the builder's stop of A, written as the daemon stopped.
+/// when the project attaches again: here the builder's stop of A, written as the daemon stopped
+/// while Coder waited with nothing running, so nothing else is appended when it starts again.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_slot_freed_just_before_a_daemon_stopped_is_filled_when_it_starts_again() {
-    let script = script(["normal", "normal", "normal"], "", CODER_STOPS_ON_A);
+    let script = script(["normal", "normal", "normal"], "", CODER_WAITS_ON_A);
     let mut w = World::new(Setup::new(&script)).await;
     w.send("Queue up three features").await;
-    let (coder, [a, b, c]) = coder_begun_on_a(&w).await;
+    w.until("Coder waits with A in progress", |s| {
+        s.agents()
+            .find(|x| x.role == "Coder")
+            .is_some_and(|c| !c.waits.is_empty())
+    })
+    .await;
+    w.settle().await;
+    let s = w.state();
+    let coder = agent(&s, "Coder");
+    let [a, b, c] = features(&s);
+    assert_eq!([state_of(&s, b), state_of(&s, c)], ["Queued", "Queued"]);
     w.restart_with(|store| {
         let stop = Stop {
             target: StopTarget::Task(a),
