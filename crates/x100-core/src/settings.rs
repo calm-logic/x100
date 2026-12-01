@@ -37,6 +37,11 @@ pub struct DaemonSettings {
     /// A running driver silent for this long has failed. Longer while a command it started is
     /// still running, which is the driver's own business.
     pub stall_timeout: Duration,
+    /// Once the daemon's program has been replaced on disk, how long the daemon waits for a moment
+    /// with no agent turn running to start again on the new one. Past it, it drains: no new turn
+    /// starts, and it starts again once the running turns end, or after the stall timeout.
+    #[serde(default = "twenty_minutes")]
+    pub upgrade_wait: Duration,
     /// The deadline of a wait whose `wait` call named none.
     pub default_wait_deadline: Duration,
     /// The shortest repeat a builder or an agent may schedule.
@@ -166,6 +171,10 @@ fn twenty_gib() -> ByteCount {
     ByteCount::gib(20)
 }
 
+fn twenty_minutes() -> Duration {
+    minutes(20)
+}
+
 fn an_hour() -> Duration {
     minutes(60)
 }
@@ -194,6 +203,7 @@ impl Default for DaemonSettings {
             retire_after_tasks: 10,
             retire_after_age: minutes(4 * 60),
             stall_timeout: minutes(5),
+            upgrade_wait: twenty_minutes(),
             default_wait_deadline: minutes(24 * 60),
             minimum_repeat: Interval::new(minutes(5)).expect("not zero"),
             start_pack_share: percent(50),
@@ -242,6 +252,7 @@ pub enum DaemonSetting {
     RetireAfterTasks(u32),
     RetireAfterAge(Duration),
     StallTimeout(Duration),
+    UpgradeWait(Duration),
     DefaultWaitDeadline(Duration),
     MinimumRepeat(Interval),
     StartPackShare(Percent),
@@ -284,6 +295,7 @@ impl DaemonSettings {
             S::RetireAfterTasks(v) => self.retire_after_tasks = v,
             S::RetireAfterAge(v) => self.retire_after_age = v,
             S::StallTimeout(v) => self.stall_timeout = v,
+            S::UpgradeWait(v) => self.upgrade_wait = v,
             S::DefaultWaitDeadline(v) => self.default_wait_deadline = v,
             S::MinimumRepeat(v) => self.minimum_repeat = v,
             S::StartPackShare(v) => self.start_pack_share = v,

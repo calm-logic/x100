@@ -1345,5 +1345,33 @@ fn duration(d: std::time::Duration) -> String {
     }
 }
 
+/// The daemon's line for a step of moving onto a new build of itself, as its log records it: a
+/// sentence without a full stop, said by x100.
+pub fn upgrade(u: &x100_core::event::Upgrade) -> String {
+    use x100_core::event::Upgrade as U;
+    match u {
+        U::Pending { build } => format!(
+            "the daemon's program was replaced: the daemon of build {build} starts again on the \
+             new one at the first moment no agent turn runs"
+        ),
+        U::Draining { turns } => format!(
+            "no moment without an agent turn came in time, so no new turn starts and a held wait \
+             ends its turn: the daemon starts again once {} running {} or the stall timeout passes",
+            turns,
+            if *turns == 1 {
+                "turn ends"
+            } else {
+                "turns end"
+            },
+        ),
+        U::Started { from, to } if from == to => {
+            format!("the daemon started again on its new program, of the same build {to}")
+        }
+        U::Started { from, to } => {
+            format!("the daemon started again on build {to}, in place of build {from}")
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;
