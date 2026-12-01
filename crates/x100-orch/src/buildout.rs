@@ -13,6 +13,7 @@ use std::fs::{self, File};
 use std::io::Read;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use x100_core::agent::AgentState;
 use x100_core::capacity::ByteCount;
@@ -154,44 +155,87 @@ pub(crate) enum Refused {
     NotATarget,
     /// A build of the agent holds its building lock.
     Building,
+    /// The agent is working, running a process or has a turn under way (or starting) now.
+    NotIdle,
+    /// Git tracks files under it: they are source, whatever cargo wrote beside them.
+    Tracked,
     Failed(String),
+}
+
+impl Refused {
+    /// Why, for the Log, when it is something the builder could want to know: not a directory
+    /// that merely went away or a build that is running, which come and go.
+    pub(crate) fn reason(&self) -> Option<&'static str> {
+        match self {
+            Refused::Tracked => Some("git tracks files in it"),
+            Refused::NotIdle => Some("the agent is not idle now"),
+            Refused::Outside => Some("it is not inside the agent's own folders"),
+            Refused::NotATarget => Some("it is no longer a cargo target directory"),
+            Refused::Building | Refused::Failed(_) => None,
+        }
+    }
 }
 
 impl std::fmt::Display for Refused {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Refused::Outside => write!(f, "it is not inside the agent's own folders"),
-            Refused::NotATarget => write!(f, "it is not a cargo target directory"),
             Refused::Building => write!(f, "a build of the agent is running"),
             Refused::Failed(why) => write!(f, "{why}"),
+            other => write!(f, "{}", other.reason().unwrap_or("refused")),
         }
     }
 }
 
-/// Removes `path`, a cargo target directory under one of `roots`, and says how much disk it
-/// took. First the checks that keep this from removing anything else: it must lie inside a root
-/// by a path with no link in it, and be a cargo target now. The agent's `locks` are taken
-/// exclusively without waiting, and held while it is removed: a build that holds one is a build
-/// running, and one that starts meanwhile waits for it.
-pub(crate) fn remove(
-    roots: &[PathBuf],
-    locks: &[PathBuf],
+/// Where an agent's build output may be removed from, and what must not be.
+pub(crate) struct Own<'a> {
+    /// Every folder a removal may lie in: the agent's worktrees, its sandboxes' homes and `/tmp`.
+    pub roots: &'a [PathBuf],
+    /// The roots that are git worktrees: what git tracks there is never removed, and a worktree
+    /// git cannot be asked about is left alone.
+    pub worktrees: &'a [PathBuf],
+    /// The sandboxes' `.x100-building` files.
+    pub locks: &'a [PathBuf],
+}
+
+/// Removes `path`, a cargo target directory of the agent's, and says how much disk it took.
+///
+/// In this order, so that what is checked is what is removed: (1) the agent's `locks` are taken
+/// exclusively without waiting, which a build running through the cargo shim refuses, and a
+/// build that starts meanwhile waits for; (2) `idle` is asked, still holding them: it takes
+/// whatever keeps the agent from starting a turn until the removal is over, and answers `None`
+/// if the agent is not idle now, which a lock cannot know of a cargo that is not the shim;
+/// (3) the path must lie inside a root by a path with no link in it, be a cargo target now, and
+/// have no file git tracks under it; (4) it is removed.
+///
+/// A lock file that is not there is a sandbox in which no build has ever taken a slot: the shim's
+/// `flock` makes the file when the first build starts. Nothing can start one afterwards without
+/// a turn or a process of the agent's, which `idle` has stopped, so it is safe to go on without
+/// it, and it is not made here: a file made in a home that is gone would be a stray.
+pub(crate) fn remove<G>(
+    own: &Own<'_>,
     path: &Path,
+    idle: impl FnOnce() -> Option<G>,
 ) -> Result<ByteCount, Refused> {
-    if !roots.iter().any(|root| inside(root, path)) {
-        return Err(Refused::Outside);
-    }
-    if !is_cargo_target(path) {
-        return Err(Refused::NotATarget);
-    }
     let mut held = Vec::new();
-    for lock in locks {
+    for lock in own.locks {
         if let Some(file) = lock_file(lock) {
             match nix::fcntl::Flock::lock(file, nix::fcntl::FlockArg::LockExclusiveNonblock) {
                 Ok(guard) => held.push(guard),
                 Err(_) => return Err(Refused::Building),
             }
         }
+    }
+    let Some(_idle) = idle() else {
+        return Err(Refused::NotIdle);
+    };
+    if !own.roots.iter().any(|root| inside(root, path)) {
+        return Err(Refused::Outside);
+    }
+    if !is_cargo_target(path) {
+        return Err(Refused::NotATarget);
+    }
+    if tracked(own.worktrees, path) {
+        return Err(Refused::Tracked);
     }
     let mut budget = usize::MAX;
     let bytes = size(path, &mut budget, &mut HashSet::new());
@@ -200,10 +244,107 @@ pub(crate) fn remove(
     Ok(ByteCount(bytes))
 }
 
+/// Whether git tracks a file under `dir`, asked of the checkout it lies in on the host. Where git
+/// cannot say, it is not tracked outside a worktree and tracked inside one: an unknown is never
+/// taken for source that is not there.
+fn tracked(worktrees: &[PathBuf], dir: &Path) -> bool {
+    let (Some(parent), Some(name)) = (dir.parent(), dir.file_name()) else {
+        return true;
+    };
+    let in_worktree = worktrees.iter().any(|w| dir.starts_with(w));
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(parent)
+        .args(["ls-files", "-z", "--"])
+        .arg(name)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .output();
+    match out {
+        Ok(o) if o.status.success() => !o.stdout.is_empty(),
+        _ => in_worktree,
+    }
+}
+
 /// The lock file as the daemon opens it: only where the sandbox's home exists, and never made
 /// by the daemon, whose open would otherwise make a file in a home that is gone.
 fn lock_file(lock: &Path) -> Option<File> {
     File::open(lock).ok()
+}
+
+/// Which agents' turns may start, between the loop that starts them and the cleanup that removes
+/// build output of agents that are idle. A lock cannot keep a turn of a cargo that is not the
+/// shim from starting in a directory being removed; this does. The loop marks an agent busy
+/// before it starts a turn on it; the cleanup claims an agent that is not marked and, while it
+/// holds the claim, the loop starts no turn on it. Both are decided under one mutex.
+#[derive(Default)]
+pub(crate) struct Gate {
+    state: std::sync::Mutex<GateState>,
+    /// A claim ended: the turns held for it may start.
+    pub released: tokio::sync::Notify,
+}
+
+#[derive(Default)]
+struct GateState {
+    /// Agents with a driver that is not warm, or about to have one.
+    busy: HashSet<AgentId>,
+    claimed: HashSet<AgentId>,
+}
+
+impl Gate {
+    /// Marks `agent` busy for a turn about to start. `false` while the cleanup holds it: the turn
+    /// waits, and the loop is told when it may.
+    pub(crate) fn begin_turn(&self, agent: AgentId) -> bool {
+        let mut s = self.state.lock().expect("gate lock");
+        if s.claimed.contains(&agent) {
+            return false;
+        }
+        s.busy.insert(agent);
+        true
+    }
+
+    /// Whether the cleanup holds `agent` now.
+    pub(crate) fn claimed(&self, agent: AgentId) -> bool {
+        self.state
+            .lock()
+            .expect("gate lock")
+            .claimed
+            .contains(&agent)
+    }
+
+    /// The agents whose drivers are not warm, as the loop sees them now. Replaces the marks.
+    pub(crate) fn publish(&self, busy: HashSet<AgentId>) {
+        self.state.lock().expect("gate lock").busy = busy;
+    }
+
+    /// Holds `agent` for a removal, unless a turn is under way or about to start on it.
+    pub(crate) fn claim(self: &Arc<Self>, agent: AgentId) -> Option<Claim> {
+        let mut s = self.state.lock().expect("gate lock");
+        if s.busy.contains(&agent) || !s.claimed.insert(agent) {
+            return None;
+        }
+        Some(Claim {
+            gate: Arc::clone(self),
+            agent,
+        })
+    }
+}
+
+/// A hold on an agent that keeps its turns from starting, until it is dropped.
+pub(crate) struct Claim {
+    gate: Arc<Gate>,
+    agent: AgentId,
+}
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        self.gate
+            .state
+            .lock()
+            .expect("gate lock")
+            .claimed
+            .remove(&self.agent);
+        self.gate.released.notify_one();
+    }
 }
 
 /// Whether `path` lies below `root` with no symlink anywhere from `root` down to it.
@@ -415,7 +556,12 @@ mod tests {
         write(&root.join("work/log.txt"), 10);
         let lock = root.join("home/.x100-building");
         write(&lock, 0);
-        let bytes = remove(&[root.join("work")], &[lock], &root.join("work/target")).unwrap();
+        let bytes = remove(
+            &own(&[root.join("work")], &[], &[lock]),
+            &root.join("work/target"),
+            || Some(()),
+        )
+        .unwrap();
         assert!(bytes.0 >= 3 * 64 * 1024, "{bytes:?}");
         assert!(!root.join("work/target").exists());
         for kept in ["work/src/main.rs", "work/.git/HEAD", "work/log.txt"] {
@@ -434,7 +580,7 @@ mod tests {
         std::os::unix::fs::symlink(outside.path().join("their"), root.join("work/link")).unwrap();
         std::os::unix::fs::symlink(root.join("work/target"), root.join("work/alias")).unwrap();
         let roots = [root.join("work")];
-        let no = |path: PathBuf| remove(&roots, &[], &path).unwrap_err();
+        let no = |path: PathBuf| remove(&own(&roots, &[], &[]), &path, || Some(())).unwrap_err();
         assert_eq!(no(outside.path().join("their/target")), Refused::Outside);
         assert_eq!(
             no(root.join("work/link/target")),
@@ -468,21 +614,126 @@ mod tests {
         let build = Flock::lock(File::open(&lock).unwrap(), FlockArg::LockSharedNonblock)
             .map_err(|(_, e)| e)
             .unwrap();
-        let again = remove(
-            &roots,
-            std::slice::from_ref(&lock),
-            &root.join("work/target"),
-        );
+        let locks = [lock];
+        let held = own(&roots, &[], &locks);
+        let again = remove(&held, &root.join("work/target"), || -> Option<()> {
+            panic!("asked only once the locks are held")
+        });
         assert_eq!(again.unwrap_err(), Refused::Building);
         assert!(root.join("work/target/CACHEDIR.TAG").exists());
         drop(build);
-        remove(
-            &roots,
-            std::slice::from_ref(&lock),
-            &root.join("work/target"),
-        )
-        .unwrap();
+        remove(&held, &root.join("work/target"), || Some(())).unwrap();
         assert!(!root.join("work/target").exists());
+    }
+
+    #[test]
+    fn an_agent_that_is_not_idle_when_asked_loses_nothing() {
+        let dir = tree();
+        let root = dir.path();
+        target(&root.join("work/target"), 2);
+        let lock = root.join("home/.x100-building");
+        write(&lock, 0);
+        let (roots, locks) = ([root.join("work")], [lock]);
+        // It was idle when its directories were chosen and has a turn under way by the time the
+        // removal asks: the lock is free (a cargo that is not the shim holds none) and the
+        // answer is no.
+        let o = own(&roots, &[], &locks);
+        let busy = remove(&o, &root.join("work/target"), || None::<()>);
+        assert_eq!(busy.unwrap_err(), Refused::NotIdle);
+        assert!(root.join("work/target/CACHEDIR.TAG").exists());
+        assert!(root.join("work/target/debug/deps/lib0.rlib").exists());
+        // The lock was let go again.
+        remove(&o, &root.join("work/target"), || Some(())).unwrap();
+        assert!(!root.join("work/target").exists());
+    }
+
+    #[test]
+    fn a_sandbox_with_no_lock_file_has_no_build_to_wait_for() {
+        let dir = tree();
+        let root = dir.path();
+        target(&root.join("work/target"), 1);
+        let (roots, locks) = ([root.join("work")], [root.join("home/.x100-building")]);
+        remove(&own(&roots, &[], &locks), &root.join("work/target"), || {
+            Some(())
+        })
+        .unwrap();
+        assert!(!root.join("home/.x100-building").exists(), "none is made");
+    }
+
+    fn git(dir: &Path, args: &[&str]) {
+        let ok = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(args)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok, "git {args:?}");
+    }
+
+    #[test]
+    fn a_target_git_tracks_is_never_removed_but_an_ignored_one_goes() {
+        let dir = tree();
+        let wt = dir.path().join("work");
+        fs::create_dir_all(&wt).unwrap();
+        git(&wt, &["init", "-q"]);
+        write(&wt.join("src/main.rs"), 10);
+        fs::write(wt.join(".gitignore"), "ignored/\n").unwrap();
+        // A target someone committed, a cargo target nobody did, and an ignored one.
+        target(&wt.join("target"), 1);
+        target(&wt.join("crates/a/target"), 1);
+        target(&wt.join("ignored/target"), 1);
+        git(&wt, &["add", "-f", ".gitignore", "src", "target"]);
+        git(&wt, &["commit", "-qm", "one"]);
+        let (roots, worktrees) = ([wt.clone()], [wt.clone()]);
+        let o = own(&roots, &worktrees, &[]);
+        assert_eq!(
+            remove(&o, &wt.join("target"), || Some(())).unwrap_err(),
+            Refused::Tracked
+        );
+        assert!(wt.join("target/CACHEDIR.TAG").exists(), "committed: kept");
+        remove(&o, &wt.join("crates/a/target"), || Some(())).unwrap();
+        remove(&o, &wt.join("ignored/target"), || Some(())).unwrap();
+        assert!(!wt.join("crates/a/target").exists());
+        assert!(wt.join("src/main.rs").exists());
+        // Where git cannot say, a worktree's directory stays and any other one goes.
+        let bare = dir.path().join("plain");
+        target(&bare.join("target"), 1);
+        let o = own(std::slice::from_ref(&bare), std::slice::from_ref(&bare), &[]);
+        assert_eq!(
+            remove(&o, &bare.join("target"), || Some(())).unwrap_err(),
+            Refused::Tracked
+        );
+        let o = own(std::slice::from_ref(&bare), &[], &[]);
+        remove(&o, &bare.join("target"), || Some(())).unwrap();
+    }
+
+    #[test]
+    fn the_gate_holds_an_agent_for_a_removal_and_gives_it_back() {
+        let gate = Arc::new(Gate::default());
+        let (a, b) = (AgentId::from_u128(1), AgentId::from_u128(2));
+        // An agent with a turn under way is not claimed, one that is idle is.
+        assert!(gate.begin_turn(a));
+        assert!(gate.claim(a).is_none());
+        gate.publish(HashSet::new());
+        let claim = gate.claim(a).expect("idle now");
+        assert!(gate.claimed(a) && !gate.claimed(b));
+        assert!(gate.claim(a).is_none(), "one removal at a time");
+        // While it is held, no turn starts on it; another agent's does.
+        assert!(!gate.begin_turn(a));
+        assert!(gate.begin_turn(b));
+        drop(claim);
+        assert!(!gate.claimed(a));
+        assert!(gate.begin_turn(a));
+    }
+
+    fn own<'a>(roots: &'a [PathBuf], worktrees: &'a [PathBuf], locks: &'a [PathBuf]) -> Own<'a> {
+        Own {
+            roots,
+            worktrees,
+            locks,
+        }
     }
 
     #[test]

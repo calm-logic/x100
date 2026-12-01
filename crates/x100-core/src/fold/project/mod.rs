@@ -512,6 +512,7 @@ impl ProjectState {
                 ch.part(ProjectPart::Team).record(Record::Agent(*agent));
                 Ok(())
             }
+            P::BuildOutputKept { agent, .. } => self.agent_mut(*agent).map(|_| ()),
             P::OneOffCalled(_) | P::CredentialUsed(_) | P::Removed { .. } => Ok(()),
             P::ChiefRated(r) => self.chief_rated(r, ch),
             P::Charged(c) => self.charged(c, ch),

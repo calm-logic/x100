@@ -2572,20 +2572,38 @@ daemon watches what each agent's builds leave, in three steps.
   takes a worktree's `target`, is left out of the note, and the note with it when nothing is left over the cap.
 - **Low-disk cleanup.** When free disk falls under `disk_floor` plus `build_cleanup_margin` (20 GB), the
   project loop, tried every `room_recheck` (30 seconds), removes cargo target directories, largest first, and
-  stops at the first removal that puts the disk above it. Only an agent that is idle or between tasks: not
-  `Working`, with no driver that is not warm (mid-turn, starting or stopping), and no process of its own running
-  (`buildout::idle_targets`). Only a directory that is still a cargo target, reached by a path inside the
-  agent's own worktrees, sandbox home or sandbox `/tmp` with no link on the way (`buildout::remove`); source,
-  refs, logs, the `.git` directory and any other folder are never named. One cleanup runs at a time on the
-  machine (`Shared::cleaning`). Each removal is a `BuildOutputRemoved` event (agent, path, bytes) that the Log
-  shows, and it takes the directory out of the agent's figure.
-- **A build in progress is known by a lock.** The cargo shim of the build slots holds `X100_BUILD_LOCK`, the
-  file `.x100-building` in the sandbox's home, shared, for as long as a build that took a slot runs; the daemon
-  takes it exclusively without waiting before it removes anything of the agent's, and holds it for the
-  removal. A held lock refuses the removal, and a build that starts during one waits for it, so a build never
-  runs in a directory being removed. It covers what takes a slot: `cargo run`, a cargo that is not the shim
-  and a sandbox with `build_slots` 0 hold none. An agent whose turn starts as its directory goes finds it gone
-  and builds again.
+  stops at the first removal that puts the disk above it. Candidates are only an agent that is idle or between
+  tasks: not `Working`, with no driver that is not warm (mid-turn, starting or stopping), and no process of its
+  own running (`buildout::idle_targets`). One cleanup runs at a time on the machine (`Shared::cleaning`). The
+  candidates are chosen from the last measure, so each removal checks again, in this order
+  (`buildout::remove`), holding what it checks:
+  1. **The agent's building locks.** The cargo shim of the build slots holds `X100_BUILD_LOCK`, the file
+     `.x100-building` in the sandbox's home, shared, for as long as a build that took a slot runs. The daemon
+     takes it exclusively without waiting; a held lock refuses the removal, and a build that starts during one
+     waits for it.
+  2. **The agent is idle now, and stays so.** A lock knows nothing of a cargo that is not the shim, `cargo run`
+     or a sandbox with `build_slots` 0. So the removal also claims the agent in the project's `Gate`
+     (`buildout::Gate`): the project loop marks an agent busy, under the gate's mutex, at the moment it starts a
+     turn on it, and the claim is refused for an agent so marked. While the claim is held the loop starts no
+     turn on the agent (the turn waits and goes on when the claim is dropped), and the agent's state is read
+     again from the log: not `Working` and no process. A turn that begins mid-cleanup therefore never loses
+     its target, whichever cargo it runs.
+  3. **The path is the agent's.** Inside its own worktrees, sandbox home or sandbox `/tmp` by a path with no
+     link in it, and still a cargo target by what cargo wrote in it. Granted or shown folders are not roots:
+     a sandbox's mounts of them hold nothing on the host side of its home.
+  4. **Git tracks nothing under it.** The daemon asks git on the host (`git ls-files -z -- <dir>` in the
+     directory's parent). A target someone committed is source as far as git is concerned and is never
+     removed; where git cannot answer for a path in a worktree, it is left alone.
+  Then it is removed. Source, refs, logs, the `.git` directory and any other folder are never named. Each
+  removal is a `BuildOutputRemoved` event (agent, path, bytes) that the Log shows, and it takes the directory
+  out of the agent's figure. A directory left alone for a reason the builder could want to know (tracked, the
+  agent no longer idle, no longer a cargo target) is a `BuildOutputKept` event, said once for each directory
+  and reason and not at every try. A running build is not said at all.
+- **A missing lock file is safe.** `flock(1)` makes `.x100-building` when the first build that takes a slot
+  starts, so a sandbox without it has had no such build, and nothing starts one afterwards without a turn or a
+  process of the agent's, which the claim of step 2 holds back. The daemon never makes it: a file made in a
+  home that is gone would be a stray. The lock covers only what takes a slot; the claim and the process check
+  cover the rest.
 Not verified on macOS. Not built: a limit that stops a build at the cap; the cap is a request to the agent, and
 the cleanup is for what it did not heed.
 

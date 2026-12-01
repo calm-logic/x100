@@ -419,6 +419,11 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             n.agent(*agent),
             path.display()
         ),
+        P::BuildOutputKept { agent, path, why } => format!(
+            "Left {}'s build output {} alone while the disk is low: {why}",
+            n.agent(*agent),
+            path.display()
+        ),
         P::BranchRefreshed { agent, from, .. } => format!(
             "Brought {}'s branch up to date with {}'s work",
             n.agent(*agent),

@@ -129,6 +129,14 @@ pub enum ProjectEvent {
         path: PathBuf,
         bytes: ByteCount,
     },
+    /// The daemon, short of disk, left one of an agent's cargo target directories alone and says
+    /// why: git tracks files in it, the agent is not idle any more, or it is no longer what it was
+    /// when measured. Recorded once for each directory and reason, not at every try.
+    BuildOutputKept {
+        agent: AgentId,
+        path: PathBuf,
+        why: String,
+    },
     /// Before a task goes to an agent that already exists, its delegator's branch is merged into the
     /// agent's, so it starts from current work. The builder's branch is the project's main branch.
     BranchRefreshed {

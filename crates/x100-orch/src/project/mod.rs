@@ -242,6 +242,12 @@ struct Loop {
     measures: JoinSet<AgentId>,
     /// The removal of idle agents' build output, while the disk is low. One at a time.
     cleaners: JoinSet<()>,
+    /// Keeps a turn from starting on an agent whose build output is being removed.
+    gate: Arc<crate::buildout::Gate>,
+    /// Agents whose turn waits for a removal to end.
+    held: HashSet<AgentId>,
+    /// What the cleanup has said it left alone, so that it says it once.
+    kept: Arc<std::sync::Mutex<HashSet<(AgentId, std::path::PathBuf, &'static str)>>>,
 }
 
 pub(crate) fn spawn(
@@ -278,6 +284,9 @@ pub(crate) fn spawn(
         measuring: HashSet::new(),
         measures: JoinSet::new(),
         cleaners: JoinSet::new(),
+        gate: Arc::default(),
+        held: HashSet::new(),
+        kept: Arc::default(),
     };
     (ctl_tx, tokio::spawn(lp.run(events, ctl_rx, msgs_rx)))
 }
@@ -467,6 +476,7 @@ impl Loop {
                     }
                 }
                 Some(_) = self.cleaners.join_next(), if !self.cleaners.is_empty() => {}
+                _ = self.gate.released.notified(), if !self.held.is_empty() => self.held.clear(),
                 _ = cleanup.tick() => self.clean_builds(),
                 Some(c) = ctl.recv() => match c {
                     Ctl::Stop { driver, ack } => self.stop(driver, ack),
@@ -493,6 +503,7 @@ impl Loop {
             }
             self.tidy().await;
             self.evaluate().await;
+            self.publish_busy();
         }
     }
 
@@ -843,6 +854,7 @@ impl Loop {
             .iter()
             .chain(&self.gave_up)
             .chain(&self.refused)
+            .chain(&self.held)
             .copied()
             .collect();
         let ctx = Arc::clone(&self.ctx);
@@ -938,6 +950,11 @@ impl Loop {
             (rank.is_none(), std::cmp::Reverse(*rank), *since)
         });
         for (slot, max_c, items, _, _) in waiting {
+            // Its build output is being removed: the turn starts when the removal is over.
+            if self.gate.claimed(slot.0) {
+                self.held.insert(slot.0);
+                continue;
+            }
             if self
                 .live
                 .get(&slot)
@@ -1041,6 +1058,9 @@ impl Loop {
         match planned {
             // The turn is decided again once the driver has compacted.
             Ok(Planned::Reuse { compact: true }) => {
+                if !self.begin_turn(agent) {
+                    return false;
+                }
                 if let Some(live) = self.live.get_mut(&slot) {
                     live.state = LiveState::Busy;
                     live.warm_since = None;
@@ -1050,6 +1070,9 @@ impl Loop {
             }
             // The wait for a driver, if the agent had one, ends when the turn is written.
             Ok(Planned::Reuse { compact: false }) => {
+                if !self.begin_turn(agent) {
+                    return false;
+                }
                 if let Some(live) = self.live.get_mut(&slot) {
                     live.state = LiveState::Busy;
                     live.warm_since = None;
@@ -1064,6 +1087,9 @@ impl Loop {
                 choice,
                 ending,
             }) => {
+                if !self.begin_turn(agent) {
+                    return false;
+                }
                 if let Some(e) = ending {
                     self.end(slot, e.why).await;
                 }

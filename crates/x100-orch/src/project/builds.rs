@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use x100_core::agent::AgentState;
 use x100_core::event::ProjectEvent;
 use x100_core::id::AgentId;
 use x100_core::party::Actor;
@@ -62,6 +63,27 @@ impl Loop {
         });
     }
 
+    /// Marks `agent` busy for a turn about to start, unless the cleanup is removing its build
+    /// output: then the turn waits for it, and `false` says it did not start.
+    pub(super) fn begin_turn(&mut self, agent: AgentId) -> bool {
+        let ok = self.gate.begin_turn(agent);
+        if !ok {
+            self.held.insert(agent);
+        }
+        ok
+    }
+
+    /// Tells the cleanup which agents have a driver that is not warm.
+    pub(super) fn publish_busy(&self) {
+        self.gate.publish(
+            self.live
+                .iter()
+                .filter(|(_, l)| l.state != LiveState::Warm)
+                .map(|(slot, _)| slot.0)
+                .collect(),
+        );
+    }
+
     /// The disk is under the daemon's floor and its margin: removes cargo target directories of
     /// this project's agents that are idle or between tasks, largest first, until it is above
     /// again. Never an agent with a live driver mid-turn, one running a process or holding a
@@ -86,6 +108,7 @@ impl Loop {
             .map(|(slot, _)| slot.0)
             .collect();
         let (shared, ctx) = (Arc::clone(&self.shared), Arc::clone(&self.ctx));
+        let (gate, kept) = (Arc::clone(&self.gate), Arc::clone(&self.kept));
         self.cleaners.spawn(async move {
             // One cleanup at a time on the machine, whichever project's agents it is for.
             let _one = shared.cleaning.lock().await;
@@ -93,20 +116,43 @@ impl Loop {
             let candidates =
                 blocking(move || c.store.log.with_state(|s| buildout::idle_targets(s, &busy)))
                     .await;
+            let mut not_idle = HashSet::new();
             for (agent, dir) in candidates {
+                if not_idle.contains(&agent) {
+                    continue;
+                }
                 // What an earlier removal freed, or another program, may be enough already.
                 if (shared.room)().is_none_or(|r| !buildout::short_of_disk(&settings, r.disk_free))
                 {
                     break;
                 }
                 let places = shared.sandboxes.build_places(agent).await;
-                let (c, path) = (Arc::clone(&ctx), dir.path.clone());
+                let (c, path, g) = (Arc::clone(&ctx), dir.path.clone(), Arc::clone(&gate));
                 let removed = blocking(move || {
                     let mut roots = places.roots;
+                    let mut worktrees = Vec::new();
                     if let Some(git) = c.git() {
-                        roots.extend(buildout::worktrees(git.project_dir(), agent));
+                        worktrees = buildout::worktrees(git.project_dir(), agent);
+                        roots.extend(worktrees.iter().cloned());
                     }
-                    buildout::remove(&roots, &places.locks, &path)
+                    let own = buildout::Own {
+                        roots: &roots,
+                        worktrees: &worktrees,
+                        locks: &places.locks,
+                    };
+                    // Asked with the locks held: a turn that began since the candidates were
+                    // chosen is a build that may have begun, whichever cargo it runs.
+                    buildout::remove(&own, &path, || {
+                        let claim = g.claim(agent)?;
+                        c.store
+                            .log
+                            .with_state(|s| {
+                                s.agent(agent).is_some_and(|a| {
+                                    a.state != AgentState::Working && a.processes.is_empty()
+                                })
+                            })
+                            .then_some(claim)
+                    })
                 })
                 .await;
                 match removed {
@@ -125,10 +171,40 @@ impl Loop {
                         })
                         .await;
                     }
-                    // A build is running, or it is not what it was when measured: left alone.
-                    Err(Refused::Building | Refused::NotATarget | Refused::Outside) => {}
                     Err(Refused::Failed(why)) => {
                         eprintln!("x100: could not remove {agent}'s build output: {why}");
+                    }
+                    // A build is running: left alone, and not worth a line in the Log.
+                    Err(Refused::Building) => {}
+                    // Left alone, and said so once for each directory and reason.
+                    Err(refused) => {
+                        if matches!(refused, Refused::NotIdle) {
+                            not_idle.insert(agent);
+                        }
+                        let Some(why) = refused.reason() else { continue };
+                        let first = kept
+                            .lock()
+                            .expect("kept lock")
+                            .insert((agent, dir.path.clone(), why));
+                        if first {
+                            let (c, path) = (Arc::clone(&ctx), dir.path);
+                            let _ = blocking(move || {
+                                c.commit(|_, _| {
+                                    (
+                                        vec![(
+                                            Actor::Daemon,
+                                            ProjectEvent::BuildOutputKept {
+                                                agent,
+                                                path,
+                                                why: why.to_owned(),
+                                            },
+                                        )],
+                                        (),
+                                    )
+                                })
+                            })
+                            .await;
+                        }
                     }
                 }
             }
