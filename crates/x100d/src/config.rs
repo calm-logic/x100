@@ -18,6 +18,8 @@ pub const QUEUE_CAPACITY: usize = 4096;
 /// How long a client may leave a full queue unread before it is cut off. A client that is reading
 /// frees room constantly, so only one that has stopped waits this long.
 pub const LAG_AFTER: std::time::Duration = std::time::Duration::from_secs(10);
+/// How often the daemon looks whether its program was replaced: a `stat` of one file.
+pub const UPGRADE_CHECK: std::time::Duration = std::time::Duration::from_secs(30);
 
 pub const DATA_DIR_ENV: &str = "X100_DATA_DIR";
 pub const PROJECTS_ROOT_ENV: &str = "X100_PROJECTS_ROOT";
@@ -109,6 +111,12 @@ pub struct Config {
     /// `--wait-hold-secs` for tests of the bound, on fake harnesses only, since the real ones'
     /// limits were measured against the default.
     pub wait_hold: std::time::Duration,
+    /// How often the daemon looks whether its program was replaced on disk, to move onto the new
+    /// build. Set by `--upgrade-check-ms` for tests, on fake harnesses only.
+    pub upgrade_check: std::time::Duration,
+    /// Set by `--upgraded-from BUILD` on the daemon that the daemon of that build started on its
+    /// new program: it waits for that one to let go of the data directory, and says so in its log.
+    pub upgraded_from: Option<String>,
     /// What the daemon's random choices are rolled with, such as a new agent's look: the system's
     /// randomness, or with `--seed` the same numbers every run, for tests and scripted runs.
     pub dice: Arc<dyn Dice>,
@@ -152,6 +160,8 @@ impl Config {
             clock: Arc::new(SystemClock),
             fake_clock: None,
             wait_hold: x100_orch::WAIT_HOLD,
+            upgrade_check: UPGRADE_CHECK,
+            upgraded_from: None,
             dice: Arc::new(x100_orch::OsDice),
             claude_login: home_dir(".claude", |k| std::env::var_os(k)),
             codex_login: home_dir(".codex", |k| std::env::var_os(k)),
@@ -188,6 +198,7 @@ impl Config {
         let (mut data, mut scripts, mut fake, mut clock) = (None, None, None, None);
         let (mut claude, mut codex, mut antigravity, mut root) = (None, None, None, None);
         let (mut sandbox, mut helper, mut seed, mut hold) = (None, None, None, None);
+        let (mut check, mut upgraded) = (None, None);
         let mut args = args.into_iter();
         while let Some(arg) = args.next() {
             let slot = match arg.to_str() {
@@ -203,6 +214,8 @@ impl Config {
                 Some("--sandbox-helper") => &mut helper,
                 Some("--seed") => &mut seed,
                 Some("--wait-hold-secs") => &mut hold,
+                Some("--upgrade-check-ms") => &mut check,
+                Some("--upgraded-from") => &mut upgraded,
                 _ => return Err(format!("unknown argument {arg:?}")),
             };
             let value = args
@@ -293,6 +306,23 @@ impl Config {
                 .ok_or("--wait-hold-secs needs a whole number of seconds")?;
             config.wait_hold = std::time::Duration::from_secs(secs);
         }
+        if let Some(check) = check {
+            if config.scripts_dir.is_none() {
+                return Err("--upgrade-check-ms needs --scripts-dir: it is for tests".into());
+            }
+            let ms: u64 = check
+                .to_str()
+                .and_then(|s| s.parse().ok())
+                .filter(|ms| *ms > 0)
+                .ok_or("--upgrade-check-ms needs a whole number of milliseconds above zero")?;
+            config.upgrade_check = std::time::Duration::from_millis(ms);
+        }
+        config.upgraded_from = upgraded
+            .map(|b| {
+                b.into_string()
+                    .map_err(|_| "--upgraded-from needs a build id")
+            })
+            .transpose()?;
         if let Some(start) = clock {
             // A real harness bills real time, so only scripted ones run on a fake clock.
             if config.scripts_dir.is_none() {

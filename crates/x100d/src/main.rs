@@ -1,10 +1,14 @@
 //! `x100d [--data-dir DIR] [--scripts-dir DIR] [--fake-harness PROGRAM] [--fake-clock MILLIS]
 //! [--seed N]`, or `x100d relay [the same]` to reach that daemon over standard input and output.
+//!
+//! A daemon that stops to move onto the program installed over its own starts that program in its
+//! place, with the same arguments, once nothing of its own runs.
 
 use std::ffi::OsString;
 use std::process::ExitCode;
+use std::time::Duration;
 
-use x100d::{Config, Daemon};
+use x100d::{Config, Daemon, Ended};
 
 fn main() -> ExitCode {
     let mut args: Vec<OsString> = std::env::args_os().skip(1).collect();
@@ -12,7 +16,7 @@ fn main() -> ExitCode {
         args.remove(0);
         return relay(args);
     }
-    let config = match Config::from_args(args, |k| std::env::var_os(k)) {
+    let config = match Config::from_args(args.iter().cloned(), |k| std::env::var_os(k)) {
         Ok(c) => c,
         Err(e) => {
             eprintln!("x100d: {e}");
@@ -23,12 +27,12 @@ fn main() -> ExitCode {
         .enable_all()
         .build()
         .expect("a runtime");
-    runtime.block_on(async {
+    let ended = runtime.block_on(async {
         let daemon = match Daemon::start(config).await {
             Ok(d) => d,
             Err(e) => {
                 eprintln!("x100d: {e}");
-                return ExitCode::FAILURE;
+                return None;
             }
         };
         let stop = daemon.stop_handle();
@@ -41,9 +45,25 @@ fn main() -> ExitCode {
             tokio::select! { _ = term.recv() => {}, _ = int.recv() => {} }
             stop.now();
         });
-        daemon.run().await;
-        ExitCode::SUCCESS
-    })
+        Some(daemon.run().await)
+    });
+    // Every task goes with the runtime, and the daemon's log and its lock with them, before the
+    // new build is started to take them.
+    runtime.shutdown_timeout(Duration::from_secs(10));
+    match ended {
+        None => ExitCode::FAILURE,
+        Some(Ended::Stopped) => ExitCode::SUCCESS,
+        Some(Ended::Upgrade(program)) => {
+            // In the same process group as this one, so it is stopped as this one would be.
+            match x100d::restart_command(program.clone(), &args).spawn() {
+                Ok(_) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("x100d: could not start {}: {e}", program.display());
+                    ExitCode::FAILURE
+                }
+            }
+        }
+    }
 }
 
 fn relay(args: Vec<OsString>) -> ExitCode {

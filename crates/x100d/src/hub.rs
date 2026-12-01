@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::SystemTime;
 
 use tokio::sync::{mpsc, watch};
@@ -121,6 +121,8 @@ pub struct Hub {
     stop: watch::Sender<bool>,
     /// Snapshot of this daemon's executable on disk at startup.
     exe: Option<ExeIdentity>,
+    /// The program the daemon stops to start again on, once it moves onto a new build.
+    upgrading: OnceLock<PathBuf>,
 }
 
 /// A subscription's logs, registered together with the snapshot or the cursor's events.
@@ -163,6 +165,7 @@ impl Hub {
             connections: AtomicUsize::new(0),
             stop,
             exe: ExeIdentity::current(),
+            upgrading: OnceLock::new(),
         }
     }
 
@@ -178,6 +181,23 @@ impl Hub {
     /// True if the daemon binary on disk has been replaced since this process started.
     pub(crate) fn is_stale_binary(&self) -> bool {
         self.exe.as_ref().is_some_and(ExeIdentity::replaced_on_disk)
+    }
+
+    /// The program installed over this daemon's, if one was: the path it was started from, once
+    /// what is there is not what it started from.
+    pub(crate) fn replacement(&self) -> Option<PathBuf> {
+        let exe = self.exe.as_ref()?;
+        (exe.replaced_on_disk() && exe.path.is_file()).then(|| exe.path.clone())
+    }
+
+    /// Stops the daemon to start again on `program`.
+    pub(crate) fn upgrade(&self, program: PathBuf) {
+        let _ = self.upgrading.set(program);
+        self.request_stop();
+    }
+
+    pub(crate) fn upgrading(&self) -> Option<PathBuf> {
+        self.upgrading.get().cloned()
     }
 
     /// Explains why this daemon must not shut down automatically for a replacement client, or

@@ -19,7 +19,7 @@ struct Local {
     env: Env,
     handle: x100d::Handle,
     stop: x100d::Stop,
-    task: Option<tokio::task::JoinHandle<()>>,
+    task: Option<tokio::task::JoinHandle<x100d::Ended>>,
 }
 
 impl Local {

@@ -20,6 +20,7 @@ mod error;
 mod hub;
 mod methods;
 mod relay;
+mod upgrade;
 mod vault;
 
 use std::path::{Path, PathBuf};
@@ -42,6 +43,7 @@ pub use config::{
 };
 pub use error::Error;
 pub use relay::relay;
+pub use upgrade::restart_command;
 
 use hub::Hub;
 
@@ -54,6 +56,18 @@ pub struct Daemon {
     pid_file: PathBuf,
     stop: watch::Sender<bool>,
 }
+
+/// How [`Daemon::run`] ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ended {
+    /// Asked to stop.
+    Stopped,
+    /// Stopped to start again on the program installed over its own, at this path.
+    Upgrade(PathBuf),
+}
+
+/// How long the daemon a replaced one starts waits for that one to let go of the data directory.
+const HANDOVER: Duration = Duration::from_secs(30);
 
 /// Asks a running daemon to stop, from anywhere.
 #[derive(Clone)]
@@ -87,10 +101,26 @@ impl Daemon {
     pub async fn start(config: Config) -> Result<Daemon, Error> {
         std::fs::create_dir_all(&config.data_dir)?;
         let clock = Arc::clone(&config.clock);
-        let log = open_daemon_log(&config.data_dir, Arc::clone(&clock)).map_err(|e| match e {
-            x100_store::Error::Locked(_) => Error::AlreadyRunning(config.data_dir.clone()),
-            other => Error::Store(other),
-        })?;
+        // The daemon this one replaces lets go of the data directory as its process ends, which
+        // may be a moment after it started this one.
+        let handover = config
+            .upgraded_from
+            .as_ref()
+            .map(|_| std::time::Instant::now() + HANDOVER);
+        let log = loop {
+            match open_daemon_log(&config.data_dir, Arc::clone(&clock)) {
+                Ok(log) => break log,
+                Err(x100_store::Error::Locked(_))
+                    if handover.is_some_and(|until| std::time::Instant::now() < until) =>
+                {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+                Err(x100_store::Error::Locked(_)) => {
+                    return Err(Error::AlreadyRunning(config.data_dir.clone()));
+                }
+                Err(other) => return Err(Error::Store(other)),
+            }
+        };
 
         // Before anything starts: what a daemon that was killed left running must not act.
         let (processes, reaped) =
@@ -215,6 +245,7 @@ impl Daemon {
             hub.start_project(id, store);
         }
         hub.start_daemon_jobs();
+        hub.keep(tokio::spawn(upgrade::watch(Arc::clone(&hub))));
 
         // The log's lock says no other daemon is alive, so a socket file is a dead one's.
         let socket = config.socket_path();
@@ -222,6 +253,9 @@ impl Daemon {
         let listener = UnixListener::bind(&socket)?;
         let pid_file = config.data_dir.join("x100d.pid");
         std::fs::write(&pid_file, std::process::id().to_string())?;
+        if let Some(from) = config.upgraded_from.clone() {
+            upgrade::started(&hub, from).await;
+        }
         Ok(Daemon {
             hub,
             tools,
@@ -255,8 +289,9 @@ impl Daemon {
         Arc::clone(&self.hub.clock)
     }
 
-    /// Serves until [`Stop::now`], then stops every driver and leaves the data directory tidy.
-    pub async fn run(self) {
+    /// Serves until [`Stop::now`], or until it stops to move onto a new build, then stops every
+    /// driver and leaves the data directory tidy.
+    pub async fn run(self) -> Ended {
         let mut conns = JoinSet::new();
         let mut stop = self.stop.subscribe();
         loop {
@@ -286,5 +321,9 @@ impl Daemon {
         self.hub.stop_tasks();
         let _ = std::fs::remove_file(&self.socket);
         let _ = std::fs::remove_file(&self.pid_file);
+        match self.hub.upgrading() {
+            Some(program) => Ended::Upgrade(program),
+            None => Ended::Stopped,
+        }
     }
 }

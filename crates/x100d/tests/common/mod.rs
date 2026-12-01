@@ -350,6 +350,19 @@ impl DaemonProc {
         DaemonProc { child: Some(child) }
     }
 
+    /// A daemon started from `program`, such as a copy installed in the test's own folder.
+    pub fn spawn_program(program: &Path, args: Vec<std::ffi::OsString>) -> DaemonProc {
+        own_projects_root(&args);
+        let child = Command::new(program)
+            .args(args)
+            .env(x100d::NO_KEYCHAIN_ENV, "1")
+            .envs(no_integrations())
+            .stdin(Stdio::null())
+            .spawn()
+            .expect("x100d starts");
+        DaemonProc { child: Some(child) }
+    }
+
     /// A daemon with the test's environment and `extra` on top.
     pub fn spawn_adding(args: Vec<std::ffi::OsString>, extra: &[(&str, String)]) -> DaemonProc {
         own_projects_root(&args);
