@@ -824,15 +824,15 @@ pub fn written_by_itself(project: &Path, s: &ProjectState, agent: AgentId) -> Ve
     };
     // An agent's own branch, if it has one, and its branch for each task.
     let branches_of = |a: AgentId| -> Vec<(String, PathBuf)> {
-        let worktrees = project.join(".x100/worktrees");
+        let git = x100_store::Git::new(project);
         let mut out: Vec<(String, PathBuf)> = s
             .branches()
             .filter(|b| b.worker == a)
-            .map(|b| (b.name.clone(), worktrees.join(format!("{a}-{}", b.task))))
+            .map(|b| (b.name.clone(), git.task_worktree_path(a, b.task)))
             .collect();
         let own = format!("x100/{a}");
         if exists(&own) {
-            out.push((own, worktrees.join(a.to_string())));
+            out.push((own, git.worktree_path(a)));
         }
         out
     };

@@ -246,7 +246,7 @@ pub(crate) fn commit_task(
     }))
 }
 
-/// Makes sure the agent's worktree for a task, `.x100/worktrees/<agent>-<task>/`, exists on its
+/// Makes sure the agent's worktree for a task ([`Git::task_worktree_path`]) exists on its
 /// branch [`task_branch`], and emits `BranchCreated` when the branch is new. A new branch starts
 /// from `from`'s branch for `from_task`, as [`branch_task`] found it, so the work begun before a
 /// hand-on, or the work of the task it is part of, moves down with it; otherwise from `from`'s
@@ -280,16 +280,29 @@ pub(crate) fn ready_task(
     if git.resolve(&name).is_ok() {
         git.create_task_worktree(agent, task, &name, &name)
             .map_err(|e| format!("could not make the task worktree again: {e}"))?;
-        return Ok(ready);
+    } else {
+        let base_ref = match (from, from_task) {
+            (Party::Agent(d), Some(t)) if git.resolve(&task_branch(d, t)).is_ok() => {
+                task_branch(d, t)
+            }
+            _ => branch_of(git, from)?,
+        };
+        ready
+            .events
+            .push(new_task_branch(git, agent, task, &base_ref, clock)?);
     }
-    let base_ref = match (from, from_task) {
-        (Party::Agent(d), Some(t)) if git.resolve(&task_branch(d, t)).is_ok() => task_branch(d, t),
-        _ => branch_of(git, from)?,
-    };
-    ready
-        .events
-        .push(new_task_branch(git, agent, task, &base_ref, clock)?);
+    tell_socket_room(&path);
     Ok(ready)
+}
+
+/// Tells the builder, in the daemon's output, when `worktree`, just made, is too deep for a
+/// test's socket under it: binding one fails with an error that does not say why. Said once,
+/// when the worktree is made, and nothing is refused. Not put in the agent's turn, whose input
+/// stays what its delegator and the builder said.
+fn tell_socket_room(worktree: &Path) {
+    if let Some(why) = x100_store::git::socket_room(worktree) {
+        eprintln!("x100: {why}");
+    }
 }
 
 /// Makes the agent's branch and worktree for `task` from `base`, and says so.
@@ -590,6 +603,7 @@ pub(crate) fn ready(
         let base = branch_of(git, from)?;
         git.create_worktree(agent, &branch(agent), &base)
             .map_err(|e| format!("could not create the worktree: {e}"))?;
+        tell_socket_room(&path);
         if !refresh.is_empty() {
             ready.events.push(refreshed(git, agent, from)?);
             refresh.remove(0);

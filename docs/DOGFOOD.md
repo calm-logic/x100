@@ -17,11 +17,13 @@ The owner's goal, 2026-11-17: "to transition into x100 itself for work instead o
    git clone /home/ant/code/x100 /home/ant/x100-in
    ```
 
-   Keep its path at 22 characters or fewer. A worktree is at `<repository>/.x100/worktrees/<agent id>/`, 47
-   characters deeper than the repository, and the daemon tests put a Unix socket under
-   `target/tmp/.tmpXXXXXX/data/x100d.sock`, whose path has at most 107 bytes. At `/home/ant/x100-in` it is 102;
-   at a path of 27 characters it is 112, and those tests fail with "path must be shorter than SUN_LEN" (seen in
-   R12 on a clone at a longer path). Moving the build out of the worktree would avoid it but would keep x100 from
+   Keep its path at 31 characters or fewer. A worker's worktree for a task is at
+   `<repository>/.x100/worktrees/<a>-<t>/`, where `<a>` and `<t>` are the last ten characters of the agent's and
+   the task's ids: 38 characters deeper than the repository (an agent's own worktree, `<a>`, is 27). The daemon
+   tests put a Unix socket under `target/tmp/.tmpXXXXXX/data/x100d.sock`, whose path has at most 107 bytes. At
+   `/home/ant/x100-in` it is 93; at a path of 32 characters it is 108, and those tests fail with "path must be
+   shorter than SUN_LEN" (seen in R12 on a clone at a longer path, when worktrees were named by whole ids). x100
+   says so in its output and tells the agent when it makes a worktree that deep. Moving the build out of the worktree would avoid it but would keep x100 from
    removing the build once the work has merged.
 
    Its `origin` is then your checkout, a local path. x100 never pushes. When you want the work, pull it into

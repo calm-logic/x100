@@ -28,7 +28,7 @@ impl Loop {
             let found = blocking(move || {
                 let mut roots = places.roots;
                 if let Some(git) = c.git() {
-                    roots.extend(buildout::worktrees(git.project_dir(), agent));
+                    roots.extend(git.worktrees_of(agent));
                 }
                 buildout::measure(&roots)
             })
@@ -132,7 +132,7 @@ impl Loop {
                     let mut roots = places.roots;
                     let mut worktrees = Vec::new();
                     if let Some(git) = c.git() {
-                        worktrees = buildout::worktrees(git.project_dir(), agent);
+                        worktrees = git.worktrees_of(agent);
                         roots.extend(worktrees.iter().cloned());
                     }
                     let own = buildout::Own {

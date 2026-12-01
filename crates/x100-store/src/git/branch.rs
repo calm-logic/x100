@@ -41,8 +41,8 @@ pub enum MergeOutcome {
 }
 
 impl Git {
-    /// Creates `.x100/worktrees/<agent>/` on `branch`: a new branch starting at `from`, or the
-    /// branch as it is when it is there already, for a worktree made again.
+    /// Creates the agent's worktree ([`Git::worktree_path`]) on `branch`: a new branch starting
+    /// at `from`, or the branch as it is when it is there already, for a worktree made again.
     pub fn create_worktree(&self, agent: AgentId, branch: &str, from: &str) -> Result<PathBuf> {
         name_ok(branch)?;
         name_ok(from)?;
@@ -79,8 +79,9 @@ impl Git {
         run(&self.project, ["worktree", "remove", "--force", &p], &[]).map(drop)
     }
 
-    /// Creates `.x100/worktrees/<agent>-<task>/` on `branch`: a new branch starting at `from`, or
-    /// the branch as it is when it is there already, for a worktree made again.
+    /// Creates the agent's worktree for `task` ([`Git::task_worktree_path`]) on `branch`: a new
+    /// branch starting at `from`, or the branch as it is when it is there already, for a
+    /// worktree made again.
     pub fn create_task_worktree(
         &self,
         agent: AgentId,

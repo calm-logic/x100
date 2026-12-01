@@ -48,12 +48,12 @@ steps = [
 ]
 
 # A worker whose worktree is a file cannot start: Ops plants one where the worker's worktree
-# goes, before the worker's first driver starts, as the loop runs one turn at a time.
+# goes (named by the last ten characters of each id, lowercase), before the worker's first driver starts, as the loop runs one turn at a time.
 [[turn]]
 when = { start_pack_contains = "ROLE: Ops\n", input_contains = "A task for you: no-start" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Worker", charter = "Does what it is given." } }, task = { new = { title = "no-start", ask = "As the brief says.", attachments = [] } }, effort = "low" } }, save = "job" },
-  { run = "touch ../{{job.agent}}-{{job.task}}" },
+  { run = "touch ../$(printf %s {{job.agent}} | tail -c 10 | tr A-Z a-z)-$(printf %s {{job.task}} | tail -c 10 | tr A-Z a-z)" },
   { call = { wait = { on = { report = "{{job.task}}" }, task = "{{input:Current task}}", progress = { note = "Delegated; waiting on the worker.", done = 10 } } } },
 ]
 
