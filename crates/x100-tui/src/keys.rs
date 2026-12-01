@@ -5,7 +5,7 @@ use x100_core::action::Decision;
 use x100_core::id::AgentId;
 use x100_proto::{ReplaceDriver, StopDriver};
 
-use crate::app::{AgentMode, AgentUi, App, Prompt, TABS, Tab, Then, Where};
+use crate::app::{AgentMode, AgentUi, App, MemoryRead, Prompt, TABS, Tab, Then, Where};
 use crate::input::Input;
 use crate::msg::Msg;
 use crate::output::Output;
@@ -748,7 +748,7 @@ impl App {
         match mode {
             AgentMode::Memories => {
                 handle.spawn(async move {
-                    let result = client.list_memories(project, agent).await;
+                    let result = read_memory(&client, project, agent).await;
                     let _ = tx.send(Msg::Memories { agent, result });
                 });
             }
@@ -761,4 +761,22 @@ impl App {
             _ => {}
         }
     }
+}
+
+/// An agent's two tiers of memory, and the log events their history is read from.
+async fn read_memory(
+    client: &x100_client::Client,
+    project: x100_core::id::ProjectId,
+    agent: AgentId,
+) -> Result<MemoryRead, x100_client::ClientError> {
+    let memories = client.list_memories(project, agent).await?;
+    let (events, partial) = client
+        .read_recent_events(project, x100_client::memory::HISTORY_EVENTS)
+        .await?;
+    Ok(MemoryRead {
+        agent,
+        memories,
+        events,
+        partial,
+    })
 }

@@ -137,6 +137,7 @@ pub async fn call(
             ))
         }
         Tool::Team => read(c, a, |p, d| Ok(view::team(p, d))),
+        Tool::Memory => memory(c, a).await,
         Tool::Log => log(c, a).await,
         Tool::Pause => {
             let project = project(c, a)?;
@@ -556,6 +557,40 @@ async fn send(c: &Client, a: &Args) -> Result<String, String> {
         " Follow the answer with `wait` project={id} after={seq} until=chat."
     ));
     Ok(out)
+}
+
+/// An agent's two tiers of memory with each one's history, as the app and the terminal show them.
+async fn memory(c: &Client, a: &Args) -> Result<String, String> {
+    let project = project(c, a)?;
+    let agent = match a.text("agent") {
+        Some(given) => parse::<AgentId>(given)?,
+        None => read(c, a, |p, _| {
+            p.project()
+                .map(|x| x.ceo)
+                .ok_or("the chief is not there yet".into())
+        })?,
+    };
+    let memories = c.list_memories(project, agent).await.map_err(failed)?;
+    let (events, partial) = c
+        .read_recent_events(project, x100_client::memory::HISTORY_EVENTS)
+        .await
+        .map_err(failed)?;
+    read(c, a, |p, d| {
+        let files = Default::default();
+        let names = x100_client::wording::Names {
+            project: p,
+            daemon: d,
+            files: &files,
+        };
+        let who = p.agent(agent).map_or("An agent", |r| r.role.as_str());
+        let view = x100_client::memory::memory_view(&memories).with_history(
+            x100_client::memory::memory_history(&events, agent, &names, partial),
+        );
+        Ok(format!(
+            "The memory of {who} ({agent}).\n\n{}",
+            view.plain()
+        ))
+    })
 }
 
 async fn activity(c: &Client, a: &Args) -> Result<String, String> {

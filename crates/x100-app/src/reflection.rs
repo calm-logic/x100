@@ -9,6 +9,8 @@
 use crate::widgets;
 use gpui::{Context, Entity, FontWeight, SharedString, Subscription, Window, div, prelude::*, px};
 use x100_client::Change;
+use x100_client::memory::{HISTORY_EVENTS, HistoryRow, MemoryView, memory_history, memory_view};
+use x100_core::event::{Envelope, ProjectEvent};
 use x100_core::fold::{ProjectPart, ProjectState, TrialRecord};
 use x100_core::id::{AgentId, ProjectId, TrialId};
 use x100_core::memory::{SkillRef, SkillScope};
@@ -37,10 +39,22 @@ impl<T> Fetch<T> {
     }
 }
 
+/// What the memory sections are drawn from: the daemon's two tiers and the newest log events,
+/// which each tier's history is read from.
+struct MemoryData {
+    memories: Memories,
+    events: Vec<Envelope<ProjectEvent>>,
+    /// Older events were left unread.
+    partial: bool,
+}
+
 /// What the state holds of the agent's lists, to know when to ask again.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Signature {
     notes: Vec<(String, String)>,
+    /// The scratchpad's entries and when each was last touched: a write, an update or a prune
+    /// changes it.
+    scratch: Vec<(u32, u64)>,
     /// The skills the agent has loaded, and every skill change that reached a main branch.
     skills: Vec<(SkillRef, u32)>,
     committed: Vec<(SkillRef, u32, String)>,
@@ -58,6 +72,12 @@ impl Signature {
                 .memories
                 .iter()
                 .map(|(n, c)| (n.0.clone(), c.0.clone()))
+                .collect(),
+            scratch: a
+                .scratchpad
+                .entries()
+                .iter()
+                .map(|e| (e.id.0, e.touched.as_millis()))
                 .collect(),
             skills: a
                 .skills
@@ -96,7 +116,10 @@ fn shown_trials(p: &ProjectState, agent: AgentId) -> Vec<&TrialRecord> {
 /// The parts of the view, each folded until opened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Section {
-    Memories,
+    /// The agent's curated notes.
+    LongTerm,
+    /// Its short-term entries, which expire.
+    Scratchpad,
     Skills,
     Trials,
     /// What went well and badly in the agent's work, newest first, which reflection reads.
@@ -104,8 +127,9 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Section; 4] = [
-        Section::Memories,
+    pub const ALL: [Section; 5] = [
+        Section::LongTerm,
+        Section::Scratchpad,
         Section::Skills,
         Section::Trials,
         Section::Signals,
@@ -113,10 +137,22 @@ impl Section {
 
     fn title(self) -> &'static str {
         match self {
-            Section::Memories => "Memories",
+            Section::LongTerm => "Long-term memory",
+            Section::Scratchpad => "Short-term scratchpad",
             Section::Skills => "Skills",
             Section::Trials => "Trials",
             Section::Signals => "Signals",
+        }
+    }
+
+    /// The name tests find the section's header by.
+    fn key(self) -> &'static str {
+        match self {
+            Section::LongTerm => "long-term",
+            Section::Scratchpad => "scratchpad",
+            Section::Skills => "skills",
+            Section::Trials => "trials",
+            Section::Signals => "signals",
         }
     }
 }
@@ -134,12 +170,12 @@ pub struct Reflection {
     project: ProjectId,
     agent: AgentId,
     seen: Option<Signature>,
-    memories: Fetch<Memories>,
+    memories: Fetch<MemoryData>,
     skills: Fetch<Skills>,
     trials: Fetch<Trials>,
     /// Which sections are open, by `Section as usize`. A builder's choice for this agent: data
     /// refreshes leave it alone, and opening another agent makes a new view with all folded.
-    open: [bool; 4],
+    open: [bool; 5],
     _subscription: Subscription,
 }
 
@@ -170,7 +206,7 @@ impl Reflection {
             memories: Fetch::Loading,
             skills: Fetch::Loading,
             trials: Fetch::Loading,
-            open: [false; 4],
+            open: [false; 5],
             _subscription: subscription,
         };
         view.refresh(cx);
@@ -179,7 +215,7 @@ impl Reflection {
 
     /// What each call answered: `None` while it is loading, `Some(None)` when it gave its lists
     /// and `Some(Some(outcome))` when it did not. Signals come from the state, never a call.
-    pub fn notes(&self) -> [Option<Option<&Outcome>>; 4] {
+    pub fn notes(&self) -> [Option<Option<&Outcome>>; 5] {
         fn of<T>(f: &Fetch<T>) -> Option<Option<&Outcome>> {
             match f {
                 Fetch::Loading => None,
@@ -188,6 +224,7 @@ impl Reflection {
             }
         }
         [
+            of(&self.memories),
             of(&self.memories),
             of(&self.skills),
             of(&self.trials),
@@ -207,10 +244,11 @@ impl Reflection {
     }
 
     /// Each section's count and whether it is open.
-    pub fn sections(&self, cx: &gpui::App) -> [SectionShown; 4] {
+    pub fn sections(&self, cx: &gpui::App) -> [SectionShown; 5] {
         let listed = self.listed(cx);
         let counts = [
             listed.notes.len(),
+            listed.scratchpad.len(),
             listed.skills.len(),
             listed.trials.len(),
             listed.signals.len(),
@@ -237,7 +275,15 @@ impl Reflection {
         let c = client.clone();
         notice::run(
             cx,
-            async move { c.list_memories(project, agent).await },
+            async move {
+                let memories = c.list_memories(project, agent).await?;
+                let (events, partial) = c.read_recent_events(project, HISTORY_EVENTS).await?;
+                Ok(MemoryData {
+                    memories,
+                    events,
+                    partial,
+                })
+            },
             |this, r, cx| {
                 this.memories = r.map_or_else(Fetch::Said, Fetch::Ready);
                 cx.notify();
@@ -385,11 +431,17 @@ impl TrialCard {
     }
 }
 
-/// What the view lists: the agent's notes, the skills it can load, the trials about it and the
+/// What the view lists: the agent's long-term notes and scratchpad, the skills it can load, the trials about it and the
 /// signals about its work.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Listed {
+    /// The long-term notes.
     pub notes: Vec<Card>,
+    /// The scratchpad's entries that have not expired.
+    pub scratchpad: Vec<Card>,
+    /// What each tier's section says around its cards: its hint, its bounds and its history, from
+    /// `x100_client::memory`. Without the daemon's answer, the sections as they are empty.
+    pub memory: MemoryView,
     pub skills: Vec<Card>,
     pub trials: Vec<TrialCard>,
     pub signals: Vec<SignalCard>,
@@ -481,28 +533,50 @@ impl Reflection {
                 .collect(),
             _ => about.iter().map(TrialCard::of).collect(),
         };
-        let notes = match &self.memories {
-            Fetch::Ready(m) => m
-                .notes
-                .iter()
-                .map(|n| Card {
-                    name: n.name.0.clone(),
-                    subtitle: match n.sources.len() {
-                        0 => "memory note".into(),
-                        1 => "memory note \u{b7} cites 1 event".into(),
-                        k => format!("memory note \u{b7} cites {k} events"),
-                    },
-                    body: Some(n.body.clone()),
+        let cards = |rows: &[x100_client::memory::MemoryRow]| -> Vec<Card> {
+            rows.iter()
+                .map(|r| Card {
+                    name: r.name.clone(),
+                    subtitle: r.detail.clone(),
+                    body: Some(r.body.clone()),
                 })
-                .collect(),
-            _ => names
-                .into_iter()
-                .map(|name| Card {
-                    name,
-                    subtitle: "memory note".into(),
-                    body: None,
-                })
-                .collect(),
+                .collect()
+        };
+        let (notes, scratchpad, memory) = match &self.memories {
+            Fetch::Ready(m) => {
+                let history = self
+                    .session
+                    .read(cx)
+                    .project(self.project, |p, d| {
+                        let files = Default::default();
+                        let n = x100_client::wording::Names {
+                            project: p,
+                            daemon: d,
+                            files: &files,
+                        };
+                        memory_history(&m.events, agent, &n, m.partial)
+                    })
+                    .unwrap_or_default();
+                let view = memory_view(&m.memories).with_history(history);
+                (
+                    cards(&view.long_term.rows),
+                    cards(&view.scratchpad.rows),
+                    view,
+                )
+            }
+            // Until the daemon answers, the notes the state names, and no scratchpad.
+            _ => (
+                names
+                    .into_iter()
+                    .map(|name| Card {
+                        name,
+                        subtitle: "memory note".into(),
+                        body: None,
+                    })
+                    .collect(),
+                Vec::new(),
+                MemoryView::default(),
+            ),
         };
         let scope = |s: &SkillRef| match s.scope {
             SkillScope::Shared => "shared",
@@ -545,6 +619,8 @@ impl Reflection {
         };
         Listed {
             notes,
+            scratchpad,
+            memory,
             skills,
             trials,
             signals,
@@ -568,6 +644,12 @@ impl Render for Reflection {
             .iter()
             .enumerate()
             .map(|(i, c)| card_of("note", i, c).debug_selector(move || format!("note-{i}")))
+            .collect();
+        let scratch_cards: Vec<_> = listed
+            .scratchpad
+            .iter()
+            .enumerate()
+            .map(|(i, c)| card_of("scratch", i, c).debug_selector(move || format!("scratch-{i}")))
             .collect();
         let skill_cards: Vec<_> = listed
             .skills
@@ -616,7 +698,76 @@ impl Render for Reflection {
                 )
             })
             .collect();
+        // What a memory tier says around its cards: its hint and bounds above, its history below.
+        let tier = |s: &x100_client::memory::MemorySection, key: &'static str| {
+            let mut above = vec![
+                div()
+                    .px(px(6.))
+                    .text_size(px(theme::SMALL))
+                    .text_color(theme::dim())
+                    .child(select::text(s.hint.to_owned()))
+                    .into_any_element(),
+            ];
+            if let Some(usage) = &s.usage {
+                above.push(
+                    div()
+                        .px(px(6.))
+                        .text_size(px(theme::TINY))
+                        .text_color(theme::muted())
+                        .debug_selector(move || format!("usage-{key}"))
+                        .child(select::text(usage.clone()))
+                        .into_any_element(),
+                );
+            }
+            let row = |h: &HistoryRow| {
+                select::text(format!("#{} {} {}: {}", h.seq.0, h.at, h.who, h.text))
+            };
+            let below = div()
+                .debug_selector(move || format!("history-{key}"))
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .px(px(6.))
+                .text_size(px(theme::SMALL))
+                .text_color(theme::body())
+                .child(
+                    div()
+                        .text_size(px(theme::TINY))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme::muted())
+                        .child("HISTORY"),
+                )
+                .children(s.history.iter().map(row))
+                .when(s.history.is_empty(), |d| {
+                    d.child(div().text_color(theme::dim()).child(s.history_empty))
+                })
+                .children(listed.memory.history_note().map(|n| {
+                    div()
+                        .text_size(px(theme::TINY))
+                        .text_color(theme::muted())
+                        .child(n)
+                }))
+                .into_any_element();
+            (above, vec![below])
+        };
+        let (long_above, long_below) = tier(&listed.memory.long_term, "long-term");
+        let (scratch_above, scratch_below) = tier(&listed.memory.scratchpad, "scratchpad");
+        let mut above = [
+            long_above,
+            scratch_above,
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+        ];
+        let mut below = [
+            long_below,
+            scratch_below,
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+        ];
         let notes = [
+            self.memories.note(),
             self.memories.note(),
             self.skills.note(),
             self.trials.note(),
@@ -624,18 +775,24 @@ impl Render for Reflection {
         ];
         let counts = [
             memory_cards.len(),
+            scratch_cards.len(),
             skill_cards.len(),
             trial_cards.len(),
             signal_cards.len(),
         ];
         let empties = [
-            "No memory notes yet.",
+            listed.memory.long_term.empty,
+            listed.memory.scratchpad.empty,
             "No skills yet.",
             "No trials about this agent.",
             "Nothing signalled about its work yet.",
         ];
         let mut cards = [
             memory_cards
+                .into_iter()
+                .map(IntoElement::into_any_element)
+                .collect::<Vec<_>>(),
+            scratch_cards
                 .into_iter()
                 .map(IntoElement::into_any_element)
                 .collect::<Vec<_>>(),
@@ -655,20 +812,23 @@ impl Render for Reflection {
         let sections = Section::ALL.map(|section| {
             let i = section as usize;
             let open = self.open[i];
-            let name = section.title().to_lowercase();
+            let name = section.key();
             let head = widgets::disclosure(("section", i), section.title(), counts[i], open)
                 .debug_selector(move || format!("section-{name}"))
                 .on_click(cx.listener(move |this, _, _, cx| this.toggle(section, cx)))
                 .children(notes[i].map(notice::line));
             let body = std::mem::take(&mut cards[i]);
+            let (before, after) = (std::mem::take(&mut above[i]), std::mem::take(&mut below[i]));
             div()
                 .flex()
                 .flex_col()
                 .gap(px(6.))
                 .child(head)
                 .when(open, |d| {
-                    d.children(body)
+                    d.children(before)
+                        .children(body)
                         .when(counts[i] == 0, |d| d.child(empty(empties[i])))
+                        .children(after)
                 })
         });
         div()

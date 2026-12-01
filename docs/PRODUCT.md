@@ -289,7 +289,11 @@ Each item is tagged:
 - **v1** An agent's page shows its notes and its skills, read from the files. The builder can write a skill.
 - **v1 (owner, 2026-11-30; PRD-112)** An agent's memory is shown in two separate sections, long-term memory (its
   notes) and its scratchpad (its short-term entries, each with when it was written, when it expires and the log
-  event that wrote it), by the desktop app, the terminal and the builder's MCP server alike.
+  event that wrote it), by the desktop app, the terminal and the builder's MCP server alike. Under each section is
+  its history from the log, newest first (the newest 2000 events; a note says when older ones are left out): a
+  promotion is in the history of both tiers, since it leaves the scratchpad and arrives as a note, and a prune is in
+  the scratchpad's. In the app they are two sections of the agent's page, folded until opened; in the terminal, the
+  agent's memory view (`m`); over MCP, the `memory` tool.
 - **v1 (owner, 2026-11-17)** The history of the team: every change after the chief was created, newest first,
   with when it was made, by whom (the chief forming the team, the chief by the project's setting, the builder's
   approval or the builder's revert), in which round, what it did, what prompted it and the signals behind it in

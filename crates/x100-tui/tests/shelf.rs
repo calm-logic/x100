@@ -130,7 +130,22 @@ fn an_agents_notes_and_skills_are_shown_as_the_daemon_reads_them() {
     let note = &notes.notes[0];
 
     s.screen.press(KeyCode::Char('m'));
-    let text = s.wait("the notes are read", |t| !t.contains("Reading its notes"));
+    let text = s.wait("the memory is read", |t| !t.contains("Reading its memory"));
+    // The two tiers are sections of their own, and the note's writing is in the notes' history.
+    let (long, short) = (
+        text.find("LONG-TERM MEMORY").expect("the notes' section"),
+        text.find("SHORT-TERM SCRATCHPAD")
+            .expect("the scratchpad's section"),
+    );
+    assert!(long < short, "{text}");
+    assert!(
+        text[long..short].contains("Wrote the memory note"),
+        "{text}"
+    );
+    assert!(
+        text[short..].contains("Nothing in the scratchpad."),
+        "{text}"
+    );
     let heading = format!(
         "{} · written {}",
         note.name.0,

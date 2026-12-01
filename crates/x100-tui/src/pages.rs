@@ -66,7 +66,7 @@ impl App {
                 (AgentMode::Children, "c agents"),
                 (AgentMode::Output, "o output"),
                 (AgentMode::Waits, "w waits and jobs"),
-                (AgentMode::Memories, "m notes"),
+                (AgentMode::Memories, "m memory"),
                 (AgentMode::Skills, "k skills"),
                 (AgentMode::Trials, "t trials"),
                 (AgentMode::Signals, "g signals"),
