@@ -3,8 +3,8 @@
 //! harness the builder disallowed adds its own reason to every wait: a cool-off, a usage window
 //! nearly spent, the round's end. What only the builder can clear is listed at once and leaves
 //! when it is cleared: a harness whose key is refused or whose program is gone, the chief whose
-//! wait for a driver ran out with the builder's message unread, and the chief whose drivers
-//! failed three times running.
+//! wait for a driver passed its deadline with the builder's message unread, and the chief whose
+//! drivers failed three times running.
 
 mod common;
 #[path = "handoff/rig.rs"]
@@ -280,7 +280,7 @@ async fn the_rounds_end_is_not_listed_though_a_harness_is_disallowed() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_refused_key_is_listed_at_once_and_the_chief_whose_wait_ran_out_until_it_reads() {
+async fn a_refused_key_is_listed_at_once_and_the_chief_waiting_past_its_deadline_until_it_reads() {
     let refused = fail("key_refused");
     let rig = Rig::start_on("refused", &refused, &refused, args).await;
     let (cheap, dear) = (harness_of(&rig, CHEAP), harness_of(&rig, DEAR));
@@ -318,20 +318,21 @@ async fn a_refused_key_is_listed_at_once_and_the_chief_whose_wait_ran_out_until_
     let drivers = rig.drivers_of(rig.ceo).len();
     assert_eq!(drivers, 2, "a blocked harness is not tried again by itself");
 
-    // A day on, its wait runs out: the message is still unread, and the builder is told.
+    // A day on, its wait passes its deadline: nothing is given up, the message is still unread,
+    // and the builder is told.
     rig.clock_to(START + Duration::from_secs(25 * 3600)).await;
-    let ran_out = until_listed(&rig, "the chief's wait ran out", |items| {
+    let late = until_listed(&rig, "the chief waited too long", |items| {
         items
             .iter()
-            .find(|i| i.waiting.key() == Key::WaitRanOut(rig.ceo))
+            .find(|i| i.waiting.key() == Key::WaitedTooLong(rig.ceo))
             .cloned()
     })
     .await;
-    assert_eq!(ran_out.project, Some(rig.project));
+    assert_eq!(late.project, Some(rig.project));
     let WaitingKind::Stuck {
-        why: Stuck::WaitRanOut { why },
+        why: Stuck::WaitedTooLong { why },
         ..
-    } = ran_out.waiting.kind
+    } = late.waiting.kind
     else {
         unreachable!()
     };
@@ -340,10 +341,16 @@ async fn a_refused_key_is_listed_at_once_and_the_chief_whose_wait_ran_out_until_
             .all(|w| matches!(w, Incompatible::HarnessBlocked(_)))
     );
     let p = rig.state();
-    assert_eq!(p.agent(rig.ceo).unwrap().state, AgentState::Idle);
+    assert!(
+        matches!(
+            p.agent(rig.ceo).unwrap().state,
+            AgentState::Waiting(Waiting::ForDriver(_))
+        ),
+        "it goes on waiting"
+    );
     assert!(p.agent(rig.ceo).unwrap().inbox.waiting().next().is_some());
     assert!(
-        chat_says(&p, "No driver was found for the chief in time"),
+        chat_says(&p, "The chief has waited for a driver past its deadline"),
         "the chat says so"
     );
     // Each harness by its name, as the list names it, not by its id.
@@ -351,7 +358,7 @@ async fn a_refused_key_is_listed_at_once_and_the_chief_whose_wait_ran_out_until_
         .messages()
         .filter(|m| m.message.route == Route::DaemonToBuilder)
         .map(|m| m.message.body.as_str())
-        .filter(|b| b.starts_with("No driver was found for the chief in time"))
+        .filter(|b| b.starts_with("The chief has waited for a driver past its deadline"))
         .collect();
     assert_eq!(said.len(), 1, "{said:?}");
     for name in [CHEAP, DEAR] {
@@ -375,7 +382,12 @@ async fn a_refused_key_is_listed_at_once_and_the_chief_whose_wait_ran_out_until_
         chat_says_any(p, "Heard.").then_some(())
     })
     .await;
-    gone(&rig, "the chief found a driver", Key::WaitRanOut(rig.ceo)).await;
+    gone(
+        &rig,
+        "the chief found a driver",
+        Key::WaitedTooLong(rig.ceo),
+    )
+    .await;
     assert!(
         rig.client
             .with_state(list)

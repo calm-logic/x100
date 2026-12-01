@@ -16,7 +16,7 @@ use crate::fold::records::ChatItem;
 use crate::fold::{Answer, DaemonState};
 use crate::harness::Blocked;
 use crate::id::{ActionId, AgentId, HarnessId, MessageId, TaskId};
-use crate::job::{JobState, ProjectJob, ProjectRoutine};
+use crate::job::{JobEvent, JobState, ProjectJob, ProjectRoutine};
 use crate::ledger::{BudgetReached, Budgets, Payer};
 use crate::message::Route;
 use crate::money::Money;
@@ -85,10 +85,11 @@ pub enum Stuck {
     /// window, the machine's room, a cap, a cool-off or the round's end is queued work, and a
     /// budget or a blocked harness is listed as itself.
     NoDriver(Vec<Incompatible>),
-    /// Its wait for a driver ran out, and what reached it is still unread in its inbox: the
-    /// builder's message to the chief, a lead's to a worker. Its tasks were reported failed, each
-    /// listed as given up. Leaves when a driver is found for it, or anything new reaches it.
-    WaitRanOut { why: Vec<Incompatible> },
+    /// It has waited for a driver past the deadline the daemon set for the wait, or long enough
+    /// that the watchdog told its manager. Nothing is given up: its tasks stay in progress with
+    /// it, and it starts by itself once a driver can be found. Not listed while it is listed as
+    /// [`Stuck::NoDriver`]. Leaves when a driver is found.
+    WaitedTooLong { why: Vec<Incompatible> },
     /// Its drivers failed three times running, so the daemon holds it, and what reached it is
     /// still unread, and nothing new has reached it since, which would have it try again. Its
     /// task, if it has one, stays with it: a driver failing is no fault of the work. `last` is
@@ -102,7 +103,7 @@ pub enum Stuck {
         retry_at: Option<Timestamp>,
     },
     /// Its task was reported failed: by itself, or by the daemon when it took the set number of
-    /// turns without reporting or waiting or its wait for a driver ran out. Leaves when the
+    /// turns without reporting or waiting. Leaves when the
     /// delegator reviews the report, or for the builder's own task, when the builder writes to
     /// the chief after it.
     GaveUp { task: TaskId, failure: TaskFailure },
@@ -129,7 +130,7 @@ pub enum Key {
     NoDriver(AgentId),
     GaveUp(TaskId),
     Unanswered(AgentId),
-    WaitRanOut(AgentId),
+    WaitedTooLong(AgentId),
     DriversFailed(AgentId),
     NotInitialized(AgentId),
     Stopped(StopTarget),
@@ -174,7 +175,7 @@ impl Waiting {
                 Stuck::NoDriver(_) => Key::NoDriver(*agent),
                 Stuck::GaveUp { task, .. } => Key::GaveUp(*task),
                 Stuck::Unanswered { .. } => Key::Unanswered(*agent),
-                Stuck::WaitRanOut { .. } => Key::WaitRanOut(*agent),
+                Stuck::WaitedTooLong { .. } => Key::WaitedTooLong(*agent),
                 Stuck::DriversFailed { .. } => Key::DriversFailed(*agent),
                 Stuck::NotInitialized => Key::NotInitialized(*agent),
             },
@@ -344,18 +345,22 @@ impl ProjectState {
             });
         }
         for a in self.agents.values() {
-            if let AgentState::Waiting(AgentWaiting::ForDriver(why)) = &a.state
-                && DriverWait::of(why) == DriverWait::Setting
-                && let Some(since) = self.driver_wait_since.get(&a.id)
-            {
-                out.push(Waiting {
-                    kind: WaitingKind::Stuck {
-                        agent: a.id,
-                        why: Stuck::NoDriver(why.clone()),
-                    },
-                    since: *since,
-                });
-            }
+            let (AgentState::Waiting(AgentWaiting::ForDriver(why)), Some(since)) =
+                (&a.state, self.driver_wait_since.get(&a.id))
+            else {
+                continue;
+            };
+            let why = if DriverWait::of(why) == DriverWait::Setting {
+                Stuck::NoDriver(why.clone())
+            } else if self.driver_wait_overdue.contains_key(&a.id) {
+                Stuck::WaitedTooLong { why: why.clone() }
+            } else {
+                continue;
+            };
+            out.push(Waiting {
+                kind: WaitingKind::Stuck { agent: a.id, why },
+                since: *since,
+            });
         }
         for t in self.tasks.values() {
             let TaskState::InReview(assignment, report) = &t.state else {
@@ -402,15 +407,6 @@ impl ProjectState {
             let unread = a.inbox.waiting().next().is_some();
             if !unread || a.state == AgentState::Retired || self.stop_holding(a.id).is_some() {
                 continue;
-            }
-            if let Some((since, why)) = self.driver_wait_ran_out.get(&a.id) {
-                out.push(Waiting {
-                    kind: WaitingKind::Stuck {
-                        agent: a.id,
-                        why: Stuck::WaitRanOut { why: why.clone() },
-                    },
-                    since: *since,
-                });
             }
             let live = a.drivers.iter().any(|d| {
                 self.drivers
@@ -513,6 +509,7 @@ impl ProjectState {
                 self.driver_wait_since.entry(a.id).or_insert(at);
             } else {
                 self.driver_wait_since.remove(&a.id);
+                self.driver_wait_overdue.remove(&a.id);
             }
         }
     }
@@ -534,32 +531,25 @@ pub struct FailureRun {
 }
 
 impl ProjectState {
-    /// Keeps which agents' waits for a driver ran out and how many times running each one's
-    /// drivers failed, from the event about to be applied (`before`, read first) and after it.
-    pub(super) fn waiting_before(
-        &self,
-        event: &ProjectEvent,
-    ) -> Option<(AgentId, Vec<Incompatible>)> {
-        let ProjectEvent::Agent {
-            agent,
-            event: AgentEvent::WentIdle,
-        } = event
-        else {
-            return None;
-        };
-        match &self.agents.get(agent)?.state {
-            AgentState::Waiting(AgentWaiting::ForDriver(why)) => Some((*agent, why.clone())),
-            _ => None,
-        }
-    }
-
-    pub(super) fn waiting_after(
-        &mut self,
-        at: Timestamp,
-        event: &ProjectEvent,
-        ran_out: Option<(AgentId, Vec<Incompatible>)>,
-    ) {
+    /// Keeps which agents waited for a driver past its deadline and how many times running each
+    /// one's drivers failed, from an event just applied.
+    pub(super) fn waiting_after(&mut self, at: Timestamp, event: &ProjectEvent) {
         match event {
+            // The deadline's firing is the mark: the wait goes on, and ends the mark when it ends.
+            ProjectEvent::Job {
+                job,
+                event: JobEvent::Fired { .. },
+            } => {
+                let deadline = match self.jobs.get(job).map(|j| &j.job.does) {
+                    Some(ProjectJob::Routine(ProjectRoutine::DriverWaitDeadline { agent })) => {
+                        Some(*agent)
+                    }
+                    _ => None,
+                };
+                if let Some(agent) = deadline {
+                    self.overdue(agent, at);
+                }
+            }
             ProjectEvent::Agent { agent, event } => {
                 // Anything new is a reason to try again, as the orchestrator takes it. Word that a
                 // turn of its own failed is not new.
@@ -573,18 +563,6 @@ impl ProjectState {
                 if matches!(event, AgentEvent::Retired) {
                     self.failures_in_row.remove(agent);
                 }
-                if let Some((agent, why)) = ran_out {
-                    self.driver_wait_ran_out.insert(agent, (at, why));
-                } else if self
-                    .agents
-                    .get(agent)
-                    .is_none_or(|a| a.state != AgentState::Idle)
-                {
-                    self.driver_wait_ran_out.remove(agent);
-                }
-            }
-            ProjectEvent::DriverStarted(d) if d.purpose == Purpose::Work => {
-                self.driver_wait_ran_out.remove(&d.agent);
             }
             ProjectEvent::Driver { driver, event } => {
                 let Some(d) = self
@@ -630,6 +608,19 @@ impl ProjectState {
                 }
             }
             _ => {}
+        }
+    }
+}
+
+impl ProjectState {
+    /// `agent` has waited too long for a driver, if it still waits for one: listed until the
+    /// wait ends.
+    fn overdue(&mut self, agent: AgentId, at: Timestamp) {
+        if matches!(
+            self.agents.get(&agent).map(|a| &a.state),
+            Some(AgentState::Waiting(AgentWaiting::ForDriver(_)))
+        ) {
+            self.driver_wait_overdue.entry(agent).or_insert(at);
         }
     }
 }

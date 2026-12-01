@@ -451,28 +451,46 @@ async fn changing_a_range_changes_the_next_decision() {
     w.finish().await;
 }
 
+/// Infrastructure never fails a task: past its deadline, Dev's wait goes on with its task in
+/// progress, listed as only a setting can clear it, and Dev starts once the setting changes.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_wait_for_a_driver_past_its_deadline_reports_the_task_failed() {
+async fn a_wait_for_a_driver_past_its_deadline_gives_nothing_up() {
     let (w, dev) = waiting_for_max().await;
     w.clock_to(START + 8 * 24 * HOUR).await;
-    w.until("the task is reported", |s| {
-        s.tasks()
-            .any(|t| t.task.title == "first" && !matches!(t.state, TaskState::InProgress(_)))
+    w.until("the deadline fires", |s| {
+        s.jobs().any(|j| {
+            matches!(&j.job.does, ProjectJob::Routine(ProjectRoutine::DriverWaitDeadline { agent }) if *agent == dev)
+                && j.state == JobState::Done
+        })
     })
     .await;
     let s = w.state();
     let task = s.tasks().find(|t| t.task.title == "first").unwrap();
-    let (TaskState::InReview(_, report)
-    | TaskState::Promoting(_, report)
-    | TaskState::Done(_, report)) = &task.state
-    else {
-        panic!("reported");
+    assert!(
+        matches!(task.state, TaskState::InProgress(_)),
+        "{:?}",
+        task.state
+    );
+    assert_eq!(
+        waiting_for_driver(&s, dev).unwrap(),
+        vec![Incompatible::NoEffortInRange, Incompatible::NothingAllowed],
+        "it goes on waiting"
+    );
+    assert!(
+        s.waiting()
+            .iter()
+            .any(|i| i.key() == x100_core::fold::Key::NoDriver(dev)),
+        "listed for the builder"
+    );
+    let allow = SettingChange::Allow {
+        harness: w.harnesses[1],
+        allowed: true,
     };
-    assert!(matches!(
-        &report.outcome,
-        x100_core::task::Outcome::Failed(x100_core::task::TaskFailure::NoDriver(_))
-    ));
-    assert_eq!(s.agent(dev).unwrap().state, AgentState::Idle);
+    w.store
+        .log
+        .append(Actor::Builder, ProjectEvent::SettingChanged(allow))
+        .unwrap();
+    w.until("the task is done", |s| done(s, "first")).await;
     w.finish().await;
 }
 

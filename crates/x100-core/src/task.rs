@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::capacity::Priority;
-use crate::driver::{Failure, Incompatible};
+use crate::driver::Failure;
 use crate::effort::Effort;
 use crate::evidence::Shown;
 use crate::git::CommitId;
@@ -236,8 +236,6 @@ pub enum TaskFailure {
     Assignee { reason: String },
     /// Its drivers failed this many times in a row, with no turn completed between.
     DriverFailures(Vec<Failure>),
-    /// No compatible driver was found before the wait for one reached its deadline.
-    NoDriver(Vec<Incompatible>),
     /// It took this many turns in a row without reporting or waiting.
     NoProgress { turns: u32 },
 }

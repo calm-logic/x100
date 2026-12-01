@@ -680,26 +680,10 @@ impl Loop {
             }
             // A held agent's backoff passed: it is tried again. A retry an earlier hold left
             // scheduled lets nothing go.
-            ProjectJob::Routine(ProjectRoutine::RetryDrivers { agent }) => {
-                if self.held.get(&agent).is_some_and(|h| h.job == job.id) {
-                    self.held.remove(&agent);
-                }
-            }
-            // A wait for a driver that ran out leaves the agent idle with its items. It tries
-            // again whenever something could let it find a driver, as a waiting agent does: the
-            // builder who allows a harness or mends one expects it to read what waits. An idle
-            // agent that finds none records nothing, so no new wait and no new deadline begin.
-            ProjectJob::Routine(ProjectRoutine::DriverWaitDeadline { agent }) => {
-                let ctx = Arc::clone(&self.ctx);
-                let idle = blocking(move || {
-                    ctx.store
-                        .log
-                        .with_state(|s| s.agent(agent).map(|a| a.state == AgentState::Idle))
-                })
-                .await;
-                if idle == Some(true) {
-                    self.no_driver.insert(agent);
-                }
+            ProjectJob::Routine(ProjectRoutine::RetryDrivers { agent })
+                if self.held.get(&agent).is_some_and(|h| h.job == job.id) =>
+            {
+                self.held.remove(&agent);
             }
             _ => {}
         }

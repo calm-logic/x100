@@ -819,7 +819,8 @@ decision, and the parent is told as before. A budget holds every driver alike, s
 its reasons is not queued, whatever else it holds. What a refusal comes to is one function, `DriverWait::of` in
 `x100-core`, which the orchestrator, the Budget tab's queue and the list of what needs the builder all ask
 (proposed R8, round 2). A queued agent's wait deadline is the daemon's default wait past its expected start, so a queue
-for a weekly window does not fail its work after a day. When anything frees, each project's turn loop tries its
+for a weekly window is not listed as waiting too long after a day. The deadline fails nothing (see "Nobody
+working and nothing listed"). When anything frees, each project's turn loop tries its
 queued agents first, in rank order:
 
 1. Work in flight before new work.
@@ -1895,9 +1896,9 @@ a fact of the log, never by a mark the builder sets:
 | Question | The chief's message to the builder that asks a written question and calls for a reply, or a message with an explicit structured question when question cards are available. Each is its own item, however many are open. | The builder answers it with a message in reply to it. Clients select the newest open question for an ordinary send; a new thread answers none. | Answer |
 | Budget reached | The project's, a lead's or the lab's line stops turns. | It is raised past what was spent: by the builder, or a lead's by the chief, within the project's total. | Raise the budget |
 | Stuck: no driver | An agent waits for a driver and only a setting clears the wait: nothing it may run on is allowed, or nothing runs in its effort range (`DriverWait::Setting`). | A driver is found, or the wait's reasons come to something that clears by itself or is an item of its own. | Look at the agent |
-| Stuck: wait ran out | An agent's wait for a driver ran out, and what reached it (the builder's message, for the chief) is still unread in its inbox. | A driver of its starts, or anything new reaches it. | Look at the agent |
+| Stuck: waited too long | An agent that still waits for a driver after its wait's deadline fired, or after the watchdog told its manager of the wait. Nothing is given up: its tasks stay in progress with it (the owner's rule of 2026-12-01, infrastructure never fails a task). Not listed while it is listed as "no driver". | A driver is found and its wait ends. | Look at the agent |
 | Stuck: drivers failed | An agent whose drivers failed three times running, so the daemon holds it, with what reached it still unread and nothing new since (word of its own turn failing is not new). It names the count, the task the last driver was on, the last failure in the daemon's own words, and when the daemon tries it again. Its task stays with it. Not listed while a driver of its tries again. | A turn of its ends, or anything new reaches it, which has it try again. | Look at the agent |
-| Stuck: given up | A task reported failed: by its assignee, or by the daemon for it after the turns without progress or a wait for a driver that ran out. Not a reflection, whose failed report closes it in the same append. | Its delegator reviews the report; for the builder's own task, the builder writes to the chief after it. | Look at the agent |
+| Stuck: given up | A task reported failed: by its assignee, or by the daemon for it after the turns without progress. Not a reflection, whose failed report closes it in the same append. | Its delegator reviews the report; for the builder's own task, the builder writes to the chief after it. | Look at the agent |
 | Stuck: unanswered | The chief is idle, or holds only a reflection and is idle or waiting in it (R6a's reminders count a reflection as no work of the builder's), and is out of reminders (R6a's `Unanswered`), with messages of the builder's it was reminded of still neither answered nor taken up. A log from before the reminders holds none, so its old messages are never brought up. | It answers them or takes work up, or anything new reaches it. | Answer, Look at the agent |
 | Stopped | A stop of the builder's. | The builder starts it again. | Start again |
 | Paused | The project is paused. | The builder resumes it. | Resume |
@@ -1951,13 +1952,16 @@ since nothing about the work failed. The item is the daemon's, listed once, whil
 **Nobody working and nothing listed.** Every way an agent can be left idle or waiting with no driver of its own,
 and why the builder is not needed or which item says so:
 
-- *A wait for a driver that ran out.* Its tasks are reported failed to their delegators, each listed as "given
-  up" until reviewed, whoever the delegator is, so a stuck delegator does not hide it; what reached the agent
-  stays unread in its inbox and is listed as "wait ran out" until a driver of its starts. It tries again
-  whenever something could let it find a driver, as a waiting agent does, and an idle agent that finds none
-  records nothing, so no new wait or deadline begins. For the chief the chat says so: "No driver was found for
-  the chief in time: ... It has stopped trying, and what you wrote waits unread in its inbox until a driver is
-  found". The builder's message is never dropped: it is read by the chief's next driver.
+- *A wait for a driver past its deadline.* **decided (owner, 2026-12-01): infrastructure never fails a
+  task.** The deadline (`ProjectRoutine::DriverWaitDeadline`, the daemon's default wait past the expected
+  start) gives nothing up: the agent goes on waiting with its tasks in progress and is tried again whenever
+  capacity changes, as any waiting agent is. Its firing marks the wait, which is listed as "waited too long"
+  with its reasons until a driver is found. The delegator was told when the wait began (`InboxItem::NoDriver`,
+  for a wait that needs a decision), and the watchdog tells it again while the wait lasts. For the chief the
+  chat says so: "The chief has waited for a driver past its deadline: ... Nothing is given up". The
+  builder's message is never dropped: it is read by the chief's next driver. Before 2026-12-01 the deadline
+  reported every open task of the agent failed (`TaskFailure::NoDriver`) and left it idle: a worker queued
+  behind a weekly usage limit lost its tasks. No stored log held such a report, so the variant is gone.
 - *An agent whose drivers failed three times running*, on a task or not. Nothing is reported: "drivers
   failed" lists it until a turn ends, and its retry job tries it again by itself. A message that reaches it
   after the third failure is something new, and it tries again, even when the loop hears of the failure after
@@ -2097,8 +2101,8 @@ reaches them, and the tool catalogue's test holds that no agent tool is named fo
 are new variants, which no earlier log holds. Round 2 adds `DaemonEvent::HarnessBlocked` and `HarnessUnblocked`,
 `Incompatible::HarnessBlocked`, `Unfit::HarnessBlocked` and `Failure::Unusable`, new variants too: an earlier log
 cooled a refused key off and tried it again, so whether it was mended since cannot be read from it, and its
-harnesses are not blocked. "Wait ran out" and "drivers failed" are derived from events every build wrote, so an
-earlier log shows them too. `Project.paused` in the folded state defaults to not paused, and
+harnesses are not blocked. "Waited too long" and "drivers failed" are derived from events every build wrote (a
+deadline job's firing, the failures), so an earlier log shows them too. `Project.paused` in the folded state defaults to not paused, and
 `DaemonSettings.desktop_notifications` to on. The fold's two maps keyed by an enum are written as lists of pairs
 in a snapshot, since JSON keys are strings.
 

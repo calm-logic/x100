@@ -188,11 +188,10 @@ pub struct ProjectState {
     /// The builder's messages the daemon has reminded the chief of, as unanswered.
     #[serde(default)]
     pub(super) reminded: std::collections::BTreeSet<MessageId>,
-    /// Agents whose wait for a driver ran out, since when and why, until a driver of theirs
-    /// starts or they leave idle.
+    /// Agents that have waited too long for a driver, and since when they have, until their wait
+    /// ends: its deadline fired, or the watchdog told their manager of it.
     #[serde(default)]
-    pub(super) driver_wait_ran_out:
-        BTreeMap<AgentId, (Timestamp, Vec<crate::driver::Incompatible>)>,
+    pub(super) driver_wait_overdue: BTreeMap<AgentId, Timestamp>,
     /// How many times running each agent's drivers failed since its last turn ended, the last
     /// failure and when, and whether anything new has reached it since.
     #[serde(default)]
@@ -454,7 +453,6 @@ impl ProjectState {
         if self.project.is_none() && !matches!(event, P::Created { .. }) {
             return Err((None, Corrupt::NotCreated));
         }
-        let ran_out = self.waiting_before(event);
         match event {
             P::Created {
                 ceo,
@@ -620,7 +618,7 @@ impl ProjectState {
         ) {
             self.note_waiting(s.at, ch);
         }
-        self.waiting_after(s.at, event, ran_out);
+        self.waiting_after(s.at, event);
         if let P::Agent {
             event:
                 crate::agent::AgentEvent::Delivered {

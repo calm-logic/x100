@@ -232,27 +232,28 @@ fn logs_from_earlier_builds_list_what_waits_in_them() {
     assert!(unanswered > 0, "a chief out of reminders is listed");
 }
 
-/// A wait for a driver that ran out and drivers that failed three times running are worked out
-/// from events every build wrote, so a log is listed for them whichever build wrote it, from the
-/// first build whose fixtures hold them on.
+/// A wait for a driver past its deadline and drivers that failed three times running are worked
+/// out from events every build wrote, so a log is listed for them whichever build wrote it, from
+/// the first build whose fixtures hold them on: a deadline's firing while the agent waits, and
+/// the failures themselves.
 #[test]
-fn a_wait_that_ran_out_and_drivers_that_kept_failing_are_listed_from_any_build() {
+fn a_wait_past_its_deadline_and_drivers_that_kept_failing_are_listed_from_any_build() {
     use x100_core::fold::Key;
-    let (mut ran_out, mut failed) = (Vec::new(), Vec::new());
+    let (mut late, mut failed) = (Vec::new(), Vec::new());
     for f in fixtures() {
         let data = tempfile::tempdir().unwrap();
         fixture::restore(&f, data.path());
         let keys = fixture::ever_waiting(data.path());
-        if keys.iter().any(|k| matches!(k, Key::WaitRanOut(_))) {
-            ran_out.push(f.clone());
+        if keys.iter().any(|k| matches!(k, Key::WaitedTooLong(_))) {
+            late.push(f.clone());
         }
         if keys.iter().any(|k| matches!(k, Key::DriversFailed(_))) {
             failed.push(f.clone());
         }
     }
     assert!(
-        ran_out.iter().any(|f| f.ends_with("refused")),
-        "a chief whose wait ran out is listed: {ran_out:?}"
+        late.iter().any(|f| f.ends_with("refused")),
+        "a chief whose wait passed its deadline is listed: {late:?}"
     );
     assert!(
         failed.iter().any(|f| f.ends_with("crashes")),

@@ -725,7 +725,6 @@ pub(crate) fn failure(f: &TaskFailure) -> String {
         TaskFailure::DriverFailures(fs) => {
             format!("its drivers failed {} times in a row", fs.len())
         }
-        TaskFailure::NoDriver(why) => format!("no driver could be found: {why:?}"),
         TaskFailure::NoProgress { turns } => {
             format!("{turns} turns in a row ended with it neither reported nor waited on")
         }

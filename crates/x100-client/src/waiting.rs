@@ -228,10 +228,11 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
                 "The chief stopped without answering {} of your messages",
                 messages.len()
             ),
-            Stuck::WaitRanOut { why } => {
+            Stuck::WaitedTooLong { why } => {
                 let why: Vec<String> = why.iter().map(|r| wording::incompatible(&n, r)).collect();
                 format!(
-                    "No driver was found for {} in time, and what reached it is unread: {}",
+                    "{} has waited too long for a driver: {}. Its work stays with it and starts \
+                     by itself once a driver can be found",
                     n.agent(*agent),
                     why.join("; ")
                 )
@@ -306,7 +307,6 @@ fn gave_up(failure: &TaskFailure) -> String {
     match failure {
         TaskFailure::Assignee { reason } => reason.clone(),
         TaskFailure::DriverFailures(f) => format!("its drivers failed {} times running", f.len()),
-        TaskFailure::NoDriver(_) => "no driver could be found in time".into(),
         TaskFailure::NoProgress { turns } => {
             format!("{turns} turns went by without a report or a wait")
         }

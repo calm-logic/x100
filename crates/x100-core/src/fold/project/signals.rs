@@ -593,7 +593,6 @@ fn failure(f: &TaskFailure) -> String {
         TaskFailure::DriverFailures(all) => {
             format!("its drivers failed {} times in a row", all.len())
         }
-        TaskFailure::NoDriver(_) => "no driver could be found for it".into(),
         TaskFailure::NoProgress { turns } => {
             format!("{turns} turns in a row ended with it neither reported nor waited on")
         }

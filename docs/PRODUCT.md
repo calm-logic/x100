@@ -794,6 +794,10 @@ say whether its teams climb better than a lone agent or a team that never change
   cannot mend it. After three failures in a row the agent is held, keeps its task, and shows in the list of what
   needs the builder with the last error; it is tried again when something new reaches it, and by itself after a
   wait that starts at the cool-off and doubles up to an hour.
+- **v1 (owner, 2026-12-01)** Infrastructure never fails a task. An agent that waits for a driver past its
+  deadline (a day past when it was expected to start, by default) keeps its tasks and goes on waiting: it
+  starts by itself once capacity returns, and the list of what needs the builder shows it with the reasons
+  until then. A worker queued behind a weekly usage limit loses nothing.
 - **v1 (T-226, 2026-11-30)** A model that refuses a turn's prompt as longer than its context window ("Prompt
   is too long") is not a usage limit or a provider failure.
   - Nothing is held or cooled off.
@@ -832,7 +836,8 @@ say whether its teams climb better than a lone agent or a team that never change
 - **v1** One list, across every project, shows everything that waits for the builder (the owner's decision of
   2026-11-17): held actions, every question the chief asked that the builder has not answered, merges to review,
   budgets reached, agents stuck (an agent nothing allowed can run, a task reported failed that its delegator has
-  not reviewed, an agent whose wait for a driver ran out, an agent whose drivers kept failing, named with the
+  not reviewed, an agent that has waited too long for a driver, whose work is never given up for it, an agent
+  whose drivers kept failing, named with the
   last error and when it is tried again, a chief that
   stopped without answering, a project with a team that was never initialized), a harness that cannot be used
   until the builder acts (a refused key, no login, its program gone), work the builder stopped, paused projects,
