@@ -33,7 +33,10 @@ use tokio::task::{JoinHandle, JoinSet};
 use x100_core::agent::{AgentEvent, AgentState, Waiting};
 use x100_core::capacity::Priority;
 use x100_core::codebase::BranchStatus;
-use x100_core::driver::{DriverEvent, Failure, Handoff, Incompatible, Purpose, RetireReason};
+use x100_core::driver::{
+    DriverEvent, Failure, Handoff, HandoffCause, InFlight, Incompatible, OverShare, PlannedReason,
+    Purpose, RetireReason,
+};
 use x100_core::event::ProjectEvent;
 use x100_core::harness::HarnessModel;
 use x100_core::id::{AgentId, DriverId, InboxItemId, TaskId};
@@ -45,7 +48,7 @@ use x100_core::project::SettingChange;
 use x100_core::task::{TaskEvent, Verdict};
 use x100_core::time::Timestamp;
 use x100_drivers::terminal::Size;
-use x100_router::{Need, Upkeep, Warm};
+use x100_router::{Compact, Need, Upkeep, Warm};
 
 use crate::Shared;
 use crate::ctx::ProjectCtx;
@@ -142,6 +145,8 @@ struct Live {
     carried: BTreeSet<TaskId>,
     /// A task it carried was accepted since it last compacted.
     accepted: bool,
+    /// It compacted since its last turn.
+    compacted: bool,
     /// Provider session or thread id reported on start, if the harness supports resume.
     session: Option<String>,
     /// When this driver last went warm, for LRU slot eviction.
@@ -175,6 +180,7 @@ impl Live {
             driver: self.driver,
             carried: self.carried.clone(),
             accepted: self.accepted,
+            compacted: self.compacted,
         }
     }
 
@@ -510,6 +516,7 @@ impl Loop {
                             l.driver == driver && l.state != LiveState::Ending
                         }) {
                             l.accepted = false;
+                            l.compacted = true;
                         }
                         self.idle(slot, driver, None);
                     }
@@ -656,7 +663,7 @@ impl Loop {
                             && x100_router::has_active_tasks(s)
                     });
                     if !keep_chief_open {
-                        self.end(slot, RetireReason::WarmTooLong).await;
+                        self.end(slot, RetireReason::WarmTooLong, None).await;
                     }
                 }
             }
@@ -750,12 +757,20 @@ impl Loop {
 
     /// Ends `slot`'s warm driver and waits until its end is recorded and its process is gone.
     /// When the driver is healthy and only stepped aside for a slot or sandbox change, remember
-    /// its provider session so the next turn before cache expiry can resume it.
-    async fn end(&mut self, slot: Slot, why: RetireReason) {
+    /// its provider session so the next turn before cache expiry can resume it, unless its
+    /// context is past the daemon's share: a resumed session would start a turn past it.
+    async fn end(&mut self, slot: Slot, why: RetireReason, over: Option<OverShare>) {
         let Some(live) = self.live.remove(&slot) else {
             return;
         };
-        let keep_session = matches!(why, RetireReason::SlotNeeded | RetireReason::SandboxChanged);
+        let share = (self.shared.settings)().retire_at_context;
+        let past = self.ctx.store.log.with_state(|s| {
+            s.driver(live.driver)
+                .and_then(|d| d.context)
+                .is_some_and(|fill| fill.past(share))
+        });
+        let keep_session =
+            !past && matches!(why, RetireReason::SlotNeeded | RetireReason::SandboxChanged);
         if keep_session
             && let (Some(session), Some(expires_at)) = (live.session, live.warm_until)
             && self.ctx.clock.now() < expires_at
@@ -775,7 +790,7 @@ impl Loop {
             self.resumable.remove(&slot);
         }
         let (ack, done) = oneshot::channel();
-        if live.cmds.send(Cmd::End(why, ack)).is_ok() {
+        if live.cmds.send(Cmd::End(why, over, ack)).is_ok() {
             let _ = done.await;
         }
         // Release the slot synchronously so an immediate retry in `turn` sees the freed room.
@@ -825,7 +840,7 @@ impl Loop {
                         stopping.push(ended);
                     }
                 }
-                Some(_) => self.end(slot, RetireReason::SandboxChanged).await,
+                Some(_) => self.end(slot, RetireReason::SandboxChanged, None).await,
                 None => {}
             }
         }
@@ -884,7 +899,7 @@ impl Loop {
             };
             let (shared, ctx) = (Arc::clone(&self.shared), Arc::clone(&self.ctx));
             if let Upkeep::End(why) = blocking(move || route::upkeep(&shared, &ctx, &w)).await {
-                self.end(slot, why).await;
+                self.end(slot, why, None).await;
             }
         }
     }
@@ -990,7 +1005,7 @@ impl Loop {
                         })
                         .map(|(s, _)| *s);
                     match idle_same {
-                        Some(victim) => self.end(victim, RetireReason::SlotNeeded).await,
+                        Some(victim) => self.end(victim, RetireReason::SlotNeeded, None).await,
                         None => continue,
                     }
                 }
@@ -1023,7 +1038,7 @@ impl Loop {
         // A warm driver's sandbox shows what the project showed when it was made: after a grant,
         // the turn is on a new driver in a new sandbox, which shows it.
         if self.live.contains_key(&slot) && !self.sandbox_current(slot).await {
-            self.end(slot, RetireReason::SandboxChanged).await;
+            self.end(slot, RetireReason::SandboxChanged, None).await;
         }
         let advisory_effort = if !rated && !self.live.contains_key(&slot) {
             crate::triage::route_turn(&self.shared, &self.ctx, agent, slot_task, &items).await
@@ -1064,7 +1079,7 @@ impl Loop {
                 Ok(_) => false,
             };
             if slot_blocked && let Some(victim) = self.lru_warm_victim(slot) {
-                self.end(victim, RetireReason::SlotNeeded).await;
+                self.end(victim, RetireReason::SlotNeeded, None).await;
                 continue;
             }
             break (planned, task);
@@ -1072,19 +1087,26 @@ impl Loop {
         let task = slot_task.or(task);
         match planned {
             // The turn is decided again once the driver has compacted.
-            Ok(Planned::Reuse { compact: true }) => {
+            Ok(Planned::Reuse {
+                compact: Some(compact),
+            }) => {
                 if let Some(live) = self.live.get_mut(&slot) {
                     live.state = LiveState::Busy;
                     live.warm_since = None;
-                    let _ = live.cmds.send(Cmd::Compact);
+                    let over = match compact {
+                        Compact::OverShare(over) => Some(over),
+                        Compact::Accepted => None,
+                    };
+                    let _ = live.cmds.send(Cmd::Compact(over));
                 }
                 true
             }
             // The wait for a driver, if the agent had one, ends when the turn is written.
-            Ok(Planned::Reuse { compact: false }) => {
+            Ok(Planned::Reuse { compact: None }) => {
                 if let Some(live) = self.live.get_mut(&slot) {
                     live.state = LiveState::Busy;
                     live.warm_since = None;
+                    live.compacted = false;
                     live.carried.extend(task);
                     let carried = live.carried.clone();
                     let _ = live.cmds.send(Cmd::Turn { items, carried });
@@ -1097,7 +1119,20 @@ impl Loop {
                 ending,
             }) => {
                 if let Some(e) = ending {
-                    self.end(slot, e.why).await;
+                    // A driver past the daemon's share whose agent is mid-task gives its work to
+                    // the new one as a planned handoff with no last turn, which would run past
+                    // the share: the new driver starts from the progress note and the transcript.
+                    if e.over.is_some() && task.is_some() {
+                        self.handoffs.insert(
+                            slot,
+                            Handoff {
+                                replaces: e.driver,
+                                cause: HandoffCause::Planned(PlannedReason::ContextFull),
+                                in_flight: InFlight::Nothing,
+                            },
+                        );
+                    }
+                    self.end(slot, e.why, e.over).await;
                 }
                 // The wait for a driver, if the agent had one, ends when the driver is written.
                 self.start(slot, driver, choice, items, task);
@@ -1175,6 +1210,7 @@ impl Loop {
                 state: LiveState::Busy,
                 carried: carried.clone(),
                 accepted,
+                compacted: false,
                 session: resume.as_ref().map(|(_, s)| s.clone()),
                 warm_since: None,
                 warm_until: None,

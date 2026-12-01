@@ -37,6 +37,9 @@ fn dirs(p: &Path) -> Vec<PathBuf> {
 const CHANGED_DEFAULTS: &[(&str, u64, u64)] = &[
     // Decided by the owner, 2026-11-30: keep a driver's context under half its window.
     ("/daemon/settings/retire_at_context", 70, 50),
+    // Chosen with it, 2026-11-30: a warm driver compacts after an accepted task before it is
+    // forced to.
+    ("/daemon/settings/compact_at_context", 50, 40),
 ];
 
 #[test]

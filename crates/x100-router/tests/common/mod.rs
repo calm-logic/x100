@@ -299,6 +299,7 @@ impl Project {
             driver,
             carried: task.into_iter().collect(),
             accepted: false,
+            compacted: false,
         }
     }
 

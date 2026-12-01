@@ -199,8 +199,8 @@ impl Field {
     pub fn label(self) -> &'static str {
         use Field as F;
         match self {
-            F::RetireAtContext => "Retire a driver at context",
-            F::CompactAtContext => "Compact a driver at context",
+            F::RetireAtContext => "Keep a driver's context under",
+            F::CompactAtContext => "Compact after a task at context",
             F::RetireAfterTasks => "Retire a driver after tasks",
             F::RetireAfterAge => "Retire a driver at age",
             F::StallTimeout => "Stall timeout",
@@ -232,12 +232,14 @@ impl Field {
         use Field as F;
         match self {
             F::RetireAtContext => {
-                "A driver is replaced between tasks, or handed off mid-task, once its context \
-                 passes this share of its model's window."
+                "No turn starts on a driver whose context is past this share of its model's \
+                 window: it is compacted first, or replaced by a new driver if its harness cannot \
+                 compact or compacting leaves it past the share. A held wait past it ends the turn."
             }
             F::CompactAtContext => {
-                "Between accepted tasks, a warm driver compacts its context only once it passes \
-                 this share of its model's window. At 0, it compacts after every accepted task."
+                "After a task it carried is accepted, a warm driver compacts its context once it \
+                 reaches this share of its model's window, before it would be forced to. At 0, it \
+                 compacts after every accepted task."
             }
             F::RetireAfterTasks => "A driver is replaced once it has carried this many tasks.",
             F::RetireAfterAge => "A driver is replaced once it has been alive this long.",

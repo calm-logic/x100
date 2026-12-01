@@ -19,11 +19,15 @@ use crate::money::Percent;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct DaemonSettings {
-    /// A driver is retired between tasks, or handed off mid-task, once its context passes this
-    /// share of the model's window.
+    /// No turn starts on a driver whose context is past this share of the model's window, for
+    /// any agent, mid-task or between tasks: it compacts first, or is retired for a new driver
+    /// if its harness cannot compact or compacting leaves it past the share. A `wait` held open
+    /// in a turn past it ends the turn.
     pub retire_at_context: Percent,
-    /// After a task a warm driver carried is accepted, compact before its next turn only once its
+    /// After a task a warm driver carried is accepted, compact before its next turn once its
     /// reported context reaches this share of the window (0 compacts after every accepted task).
+    /// Below `retire_at_context`, so a driver compacts where a task ends before it would be
+    /// forced to mid-task.
     #[serde(default = "default_compact_at_context")]
     pub compact_at_context: Percent,
     /// A driver is retired once it has carried this many tasks.
@@ -128,7 +132,7 @@ fn eight_gib() -> ByteCount {
 }
 
 fn default_compact_at_context() -> Percent {
-    percent(50)
+    percent(40)
 }
 
 const fn minutes(n: u64) -> Duration {

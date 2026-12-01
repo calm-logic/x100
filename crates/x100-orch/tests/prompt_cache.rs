@@ -92,6 +92,43 @@ steps = [
     )
 }
 
+/// The same, with the chief's context past the daemon's share of its window as it waits: its
+/// evicted session is not resumed, since the resumed turn would start past the share.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_warm_driver_past_the_share_evicted_on_slot_pressure_starts_fresh() {
+    let first = "{ usage = { input = 1000, output = 100, cache_write_short = 500 } },";
+    let script =
+        resume_script(false).replacen(first, &format!("{first} {{ context = 120000 }},"), 1);
+    let w = World::new(Setup::new(&script)).await;
+    w.daemon
+        .append(
+            Actor::Builder,
+            DaemonEvent::MachineCapSet {
+                machine: MACHINE,
+                cap: 1,
+            },
+        )
+        .unwrap();
+
+    w.send("Start: first").await;
+    w.until("first task is done", |s| done(s, "first")).await;
+    w.settle().await;
+
+    let s = w.state();
+    let ceo_ds = drivers(&s, s.project().unwrap().ceo);
+    assert_eq!(ceo_ds.len(), 2, "chief evicted, then started again");
+    assert_eq!(
+        ceo_ds[0].state,
+        DriverState::Ended(EndReason::Retired(RetireReason::SlotNeeded)),
+    );
+    assert!(
+        !matches!(ceo_ds[1].driver.why, StartReason::Resumed { .. }),
+        "{:?}",
+        ceo_ds[1].driver.why
+    );
+    w.finish().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn warm_driver_is_evicted_on_slot_pressure_and_resumes_before_cache_expiry() {
     let script = resume_script(false);

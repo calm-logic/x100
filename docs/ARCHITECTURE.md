@@ -890,16 +890,30 @@ Room comes from `machines.room`, which the tab asks for every five seconds while
   expires; if the agent wakes before expiry on the same harness, model, effort and machine, the next driver
   resumes that provider session (`claude --resume`, Codex `thread/resume`, or Antigravity `session/resume`,
   recorded as `StartReason::Resumed { from }`) and falls back to a fresh cold start if resume fails.
+- **A driver's context stays under half its window (decided by the owner, 2026-11-30).** No turn starts on a
+  driver whose last reported context is past the daemon setting `retire_at_context` (default 50%), whatever its
+  agent (the chief, a lead or a worker) and whether it is mid-task or between tasks. When the router decides the
+  agent's next turn and the warm driver is past the share, it compacts first where its harness can (Claude Code,
+  Codex and Antigravity do), and the turn is decided again once it has. Where the harness cannot compact, or a
+  compaction leaves the reported context still past the share, the driver is retired (`ContextFull`) and a new
+  one takes the turn. A driver mid-task gives its work to the new one as a planned handoff with no last turn,
+  which would run past the share: the new driver starts from the progress note and the transcript's tail. The
+  log records each of these as `DriverEvent::OverShare`, with the fill and the share it was past, which the Log
+  shows in one line. Compaction clears the driver's recorded context until its harness reports it again: Claude
+  Code headless and Antigravity report it as the compaction ends; Codex and Claude Code in a terminal report it
+  with the next turn's end, so a compaction that leaves one of those past the share is found at the turn after. A driver past
+  the share that gives up its slot (`SlotNeeded`, `SandboxChanged`) leaves no session to resume. A `wait` held
+  open in a turn ends the turn once the driver is past the share (below).
 - **Context-gated post-task compaction.** After a task's delegator accepts and merges it, the driver is compacted
-  before its next turn only when its reported context fill is at or above the daemon setting
-  `compact_at_context` (default 50%; setting 0 compacts after every accepted task). Below that threshold the
+  before its next turn when its reported context fill is at or above the daemon setting `compact_at_context`
+  (default 40%; setting 0 compacts after every accepted task). It is below `retire_at_context` so a warm driver
+  compacts where a task ends, before it would be forced to at a turn boundary mid-task. Below that threshold the
   warm driver continues uncompacted so the provider's KV cache stays intact across related tasks. When compaction
   is needed and the harness cannot compact, the driver is retired (`CannotCompact`) and the next starts from a
   start pack.
-- **Retirement.** A driver is retired between tasks when its context passes `retire_at_context` (default 50%),
-  when it has carried `retire_after_tasks` (default 10), when it is older than `retire_after_age` (default 4h),
-  or when its warm period ends. Mid-task, passing `retire_at_context` causes a planned handoff instead, since
-  compaction waits until a task is accepted.
+- **Retirement.** A driver is retired between tasks when it has carried `retire_after_tasks` (default 10), when
+  it is older than `retire_after_age` (default 4h), or when its warm period ends. Its context is judged only when
+  its agent's next turn is decided, as above, so a driver never needed again is not paid to compact.
 - **Chief session permanence.** While any project task is active (or an objective is running), the chief's warm
   driver stays open past normal `WarmTooLong`, `TooManyTasks` and `TooOld` thresholds, and LRU slot eviction
   evicts non-chief drivers before the chief. The chief's system guide instructs it to delegate incoming inbox
@@ -928,13 +942,15 @@ reason, except for whether the old driver can help:
 | Kind | When |
 |---|---|
 | Takeover | The old driver cannot help. It failed: its process exited, its stream broke, it reported a provider error it cannot retry, or it was silent for longer than the stall timeout (longer while a command it started is still running). Or the builder replaced it from the agent's view. Or the daemon restarted. |
-| Planned | The old driver is healthy but should not go on. Its context passes the threshold mid-task, its task's effort changes and it no longer fits, or the builder disallows its harness or narrows the agent's range below it. |
+| Planned | The old driver is healthy but should not go on. Its context is past `retire_at_context` mid-task and compacting cannot bring it under, its task's effort changes and it no longer fits, or the builder disallows its harness or narrows the agent's range below it. |
 
 **proposed** A handoff runs in this order:
 
 1. A planned handoff waits for the current turn to end, then gives the old driver one last turn, with a time
    limit, to bring its progress note up to date and remember what it should. The driver is in Handing off for
-   that turn. If the turn fails or runs out of time, the handoff becomes a takeover.
+   that turn. If the turn fails or runs out of time, the handoff becomes a takeover. A driver whose context is
+   past `retire_at_context` gets no last turn: it is retired as its agent's next turn is decided, and the new
+   driver starts from the note as it stands and the transcript's tail.
 2. The old driver is fenced off. It is marked Ended or Failed and stopped, with the command it was running in
    the foreground. Each driver reaches the daemon's tools at its own address, and the daemon refuses calls from
    any driver that is not the agent's current one, so a driver that is slow to die changes nothing.
@@ -1199,7 +1215,9 @@ with `DriverEvent::ItemsGiven` (`via: wait`), so the inbox hands it out once, th
 fails or is stopped gives it back, as a turn's start items are. At the hold's end the answer says nothing came
 yet, and a `wait` on the same thing resumes the open wait instead of opening another. After 30 minutes held with
 nothing (`desk::hold::IDLE_LIMIT`) the answer tells the agent to end its turn, which ends with its wait open as
-above. The hold is four minutes because Claude Code ends a call after 60 s unless `MCP_TOOL_TIMEOUT` says
+above. A held turn can grow for that long, so a hold also ends, before anything more is given to it, once the
+driver's reported context is past `retire_at_context`: the answer tells the agent to end its turn with its wait
+open, and what it waits for brings the next turn, before which the driver compacts or is replaced. The hold is four minutes because Claude Code ends a call after 60 s unless `MCP_TOOL_TIMEOUT` says
 otherwise and Codex's `exec` gives its model a running cell after about 31 s (both measured on the fake provider,
 2026-11-28, by the `#[ignore]`d `how_long_*_keeps_a_tool_call_open` tests). So the drivers set
 `MCP_TOOL_TIMEOUT` and `tool_timeout_sec` to ten minutes, and the guide asks a model whose tools run inside

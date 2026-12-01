@@ -5,7 +5,9 @@ mod common;
 
 use common::*;
 use x100_core::agent::{Agent, Position};
-use x100_core::driver::{DriverEvent, Incompatible, Purpose, RetireReason, StartReason, Unfit};
+use x100_core::driver::{
+    BringUnder, DriverEvent, Incompatible, Purpose, RetireReason, StartReason, Unfit,
+};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::ProjectEvent;
 use x100_core::harness::Login;
@@ -16,7 +18,7 @@ use x100_core::money::Money;
 use x100_core::party::{Actor, Party};
 use x100_core::testing::START;
 use x100_core::trial::Arm;
-use x100_router::{Decision, Need, choose, slot};
+use x100_router::{Compact, Decision, Ending, Need, choose, slot};
 
 use Effort::*;
 
@@ -46,6 +48,8 @@ struct Setup {
     narrow_to: Option<(Effort, Effort)>,
     /// A task the warm driver carried was accepted since it last compacted.
     accepted: bool,
+    /// The warm driver compacted since its last turn.
+    compacted: bool,
     compaction: bool,
     /// Override `compact_at_context` percent when `Some`.
     compact_at: Option<u8>,
@@ -80,6 +84,7 @@ fn base() -> Setup {
         lab: false,
         narrow_to: None,
         accepted: false,
+        compacted: false,
         compaction: true,
         compact_at: None,
         model: None,
@@ -96,6 +101,10 @@ enum Expect {
     Replace(HarnessModel, Effort, RetireReason),
     Reuse,
     CompactThenReuse,
+    /// Compacts first, its context being past `retire_at_context`.
+    CompactOverShare,
+    /// Retired for a new driver, its context being past `retire_at_context`.
+    ReplaceOverShare(HarnessModel, Effort, BringUnder),
     Waits(Vec<Incompatible>),
 }
 
@@ -116,6 +125,7 @@ fn run(s: &Setup) -> Expect {
         p.task(Low);
         let mut warm = p.warm(of, effort, used);
         warm.accepted = s.accepted;
+        warm.compacted = s.compacted;
         warm
     });
     if s.list.is_empty() {
@@ -202,8 +212,27 @@ fn run(s: &Setup) -> Expect {
         model: c.model.clone(),
     };
     match choose(&w, &need) {
-        Ok(Decision::Reuse { compact: false, .. }) => Expect::Reuse,
-        Ok(Decision::Reuse { compact: true, .. }) => Expect::CompactThenReuse,
+        Ok(Decision::Reuse { compact: None, .. }) => Expect::Reuse,
+        Ok(Decision::Reuse {
+            compact: Some(Compact::Accepted),
+            ..
+        }) => Expect::CompactThenReuse,
+        Ok(Decision::Reuse {
+            compact: Some(Compact::OverShare(over)),
+            ..
+        }) => {
+            assert_eq!(over.then, BringUnder::Compact);
+            Expect::CompactOverShare
+        }
+        Ok(Decision::Start {
+            choice,
+            ending:
+                Some(Ending {
+                    why: RetireReason::ContextFull,
+                    over: Some(over),
+                    ..
+                }),
+        }) => Expect::ReplaceOverShare(model(&choice), choice.effort, over.then),
         Ok(Decision::Start {
             choice,
             ending: None,
@@ -456,12 +485,47 @@ fn the_choice_follows_the_table() {
             Expect::Replace(mid(), High, RetireReason::Unfit(Unfit::RangeNarrowed)),
         ),
         (
-            "a warm driver past the context threshold is retired before a new task",
+            "a warm driver past retire_at_context compacts before its next turn",
             Setup {
-                warm: Some((small(), Low, 150_000)),
+                warm: Some((mid(), Medium, 150_000)),
                 ..base()
             },
-            Expect::Replace(mid(), Medium, RetireReason::ContextFull),
+            Expect::CompactOverShare,
+        ),
+        (
+            "a warm driver at exactly retire_at_context is not past it, and is reused",
+            Setup {
+                warm: Some((mid(), Medium, 100_000)),
+                ..base()
+            },
+            Expect::Reuse,
+        ),
+        (
+            "a warm driver past retire_at_context whose harness cannot compact is retired for a new one",
+            Setup {
+                warm: Some((small(), Low, 150_000)),
+                compaction: false,
+                ..base()
+            },
+            Expect::ReplaceOverShare(mid(), Medium, BringUnder::CannotCompact),
+        ),
+        (
+            "a warm driver still past retire_at_context after compacting is retired for a new one",
+            Setup {
+                warm: Some((small(), Low, 150_000)),
+                compacted: true,
+                ..base()
+            },
+            Expect::ReplaceOverShare(mid(), Medium, BringUnder::StillOver),
+        ),
+        (
+            "a warm driver past retire_at_context compacts for being past it even after an accepted task",
+            Setup {
+                warm: Some((mid(), Medium, 150_000)),
+                accepted: true,
+                ..base()
+            },
+            Expect::CompactOverShare,
         ),
         (
             "a warm driver whose harness was turned off gets a new driver",

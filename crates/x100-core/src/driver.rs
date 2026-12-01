@@ -154,7 +154,8 @@ pub enum TakeoverCause {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PlannedReason {
-    /// Its context passed the threshold mid-task.
+    /// Its context was past the daemon's `retire_at_context` mid-task, and compacting could not
+    /// bring it under. The new driver takes over with no last turn on the old one.
     ContextFull,
     /// Its task's effort changed and it no longer fits.
     EffortChanged,
@@ -260,6 +261,8 @@ impl Failure {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RetireReason {
+    /// Its context was past the daemon's `retire_at_context` when its agent's next turn was
+    /// decided, and compacting could not bring it under.
     ContextFull,
     TooManyTasks,
     WarmTooLong,
@@ -335,6 +338,33 @@ pub enum EndReason {
 pub struct ContextFill {
     pub used: u64,
     pub window: u64,
+}
+
+impl ContextFill {
+    /// Whether it is past `share` of the window.
+    pub fn past(self, share: Percent) -> bool {
+        u128::from(self.used) * 100 > u128::from(self.window) * u128::from(share.value())
+    }
+}
+
+/// A warm driver whose context was past the daemon's `retire_at_context` share when its agent's
+/// next turn was decided, and how it is brought back under before that turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct OverShare {
+    pub fill: ContextFill,
+    pub share: Percent,
+    pub then: BringUnder,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BringUnder {
+    /// Its harness compacts it.
+    Compact,
+    /// Its harness cannot compact, so a new driver takes the turn.
+    CannotCompact,
+    /// It compacted and is still past the share, so a new driver takes the turn.
+    StillOver,
 }
 
 /// Why no compatible driver could be found for an agent.
@@ -530,6 +560,9 @@ pub enum DriverEvent {
     /// The turn was stopped on request before it ended: what it was given waits for the next.
     TurnInterrupted,
     ContextReported(ContextFill),
+    /// Its context was past the daemon's share of the window when its agent's next turn was
+    /// decided: it compacts, or a new driver takes the turn.
+    OverShare(OverShare),
     CompactionStarted,
     Compacted,
     /// A planned handoff begins, and with it the driver's last turn.
@@ -547,6 +580,7 @@ impl DriverEvent {
             DriverEvent::ItemsGiven { .. } => "ItemsGiven",
             DriverEvent::TurnInterrupted => "TurnInterrupted",
             DriverEvent::ContextReported(_) => "ContextReported",
+            DriverEvent::OverShare(_) => "OverShare",
             DriverEvent::CompactionStarted => "CompactionStarted",
             DriverEvent::Compacted => "Compacted",
             DriverEvent::HandoffStarted(_) => "HandoffStarted",
@@ -570,6 +604,7 @@ pub fn next(state: &DriverState, event: &DriverEvent) -> Result<DriverState, Rej
         (S::Running, E::ItemsGiven { .. }) => Some(S::Running),
         (S::HandingOff(reason), E::TurnEnded) => Some(S::Ended(EndReason::HandedOff(*reason))),
         (live, E::ContextReported(_)) => Some(live.clone()),
+        (S::Warm, E::OverShare(_)) => Some(S::Warm),
         (S::Warm, E::CompactionStarted) => Some(S::Compacting),
         (S::Compacting, E::Compacted) => Some(S::Warm),
         (S::Warm, E::HandoffStarted(reason)) => Some(S::HandingOff(*reason)),

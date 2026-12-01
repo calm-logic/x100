@@ -790,8 +790,12 @@ say whether its teams climb better than a lone agent or a team that never change
   - After three refusals in a row, the task goes back to its delegator with the reason.
   - A turn's inbox items take at most a quarter of the model's window, and never more than 60,000
     characters. What does not fit waits, unhandled, for the agent's next turn, which is told how many wait.
-- **v1** x100 also hands work to a new driver on purpose: when a driver's context fills up mid-task, when a
-  task's effort changes, or when the builder turns off the driver's harness or model.
+- **v1** x100 keeps every driver's context under half its window. Before an agent's next turn, a driver past
+  that share is compacted, or, where its harness cannot compact or compacting leaves it past the share, replaced
+  by a new driver that carries on from the progress note. A wait held open in a turn past the share ends the
+  turn. The Log shows each of these in one line, with the share the context was at.
+- **v1** x100 also hands work to a new driver on purpose: when a task's effort changes, or when the builder turns
+  off the driver's harness or model.
 - **v1** The builder can replace an agent's driver from the agent's view. The work hands off the same way.
 
 ### Control everything from anywhere

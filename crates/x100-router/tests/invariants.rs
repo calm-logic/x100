@@ -229,6 +229,7 @@ impl Run {
             driver,
             carried: Default::default(),
             accepted: false,
+            compacted: false,
         });
         let need = Need {
             agent,

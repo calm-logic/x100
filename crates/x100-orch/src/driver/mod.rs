@@ -16,7 +16,8 @@ use std::time::Duration;
 
 use tokio::sync::{mpsc, oneshot};
 use x100_core::driver::{
-    Driver, DriverEvent, Failure, Handoff, PlannedReason, Purpose, RetireReason, StartReason, View,
+    Driver, DriverEvent, Failure, Handoff, OverShare, PlannedReason, Purpose, RetireReason,
+    StartReason, View,
 };
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
@@ -51,10 +52,12 @@ pub(crate) enum Cmd {
         carried: BTreeSet<TaskId>,
     },
     Stop(How, oneshot::Sender<()>),
-    /// The router retired it between turns.
-    End(RetireReason, oneshot::Sender<()>),
-    /// A task it carried was accepted and its harness can compact.
-    Compact,
+    /// The router retired it between turns, with its context past the daemon's share if that is
+    /// why.
+    End(RetireReason, Option<OverShare>, oneshot::Sender<()>),
+    /// Compact before its agent's next turn: its context is past the daemon's share, or a task it
+    /// carried was accepted.
+    Compact(Option<OverShare>),
     /// A viewer's pane for its terminal. Answered with whether the terminal took it.
     Resize(Size, oneshot::Sender<bool>),
     /// Stop the running turn now, keeping the driver: its supervisor or the builder asked.
@@ -447,14 +450,16 @@ impl Actor_ {
                         let _ = ack.send(());
                         return exit;
                     }
-                    Some(Cmd::End(why, ack)) => {
-                        self.end(vec![DriverEvent::Retired(why)]).await;
+                    Some(Cmd::End(why, over, ack)) => {
+                        let over = over.map(DriverEvent::OverShare);
+                        self.end(over.into_iter().chain([DriverEvent::Retired(why)]).collect())
+                            .await;
                         control.stop().await;
                         let _ = ack.send(());
                         return Exit::Quiet;
                     }
-                    Some(Cmd::Compact) => {
-                        if let Err(detail) = self.compact(&control).await {
+                    Some(Cmd::Compact(over)) => {
+                        if let Err(detail) = self.compact(&control, over).await {
                             return self.abort(&control, detail).await;
                         }
                     }
@@ -826,9 +831,21 @@ impl Actor_ {
         Ok(())
     }
 
-    /// A task it carried was accepted: it compacts, and is warm again once it says so.
-    async fn compact(&mut self, control: &DriverControl) -> Result<(), String> {
-        self.event(DriverEvent::CompactionStarted).await?;
+    /// It compacts, and is warm again once it says so. Why, when its context is past the
+    /// daemon's share, is in the same append.
+    async fn compact(
+        &mut self,
+        control: &DriverControl,
+        over: Option<OverShare>,
+    ) -> Result<(), String> {
+        let driver = self.driver;
+        let events = over
+            .map(DriverEvent::OverShare)
+            .into_iter()
+            .chain([DriverEvent::CompactionStarted])
+            .map(|event| (Actor::Daemon, ProjectEvent::Driver { driver, event }))
+            .collect();
+        self.append(events).await?;
         control
             .compact()
             .await

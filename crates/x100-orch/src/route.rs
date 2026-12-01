@@ -39,7 +39,7 @@ use crate::tools::{report_failed, who};
 /// The router's decision, with the new driver's id and its room already taken.
 pub(crate) enum Planned {
     Reuse {
-        compact: bool,
+        compact: Option<x100_router::Compact>,
     },
     Start {
         driver: DriverId,

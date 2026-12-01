@@ -3,8 +3,8 @@
 use x100_core::capacity::Account;
 use x100_core::driver::Driver;
 use x100_core::driver::{
-    DriverEvent, Failure, Handoff, HandoffCause, InFlight, Incompatible, PlannedReason,
-    RetireReason, StopReason, TakeoverCause, Unfit,
+    BringUnder, DriverEvent, Failure, Handoff, HandoffCause, InFlight, Incompatible, OverShare,
+    PlannedReason, RetireReason, StopReason, TakeoverCause, Unfit,
 };
 use x100_core::harness::{OneOffCall, OneOffPurpose, ProviderFailure};
 use x100_core::id::DriverId;
@@ -109,7 +109,7 @@ pub(crate) fn failure(f: &Failure) -> String {
 
 pub(crate) fn planned(p: PlannedReason) -> &'static str {
     match p {
-        PlannedReason::ContextFull => "its context was full",
+        PlannedReason::ContextFull => "its context was past the share x100 keeps it under",
         PlannedReason::EffortChanged => "the effort the task needs changed",
         PlannedReason::Disallowed => "the builder stopped allowing it",
         PlannedReason::RangeNarrowed => "the effort range was narrowed",
@@ -135,7 +135,7 @@ pub(crate) fn unfit(u: Unfit) -> &'static str {
 /// Why a driver was retired, in the words the Log and an agent's transcript use.
 pub(crate) fn retired(r: RetireReason) -> &'static str {
     match r {
-        RetireReason::ContextFull => "its context was full",
+        RetireReason::ContextFull => "its context was past the share x100 keeps it under",
         RetireReason::TooManyTasks => "it had done many tasks",
         RetireReason::WarmTooLong => "it was warm too long",
         RetireReason::TooOld => "it was too old",
@@ -162,6 +162,24 @@ pub(crate) fn stop_reason(s: StopReason) -> &'static str {
     }
 }
 
+/// A forced compaction or reset, in one line with the share it was at.
+fn over_share(who: &str, o: &OverShare) -> String {
+    let then = match o.then {
+        BringUnder::Compact => "compacting it before its next turn",
+        BringUnder::CannotCompact => {
+            "its harness cannot compact, so a new driver takes its next turn"
+        }
+        BringUnder::StillOver => {
+            "compacting left it past that, so a new driver takes its next turn"
+        }
+    };
+    format!(
+        "{who}'s context was {} full, past the {}% x100 keeps it under: {then}",
+        words::context(Some(o.fill)),
+        o.share.value()
+    )
+}
+
 pub(super) fn driver_event(n: &Names, driver: DriverId, event: &DriverEvent) -> String {
     let who = n.driver_agent(driver);
     match event {
@@ -181,6 +199,7 @@ pub(super) fn driver_event(n: &Names, driver: DriverId, event: &DriverEvent) -> 
         DriverEvent::ContextReported(fill) => {
             format!("{who}'s context is {} full", words::context(Some(*fill)))
         }
+        DriverEvent::OverShare(over) => over_share(&who, over),
         DriverEvent::CompactionStarted => format!("Started compacting {who}'s context"),
         DriverEvent::Compacted => format!("Compacted {who}'s context"),
         DriverEvent::HandoffStarted(reason) => format!(

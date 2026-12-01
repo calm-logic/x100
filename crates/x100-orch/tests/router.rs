@@ -290,29 +290,29 @@ async fn one_needing_more_effort_than_the_warm_driver_has_gets_a_new_driver() {
     w.finish().await;
 }
 
+/// A driver past the daemon's share of its window when its task ends is not retired with that
+/// turn: whether it compacts or ends is decided with its agent's next turn. Here the next task
+/// has a driver of its own, which the full one gives its slot up for.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_driver_past_the_context_threshold_between_tasks_is_retired_and_its_successor_has_what_it_needed()
+async fn a_driver_past_the_share_when_its_task_ends_stays_warm_and_its_successor_has_what_it_needed()
  {
     let w = world(None, Money::from_dollars(50)).await;
     w.send("Start: big-one\nLevel: low").await;
-    let dev = |s: &ProjectState| s.agents().find(|a| a.role == "Dev").map(|a| a.id);
-    w.until("the full driver is retired", |s| {
-        dev(s).is_some_and(|d| {
-            drivers(s, d).first().is_some_and(|r| {
-                r.state == DriverState::Ended(EndReason::Retired(RetireReason::ContextFull))
-            })
-        })
-    })
-    .await;
     w.until("the big task is done", |s| done(s, "big-one"))
         .await;
     w.settle().await;
+    let dev = agent(&w.state(), "Dev");
+    assert_eq!(drivers(&w.state(), dev)[0].state, DriverState::Warm);
     say(&w, "Next: second\nLevel: low").await;
     w.until("the second task is done", |s| done(s, "second"))
         .await;
     let s = w.state();
-    let ds = drivers(&s, dev(&s).unwrap());
+    let ds = drivers(&s, dev);
     assert_eq!(ds.len(), 2);
+    assert_eq!(
+        ds[0].state,
+        DriverState::Ended(EndReason::Retired(RetireReason::SlotNeeded))
+    );
     let pack = w
         .orch
         .start_pack(w.project, ds[1].driver.id)
@@ -324,7 +324,6 @@ async fn a_driver_past_the_context_threshold_between_tasks_is_retired_and_its_su
         pack.contains("Last note: Half of the big job is done."),
         "{pack}"
     );
-    assert!(pack.contains("retired (ContextFull)"), "{pack}");
     w.finish().await;
 }
 

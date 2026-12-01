@@ -99,23 +99,15 @@ fn warm_drivers_are_kept_or_ended_by_the_table() {
     let cases: Vec<(&str, Case, Upkeep)> = vec![
         ("an ordinary warm driver is kept", base(), Upkeep::Keep),
         (
-            "past the context threshold between tasks it is retired",
+            "past retire_at_context between tasks it is kept: its next turn decides compacting",
             Case {
                 context_used: 110_000,
-                ..base()
-            },
-            retire(RetireReason::ContextFull),
-        ),
-        (
-            "at the context threshold exactly it is kept",
-            Case {
-                context_used: 100_000,
                 ..base()
             },
             Upkeep::Keep,
         ),
         (
-            "past the threshold mid-task it is kept: that is a planned handoff, not retirement",
+            "past retire_at_context mid-task it is kept: its next turn decides compacting",
             Case {
                 context_used: 150_000,
                 mid_task: true,
@@ -241,9 +233,10 @@ fn a_driver_mid_task_hands_off_for_each_planned_reason() {
             None,
         ),
         (
-            "past the context threshold",
+            "past retire_at_context it goes on: a last turn would run past the share, so its next \
+             turn compacts it or gives the work to a new driver",
             hand_off_of(&both, Effort::Low, None, 150_000),
-            Some(PlannedReason::ContextFull),
+            None,
         ),
         (
             "its task needs more effort than it runs at",
