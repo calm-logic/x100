@@ -451,6 +451,11 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
                     n.agent(a.assignee),
                     quote(&task.title)
                 ),
+                Opening::Queued(a) => format!(
+                    "Queued the task {}{place} for {}, who has no slot free",
+                    quote(&task.title),
+                    n.agent(a.assignee)
+                ),
             }
         }
         P::Commented(c) => comment_text(c, n, None),
@@ -1120,6 +1125,11 @@ fn task_event(n: &Names, task: TaskId, event: &TaskEvent) -> String {
     let title = n.task(task);
     match event {
         TaskEvent::Delegated(a) => format!("Gave {title} to {}", n.agent(a.assignee)),
+        TaskEvent::Queued(a) => format!(
+            "Queued {title} for {}, who has no slot free",
+            n.agent(a.assignee)
+        ),
+        TaskEvent::Promoted => format!("Started {title}: a slot of its assignee's freed"),
         TaskEvent::ProgressNoted(p) => match p.done {
             Some(done) => format!(
                 "Progress on {title}, {}%: {}",

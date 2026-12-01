@@ -24,6 +24,7 @@ pub const MAX_LIMIT: usize = 100;
 pub enum TaskStatus {
     Discarded,
     NewIdea,
+    Queued,
     InProgress,
     InReview,
     Promoting,
@@ -35,6 +36,7 @@ impl TaskStatus {
         match state {
             TaskState::Discarded => TaskStatus::Discarded,
             TaskState::NewIdea => TaskStatus::NewIdea,
+            TaskState::Queued(_) => TaskStatus::Queued,
             TaskState::InProgress(_) => TaskStatus::InProgress,
             TaskState::InReview(..) => TaskStatus::InReview,
             TaskState::Promoting(..) => TaskStatus::Promoting,
@@ -47,6 +49,7 @@ impl TaskStatus {
         match self {
             TaskStatus::Discarded => "discarded",
             TaskStatus::NewIdea => "new_idea",
+            TaskStatus::Queued => "queued",
             TaskStatus::InProgress => "in_progress",
             TaskStatus::InReview => "in_review",
             TaskStatus::Promoting => "promoting",

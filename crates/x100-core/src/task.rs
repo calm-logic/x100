@@ -122,7 +122,8 @@ impl TaskState {
     /// This task's own phase, before its subtasks are counted.
     pub fn phase(&self) -> Phase {
         match self {
-            TaskState::NewIdea => Phase::Planned,
+            // Queued work is given out but nobody works on it yet.
+            TaskState::NewIdea | TaskState::Queued(_) => Phase::Planned,
             TaskState::InProgress(_) | TaskState::InReview(..) | TaskState::Promoting(..) => {
                 Phase::Active
             }
@@ -137,12 +138,13 @@ pub fn task_code(number: usize) -> String {
 }
 
 /// How a task is opened: raised as a new idea, or delegated straight away, which starts it In
-/// progress.
+/// progress, or queued for an assignee whose slots are all taken.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Opening {
     Raised,
     Delegated(Assignment),
+    Queued(Assignment),
 }
 
 /// Who gave the task to whom, at what effort. The assignee owns the task until it reports, and the
@@ -264,6 +266,9 @@ pub enum TaskState {
     /// A manager closed this planned task. Its reason stays in the log.
     Discarded,
     NewIdea,
+    /// Delegated to a worker that runs as many tasks as it may at once. Nothing is delivered and
+    /// no branch is made until it is promoted, when a slot of the worker's frees.
+    Queued(Assignment),
     InProgress(Assignment),
     InReview(Assignment, Report),
     /// The assignee's branch is being merged into the delegator's, or the CEO's into main.
@@ -276,6 +281,7 @@ impl TaskState {
         match opening {
             Opening::Raised => TaskState::NewIdea,
             Opening::Delegated(a) => TaskState::InProgress(a.clone()),
+            Opening::Queued(a) => TaskState::Queued(a.clone()),
         }
     }
 
@@ -283,6 +289,7 @@ impl TaskState {
         match self {
             TaskState::NewIdea => "NewIdea",
             TaskState::Discarded => "Discarded",
+            TaskState::Queued(_) => "Queued",
             TaskState::InProgress(_) => "InProgress",
             TaskState::InReview(..) => "InReview",
             TaskState::Promoting(..) => "Promoting",
@@ -293,7 +300,8 @@ impl TaskState {
     pub fn assignment(&self) -> Option<&Assignment> {
         match self {
             TaskState::NewIdea | TaskState::Discarded => None,
-            TaskState::InProgress(a)
+            TaskState::Queued(a)
+            | TaskState::InProgress(a)
             | TaskState::InReview(a, _)
             | TaskState::Promoting(a, _)
             | TaskState::Done(a, _) => Some(a),
@@ -309,6 +317,10 @@ pub enum TaskEvent {
         reason: String,
     },
     Delegated(Assignment),
+    /// Delegated, or handed on, to a worker with no slot free: it waits in that worker's queue.
+    Queued(Assignment),
+    /// A slot of its assignee's freed and it was the next in the queue: it is In progress now.
+    Promoted,
     ProgressNoted(Progress),
     EffortChanged(Effort),
     /// Its delegator marked its place in the queue when capacity is short.
@@ -347,6 +359,8 @@ impl TaskEvent {
     pub fn name(&self) -> &'static str {
         match self {
             TaskEvent::Delegated(_) => "Delegated",
+            TaskEvent::Queued(_) => "Queued",
+            TaskEvent::Promoted => "Promoted",
             TaskEvent::Discarded { .. } => "Discarded",
             TaskEvent::ProgressNoted(_) => "ProgressNoted",
             TaskEvent::EffortChanged(_) => "EffortChanged",
@@ -374,6 +388,10 @@ impl TaskEvent {
 ///
 /// New idea → Discarded when a manager closes the planned task with a reason.
 ///
+/// New idea → Queued instead of In progress when it is delegated to a worker with no slot free,
+/// and Queued → In progress when it is promoted. A queued task is discarded as a planned one is;
+/// one that was handed on goes back to the agent that handed it.
+///
 /// In progress → In progress when its assignee hands it on to one of its own agents, delegating it
 /// again: the new assignment keeps the old one in [`Assignment::handed_from`]. A handed task's
 /// merge, or its discard, ends that assignment and not the task: it is In progress again under the
@@ -398,6 +416,29 @@ pub fn next(state: &TaskState, event: &TaskEvent) -> Result<TaskState, Rejected>
                 ..b.clone()
             }))
         }
+        (S::NewIdea, E::Queued(a)) => Some(S::Queued(Assignment {
+            handed_from: None,
+            ..a.clone()
+        })),
+        (S::InProgress(a), E::Queued(b)) if b.delegator == Party::Agent(a.assignee) => {
+            Some(S::Queued(Assignment {
+                handed_from: Some(Box::new(a.clone())),
+                ..b.clone()
+            }))
+        }
+        (S::Queued(a), E::Promoted) => Some(S::InProgress(a.clone())),
+        (S::Queued(a), E::Discarded { .. }) => Some(match &a.handed_from {
+            Some(from) => S::InProgress((**from).clone()),
+            None => S::Discarded,
+        }),
+        (
+            S::Queued(a),
+            E::PrioritySet(_) | E::SizeSet { .. } | E::SpecLinksSet(_) | E::SpecIdsSet(_),
+        ) => Some(S::Queued(a.clone())),
+        (S::Queued(a), E::EffortChanged(effort)) => Some(S::Queued(Assignment {
+            effort: *effort,
+            ..a.clone()
+        })),
         (S::NewIdea, E::SpecLinksSet(_) | E::SpecIdsSet(_) | E::SizeSet { .. }) => Some(S::NewIdea),
         // A size is an estimate of work still to do, so it changes until the work is merged.
         (S::InReview(a, r), E::SizeSet { .. }) => Some(S::InReview(a.clone(), r.clone())),

@@ -36,7 +36,7 @@ const STATUS_W: f32 = 130.;
 
 pub(crate) fn status_colour(status: Status) -> Rgba {
     match status {
-        Status::NewIdea | Status::Discarded => theme::muted(),
+        Status::NewIdea | Status::Queued | Status::Discarded => theme::muted(),
         Status::InProgress => theme::ask(),
         Status::Stopped => theme::ask(),
         Status::InReview { failed: false } => gpui::rgb(0xb79df5),

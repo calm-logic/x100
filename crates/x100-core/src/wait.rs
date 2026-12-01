@@ -79,6 +79,14 @@ impl Wait {
                     event: TaskEvent::Reported(_),
                 },
             ) if on == *task => Some(WaitEnd::Satisfied),
+            // Only a planned or a queued task is discarded this way, and neither reports after.
+            (
+                WaitOn::Report(on),
+                P::Task {
+                    task,
+                    event: TaskEvent::Discarded { .. },
+                },
+            ) if on == *task => Some(WaitEnd::CannotHappen),
             (WaitOn::Reply { message, .. }, P::MessageSent(m))
                 if m.in_reply_to == Some(message) =>
             {

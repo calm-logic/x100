@@ -298,6 +298,7 @@ impl AgentRecord {
             items: BTreeMap::new(),
             waits: BTreeMap::new(),
             open_tasks: Vec::new(),
+            queued: Vec::new(),
             drivers: Vec::new(),
             memories: BTreeMap::new(),
             scratchpad: Default::default(),
@@ -505,7 +506,7 @@ impl ProjectState {
                 ch.part(ProjectPart::Budget);
                 Ok(())
             }
-            P::TaskOpened { task, opening } => self.task_opened(s.at, task, opening, ch),
+            P::TaskOpened { task, opening } => self.task_opened(s, task, opening, ch),
             P::Task { task, event } => self.task_event(s, *task, event, ch),
             P::Commented(c) => self.commented(s, c, ch),
             P::MergePrepared { task, commit } => self.merge_prepared(s, *task, commit, ch),
