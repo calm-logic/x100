@@ -659,8 +659,12 @@ or Small. The exact calling driver's catalogue tier is stored in `Assignment::pa
 delegation uses the tier at scheduling time. An agent-delegated assignment written without a tier assumes Mid,
 so replay and takeover give it a stable target. The router tries the target tier first, then lower tiers in
 descending order, then higher tiers in ascending order. It chooses the cheapest compatible model across the
-allowed harnesses within each tier. It retries a failed harness and model pair only when every fresh option
-is exhausted.
+allowed harnesses within each tier. Among models at one price it takes the lower effort, then the harness, then
+that harness's newest model, the one whose id has the highest numbers read in order (`claude-sonnet-5-5` over
+`claude-sonnet-5` over `claude-sonnet-4-6`), then the model name and machine so the choice is deterministic.
+Discovery gives every model of a tier one inferred price, so without the version the name alone would pick the
+oldest. The version comes after the harness because numbers compare only within one provider's ids. It retries a
+failed harness and model pair only when every fresh option is exhausted.
 
 A compatible warm driver can keep its turn at the same priority. An earlier eligible list entry or an eligible
 tier earlier in the fallback order can replace it. `Driver::chosen` records the builder pick, the selected list
