@@ -5,6 +5,34 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A start pack fits in 100,000 characters (2026-11-30).** Measured by the builder on 9 agent sessions:
+  six first prompts were over 200,000 characters, median 282,000, and `claude-sonnet-4-6` and
+  `claude-opus-4-6` refused theirs as too long. The diff "since the task began" (median 136,000, at most
+  500,000) counted everything the branch had merged from main, the transcript tail took what the budget left
+  (median 107,000), and each other open task carried its whole note.
+  - The pack carries no diff. The current task names the branch its work merges into when accepted, with
+    `git diff --stat <branch>...HEAD` and `git diff <branch>...HEAD -- <path>` (`branches::merge_target`),
+    and nothing for a task that merges into main.
+  - The whole pack takes at most 100,000 characters (`pack::PACK_CHARS`), as the owner asked: keep a
+    driver's context under half its window. The tail takes at most 20,000 and ends with the position to read
+    back from with the new agent tool `read_transcript`, a low-risk recall of the caller's own transcript, at
+    most 200 entries and 20,000 characters a call. Each other open task is one line, its note cut to 160
+    characters, pointing to `read_task`. A turn's input takes at most 60,000 characters.
+  - Claude 4 models are offered a 200,000-token window and Claude 5 models a million
+    (`claude::context_window`, for the listed and the discovered models alike).
+  - `retire_at_context` defaults to 50%, not 70%, decided by the owner. Kept stored-log fixtures folded the old
+    default; the stored-log test expects the new one for those by a named list of changed defaults.
+  - No stored event changed shape: `read_transcript` is a new `ToolCall` variant, which older logs never hold,
+    as `read_file` was. No migration and no new fixture.
+  - New tests, each failing without its fix: x100-orch `pack::bounds_tests` (9; the diff test failed on
+    main's own pack sources, the rest under a mutation of their fix, except
+    `a_task_that_merges_into_main_names_no_branch`, which guards the skip and fails only when the skip is
+    removed), and x100-drivers `claude_4_models_have_a_200k_window_and_claude_5_models_a_million`.
+  - On Linux (WSL2) at 8854515d, with no `X100_SKIP`: workspace build, Clippy and fmt passed, and `cargo test
+    --workspace --no-fail-fast` passed 1610 with 18 ignored and none failed. Not verified on macOS.
+  - With `compact_at_context` also at 50%, a warm driver past half its window between tasks is retired
+    rather than compacted: see Open questions.
+
 - **Every task of a lead or a worker on its own branch (T-093, 2026-11-30).** Decided by the owner on
   2026-11-28, which changed the decided default in `docs/ARCHITECTURE.md`. Every task a lead or a worker holds
   now runs on its own branch, `x100/<agent>-<task>`, in its own worktree, whatever its `max_concurrency`.
@@ -3329,6 +3357,12 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   ends, after the report card.
 
 ## Open questions
+
+- **Compaction and retirement at the same share (2026-11-30).** `retire_at_context` and
+  `compact_at_context` both default to 50%. Retirement is "past" the share and compaction "at or past" it, so
+  between tasks a warm driver compacts only at exactly half its window and is otherwise retired. If
+  compaction should still keep warm drivers, `compact_at_context` needs a lower default; that is the owner's
+  call.
 
 - **Decided by the owner on 2026-11-28** (builder msg_01M8JNBADW5A78DSWXJB1QFDVZ, accepting the chief's 14
   recommendations): each is marked **decided (owner, 2026-11-28)** where `PRODUCT.md`, `ARCHITECTURE.md` and
