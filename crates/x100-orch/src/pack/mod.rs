@@ -1123,6 +1123,18 @@ fn open_business(state: &ProjectState, agent: AgentId) -> String {
         if let Some(note) = t.handed_notes.get(&agent) {
             let _ = writeln!(b, "  Your note on it: {}", note.note);
         }
+        // A failed report waits for its delegator as any report does, and says so each time.
+        if let TaskState::InReview(a, r) = &t.state
+            && a.delegator == me
+            && let x100_core::task::Outcome::Failed(f) = &r.outcome
+        {
+            let _ = writeln!(
+                b,
+                "  Reported failed: {}. It stays open until you `review` it: send it back, \
+                 discard it, or accept it as failed.",
+                items::failure(f)
+            );
+        }
     }
     for m in state.messages() {
         let mine = match m.message.route {

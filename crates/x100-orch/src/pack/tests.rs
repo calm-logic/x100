@@ -1070,3 +1070,50 @@ fn a_turn_names_the_task_its_driver_was_started_for() {
         );
     }
 }
+
+/// A failed report waits for its delegator: Tech's start pack says so under open business, with
+/// the reason and what closes it, until Tech reviews it.
+#[test]
+fn a_failed_report_stays_in_its_delegators_open_business_until_reviewed() {
+    let (f, mut s) = scenario();
+    let reason = "The schema needs a decision I cannot make.";
+    let report = Report {
+        outcome: Outcome::Failed(x100_core::task::TaskFailure::Assignee {
+            reason: reason.into(),
+        }),
+        summary: "Stopped at the schema.".into(),
+        shown: Shown::Nothing,
+    };
+    push(
+        &mut s,
+        &f,
+        Actor::Agent(f.backend),
+        ProjectEvent::Task {
+            task: f.api,
+            event: TaskEvent::Reported(report),
+        },
+    );
+    let line = format!(
+        "  Reported failed: {reason}. It stays open until you `review` it: send it back, discard \
+         it, or accept it as failed.\n"
+    );
+    let business = open_business(&s, f.tech);
+    assert!(
+        business.contains(&format!("InReview\n{line}")),
+        "{business}"
+    );
+    assert!(!open_business(&s, f.backend).contains("Reported failed"));
+    push(
+        &mut s,
+        &f,
+        Actor::Agent(f.tech),
+        ProjectEvent::Task {
+            task: f.api,
+            event: TaskEvent::Reviewed(x100_core::task::Verdict::SendBack {
+                note: "Pick the simpler schema.".into(),
+                effort: None,
+            }),
+        },
+    );
+    assert!(!open_business(&s, f.tech).contains("Reported failed"));
+}

@@ -101,9 +101,10 @@ pub enum Stuck {
         last: Failure,
         retry_at: Option<Timestamp>,
     },
-    /// The daemon gave its task up for it: it took the set number of turns without reporting or
-    /// waiting, or its wait for a driver ran out. Leaves when the delegator reviews the report,
-    /// or for the builder's own task, when the builder writes to the chief after it.
+    /// Its task was reported failed: by itself, or by the daemon when it took the set number of
+    /// turns without reporting or waiting or its wait for a driver ran out. Leaves when the
+    /// delegator reviews the report, or for the builder's own task, when the builder writes to
+    /// the chief after it.
     GaveUp { task: TaskId, failure: TaskFailure },
     /// The chief has nothing to do, or only a reflection, idle or waiting in it, which takes up
     /// nothing the builder asked for, and messages of the builder's it was reminded of are still
@@ -365,9 +366,7 @@ impl ProjectState {
             };
             // A reflection's failed report closes it in the same append: there is nothing to
             // review, and listing it would notify of an item gone a moment later.
-            if matches!(failure, TaskFailure::Assignee { .. })
-                || self.reflection_of(t.task.id).is_some()
-            {
+            if self.reflection_of(t.task.id).is_some() {
                 continue;
             }
             let reported = t

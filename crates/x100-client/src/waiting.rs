@@ -207,6 +207,15 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
                     .collect();
                 format!("{} waits for a driver: {}", n.agent(*agent), why.join("; "))
             }
+            Stuck::GaveUp {
+                task,
+                failure: TaskFailure::Assignee { reason },
+            } => format!(
+                "{} reported {} failed: {}",
+                n.agent(*agent),
+                n.task(*task),
+                wording::snippet(reason)
+            ),
             Stuck::GaveUp { task, failure } => {
                 format!(
                     "{} gave up {}: {}",

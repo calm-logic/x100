@@ -1052,3 +1052,66 @@ fn an_agent_retired_and_brought_back_by_a_revert_is_not_listed_for_what_came_bef
     assert!(s.agent(agent).unwrap().inbox.waiting().next().is_some());
     assert_eq!(stuck(s), 0, "{:?}", keys(s));
 }
+
+/// An assignee's own failed report waits for its delegator as one the daemon made does: listed
+/// until the delegator reviews it, and gone after.
+#[test]
+fn a_failed_report_waits_until_its_delegator_reviews_it() {
+    let f = fernleaf();
+    let mut b = LogBuilder::after(f.log);
+    let failure = TaskFailure::Assignee {
+        reason: "The schema needs a decision I cannot make.".into(),
+    };
+    let report = Report {
+        outcome: Outcome::Failed(failure.clone()),
+        summary: "Stopped at the schema.".into(),
+        shown: Default::default(),
+    };
+    b.push(
+        Actor::Agent(f.backend),
+        ProjectEvent::Task {
+            task: f.api,
+            event: TaskEvent::Reported(report),
+        },
+    );
+    let listed: Vec<_> = b
+        .state()
+        .waiting()
+        .into_iter()
+        .filter(|w| w.key() == Key::GaveUp(f.api))
+        .map(|w| w.kind)
+        .collect();
+    assert_eq!(
+        listed,
+        vec![WaitingKind::Stuck {
+            agent: f.backend,
+            why: Stuck::GaveUp {
+                task: f.api,
+                failure,
+            },
+        }]
+    );
+    // A message in the chat is no review.
+    b.push(
+        Actor::Builder,
+        ProjectEvent::MessageSent(Message {
+            id: x100_core::id::MessageId::from_u128(92),
+            route: Route::BuilderToCeo,
+            body: "How is the API going?".into(),
+            attachments: vec![],
+            in_reply_to: None,
+        }),
+    );
+    assert!(has(b.state(), Key::GaveUp(f.api)), "{:?}", keys(b.state()));
+    b.push(
+        Actor::Agent(f.tech),
+        ProjectEvent::Task {
+            task: f.api,
+            event: TaskEvent::Reviewed(Verdict::SendBack {
+                note: "Pick the simpler schema.".into(),
+                effort: None,
+            }),
+        },
+    );
+    assert!(!has(b.state(), Key::GaveUp(f.api)), "{:?}", keys(b.state()));
+}
