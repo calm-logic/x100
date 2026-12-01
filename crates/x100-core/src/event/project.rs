@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::access::Grant;
 use crate::action::{Action, ActionEvent, RoutineEgress};
+use crate::after_merge::{AfterMergeOutcome, AfterMergeStart};
 use crate::agent::{Agent, AgentEvent};
 use crate::capacity::ByteCount;
 use crate::codebase::{Branch, BranchStatus, Codebase, CommitRecord};
@@ -173,6 +174,16 @@ pub enum ProjectEvent {
     /// The project's check command ran on a merge made ready for main. Boxed, as the largest
     /// event by far, so the others stay small.
     Checked(Box<CheckRun>),
+    /// The project's after-merge command started, on the main in its `commit`. Only the daemon
+    /// records it, when x100 merged into main or the builder asked for a run.
+    AfterMergeStarted(AfterMergeStart),
+    /// The run under way ended. `output` is the end of what it printed, credential values cut.
+    /// Recorded once for each start, by the daemon that saw it end, or the next one.
+    AfterMergeFinished {
+        commit: CommitId,
+        outcome: AfterMergeOutcome,
+        output: String,
+    },
     /// What the builder's approval of a held merge is of, in the same append as the approval:
     /// only that candidate, or one made again that carries the same change, may land on it.
     MergeApproved {

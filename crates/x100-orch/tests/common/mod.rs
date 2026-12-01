@@ -64,6 +64,7 @@ pub struct World {
     /// Run once, by the next agent the router judges after it is set, just as the router asks for
     /// the machine's room. A test uses it to move the clock in the middle of a pass.
     pub on_room: OnRoom,
+    pub redactor: x100_vault::Redactor,
 }
 
 pub type OnRoom = Arc<Mutex<Option<Box<dyn FnOnce() + Send>>>>;
@@ -103,6 +104,8 @@ pub struct Setup<'a> {
     /// Run one turn at a time for deterministic logs (default true). Set false to test
     /// concurrent capacity contention against a busy running driver.
     pub serial: bool,
+    /// What the orchestrator cuts from output it records: nothing unless a test gives values.
+    pub redactor: x100_vault::Redactor,
 }
 
 impl<'a> Setup<'a> {
@@ -123,6 +126,7 @@ impl<'a> Setup<'a> {
             logins: &[],
             start: Start::SetUp,
             serial: true,
+            redactor: x100_vault::Redactor::for_values(&[]),
         }
     }
 }
@@ -260,6 +264,7 @@ struct Parts<'a> {
     room: &'a Arc<Mutex<Option<x100_core::capacity::Room>>>,
     on_room: &'a OnRoom,
     serial: bool,
+    redactor: &'a x100_vault::Redactor,
 }
 
 impl Parts<'_> {
@@ -301,7 +306,7 @@ impl Parts<'_> {
             processes: Arc::new(processes),
             desk: Arc::clone(self.desk),
             containment: uncontained(self.dir),
-            redactor: x100_vault::Redactor::for_values(&[]),
+            redactor: self.redactor.clone(),
             serial: self.serial,
             room: Arc::new(move || {
                 let hook = on_room.lock().expect("room hook").take();
@@ -312,6 +317,7 @@ impl Parts<'_> {
             }),
             room_recheck: Duration::from_millis(50),
             wait_hold: x100_orch::WAIT_HOLD,
+            data_dir: self.dir.join("data"),
         })
     }
 }
@@ -352,6 +358,7 @@ impl World {
                 sandbox: Default::default(),
                 trial_before_commit: false,
                 remote_repo: false,
+                after_merge: None,
                 reflection: setup.reflection,
                 allowed,
             },
@@ -448,6 +455,7 @@ impl World {
             room: &room,
             on_room: &on_room,
             serial: setup.serial,
+            redactor: &setup.redactor,
         };
         let logins: Vec<_> = setup
             .logins
@@ -474,6 +482,7 @@ impl World {
             endpoints,
             room,
             on_room,
+            redactor: setup.redactor,
         }
     }
 
@@ -505,6 +514,7 @@ impl World {
             room: &self.room,
             on_room: &self.on_room,
             serial: true,
+            redactor: &self.redactor,
         };
         self.orch = parts.orchestrator();
         self.scheduler = Scheduler::new(self.store.log.clone(), shared);

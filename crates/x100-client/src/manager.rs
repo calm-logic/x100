@@ -498,7 +498,7 @@ impl Manager {
 
     fn on_command(&mut self, conn: &mut Conn, cmd: Cmd) {
         match cmd {
-            Cmd::Request(call, reply) => conn.send(call, reply),
+            Cmd::Request(call, reply) => conn.send(*call, reply),
             Cmd::Follow { .. } => unreachable!("the session loop follows"),
             Cmd::Unfollow(id) => {
                 self.followers.remove(&id);

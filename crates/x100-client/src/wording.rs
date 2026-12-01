@@ -485,6 +485,28 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             n.task(run.task),
             crate::review::check_words(run)
         ),
+        P::AfterMergeStarted(start) => format!(
+            "Started the after-merge command `{}` on main at {}{}{}",
+            start.command,
+            &start.commit.0[..start.commit.0.len().min(10)],
+            if start.on_host {
+                ", on this machine"
+            } else {
+                ", in a sandbox"
+            },
+            if start.by_hand {
+                ", as the builder asked"
+            } else {
+                ""
+            }
+        ),
+        P::AfterMergeFinished {
+            commit, outcome, ..
+        } => format!(
+            "The after-merge command on main at {} {}",
+            &commit.0[..commit.0.len().min(10)],
+            words::after_merge_outcome(outcome)
+        ),
         P::MergeApproved { task, approval } => format!(
             "The approval of the merge of {} is of its change as made ready, {}",
             n.task(*task),
@@ -890,6 +912,11 @@ fn setting(n: &Names, change: &SettingChange) -> String {
             check.command
         ),
         SettingChange::Check(None) => "Cleared the check command".into(),
+        SettingChange::AfterMerge(Some(a)) => format!(
+            "Set the command run after a merge into main: {}",
+            words::after_merge(a)
+        ),
+        SettingChange::AfterMerge(None) => "Cleared the after-merge command".into(),
         SettingChange::Sandbox(setup) => sandbox_setup(setup),
     }
 }
@@ -1247,6 +1274,9 @@ pub fn job(n: &Names, does: &ProjectJob) -> String {
         ProjectJob::Routine(ProjectRoutine::Reflect) => "the scheduled reflection".into(),
         ProjectJob::Routine(ProjectRoutine::Watchdog) => {
             "the watchdog's next look for stuck work".into()
+        }
+        ProjectJob::Routine(ProjectRoutine::AfterMerge) => {
+            "the after-merge command's look at whether main is quiet".into()
         }
         ProjectJob::Routine(ProjectRoutine::RetryDrivers { agent }) => {
             format!(

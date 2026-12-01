@@ -405,6 +405,11 @@ pub async fn change_setting(hub: &Hub, p: ChangeProjectSetting) -> Result<Done, 
                 .check()
                 .map_err(|why| RpcError::new(ErrorCode::Rejected, why))?;
         }
+        SettingChange::AfterMerge(Some(after)) => {
+            after
+                .check()
+                .map_err(|why| RpcError::new(ErrorCode::Rejected, why))?;
+        }
         SettingChange::Sandbox(setup) => {
             let code = store
                 .log
@@ -434,6 +439,14 @@ pub async fn change_setting(hub: &Hub, p: ChangeProjectSetting) -> Result<Done, 
     .await
     .map_err(|e| store_error(&e))?;
     Ok(Done {})
+}
+
+pub async fn run_after_merge(
+    hub: &Hub,
+    p: x100_proto::RunAfterMerge,
+) -> Result<x100_proto::AfterMergeRunning, RpcError> {
+    let commit = hub.orch.run_after_merge(p.project).await.map_err(refused)?;
+    Ok(x100_proto::AfterMergeRunning { commit })
 }
 
 pub async fn start_preview(hub: &Hub, p: StartPreview) -> Result<PreviewStarted, RpcError> {

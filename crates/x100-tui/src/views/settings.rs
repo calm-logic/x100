@@ -68,6 +68,54 @@ fn review(page: &mut Page, s: &x100_core::project::Settings) {
     );
 }
 
+/// The command run after x100 merges into main, and its last run. Read here; set with the
+/// command line's `x100 after-merge` or the builder's MCP.
+fn after_merge(page: &mut Page, project: &x100_core::fold::Project) {
+    page.blank().heading("After a merge into main");
+    let setting = project
+        .settings
+        .after_merge
+        .as_ref()
+        .map_or_else(|| "none".to_owned(), words::after_merge);
+    page.line(spans(vec![
+        span(cell("  Command", 28), Default::default()),
+        span(setting, BOLD),
+    ]));
+    let runs = &project.after_merge;
+    if let Some((run, at)) = &runs.running {
+        page.line(spans(vec![
+            span(cell("  Under way", 28), Default::default()),
+            span(
+                format!(
+                    "since {}, on main at {}",
+                    words::moment(*at),
+                    &run.commit.0[..run.commit.0.len().min(10)]
+                ),
+                BOLD,
+            ),
+        ]));
+    }
+    if let Some(last) = &runs.last {
+        let style = if last.outcome.passed() { GOOD } else { WARN };
+        page.line(spans(vec![
+            span(cell("  Last run", 28), Default::default()),
+            span(
+                format!(
+                    "{}, on main at {}: {}",
+                    words::moment(last.at),
+                    &last.commit.0[..last.commit.0.len().min(10)],
+                    words::after_merge_outcome(&last.outcome)
+                ),
+                style,
+            ),
+        ]));
+    }
+    page.styled(
+        "  Set with `x100 after-merge set`; one on this machine asks you first.",
+        DIM,
+    );
+}
+
 /// What the project's sandboxes show and are given besides the worktree (R12).
 fn sandboxes(page: &mut Page, s: &x100_core::project::Settings) {
     page.blank().heading("The project's sandboxes");
@@ -208,6 +256,7 @@ pub fn page(c: &Ctx, ig: &crate::integrations::Integrations) -> Page {
         Target::Setting(Setting::RemoteRepo),
     );
     review(&mut page, s);
+    after_merge(&mut page, project);
     sandboxes(&mut page, s);
     grants(&mut page, c.p);
     objective(&mut page, c);

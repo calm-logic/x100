@@ -111,6 +111,7 @@ impl Run {
                 sandbox: Default::default(),
                 trial_before_commit: false,
                 remote_repo: false,
+                after_merge: None,
                 reflection: Default::default(),
                 allowed: Default::default(),
             },
@@ -175,6 +176,7 @@ impl Run {
             room: Arc::new(|| None),
             room_recheck: std::time::Duration::from_secs(30),
             wait_hold: x100_orch::WAIT_HOLD,
+            data_dir: dir.path().join("data"),
         });
         let project = ProjectId::from_u128(1);
         orch.attach(

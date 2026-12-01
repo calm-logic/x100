@@ -10,6 +10,7 @@ pub enum Tool {
     DeleteProject,
     Settings,
     ChangeSetting,
+    RunAfterMerge,
     DaemonSettings,
     ChangeDaemonSetting,
     ReleaseWindow,
@@ -142,7 +143,8 @@ pub const TOOLS: &[Spec] = &[
         tool: Tool::Settings,
         name: "settings",
         about: "Read a project's settings: Ask me about, the chat pick the chief runs on, \
-                budget, lab share, harness accounts and their models, merge review, check command, sandbox, reflection, remote repository. \
+                budget, lab share, harness accounts and their models, merge review, check command, sandbox, reflection, remote repository, \
+                the after-merge command and its last run. \
                 Each line shows the `change` that `change_setting` takes for it.",
         params: &[PROJECT],
     },
@@ -157,11 +159,33 @@ pub const TOOLS: &[Spec] = &[
                 {\"check\": {\"command\": \"cargo test\", \"dir\": \"\", \"limit\": {\"secs\": 5400, \
                 \"nanos\": 0}, \"network\": false, \"gates\": \"main\"}} or null, {\"sandbox\": \
                 {...}} (the whole setup, as `settings` shows it), {\"remote_repo\": false}, \
-                {\"trial_before_commit\": false}, {\"reshape_team\": false}.",
+                {\"trial_before_commit\": false}, {\"reshape_team\": false}, \
+                {\"after_merge\": {\"command\": \"make install\", \"on_host\": false, \"timeout\": \
+                {\"secs\": 3600, \"nanos\": 0}, \"quiet_for\": {\"secs\": 300, \"nanos\": 0}, \
+                \"network\": false}} or null (the command run after x100 merges into main; \
+                timeout and quiet_for may be left out for an hour and five minutes). A command \
+                with on_host true runs on this machine as the builder, outside every sandbox, \
+                and is never set by one call: the first is refused with the question and a code, \
+                and only a second call with the same change and that code as `confirm` sets it.",
         params: &[
             PROJECT,
             req("change", Kind::Object, "The setting and its new value."),
+            opt(
+                "confirm",
+                Kind::Text,
+                "The code a refused call gave, to set an after-merge command on the host. It \
+                 is for that project and change only, works once, and lasts five minutes.",
+            ),
         ],
+    },
+    Spec {
+        tool: Tool::RunAfterMerge,
+        name: "run_after_merge",
+        about: "Run the project's after-merge command now, on main as it is, as a merge into \
+                main would after main was quiet. Refused when the project has none or a run is \
+                under way. `log` shows its start and end; a run that does not pass waits in \
+                `inbox` until one passes.",
+        params: &[PROJECT],
     },
     Spec {
         tool: Tool::DaemonSettings,

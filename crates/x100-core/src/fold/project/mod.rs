@@ -1,6 +1,7 @@
 //! The fold of one project's log into what its tabs and views show.
 
 mod access;
+mod after_merge;
 mod control;
 mod entities;
 mod gate;
@@ -35,6 +36,7 @@ use super::records::{
     TaskRecord, TrialRecord,
 };
 use super::{Changes, Corrupt, Fail, FoldError, Record, expected_after, on, unknown};
+use crate::after_merge::AfterMergeRecord;
 use crate::agent::AgentState;
 use crate::appearance::Appearance;
 use crate::codebase::{Branch, Codebase, CommitRecord};
@@ -115,6 +117,9 @@ pub struct Project {
     /// Auto, which is `None`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat_pick: Option<crate::message::ChatPick>,
+    /// What x100 merged into main last, and the after-merge command's runs.
+    #[serde(default, skip_serializing_if = "AfterMergeRecord::is_default")]
+    pub after_merge: AfterMergeRecord,
 }
 
 impl Project {
@@ -478,8 +483,16 @@ impl ProjectState {
                 SettingChange::ReshapeTeam(_)
                 | SettingChange::MergeReview(_)
                 | SettingChange::Check(_)
-                | SettingChange::Sandbox(_),
+                | SettingChange::Sandbox(_)
+                | SettingChange::AfterMerge(_),
             ) if s.by != Actor::Builder => Err((None, Corrupt::BuildersOnly)),
+            P::AfterMergeStarted(_) | P::AfterMergeFinished { .. } if s.by != Actor::Daemon => {
+                Err((None, Corrupt::DaemonsOnly))
+            }
+            P::AfterMergeStarted(start) => self.after_merge_started(s.at, start, ch),
+            P::AfterMergeFinished {
+                commit, outcome, ..
+            } => self.after_merge_finished(s.at, commit, outcome, ch),
             P::SettingChanged(change) => self.setting(change, ch),
             P::PreviewSet { url } => {
                 self.project_mut()?.preview = Some(url.clone());
@@ -523,7 +536,13 @@ impl ProjectState {
                 Ok(())
             }
             P::TaskOpened { task, opening } => self.task_opened(s, task, opening, ch),
-            P::Task { task, event } => self.task_event(s, *task, event, ch),
+            P::Task { task, event } => {
+                self.task_event(s, *task, event, ch)?;
+                if let crate::task::TaskEvent::Merged { commit } = event {
+                    self.merged(s.at, *task, commit);
+                }
+                Ok(())
+            }
             P::Commented(c) => self.commented(s, c, ch),
             P::MergePrepared { task, commit } => self.merge_prepared(s, *task, commit, ch),
             P::Checked(run) => self.checked(s, run, ch),
@@ -679,6 +698,7 @@ impl ProjectState {
             objective: None,
             paused: None,
             chat_pick: None,
+            after_merge: AfterMergeRecord::default(),
         });
         self.agents.insert(
             ceo,
@@ -792,6 +812,13 @@ impl ProjectState {
             SettingChange::MergeReview(review) => settings.review.merges = *review,
             SettingChange::Check(check) => settings.review.check = check.clone(),
             SettingChange::Sandbox(setup) => settings.sandbox = setup.clone(),
+            SettingChange::AfterMerge(command) => {
+                // A cleared command has nothing left to fail.
+                if command.is_none() {
+                    project.after_merge.failing = None;
+                }
+                settings.after_merge = command.clone();
+            }
         }
         Budgets::in_force(&settings, &project.team)
             .check_leads()

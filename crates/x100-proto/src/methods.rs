@@ -268,8 +268,9 @@ methods! {
 
     /// Changes a project setting: Ask me about, the total budget, the lab's share, whether a
     /// harness and model are allowed, which merges wait for the builder's review, or the check
-    /// command that must pass before a merge, with which merges it gates (`rejected` if it fails
-    /// its checks). Turning one off hands the work of drivers using it on. The
+    /// command that must pass before a merge, with which merges it gates, or the command run
+    /// after x100 merges into main (`rejected` if either fails its checks). Turning one off hands
+    /// the work of drivers using it on. The
     /// Homebox link is changed with `projects.link_homebox` and `.unlink_homebox`, and the
     /// repository is x100's to record: each is `rejected` here.
     ChangeProjectSetting, "projects.set", ChangeProjectSetting => Done, [NotFound, Rejected];
@@ -304,6 +305,11 @@ methods! {
 
     /// Stops the project's daemon-managed preview server, if one is running.
     StopPreview, "projects.stop_preview", StopPreview => Done, [NotFound];
+
+    /// The builder runs the project's after-merge command now, on main as it is, and the answer
+    /// names the commit it runs for. Its start and end are in the log as a merge's run's are.
+    /// `wrong_state` when the project has no after-merge command or a run is under way.
+    RunAfterMerge, "projects.run_after_merge", RunAfterMerge => AfterMergeRunning, [NotFound, WrongState];
 
     /// Reflect now: delegates a reflection task to the chief over the signals since the last one.
     /// It runs beside the chief's other work. `wrong_state` before the project is set up, and
