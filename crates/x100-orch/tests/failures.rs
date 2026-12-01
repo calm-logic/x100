@@ -302,9 +302,8 @@ async fn a_worker_whose_drivers_keep_crashing_is_held_with_its_task_and_tries_ag
         worker(s).is_some_and(|a| retry(s, a).is_some())
     })
     .await;
-    // Asked after the hold is in the log, the loop answers once it has acted on the failure: a
-    // driver started then would be running. The chief's and Ops's warm drivers are.
-    assert_eq!(w.orch.drivers_running(w.project).await, Some(2));
+    // The chief's and Ops's warm drivers run, and no fourth of the worker's.
+    assert_eq!(settled_running(&w, 2).await, Some(2));
     let s = w.state();
     let (worker, task) = worker_task(&s);
     let crashed = Failure::ProcessExited { code: Some(4) };
@@ -406,9 +405,8 @@ async fn a_worker_that_cannot_start_is_held_its_delegator_told_and_it_starts_onc
         worker(s).is_some_and(|a| retry(s, a).is_some())
     })
     .await;
-    // Asked after the hold is in the log, the loop answers once it has acted on the failure: a
-    // driver started then would be running. The chief's and Ops's warm drivers are.
-    assert_eq!(w.orch.drivers_running(w.project).await, Some(2));
+    // The chief's and Ops's warm drivers run, and none of the worker's.
+    assert_eq!(settled_running(&w, 2).await, Some(2));
     let s = w.state();
     let (worker, task) = worker_task(&s);
     let planted = task_worktree(&w.project_dir(), worker, task);
@@ -530,4 +528,21 @@ async fn a_task_never_reported_nor_waited_on_is_nudged_then_reported_failed() {
     assert!(reached_delegator(&w, task));
     assert!(matches!(s.task(brief).unwrap().state, TaskState::Done(..)));
     w.finish().await;
+}
+
+/// How many drivers the loop runs, read until it is `expected` or two seconds pass. The loop counts
+/// a driver's task until it is joined, which may come a moment after its failure is handled and
+/// the hold written, so one read just after the hold can still count the last failed driver. A
+/// driver started for a held agent would keep the count above `expected`, and the log's driver
+/// records say whether one did.
+async fn settled_running(w: &World, expected: usize) -> Option<usize> {
+    let mut running = None;
+    for _ in 0..200 {
+        running = w.orch.drivers_running(w.project).await;
+        if running == Some(expected) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    running
 }
