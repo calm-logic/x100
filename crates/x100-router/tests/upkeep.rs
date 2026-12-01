@@ -101,7 +101,7 @@ fn warm_drivers_are_kept_or_ended_by_the_table() {
         (
             "past the context threshold between tasks it is retired",
             Case {
-                context_used: 150_000,
+                context_used: 110_000,
                 ..base()
             },
             retire(RetireReason::ContextFull),
@@ -109,7 +109,7 @@ fn warm_drivers_are_kept_or_ended_by_the_table() {
         (
             "at the context threshold exactly it is kept",
             Case {
-                context_used: 140_000,
+                context_used: 100_000,
                 ..base()
             },
             Upkeep::Keep,

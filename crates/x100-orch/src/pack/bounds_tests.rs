@@ -232,20 +232,6 @@ fn a_million_token_models_pack_is_at_most_its_cap() {
     assert!(!split.initial.contains("NOTE-END"));
 }
 
-/// A system prompt over the budget is cut with the same note, so nothing passes the cap.
-#[test]
-fn a_system_prompt_over_the_budget_is_cut_too() {
-    let split = assemble("S".repeat(5_000), "h".repeat(100), &[], 1_000, |_| {
-        String::new()
-    });
-    assert!(split.system.len() + split.initial.len() <= 1_000);
-    assert!(
-        split
-            .system
-            .ends_with("[cut: this start pack is over its budget]\n")
-    );
-}
-
 /// A new driver's transcript holds the start pack it was given, which the tail never shows: no
 /// section and no pointer to entries that are not there.
 #[test]

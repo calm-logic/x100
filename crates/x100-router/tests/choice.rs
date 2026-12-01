@@ -502,8 +502,9 @@ fn the_choice_follows_the_table() {
         (
             "after an accepted task, a warm driver at or past compact_at_context compacts before its next turn",
             Setup {
-                warm: Some((mid(), Medium, 110_000)),
+                warm: Some((mid(), Medium, 90_000)),
                 accepted: true,
+                compact_at: Some(40),
                 ..base()
             },
             Expect::CompactThenReuse,
@@ -531,8 +532,9 @@ fn the_choice_follows_the_table() {
         (
             "after an accepted task past compact_at_context, one whose harness cannot compact is retired for a new one",
             Setup {
-                warm: Some((mid(), Medium, 110_000)),
+                warm: Some((mid(), Medium, 90_000)),
                 accepted: true,
+                compact_at: Some(40),
                 compaction: false,
                 ..base()
             },

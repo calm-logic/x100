@@ -527,7 +527,8 @@ task began on counted everything the branch had merged since, and reached 500,00
 git for its own work against the branch named in its task instead. The transcript tail gets what is left, at
 most 20,000 characters whatever the window, each text entry cut to 4,000, and ends with the position to read
 back from with `read_transcript`. A final hard ceiling cuts the volatile part to what the system prompt leaves
-of the budget, with a note saying so, and cuts the system prompt the same way if it alone were over. Older transcript is what gets cut, which is why the progress note matters. A fresh task, a wake after a long wait, a planned handoff and a takeover after
+of the budget, with a note saying so. The system prompt is never cut: it is the guide, the role and
+the charter, and each of its sections is bounded. Older transcript is what gets cut, which is why the progress note matters. A fresh task, a wake after a long wait, a planned handoff and a takeover after
 a crash all start a driver the same way. They differ only in what the records hold.
 
 **proposed** A failure takeover always rebuilds from the start pack, even when the new driver uses the same

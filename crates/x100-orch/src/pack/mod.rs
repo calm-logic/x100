@@ -203,8 +203,9 @@ pub(crate) fn build_split(
 
 /// Joins the sections after the head and holds the whole pack to `budget`. The calls take at most
 /// their share, the transcript tail what is left up to [`TAIL_CHARS`], and the volatile part is
-/// cut to what the system prompt leaves, so no section can push the pack past it. A system prompt
-/// alone over the budget is cut too, though its sections are each bounded and it never has been.
+/// cut to what the system prompt leaves, so no section can push the pack past it. The system
+/// prompt is never cut: it is the guide, the role and the charter, without which a driver does not
+/// know what it is, and each of its sections is bounded.
 fn assemble(
     system: String,
     mut initial: String,
@@ -226,19 +227,15 @@ fn assemble(
     if !tail.is_empty() {
         let _ = write!(initial, "\nYOUR TRANSCRIPT, LATEST LAST:\n{tail}");
     }
-    const NOTE: &str = "\n[cut: this start pack is over its budget]\n";
-    let over = |text: &mut String, ceiling: usize| {
-        if text.len() > ceiling {
-            let kept = cut(text, ceiling.saturating_sub(NOTE.len())).len();
-            text.truncate(kept);
-            if ceiling >= NOTE.len() {
-                text.push_str(NOTE);
-            }
+    let ceiling = budget.saturating_sub(system.len());
+    if initial.len() > ceiling {
+        const NOTE: &str = "\n[cut: this start pack is over its budget]\n";
+        let kept = cut(&initial, ceiling.saturating_sub(NOTE.len())).len();
+        initial.truncate(kept);
+        if ceiling >= NOTE.len() {
+            initial.push_str(NOTE);
         }
-    };
-    let mut system = system;
-    over(&mut system, budget);
-    over(&mut initial, budget.saturating_sub(system.len()));
+    }
     Split { system, initial }
 }
 
