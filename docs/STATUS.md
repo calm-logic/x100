@@ -5,6 +5,30 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **The daemon measures, caps and cleans each agent's build output, and sandboxed cargo keeps no incremental data
+  (T-228, T-229, 2026-12-01, ADD-29).** The builder's disk alert of 2026-11-30: free disk fell to 39 GB, under the
+  50 GB start floor, with about 340 GB of team build output.
+  - After every turn the daemon records each agent's cargo target directories (its worktrees, sandbox home and
+    sandbox `/tmp`), found by what cargo wrote in them, not by name, as a `BuildOutputMeasured` fact the Team row
+    and MCP `team` show. Past `build_output_cap` (30 GB) the agent's next turn input says to run `cargo clean` or
+    remove the named directories.
+  - When free disk falls under `disk_floor` plus `build_cleanup_margin` (20 GB), the daemon removes target
+    directories of idle agents only, largest first, until it is above again. Each removal takes the agent's
+    `.x100-building` locks first, then claims the agent so the loop starts no turn on it, reads its state again,
+    and checks that the path is inside the agent's own folders with no symlink, is still a cargo target, and holds
+    no file git tracks. Each removal is a `BuildOutputRemoved` event in the Log; a directory left alone for a
+    reason worth knowing is one `BuildOutputKept` event.
+  - `Sandboxes::build_env` sets `CARGO_INCREMENTAL=0` for every sandboxed process, so it holds for any target
+    directory an agent builds into, including one under `/tmp` set by hand (T-119 closed into this).
+  - Stored shapes: three new event kinds and two daemon settings, additive; `stored_logs` passes, no migration.
+  - Not covered: a cargo started outside x100's shim and turns (only the process check and the turn gate hold
+    it), git submodules in the tracked check.
+  - Checked by Tech on the merged tree (Linux/WSL2, `X100_SKIP=browser,containers`, `CARGO_INCREMENTAL=0`, no
+    SKIPPED lines): workspace build, workspace Clippy `--all-targets -D warnings` and `cargo fmt --check` clean;
+    core 300, store `stored_logs` 8, orch 402, proto 27 (1 ignored), client, mcp and tui 147, x100d lib, bins,
+    `daemon_socket`, `build_slots`, `capacity`, `task_sandbox` and `sandbox` 22, all passed. The whole workspace,
+    x100d `access`, `expose` and `objective` and x100-app `access` and `output` were not run on this tree. Not
+    verified on macOS or Windows.
 - **Nothing sits stuck silently, and infrastructure fails no task (T-211, 2026-12-01).** PRD-111 part D,
   items 8 to 12, and ADD-33 item 6, with the owner's rule on top: a wait for a driver past its deadline
   reported every open task of the agent failed, so a worker queued behind a weekly usage limit lost its work.
