@@ -3046,7 +3046,13 @@ the fold.
   was pruned in the same append. It is the only way to long-term memory besides `remember` and reflection's
   `propose_change`, which stays the way to rewrite or compact notes. The gate rules all four tools as routine.
 - Clients. `memories.list` answers with both tiers, and `x100_client::memory::memory_view` turns that into two
-  sections of the same row shape for the desktop app, the terminal and the builder's MCP server.
+  sections of the same row shape for the desktop app, the terminal and the builder's MCP server. The client adds
+  each tier's history: `x100_client::memory::memory_history` picks, from the newest `HISTORY_EVENTS` (2000) log
+  events that `Client::read_recent_events` pages in, those about the agent (notes written or compacted, entries
+  written, updated, pruned or promoted, a promotion into its notes) and words them with the Log's own wording, so a
+  promotion is in both tiers' history and a prune in the scratchpad's. `MemoryView::with_history` and `plain` are
+  what the desktop's two sections, the terminal's memory page and the MCP `memory` tool draw from; none derives a
+  row or a sentence of its own. No stored event or daemon method changes, so no migration.
 
 ## Evals, trials and the lab
 
@@ -3767,7 +3773,7 @@ Neither interface holds logic of its own beyond drawing and input.
   `-f` it folds within each read, since a printed line cannot change. `x100 log --raw` prints every event, one
   line each, none folded or hidden, for audit.
 - Tabs: Chat, Held, Team, Specs, Tasks, Budget, Log, Preview, Settings (plus Infra when linked). An agent opens to any depth, with
-  its agents, output, waits and jobs, notes, skills and trials. A terminal driver's screen is drawn through
+  its agents, output, waits and jobs, memory (long-term notes and scratchpad, apart), skills and trials. A terminal driver's screen is drawn through
   `vt100`, without its program's input box. A secret is typed masked and never drawn.
 - The last project and tab are kept in `x100-tui.state` beside the daemon's socket, and on Windows in
   `%LOCALAPPDATA%\x100`.
