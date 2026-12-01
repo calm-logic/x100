@@ -2,9 +2,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use x100_core::agent::Position;
+use x100_core::agent::{AgentState, Position};
 use x100_core::capacity::Room;
-use x100_core::fold::{DaemonState, ProjectState};
+use x100_core::fold::{AgentRecord, DaemonState, ProjectState};
 use x100_core::harness::Login;
 use x100_core::id::{AgentId, HarnessId, MachineId};
 use x100_core::time::Timestamp;
@@ -36,7 +36,9 @@ pub struct Slot {
 /// The chief and the leads of one project, and the logins its allowed harnesses run on. Each of
 /// them without a live driver keeps a slot on each of those logins, so a worker cannot take the
 /// last room a manager needs to review and merge its work. A paused project's turns wait, and so
-/// do those of an agent the builder stopped, so neither keeps anything.
+/// do those of an agent the builder stopped, so neither keeps anything. Nor does a manager with
+/// nothing in reach: an idle project's chief and leads would otherwise hold back every other
+/// project's workers on a shared login.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Managers {
     pub agents: BTreeSet<AgentId>,
@@ -55,6 +57,7 @@ impl Managers {
                 matches!(position, Position::Ceo { .. } | Position::Lead { .. })
                     && !p.team.is_retired(*id)
                     && project.stop_holding(*id).is_none()
+                    && project.agent(*id).is_some_and(has_work_in_reach)
             })
             .map(|(id, _)| id)
             .collect();
@@ -66,6 +69,12 @@ impl Managers {
             .collect();
         Managers { agents, logins }
     }
+}
+
+/// Whether a manager has work that will bring it a turn: it is working or waiting, or an item
+/// waits in its inbox. One idle or planned with nothing given to it needs no slot yet.
+fn has_work_in_reach(a: &AgentRecord) -> bool {
+    matches!(a.state, AgentState::Working | AgentState::Waiting(_)) || !a.items.is_empty()
 }
 
 /// Live drivers across every project, by machine and by login, and the slots each login keeps for

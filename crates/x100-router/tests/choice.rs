@@ -1031,6 +1031,9 @@ impl OneLogin {
             Money::from_dollars(10),
             Money::from_dollars(50),
         );
+        // The builder's message waits for the chief and the lead's task for the lead: both have
+        // work in reach, so both keep a slot until they hold a driver.
+        p.b.builder_says("Go on.", None);
         let mut tasks = std::collections::BTreeMap::new();
         tasks.insert(p.lead, p.task(Low));
         let workers: Vec<_> = (first..first + workers)
@@ -1196,6 +1199,37 @@ fn a_chief_or_lead_is_never_refused_for_the_slots_kept_for_managers() {
             }
         }
     }
+}
+
+/// A chief or lead with nothing in reach keeps no slot: an idle project on a shared login would
+/// otherwise hold back every other project's workers. Here theirs is idle, with its chief and lead
+/// given nothing, so our workers leave room for our own chief and lead alone.
+#[test]
+fn an_idle_projects_chief_and_lead_keep_no_slots() {
+    let idle = Project::new(
+        &[CHEAP],
+        EffortRange::FULL,
+        Money::from_dollars(10),
+        Money::from_dollars(50),
+    );
+    let mut ours = OneLogin::new(4, 4, 20);
+    let mut started = 0;
+    for w in ours.workers.clone() {
+        match ours.ask(w, &[idle.state(), ours.p.state()]) {
+            Ok(d) => {
+                ours.started(w, d);
+                started += 1;
+            }
+            Err(why) => {
+                assert_eq!(why, OneLogin::kept());
+                break;
+            }
+        }
+    }
+    assert_eq!(
+        started, 2,
+        "two slots are kept for our chief and lead, none for theirs"
+    );
 }
 
 /// A login's cap counts every project's drivers, so the slots it keeps are for the managers of

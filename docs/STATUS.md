@@ -11,7 +11,8 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   idle warm drivers (`SlotNeeded`) could not help, since busy workers never yield.
   - Rule 6 in `x100_router::rules::machine`: a worker's new driver on a login starts only if, after it, the
     login still has a free slot for each chief and lead without a live driver, of every project that may run on
-    the login (allows a harness on it, not paused, the agent not stopped or retired). Otherwise the worker waits
+    the login (allows a harness on it, not paused, the agent not stopped or retired, and with work in reach:
+    working, waiting, or an item in its inbox). Otherwise the worker waits
     with the new capacity reason `Incompatible::LoginKeptForManagers { login }`, worded in the Log and in the
     agent's wait. The chief and the leads use the whole cap, a warm driver keeps its slot, and a lab driver
     counts as a worker. At most all but one slot is kept, so a team with as many managers as the cap still
@@ -30,7 +31,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   - New tests, each failing with the rule reverted: x100-router `choice`
     `workers_leave_a_slot_on_the_login_for_each_chief_and_lead_without_a_driver`,
     `a_chief_or_lead_is_never_refused_for_the_slots_kept_for_managers` and
-    `another_projects_workers_leave_the_slots_kept_for_managers`. x100-orch's unit test
+    `another_projects_workers_leave_the_slots_kept_for_managers`, and, failing with the work-in-reach filter
+    removed, `an_idle_projects_chief_and_lead_keep_no_slots`: an idle project's three managers (as ML Tutor's
+    were) would otherwise have kept all but one slot of a cap of 5 from another project's workers. x100-orch's
+    unit test
     `fleet::tests::a_login_keeps_a_slot_for_each_manager_until_its_driver_holds_room` checks the fleet's
     bookkeeping. No test drives the whole daemon through the starved state.
   - The loop reads its managers inside the read each pass already makes. A separate read on every pass delayed

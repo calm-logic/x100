@@ -458,7 +458,9 @@ login, 4 by default (the owner's choice, 2026-11-12), and the router counts it l
 **proposed (2026-12-01)** The chief, the leads and the workers share that cap. Workers that started first once
 held every slot of a login mid-turn while their lead waited to review and merge, so the whole team stalled. So a
 login keeps a slot for each chief and lead that has no live driver, of every project that may run on it (one that
-allows a harness on the login and is not paused; an agent the builder stopped keeps nothing). A worker's new driver
+allows a harness on the login and is not paused; an agent the builder stopped keeps nothing, and so does one with
+nothing in reach, neither working nor waiting and with nothing in its inbox, so an idle project on a shared login
+holds back no other project's workers). A worker's new driver
 starts only if those slots are still free after it starts; otherwise the worker waits with
 `LoginKeptForManagers`, a capacity reason like `LoginFull`. The chief and the leads use the whole cap, and a
 warm driver keeps its slot whoever its agent is. At most all but one slot is kept, so a team with at least as
