@@ -1817,6 +1817,27 @@ Errors: not_found, wrong_state, rejected
 {}
 ```
 
+### `tasks.set_size`
+
+The builder sets or changes a task's size, 1 to 5, and says why: the change is an event by the builder and shows in the task's timeline. A size outside 1 to 5 is `invalid_params`; an empty reason, or the size the task already has, is `rejected`; a task that is Done or Discarded is `wrong_state`. The agents change a size with their `set_task_size` tool, and only a task's delegator may.
+
+Params type `ChangeTaskSize`, result type `Done`.
+
+Errors: not_found, wrong_state, rejected
+
+```json params
+{
+  "project": "prj_01M74XBRM00000000000000001",
+  "size": 4,
+  "task": "tsk_01M74XBRM00000000000000005",
+  "why": "The check is slow and two areas are touched."
+}
+```
+
+```json result
+{}
+```
+
 ### `files.upload`
 
 Uploads a file's bytes (base64 in `data`) and records it. Returns the file with its hash, to attach to a message or a task.
@@ -2164,7 +2185,7 @@ Errors: not_found
 
 ### `memories.list`
 
-An agent's memory notes with their text.
+An agent's memory in its two tiers: its long-term notes with their text, and the entries of its scratchpad that have not expired.
 
 Params type `ListMemories`, result type `Memories`.
 
@@ -2189,6 +2210,16 @@ Errors: not_found
         40
       ],
       "written": 1794387601000
+    }
+  ],
+  "scratchpad": [
+    {
+      "expires": 1794992403000,
+      "id": 2,
+      "source": 41,
+      "text": "`make ship` needs the VPN on.",
+      "touched": 1794387603000,
+      "written": 1794387602000
     }
   ]
 }

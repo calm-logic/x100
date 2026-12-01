@@ -24,6 +24,7 @@ pub(super) fn search(at: &At, filter: &TaskFilter) -> Result<Plan, Refusal> {
                 "title": m.task.task.title,
                 "status": TaskStatus::of(&m.task.state).name(),
                 "priority": m.task.priority,
+                "size": m.task.size,
                 "parent": m.task.task.parent,
                 "assignee": assignee(at, m.task),
             })
@@ -62,6 +63,7 @@ pub(super) fn read(at: &At, reference: &str) -> Result<Plan, Refusal> {
         "ask": task.task.ask,
         "status": TaskStatus::of(&task.state).name(),
         "priority": task.priority,
+        "size": task.size,
         "requestor": who(at.state, task.task.raised_by),
         "assignee": assignee(at, task),
         "progress": task.progress,

@@ -368,9 +368,28 @@ pub struct MemoryNote {
     pub body: String,
 }
 
+/// One entry of an agent's scratchpad, its short-term memory, as it counts now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScratchNote {
+    pub id: x100_core::scratchpad::ScratchId,
+    pub text: String,
+    pub written: x100_core::time::Timestamp,
+    /// When it was last written or updated.
+    pub touched: x100_core::time::Timestamp,
+    /// When it stops counting; `None` for never.
+    pub expires: Option<x100_core::time::Timestamp>,
+    /// The log event that last wrote it, which a promoted note cites.
+    pub source: x100_core::event::Seq,
+}
+
+/// An agent's memory in its two tiers, which a client shows as separate sections.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Memories {
+    /// Long-term: the curated notes, newest first.
     pub notes: Vec<MemoryNote>,
+    /// Short-term: the scratchpad's entries that have not expired by the daemon's clock, newest
+    /// first.
+    pub scratchpad: Vec<ScratchNote>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -437,6 +456,17 @@ pub struct SendBackMerge {
     pub task: TaskId,
     #[serde(default)]
     pub note: String,
+}
+
+/// The builder sets or changes a task's size.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangeTaskSize {
+    pub project: ProjectId,
+    pub task: TaskId,
+    /// From 1 to 5.
+    pub size: x100_core::size::Size,
+    /// Why, for the task's timeline.
+    pub why: String,
 }
 
 /// The builder runs a task's check once more.

@@ -11,6 +11,7 @@ use crate::id::{AgentId, CodebaseId, FileId, SpecId, TaskId};
 use crate::machine::{MachineKind, Rejected};
 use crate::money::Percent;
 use crate::party::Party;
+use crate::size::Size;
 use crate::spec::SpecPart;
 
 /// A task as it is opened: what is asked, by whom, and where it sits in the project's tree of
@@ -312,6 +313,12 @@ pub enum TaskEvent {
     EffortChanged(Effort),
     /// Its delegator marked its place in the queue when capacity is short.
     PrioritySet(Priority),
+    /// Its size was set or changed, by the actor of the event, for the reason given. Set when a
+    /// task is raised or delegated, and changeable after by its delegator or the builder.
+    SizeSet {
+        size: Size,
+        why: String,
+    },
     /// The spec sections or line items this task serves were updated (for example, once project
     /// specs were drafted or revised with specific line items).
     SpecLinksSet(Vec<SpecPart>),
@@ -344,6 +351,7 @@ impl TaskEvent {
             TaskEvent::ProgressNoted(_) => "ProgressNoted",
             TaskEvent::EffortChanged(_) => "EffortChanged",
             TaskEvent::PrioritySet(_) => "PrioritySet",
+            TaskEvent::SizeSet { .. } => "SizeSet",
             TaskEvent::SpecLinksSet(_) => "SpecLinksSet",
             TaskEvent::SpecIdsSet(_) => "SpecIdsSet",
             TaskEvent::Reported(_) => "Reported",
@@ -390,10 +398,17 @@ pub fn next(state: &TaskState, event: &TaskEvent) -> Result<TaskState, Rejected>
                 ..b.clone()
             }))
         }
-        (S::NewIdea, E::SpecLinksSet(_) | E::SpecIdsSet(_)) => Some(S::NewIdea),
+        (S::NewIdea, E::SpecLinksSet(_) | E::SpecIdsSet(_) | E::SizeSet { .. }) => Some(S::NewIdea),
+        // A size is an estimate of work still to do, so it changes until the work is merged.
+        (S::InReview(a, r), E::SizeSet { .. }) => Some(S::InReview(a.clone(), r.clone())),
+        (S::Promoting(a, r), E::SizeSet { .. }) => Some(S::Promoting(a.clone(), r.clone())),
         (
             S::InProgress(a),
-            E::ProgressNoted(_) | E::PrioritySet(_) | E::SpecLinksSet(_) | E::SpecIdsSet(_),
+            E::ProgressNoted(_)
+            | E::PrioritySet(_)
+            | E::SizeSet { .. }
+            | E::SpecLinksSet(_)
+            | E::SpecIdsSet(_),
         ) => Some(S::InProgress(a.clone())),
         (S::InProgress(a), E::EffortChanged(effort)) => Some(S::InProgress(Assignment {
             effort: *effort,

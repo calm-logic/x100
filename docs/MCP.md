@@ -66,6 +66,7 @@ the server's own build answers again, the calls answer from it.
 | `comment` | Comments on a task, a specification, a legacy spec item, a file, or a line of a merge. |
 | `tasks` | Reads the task tree as the Tasks tab shows it. With any of `query`, `status`, `assignee`, `parent`, `spec`, `priority` or `limit`, lists the matching tasks in opening order with their roadmap numbers instead, across every state, using the same matching as the agents' `search_tasks`. |
 | `task` | Reads a task by its id or number (`T-004`): assignee, status, progress, thread, evidence and merge. The agents' `read_task` reads the same record. |
+| `set_task_size` | Sets or changes a task's size, 1 to 5, with the reason its timeline shows. `tasks` and `task` show the size next to the priority. |
 | `merge_diff` | Reads a page of a task's merge with the comments on its lines. |
 | `review_merge` | Approves a merge, sends it back with a note, or runs its check again. |
 | `files` | Lists the project's files and evidence. |
@@ -93,7 +94,9 @@ as the builder's, as one from the app is: the two cannot be told apart there.
 - Credentials, harness sign-in and API keys, integrations, and connecting or removing a decision model, which
   takes its key. No tool takes or shows a credential.
 - Methods the daemon has that no tool wraps yet: renaming and archiving a project, the objective, a lead's
-  budget, an agent's effort range and looks, reverting a team change, memories, skills and trials, reflecting
+  budget, an agent's effort range and looks, reverting a team change, memories (both tiers, long-term notes and
+  the scratchpad, which `memories.list` returns and `x100_client::memory::memory_view` lays out as two
+  sections), skills and trials, reflecting
   now, previews and deploys, taking back a path, and cancelling a job.
 
 The Log defaults to compact successful outcomes. `housekeeping=true` adds warm-period jobs,

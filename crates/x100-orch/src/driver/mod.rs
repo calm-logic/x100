@@ -543,6 +543,7 @@ impl Actor_ {
                 share_percent: share,
                 driver_model,
                 allowed_drivers,
+                now: ctx.clock.now(),
                 cap,
             };
             crate::recall::ensure_shared(&ctx);

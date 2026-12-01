@@ -56,6 +56,7 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
                 effort: Effort::High,
                 priority: Default::default(),
                 models: vec![],
+                size: None,
             },
             "tool.delegate",
         ),
@@ -123,6 +124,7 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
                 spec_links: vec![],
                 spec_ids: vec![],
                 codebases: vec![],
+                size: None,
             },
             "tool.routine",
         ),
@@ -147,6 +149,14 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
                 effort: None,
                 spec_links: None,
                 spec_ids: None,
+            },
+            "tool.routine",
+        ),
+        (
+            ToolCall::SetTaskSize {
+                task: t,
+                size: x100_core::size::Size::new(3).unwrap(),
+                why: "a review round is likely".into(),
             },
             "tool.routine",
         ),
@@ -271,6 +281,37 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
             "tool.routine",
         ),
         (ToolCall::ReadMemories { agent: f.backend }, "tool.routine"),
+        (
+            ToolCall::ScratchWrite {
+                text: "the build needs the VPN".into(),
+                ttl_hours: None,
+            },
+            "tool.routine",
+        ),
+        (
+            ToolCall::ScratchUpdate {
+                entry: x100_core::scratchpad::ScratchId(1),
+                text: Some("the build needs no VPN".into()),
+                ttl_hours: Some(2),
+            },
+            "tool.routine",
+        ),
+        (
+            ToolCall::ScratchPrune {
+                entries: vec![x100_core::scratchpad::ScratchId(1)],
+                agent: Some(f.backend),
+            },
+            "tool.routine",
+        ),
+        (
+            ToolCall::Promote {
+                agent: f.backend,
+                entry: x100_core::scratchpad::ScratchId(1),
+                note: x100_core::memory::NoteName("quirks".into()),
+                prune: true,
+            },
+            "tool.routine",
+        ),
         (
             ToolCall::ProposeChange(Proposal::Trial {
                 change: x100_core::trial::TrialChange::CompactMemory {
@@ -550,6 +591,11 @@ fn variant_index(call: &ToolCall) -> usize {
         ToolCall::SearchTasks { .. } => 56,
         ToolCall::ReadTask { .. } => 58,
         ToolCall::DiscardTask { .. } => 57,
+        ToolCall::ScratchWrite { .. } => 59,
+        ToolCall::ScratchUpdate { .. } => 60,
+        ToolCall::ScratchPrune { .. } => 61,
+        ToolCall::Promote { .. } => 62,
+        ToolCall::SetTaskSize { .. } => 63,
     }
 }
 
@@ -561,7 +607,7 @@ fn every_tool_variant_has_a_rule() {
     seen.sort_unstable();
     assert_eq!(
         seen,
-        (0..59).collect::<Vec<_>>(),
+        (0..64).collect::<Vec<_>>(),
         "a case per variant and kind of proposal"
     );
     for (call, expected) in calls {
@@ -737,6 +783,7 @@ fn delegating_at_max_effort_is_spend() {
                 effort,
                 priority: Default::default(),
                 models: vec![],
+                size: None,
             },
         )
     };
@@ -764,6 +811,7 @@ fn delegating_at_max_effort_is_spend() {
             effort: Effort::Low,
             priority: Default::default(),
             models: vec![],
+            size: None,
         },
     );
     assert_eq!(

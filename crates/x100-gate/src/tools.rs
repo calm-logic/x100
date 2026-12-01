@@ -132,12 +132,17 @@ pub fn rule(
         | T::StartTask { .. }
         | T::Comment { .. }
         | T::UpdateTask { .. }
+        | T::SetTaskSize { .. }
         | T::WriteSpec { .. }
         | T::AddFile { .. }
         | T::SetPreview { .. }
         | T::LoadSkill { .. }
         | T::StopProcess { .. }
         | T::Remember { .. }
+        | T::ScratchWrite { .. }
+        | T::ScratchUpdate { .. }
+        | T::ScratchPrune { .. }
+        | T::Promote { .. }
         | T::ReadLog { .. }
         | T::ReadMemories { .. }
         | T::SetUpProject { .. }

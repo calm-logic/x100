@@ -300,6 +300,7 @@ impl AgentRecord {
             open_tasks: Vec::new(),
             drivers: Vec::new(),
             memories: BTreeMap::new(),
+            scratchpad: Default::default(),
             skills: Vec::new(),
             processes: BTreeMap::new(),
             build_output: None,
@@ -547,6 +548,28 @@ impl ProjectState {
                 commit,
             } => self.memory_written(agent, note, commit, ch),
             P::NoteRead { agent, .. } => self.note_read(agent),
+            P::ScratchWritten {
+                agent,
+                entry,
+                text,
+                expires,
+            } => self.scratch_written(s, agent, entry, text, expires, ch),
+            P::ScratchUpdated {
+                agent,
+                entry,
+                text,
+                expires,
+            } => self.scratch_updated(s, agent, entry, text, expires, ch),
+            P::ScratchPruned { agent, entries } => self.scratch_pruned(agent, entries, ch),
+            P::ScratchPromoted {
+                agent,
+                entry,
+                into,
+                note,
+                commit,
+                pruned,
+                ..
+            } => self.scratch_promoted(agent, entry, into, note, commit, *pruned, ch),
             P::SkillLoaded {
                 agent,
                 skill,

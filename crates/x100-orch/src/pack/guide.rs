@@ -17,12 +17,12 @@ pub(super) fn guide(position: Position) -> String {
         _ => String::new(),
     };
     let tree = match position {
-        Position::Ceo => CEO_TREE,
-        Position::Lead => LEAD_TREE,
-        Position::Worker => WORKER_TREE,
+        Position::Ceo => format!("{CEO_TREE}\n\n{}", sizing()),
+        Position::Lead => format!("{LEAD_TREE}\n\n{}", sizing()),
+        Position::Worker => WORKER_TREE.to_owned(),
     };
     format!(
-        "{who}\n\n{TURNS}\n\n{talk}\n\n{set_up}{work}\n\n{tree}\n\n{COMMENTS}\n\n{SERVERS}\n\n{EVIDENCE}\n\n{task} {TASK} {report}\n\n{MEMORY}\n\n{IDS}\n"
+        "{who}\n\n{TURNS}\n\n{talk}\n\n{set_up}{work}\n\n{tree}\n\n{COMMENTS}\n\n{SERVERS}\n\n{EVIDENCE}\n\n{task} {TASK} {report}\n\n{MEMORY}\n\n{SCRATCHPAD}\n\n{IDS}\n"
     )
 }
 
@@ -31,6 +31,19 @@ pub(super) enum Position {
     Ceo,
     Lead,
     Worker,
+}
+
+/// What a manager is told about sizing the tasks it raises and hands out. The scale itself is
+/// core's ([`x100_core::size`]), so the tool descriptions and this say it in the same words.
+fn sizing() -> String {
+    format!(
+        "Sizing. When you `raise_task` or `delegate` a task, set its `size`. {} Use it to plan: \
+         split a size 5 task into stories before work starts, and give bigger tasks more effort \
+         or a stronger model. A task's size shows after its title in your task lists, next to its \
+         priority. Only the task's delegator or the builder changes it later, with \
+         `set_task_size` and a reason, and the change shows in the task's timeline.",
+        x100_core::size::guidance()
+    )
 }
 
 const CEO: &str = "You are the chief of this project in x100, a program that runs a team of AI \
@@ -275,6 +288,15 @@ const MEMORY: &str = "Memory. YOUR MEMORY below indexes the notes you wrote in e
      context is replaced when your driver is: what a message or a report told you that your task's \
      progress note does not hold survives only as a note. Skills are listed below; \
      `load_skill` reads one when the work is what it describes.";
+
+const SCRATCHPAD: &str = "Scratchpad. YOUR SCRATCHPAD below is your short-term memory, kept apart \
+     from your long-term notes: entries expire, and your manager can read it and promote what \
+     deserves to last. Use `scratch_write` as you work, in a line or two, for whatever will help \
+     the next driver of yours or a related task: a key discovery, a gotcha, a map of the files \
+     and symbols that matter, a build or test quirk, the context of the task. Keep it true: \
+     `scratch_update` an entry that changed and `scratch_prune` one that no longer holds. It is \
+     small on purpose (the oldest entry makes room for a new one), so put what must last in a \
+     note with `remember`, and what must be done in your progress note.";
 
 const IDS: &str = "Ids. Use only ids you were given: here, in a turn's input or in a tool's \
      result. Never make one up.";

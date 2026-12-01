@@ -78,7 +78,8 @@ Every client is a view onto the same daemon, so each shows the same projects, ch
 | Skill | A reusable, versioned instruction set a worker can load. |
 | Trial | A test the chief runs before changing how the team works: the same tasks done with and without the change, compared. |
 | Lab | The chief's private space for running trials. Nothing in it touches the project. |
-| Memory | A note a worker keeps between tasks. |
+| Memory | Long-term memory: a curated note a worker keeps between tasks, which reflection and its managers look after. |
+| Scratchpad | A worker's short-term memory: a few short entries it jots as it works, which expire and which its manager can read and promote into a note. Kept apart from memory. |
 | Objective | A number the builder wants raised or lowered: a command x100 runs on the project's main branch, in a sandbox of its own, which prints a score. |
 | Round | A stretch of work under an objective, with a budget of its own, that ends in a score. |
 
@@ -286,6 +287,9 @@ Each item is tagged:
   included, from the agent's page in the Team tab. The chief's face appears only where it says who acted or whose
   page it is, never on the first screen or in the chat.
 - **v1** An agent's page shows its notes and its skills, read from the files. The builder can write a skill.
+- **v1 (owner, 2026-11-30; PRD-112)** An agent's memory is shown in two separate sections, long-term memory (its
+  notes) and its scratchpad (its short-term entries, each with when it was written, when it expires and the log
+  event that wrote it), by the desktop app, the terminal and the builder's MCP server alike.
 - **v1 (owner, 2026-11-17)** The history of the team: every change after the chief was created, newest first,
   with when it was made, by whom (the chief forming the team, the chief by the project's setting, the builder's
   approval or the builder's revert), in which round, what it did, what prompted it and the signals behind it in
@@ -409,6 +413,18 @@ Each item is tagged:
   where they hand out the task. Discard the planned task and its planned descendants with a
   reason. They leave the roadmap, and the reason remains in the Log and task details. Numbers
   keep their original opening order, including discarded tasks.
+- **v1** A task may carry a **size** from 1 to 5 (PRD-115, owner request): an estimate of the amount of work, how
+  uncertain it is, the back-and-forth it will need and what it depends on. 1 is very simple (a contained change
+  with one obvious way to do it), 2 simple, 3 medium, 4 complex and 5 very complex, which is split into stories
+  before work starts; the five lines are written once, in `x100_core::size`, and the tool descriptions and the
+  chief's and leads' instructions quote them. Whoever raises or delegates a task sets its size (`raise_task` and
+  `delegate` take an optional `size`), and only its delegator, or the builder, changes it later: an agent with
+  `set_task_size`, the builder with the `tasks.set_size` call or MCP's `set_task_size`, each with a reason. A
+  change by anyone else is refused, and so is a number outside 1 to 5. Each set and change is an entry in the
+  task's timeline with who made it and why. The size shows next to the priority in the task lists of agents' start
+  packs, in MCP `tasks` and `task`, and in `read_task` and `search_tasks`; the desktop and terminal badge ("S3") is
+  built on the same record. Size is stored with what happened to the task (turns, send-backs, time to Done) so
+  routing and staffing can learn from it later; nothing reads it to decide anything yet.
 - **v1** Finished work comes with evidence. **Decided (owner, 2026-11-14).** Evidence items link directly to their
   task and optionally to the comment that posted them. A worker can post a comment with attached evidence and
   `request_review: true` (or attach evidence directly to `report`) in one atomic call so the task owner receives a
@@ -848,6 +864,20 @@ say whether its teams climb better than a lone agent or a team that never change
 ### Automatic reflection and evolution
 
 - **v1** Each agent's memories and skills are stored in a repository of their own, in a documented format.
+- **v1 (owner, 2026-11-30; PRD-112)** Two tiers of memory. Every agent has a short-term **scratchpad** apart from
+  its long-term notes. It writes to it as it works, with `scratch_write`, `scratch_update` and `scratch_prune`: a
+  key discovery, a gotcha, a map of the files and symbols that matter, a build or test quirk, the context of a
+  task. Its next driver starts with the scratchpad in its start pack, in a section of its own after the notes
+  (`YOUR SCRATCHPAD`), so a handoff loses none of it. The scratchpad is bounded and rolling: 24 entries of at most
+  1000 characters and 8000 characters in all, an entry lasts a week unless set between 1 and 720 hours, and a write
+  that does not fit drops the entries untouched longest. The start pack shows at most 2000 characters of it, the
+  newest entries first and whole, with a count of those left out. A manager reads a direct report's scratchpad,
+  and the chief anyone's, with `read_memories`, which shows the two tiers apart. It can `promote` an entry into a
+  long-term note of that agent in one step, naming the note, optionally pruning the entry; the note says which
+  agent, which entry and which log event it came from. It can also `scratch_prune` entries that no longer hold.
+  Long-term notes otherwise change only through reflection's `propose_change`, and reflection goes through each
+  scratchpad: an entry the log bears out that a later task will need is promoted, and one the log shows false is
+  pruned.
 - **v1** A skill written once can be loaded by any agent in the project.
 - **v1** Reflect now. On request, the chief reads the log and the signals of the work since it last reflected,
   across all leads and workers, then compacts memories, improves existing skills, writes new ones, and proposes

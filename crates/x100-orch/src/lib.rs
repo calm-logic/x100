@@ -474,6 +474,18 @@ impl Orchestrator {
         blocking(move || builder::send_back(&ctx, task, note)).await
     }
 
+    /// The builder sets or changes a task's size, with the reason its timeline shows.
+    pub async fn set_task_size(
+        &self,
+        project: ProjectId,
+        task: TaskId,
+        size: x100_core::size::Size,
+        why: String,
+    ) -> Result<(), Refused> {
+        let ctx = self.ctx(project)?;
+        blocking(move || builder::set_task_size(&ctx, task, size, why)).await
+    }
+
     /// The builder runs a check that could not run once more.
     pub async fn check_again(&self, project: ProjectId, task: TaskId) -> Result<(), Refused> {
         let ctx = self.ctx(project)?;

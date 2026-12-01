@@ -10,6 +10,8 @@
 #
 # Usage: scripts/save-stored-log.sh [NAME]
 #   NAME  the fixture directory, by default the short hash of HEAD.
+# Environment: X100_FIXTURES="memory scratchpad" saves only the named scenarios, for a change that
+#   touches the shape of some events and not the rest.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -31,6 +33,7 @@ beginning      beginning     the_first_message_creates_a_project_that_survives_a
 held           gate          a_held_action_survives_a_restart_and_can_be_decided
 high-risk      gate          at_high_risk_only_a_deploy_waits_for_the_builder_and_the_rest_goes_through
 memory         memory        remember_and_load_skill_round_trip_through_the_files_and_each_is_a_commit_and_an_event
+scratchpad     memory        the_scratchpad_is_recorded_survives_a_driver_replacement_and_is_promoted_with_its_source
 trial          lab           with_the_setting_on_a_helpful_skill_is_committed_and_an_unhelpful_one_dropped
 compaction     lab           a_compaction_is_committed_only_when_it_is_smaller_fits_the_index_and_answers_every_probe
 vault          vault         a_reference_works_only_where_allowed_and_the_value_is_found_nowhere
@@ -71,6 +74,9 @@ cd "$root"
 cargo build -q -p x100-store --example save_stored_log
 while read -r fixture file test; do
   [[ -z $fixture ]] && continue
+  if [[ -n ${X100_FIXTURES:-} && " $X100_FIXTURES " != *" $fixture "* ]]; then
+    continue
+  fi
   if ! grep -rqs "fn $test(" crates/x100d/tests/; then
     echo "skipped $fixture: no test $test here"
     continue

@@ -50,7 +50,7 @@ steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Demo\n- BRD-1: The builder follows the work over MCP.\n" } } },
   { call = { upsert_spec = { doc = "sdc_00000000000000000000000001", code = "BRD-4", title = "Who approves a release", body = "The builder reviews the release.", category = "Demo", status = "approved" } } },
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Demo\n- **BRD-1** The builder follows the work over MCP.\n- BRD-4: Read the [release guide](https://example.org/guide).\n" } } },
-  { call = { raise_task = { title = "Demo page", ask = "One page that says hello.", attachments = [], serves = { spec = "brd", section = "Demo" } } }, save = "page" },
+  { call = { raise_task = { title = "Demo page", ask = "One page that says hello.", attachments = [], serves = { spec = "brd", section = "Demo" }, size = 3 } }, save = "page" },
   { call = { comment = { on = "{{page.task}}", body = "Start with the header." } } },
   { call = { message = { to = "builder", body = "Blue or green?", attachments = [] } }, save = "question" },
   { call = { wait = { on = { reply = { message = "{{question.message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Waiting on the colour.", done = 10 } } } },
@@ -399,7 +399,67 @@ async fn the_builder_runs_a_project_over_mcp() {
     let (refused, is_error) = try_call(&mcp, "tasks", json!({ "status": ["soon"] })).await;
     assert!(is_error, "{refused}");
     assert!(refused.contains("`soon` is not a task state"), "{refused}");
+    // The size the chief set when it raised the task shows after its title in both lists and on
+    // the task, and the builder changes it with a reason that joins the task's timeline.
+    let line = tasks
+        .lines()
+        .find(|l| l.contains("Demo page"))
+        .expect("the task is listed");
+    assert!(line.contains(" · Demo page · S3"), "{line}");
+    let found_line = found.lines().find(|l| l.contains("Demo page")).unwrap();
+    assert!(found_line.trim_end().ends_with("[S3]"), "{found_line}");
     let task = call(&mcp, "task", json!({ "task": page })).await;
+    assert!(
+        task.contains("Priority: normal · Size: 3 (Medium)\n"),
+        "{task}"
+    );
+    assert!(
+        task.contains("set the size to 3 (Medium): set when raised"),
+        "{task}"
+    );
+    let set = call(
+        &mcp,
+        "set_task_size",
+        json!({ "task": page, "size": 5, "why": "It needs a design pass first." }),
+    )
+    .await;
+    assert_eq!(set, format!("Set the size of {page} to 5 (Very complex)."));
+    let task = call(&mcp, "task", json!({ "task": page })).await;
+    assert!(
+        task.contains("Priority: normal · Size: 5 (Very complex)\n"),
+        "{task}"
+    );
+    assert!(
+        task.contains(
+            "You: changed the size from 3 (Medium) to 5 (Very complex): It needs a design \
+             pass first."
+        ),
+        "{task}"
+    );
+    let tasks = call(&mcp, "tasks", json!({})).await;
+    assert!(tasks.contains(" · Demo page · S5"), "{tasks}");
+    let (refused, is_error) = try_call(
+        &mcp,
+        "set_task_size",
+        json!({ "task": page, "size": 6, "why": "Too big." }),
+    )
+    .await;
+    assert!(is_error, "{refused}");
+    assert!(
+        refused.contains("6 is not a size: a size is a whole number from 1 to 5. The scale:"),
+        "{refused}"
+    );
+    let (refused, is_error) = try_call(
+        &mcp,
+        "set_task_size",
+        json!({ "task": page, "size": 5, "why": "Same." }),
+    )
+    .await;
+    assert!(is_error, "{refused}");
+    assert!(
+        refused.contains("already has size 5 (Very complex): nothing to change"),
+        "{refused}"
+    );
     assert!(task.contains("asked: Demo page"), "{task}");
     assert!(task.contains("One page that says hello."), "{task}");
     assert!(task.contains("Chief: Start with the header."), "{task}");

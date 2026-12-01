@@ -552,6 +552,33 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
         P::MemoryWritten { agent, note, .. } => {
             format!("Wrote the memory note {} for {}", note.0, n.agent(*agent))
         }
+        P::ScratchWritten { agent, entry, .. } => {
+            format!("{} noted scratchpad entry {entry}", n.agent(*agent))
+        }
+        P::ScratchUpdated { agent, entry, .. } => {
+            format!("{} updated scratchpad entry {entry}", n.agent(*agent))
+        }
+        P::ScratchPruned { agent, entries } => format!(
+            "Pruned {} scratchpad entries of {}",
+            entries.len(),
+            n.agent(*agent)
+        ),
+        P::ScratchPromoted {
+            agent,
+            entry,
+            into,
+            note,
+            source,
+            pruned,
+            ..
+        } => format!(
+            "Promoted scratchpad entry {entry} of {} (log event #{}) to the memory note {} of {}{}",
+            n.agent(*agent),
+            source.0,
+            note.0,
+            n.agent(*into),
+            if *pruned { ", and pruned it" } else { "" }
+        ),
         P::NoteRead { agent, note, .. } => {
             format!("{} read the memory note {}", n.agent(*agent), note.0)
         }
@@ -1104,6 +1131,13 @@ fn task_event(n: &Names, task: TaskId, event: &TaskEvent) -> String {
         }
         TaskEvent::PrioritySet(p) => {
             format!("Marked {title} {} in the queue", words::priority(*p))
+        }
+        TaskEvent::SizeSet { size, why } => {
+            format!(
+                "Set the size of {title} to {}: {}",
+                size.words(),
+                snippet(why)
+            )
         }
         TaskEvent::SpecLinksSet(links) => {
             if links.is_empty() {

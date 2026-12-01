@@ -14,7 +14,7 @@ use x100_core::control::StopTarget;
 use x100_core::evidence::{EvidenceKind, Step};
 use x100_core::fold::{ProjectState, Rollup, Stuck, TaskRecord, Waiting, WaitingKind};
 use x100_core::id::{AgentId, EvidenceId, FileId, SpecDocId, TaskId};
-use x100_core::party::Party;
+use x100_core::party::{Actor, Party};
 use x100_core::spec::{SpecKind, SpecPart};
 use x100_core::task::{Level, Outcome, Phase, TaskState};
 
@@ -139,6 +139,11 @@ pub struct Row {
     pub needs_you_below: usize,
     /// Comments in its thread.
     pub comments: usize,
+    /// Its place in the queue, which a list marks when it is urgent or later.
+    pub priority: x100_core::capacity::Priority,
+    /// Its estimated size, 1 to 5, which a list shows next to its priority as a badge such as
+    /// "S3". `None` for a task nobody sized.
+    pub size: Option<x100_core::size::Size>,
 }
 
 /// Every task in the order it was opened, which is what numbers it: the first is `T-001`.
@@ -157,10 +162,32 @@ pub fn task_numbers(p: &ProjectState) -> HashMap<TaskId, usize> {
 
 pub use x100_core::task::task_code;
 
+/// A priority and a size as a list shows them: the priority only when it is not normal, then the
+/// size as a badge.
+pub fn marks(
+    priority: x100_core::capacity::Priority,
+    size: Option<x100_core::size::Size>,
+) -> String {
+    let mut marks = Vec::new();
+    if !priority.is_normal() {
+        marks.push(words::priority(priority).to_owned());
+    }
+    if let Some(size) = size {
+        marks.push(size.badge());
+    }
+    marks.join(", ")
+}
+
 impl Row {
     /// The task's number as the builder sees it: `T-007`.
     pub fn code(&self) -> String {
         task_code(self.number)
+    }
+
+    /// The marks after its status in a list: its priority when it is urgent or later, and its
+    /// size as a badge, such as `urgent, S3`. Empty for a normal task nobody sized.
+    pub fn marks(&self) -> String {
+        marks(self.priority, self.size)
     }
 
     /// What its line says of what waits for the builder: on it, or hidden under it when it is
@@ -353,6 +380,8 @@ impl Walk<'_> {
             needs_you: self.needs.get(&id).copied().unwrap_or(0),
             needs_you_below: 0,
             comments: t.thread.iter().filter(|e| e.comment().is_some()).count(),
+            priority: t.priority,
+            size: t.size,
         }
     }
 }
@@ -458,6 +487,8 @@ pub enum What {
     /// again on main, which had moved 1 commit since the review: it carries the change approved,
     /// so the approval holds".
     Remade { words: String },
+    /// The task's size was set or changed: "size set to 3 (Medium): a review round is likely".
+    Size { words: String },
     /// A run of the project's check command on the task's merge.
     Check {
         passed: bool,
@@ -907,6 +938,16 @@ impl Thread {
                     Who::Daemon,
                     What::Remade {
                         words: r.words(&crate::review::target(p, r.task)),
+                    },
+                ),
+                Said::Size(change) => (
+                    match change.by {
+                        Actor::Builder => Who::Builder,
+                        Actor::Agent(id) => who(p, Party::Agent(id)),
+                        Actor::Daemon => Who::Daemon,
+                    },
+                    What::Size {
+                        words: change.words(),
                     },
                 ),
                 Said::Check(run) => (

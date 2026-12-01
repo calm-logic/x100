@@ -293,10 +293,13 @@ impl ProjectState {
             (a.open_tasks.last().copied(), a.max_concurrency)
         });
         let rec = self.drivers.get_mut(&id).ok_or(unknown(record))?;
+        let work = rec.driver.purpose == Purpose::Work;
+        let mut turn_on = None;
         match event {
             DriverEvent::TurnStarted { .. } => {
                 rec.turns += 1;
                 rec.task = driver::acts_for(limit, rec.driver.task, current);
+                turn_on = rec.task.filter(|_| work);
             }
             DriverEvent::ContextReported(fill) => rec.context = Some(*fill),
             _ => {}
@@ -305,6 +308,10 @@ impl ProjectState {
             rec.ended = Some(at);
         }
         rec.state = next;
+        if let Some(t) = turn_on.and_then(|t| self.tasks.get_mut(&t)) {
+            t.turns += 1;
+            ch.part(ProjectPart::Tasks).record(Record::Task(t.task.id));
+        }
         ch.part(ProjectPart::Team)
             .record(record)
             .record(Record::Agent(agent));

@@ -145,7 +145,7 @@ pub(crate) fn run(
         }
         MemoryPlan::ReadMemories { agent: whose } => {
             let notes = memory.notes(*whose).map_err(fail)?;
-            let reply = if notes.is_empty() {
+            let long_term = if notes.is_empty() {
                 format!("{whose} has no notes.")
             } else {
                 notes
@@ -163,9 +163,53 @@ pub(crate) fn run(
                     .collect::<Vec<_>>()
                     .join("\n\n")
             };
+            let pad = store.log.with_state(|s| {
+                s.agent(*whose)
+                    .map(|a| a.scratchpad.clone())
+                    .unwrap_or_default()
+            });
+            let scratch = x100_memory::render_scratchpad(&pad, now);
+            let scratch = if scratch.is_empty() {
+                format!("{whose} has nothing in its scratchpad.")
+            } else {
+                scratch
+            };
+            let reply = format!(
+                "# LONG-TERM NOTES of {whose} (curated; reflection changes them)\n\n{long_term}\n\n\
+                 # SCRATCHPAD of {whose} (short-term; `promote` copies an entry into a note)\n\n{scratch}"
+            );
             // A reflection's reading is not the agent using its notes.
             Ok(Done {
                 events: Vec::new(),
+                reply,
+            })
+        }
+        MemoryPlan::Promote {
+            agent: owner,
+            entry,
+            note,
+            prune,
+        } => {
+            let (name, commit) = memory
+                .promote(*owner, entry, *owner, note, agent, now)
+                .map_err(fail)?;
+            let reply = json!({
+                "note": name,
+                "commit": commit.0,
+                "from": { "agent": owner, "entry": entry.id.0, "event": entry.source.0 },
+                "pruned": prune,
+            })
+            .to_string();
+            Ok(Done {
+                events: vec![ProjectEvent::ScratchPromoted {
+                    agent: *owner,
+                    entry: entry.id,
+                    source: entry.source,
+                    into: *owner,
+                    note: name,
+                    commit,
+                    pruned: *prune,
+                }],
                 reply,
             })
         }

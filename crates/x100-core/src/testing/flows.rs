@@ -430,5 +430,6 @@ fn delegate_call(to: Delegatee, title: &str, ask: &str, effort: Effort) -> ToolC
         effort,
         priority: Default::default(),
         models: vec![],
+        size: None,
     }
 }

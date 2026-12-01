@@ -19,6 +19,8 @@ use crate::job::Schedule;
 use crate::memory::{NoteName, SkillRef};
 use crate::money::Money;
 use crate::process::ProcessName;
+use crate::scratchpad::ScratchId;
+use crate::size::Size;
 use crate::spec::{SpecKind, SpecPart, SpecStatus};
 use crate::task::{Progress, Verdict};
 use crate::team::{LeadSpec, TeamChange};
@@ -45,6 +47,9 @@ pub enum ToolCall {
         /// existed made it normal.
         #[serde(default, skip_serializing_if = "Priority::is_normal")]
         priority: Priority,
+        /// Its estimated size, 1 to 5, when the delegator sets it with the task.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        size: Option<Size>,
         /// The models and efforts to run it on, in the order to try them, one per harness the
         /// delegator wants used. Empty leaves the choice to the router.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -115,6 +120,16 @@ pub enum ToolCall {
         /// Codebases this task touches (empty defaults to the project's primary codebase).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         codebases: Vec<CodebaseId>,
+        /// Its estimated size, 1 to 5.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        size: Option<Size>,
+    },
+    /// Change the size of a task the agent delegated, or raised and has not handed out yet, and
+    /// say why. The builder changes it from the app or over MCP.
+    SetTaskSize {
+        task: TaskId,
+        size: Size,
+        why: String,
     },
     /// Find tasks by what they say and where they stand, with their roadmap numbers. Read-only.
     /// An empty filter matches every task, discarded ones included.
@@ -228,6 +243,36 @@ pub enum ToolCall {
     /// Find the agent's own notes by what they say, for the ones its index has no room to list.
     SearchNotes {
         query: String,
+    },
+    /// Write an entry in the agent's own scratchpad, its short-term memory. `ttl_hours` is how
+    /// long it counts, a week if left out.
+    ScratchWrite {
+        text: String,
+        #[serde(default)]
+        ttl_hours: Option<u32>,
+    },
+    /// Change an entry of the agent's own scratchpad: its text, how long it counts, or both.
+    ScratchUpdate {
+        entry: ScratchId,
+        #[serde(default)]
+        text: Option<String>,
+        #[serde(default)]
+        ttl_hours: Option<u32>,
+    },
+    /// Take entries out of a scratchpad: the agent's own, or a direct report's with `agent`.
+    ScratchPrune {
+        entries: Vec<ScratchId>,
+        #[serde(default)]
+        agent: Option<AgentId>,
+    },
+    /// Managers: copy an entry of a direct report's scratchpad into a long-term note of that
+    /// report, in one step, citing where it came from. `prune` takes the entry out afterwards.
+    Promote {
+        agent: AgentId,
+        entry: ScratchId,
+        note: NoteName,
+        #[serde(default)]
+        prune: bool,
     },
     /// Search the project's event log, where messages, tasks and reports are the ground truth that
     /// notes sit on. Any agent may.
