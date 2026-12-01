@@ -5,6 +5,53 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Nothing sits stuck silently, and infrastructure fails no task (T-211, 2026-12-01).** PRD-111 part D,
+  items 8 to 12, and ADD-33 item 6, with the owner's rule on top: a wait for a driver past its deadline
+  reported every open task of the agent failed, so a worker queued behind a weekly usage limit lost its work.
+  - The deadline (`ProjectRoutine::DriverWaitDeadline`) fails nothing now. The agent stays waiting with its
+    tasks in progress and is tried again whenever capacity changes; the job's firing marks the wait, listed for
+    the builder as "waited too long" (`Stuck::WaitedTooLong`, was `WaitRanOut`) until a driver is found. The
+    chief's notice in the chat stays, reworded. `TaskFailure::NoDriver` is gone: no fixture and neither of this
+    machine's project logs held it.
+  - The watchdog (`x100-orch` `watchdog.rs`): one `ProjectRoutine::Watchdog` job per project, due when the next
+    piece of work would become stuck or be told again. Its tick promotes what a free slot can take and gives
+    each manager one `InboxItem::Stuck { at, work }`, urgent before normal before later, then the oldest:
+    reports not reviewed (failed, or with nothing under them going) after `stuck_review_after` (1h), a
+    worker's queue after `stuck_queue_after` (2h) with its tasks in promotion order, and an agent waiting for a
+    driver `stuck_driver_after` (1h) past its expected start, or held after its drivers kept failing. An agent
+    named as waiting is listed for the builder as "waited too long" too.
+  - Throttle: the same set again only after `stuck_renudge_after` (4h), anything new at once, a set that only
+    shrank not at all. The last nudge per manager is folded from its delivery (`ProjectState::stuck_told`), so
+    a restart tells nobody again. `ctx::Writer::append` re-arms the job after every append and the loop when a
+    project attaches; a paused project, or one where nothing could become stuck, has none.
+  - The four thresholds are daemon settings with defaults, a "Stuck work" group in both clients, refused at
+    zero, and in `PROTOCOL.md`.
+  - Stored shapes: `InboxItem::Stuck`, `ProjectRoutine::Watchdog` and the four `DaemonSetting`s are new
+    variants, and `DaemonSettings`' new fields read with their defaults; `TaskFailure::NoDriver` is removed,
+    which no stored log holds. The fold's `driver_wait_ran_out` became `driver_wait_overdue` and
+    `stuck_told` is new, both derived. No migration and no new fixture.
+  - Tests, each shown failing with its part reverted (twelve reverts, run by a script and restored):
+    x100-orch `capacity`
+    `a_queued_agent_whose_wait_passes_its_deadline_keeps_its_task_and_starts_when_capacity_returns` and
+    `router` `a_wait_for_a_driver_past_its_deadline_gives_nothing_up` (the old deadline put back); x100-orch
+    `watchdog` (seven: a queue told with depth, wait and order; reports told urgent first, a failed one
+    marked; no re-nudge in the window though a tick fires in it; a new piece told at once; a restart tells
+    nobody again and promotes a slot freed meanwhile; a paused project schedules no tick; nothing told and
+    no tick at rest when work flows); `watchdog::tests` (a driver wait past the threshold, a window's wait
+    counted from its reset, the round's end never stuck, the nudge's words); x100-core `waiting`
+    `an_agent_the_watchdog_told_its_manager_of_is_listed_as_waiting_too_long`. Updated to the new behaviour:
+    x100-core `waiting` (the deadline and retirement tests), x100d `needs_drivers` (the chief past its
+    deadline goes on waiting), x100-store `stored_logs` (`WaitedTooLong` from the `refused` fixture), the
+    `verify::takeover` model (a task done after its wait passed its deadline), x100-mcp `builder` (29
+    settings).
+  - x100-orch `watchdog` passed 10 runs of 10 alone, and `capacity` 10 of 10. On Linux (WSL2) at this
+    change, with no `X100_SKIP`: workspace build, Clippy and fmt passed, and `cargo test --workspace
+    --no-fail-fast` passed 1646 with 18 ignored and 1 failed, x100-orch `handed_merge`
+    `a_failed_merge_of_a_handed_on_task_tells_each_agent_what_is_its_to_do`, the known intermittent one
+    under load (timed out waiting for the task back with Tech), which passed 10 of 10 alone after. The run
+    before it passed everything but x100-mcp `builder`'s count of the settings, since corrected. Not
+    verified on macOS.
+
 - **A worker is given no more tasks than it may run at once (T-209/T-212, 2026-12-01).** PRD-111 part A, ADD-33
   items 1, 2 and 5: workers took every task they were delegated In progress and filed `report(failed)` on some
   to put them off.
