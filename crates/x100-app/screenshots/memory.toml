@@ -1,0 +1,72 @@
+# A worker with entries in both tiers of its memory, for capture-memory.sh. The chief sets the
+# project up and hands a task to Tech, who hands it to a worker, Scribe. Scribe jots three
+# scratchpad entries, writes one long-term note and prunes the stale entry; Tech then promotes the
+# first entry into a note and prunes it with it. What is left is one scratchpad entry and two
+# notes, with the writes, the prune and the promotion in the log for both tiers' history.
+
+[harness]
+name = "fake-memory"
+
+[[model]]
+model = "fake-one"
+context_window = 200000
+cache_lifetime_secs = 604800
+efforts = ["low", "medium", "high", "max"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { start_pack_contains = "PROJECT: not set up yet", input_contains = "Remember the shop" }
+steps = [
+  { call = { message = { to = "builder", body = "On it.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { call = { set_up_project = { name = "Shop", intent = "A shop whose workers keep two kinds of memory.", brief = "Remember the shop." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Remember the shop" }
+steps = [
+  { usage = { input = 100000, output = 10000 } },
+  { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the shop.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Learn the deploy", ask = "Find out how the shop deploys.", attachments = [] } }, effort = "low" } }, save = "learn" },
+  { call = { wait = { on = { report = "{{learn.task}}" }, task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Learn the deploy" }
+steps = [
+  { usage = { input = 100000, output = 10000 } },
+  { call = { delegate = { to = { new_worker = { role = "Scribe", charter = "Finds things out and keeps notes." } }, task = { new = { title = "Read the deploy script", ask = "Read how `make ship` works.", attachments = [] } }, effort = "low" } }, save = "read" },
+  { call = { wait = { on = { report = "{{read.task}}" }, task = "{{input:Current task}}", progress = { note = "With a worker.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Scribe\n" }
+repeat = true
+steps = [
+  { usage = { input = 100000, output = 10000 } },
+  { call = { scratch_write = { text = "make ship needs the VPN on", ttl_hours = 48 } } },
+  { call = { scratch_write = { text = "the tests live in crates/*/tests; run them with cargo test" } } },
+  { call = { scratch_write = { text = "a guess that the deploy runs nightly" } } },
+  { call = { remember = { note = "style", body = "Comments say why, not what. Prose has no em dashes." } } },
+  { call = { scratch_prune = { entries = [3] } } },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Read it; it needs the VPN." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Read it; it needs the VPN." }
+steps = [
+  { usage = { input = 100000, output = 10000 } },
+  { call = { promote = { agent = "{{read.agent}}", entry = 1, note = "ship-needs-vpn", prune = true } } },
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The deploy needs the VPN." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The deploy needs the VPN." }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Learned the deploy." } } },
+]
+
+[[turn]]
+repeat = true
+steps = [{ text = "noted" }]
