@@ -996,7 +996,11 @@ Room comes from `machines.room`, which the tab asks for every five seconds while
   Code headless and Antigravity report it as the compaction ends; Codex and Claude Code in a terminal report it
   with the next turn's end, so a compaction that leaves one of those past the share is found at the turn after. A driver past
   the share that gives up its slot (`SlotNeeded`, `SandboxChanged`) leaves no session to resume. A `wait` held
-  open in a turn ends the turn once the driver is past the share (below).
+  open in a turn ends the turn once the driver is past the share (below). Within a turn the harness's own
+  auto-compaction is the backstop: Claude Code compacts at 75% of its window (`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`)
+  and Codex at its model's default `model_auto_compact_token_limit`, so one turn that reads a long build's
+  output compacts instead of failing on "Prompt is too long". Seen 2026-12-01: three drivers on 200k-token
+  models failed that way in one hour while auto-compaction was off.
 - **Context-gated post-task compaction.** After a task's delegator accepts and merges it, the driver is compacted
   before its next turn when its reported context fill is at or above the daemon setting `compact_at_context`
   (default 40%; setting 0 compacts after every accepted task). It is below `retire_at_context` so a warm driver
