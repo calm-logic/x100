@@ -72,6 +72,7 @@ mod watchdog;
 mod workdir;
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use tokio::sync::{mpsc, oneshot};
@@ -218,6 +219,11 @@ pub(crate) struct Shared {
     /// Held while idle agents' build output is removed for want of disk, so two projects' loops
     /// do not both remove for the same shortage.
     pub cleaning: tokio::sync::Mutex<()>,
+    /// The daemon moves onto a new build: no project's loop starts a turn while this is set.
+    pub turns_held: AtomicBool,
+    /// The daemon drains to move onto a new build: a held `wait` ends its turn, and no `wait` is
+    /// held from now on.
+    pub draining: AtomicBool,
 }
 
 impl Shared {
@@ -312,6 +318,8 @@ impl Orchestrator {
                 in_flight: Mutex::new(HashMap::new()),
                 checks: tokio::sync::Semaphore::new(check::AT_ONCE),
                 cleaning: tokio::sync::Mutex::new(()),
+                turns_held: AtomicBool::new(false),
+                draining: AtomicBool::new(false),
             }),
             projects: Arc::new(Mutex::new(HashMap::new())),
         };
@@ -645,6 +653,45 @@ impl Orchestrator {
         let (ack, done) = oneshot::channel();
         ctl.send(project::Ctl::Running(ack)).ok()?;
         done.await.ok()
+    }
+
+    /// How many turns and compactions run now in every project, asked of each loop, so a loop
+    /// mid-way through starting one answers once it has. While [`Orchestrator::hold_turns`]
+    /// holds them, no loop starts another after it has answered.
+    pub async fn turns_in_flight(&self) -> usize {
+        let ctls: Vec<_> = self
+            .projects
+            .lock()
+            .expect("projects lock")
+            .values()
+            .map(|p| p.ctl.clone())
+            .collect();
+        let mut asked = Vec::new();
+        for ctl in ctls {
+            let (ack, done) = oneshot::channel();
+            if ctl.send(project::Ctl::InFlight(ack)).is_ok() {
+                asked.push(done);
+            }
+        }
+        let mut turns = 0;
+        for done in asked {
+            turns += done.await.unwrap_or(0);
+        }
+        turns
+    }
+
+    /// Holds every project's turns, or lets them start again, and answers how many run now. A loop
+    /// that passed over a turn while held decides it again as it answers.
+    pub async fn hold_turns(&self, held: bool) -> usize {
+        self.shared.turns_held.store(held, Ordering::SeqCst);
+        self.turns_in_flight().await
+    }
+
+    /// The daemon drains to move onto a new build: turns stay held for good, and every held
+    /// `wait` ends its turn. Answers how many turns run now.
+    pub async fn drain(&self) -> usize {
+        self.shared.draining.store(true, Ordering::SeqCst);
+        self.hold_turns(true).await
     }
 
     /// Stops a driver the builder chose, and records it. Whatever turn it was in is lost and its
