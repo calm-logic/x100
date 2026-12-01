@@ -455,6 +455,22 @@ How one login is shared among many drivers is open until M3T tries it on a real 
 and their limits assume one person's use. So the builder sets how many terminal drivers may run at once on each
 login, 4 by default (the owner's choice, 2026-11-12), and the router counts it like a machine's cap.
 
+**proposed (2026-12-01)** The chief, the leads and the workers share that cap. Workers that started first once
+held every slot of a login mid-turn while their lead waited to review and merge, so the whole team stalled. So a
+login keeps a slot for each chief and lead that has no live driver, of every project that may run on it (one that
+allows a harness on the login and is not paused; an agent the builder stopped keeps nothing). A worker's new driver
+starts only if those slots are still free after it starts; otherwise the worker waits with
+`LoginKeptForManagers`, a capacity reason like `LoginFull`. The chief and the leads use the whole cap, and a
+warm driver keeps its slot whoever its agent is. At most all but one slot is kept, so a team with at least as
+many managers as the cap still gets its workers' work done. Each project's turn loop tells the daemon's fleet
+its chief and leads and its logins on every pass, and the fleet counts them across projects as it counts drivers.
+
+Nothing is ended mid-turn: the kept slots stop the starved state from arising. It can still arise where the cap
+is lowered while drivers run, where more managers wait than the cap less one, or in the moment before a
+project's loop has said that a new lead joined. Then the manager waits for a driver to end or go warm, and a
+warm worker's driver is retired for it (`SlotNeeded`, below). A worker held back by a login never retires a
+manager's warm driver, since the login would keep that slot for the manager.
+
 **proposed** Three parts of the daemon need a model's answer without an agent: the gate's classifier, the lab's
 judge, and the rating of the builder's requests (see [The chief's model and
 effort](#the-chiefs-model-and-effort)). None runs in a harness. Each is a **one-off call** to a decision model
@@ -587,7 +603,8 @@ work when all of these hold:
 5. Every usage window of the login it runs on is below where this kind of work stops (see
    [Capacity](#capacity-usage-windows-room-and-the-queue)).
 6. Its machine can run the agent's sandbox, is under its cap on live drivers, and has more free memory and disk
-   than its floors. In v1 there is one machine.
+   than its floors. In v1 there is one machine. A terminal driver's login is under its cap, and a worker's
+   leaves a slot for each chief and lead without a driver (see [Harnesses](#harnesses)).
 7. The lead's budget and the project's both allow it, and so does the objective's round, if the project has
    one (see [Objective and rounds](#objective-and-rounds)).
 
@@ -884,8 +901,9 @@ Room comes from `machines.room`, which the tab asks for every five seconds while
   minutes). The end of that time is a job. Chief and lead drivers request extended cache TTL where their harness
   supports it, since their turns are separated by worker waits, while workers keep the short sliding cache.
 - **Session resume and LRU slot eviction.** Provider session continuity is decoupled from a live OS process.
-  When a working agent hits a machine or login concurrency cap (`terminal_drivers_per_login`), the daemon evicts
-  the oldest idle warm driver (`RetireReason::SlotNeeded`) to free its slot. On `SlotNeeded` or
+  When a working agent hits a machine or login concurrency cap (`terminal_drivers_per_login`), or a login's slots
+  kept for managers, the daemon evicts the oldest idle warm driver (`RetireReason::SlotNeeded`) to free its slot,
+  never a chief's or a lead's for a worker held back by a login. On `SlotNeeded` or
   `SandboxChanged`, the orchestrator remembers the driver's provider session id (`Ready.session`) until its cache
   expires; if the agent wakes before expiry on the same harness, model, effort and machine, the next driver
   resumes that provider session (`claude --resume`, Codex `thread/resume`, or Antigravity `session/resume`,

@@ -1121,6 +1121,8 @@ impl Orchestrator {
             let _ = p.task.await;
             let _ = self.shared.sandboxes.destroy_project(p.ctx.id).await;
         }
+        // After its loop has stopped, which would otherwise say who its managers are again.
+        self.shared.fleet.forget(project);
     }
 
     /// Stops every driver, recording a warm one as ended and a running one as failed, both

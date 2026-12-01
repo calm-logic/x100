@@ -47,4 +47,4 @@ pub use usage::{
     FIRST_HOLD, NotHeld, REHEAR, Released, backoff, heard, release, spent, turn_completed,
     window_reset,
 };
-pub use world::{Installed, Occupancy, Slot, World, slot};
+pub use world::{Installed, Managers, Occupancy, Slot, World, slot};

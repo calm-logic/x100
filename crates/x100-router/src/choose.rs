@@ -132,7 +132,8 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
         Purpose::Lab { .. } => Some(Payer::Lab),
     }
     .ok_or_else(|| vec![Incompatible::NothingAllowed])?;
-    let stops_at = rank(world.project, need).stops_at(world.daemon.settings());
+    let rank = rank(world.project, need);
+    let stops_at = rank.stops_at(world.daemon.settings());
     let task = need.task_in(world.project);
     let assignment = task
         .and_then(|task| match &task.state {
@@ -146,6 +147,7 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
     ask.model.clone_from(&need.model);
     ask.effort = need.effort;
     ask.wider_than = need.wider_than;
+    ask.manager = need.purpose == Purpose::Work && rank.role >= crate::rank::Role::Lead;
     let picked = ask.model.is_some() || ask.effort.is_some();
     let list = assignment
         .filter(|_| !picked)

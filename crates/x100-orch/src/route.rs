@@ -70,7 +70,7 @@ pub(crate) fn decide(
 ) -> (Result<Planned, Vec<Incompatible>>, Option<TaskId>) {
     let installed = shared.installed();
     let room = (shared.room)();
-    shared.fleet.allocate(|occupancy| {
+    shared.fleet.allocate(ctx.id, agent, |occupancy| {
         let (decision, task) = ctx.store.log.with_state(|p| {
             let concurrency = p.agent(agent).map_or(1, |a| a.max_concurrency);
             let current = p.current_task(agent).map(|t| t.task.id);
@@ -593,6 +593,11 @@ fn reasons(state: &ProjectState, daemon: &DaemonState, why: &[Incompatible]) -> 
             Incompatible::MachineFull { .. } => "the machine is at its cap of drivers".into(),
             Incompatible::LoginFull { login } => format!(
                 "the login at {} has as many terminal drivers as the daemon allows",
+                login.0
+            ),
+            Incompatible::LoginKeptForManagers { login } => format!(
+                "the login at {} keeps its free slots for the chief and leads that have no \
+                 driver, so they can always review and merge",
                 login.0
             ),
             Incompatible::Budget(BudgetReached::Project) => {

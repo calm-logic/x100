@@ -52,7 +52,8 @@ pub struct DaemonSettings {
     /// How long a harness and model are skipped after a failure that looks like the provider's.
     pub cool_off: Duration,
     /// The most terminal drivers that may run at once on one provider login, across every
-    /// project. A subscription's limits assume one person's use.
+    /// project. A subscription's limits assume one person's use. A worker's new driver leaves a
+    /// slot for each chief and lead without a driver, up to all but one.
     pub terminal_drivers_per_login: u32,
     /// Past this share of any of a login's usage windows, new work below the chief and the leads
     /// is queued until the window resets. The rest of the window is the reserve.

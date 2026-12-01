@@ -1013,3 +1013,210 @@ fn a_warm_driver_that_has_ended_is_neither_reused_nor_its_room_freed_again() {
         "no room is freed for a driver that has gone: {decided:?}"
     );
 }
+
+/// A project that may run on the cheap harness alone, on a login capped at `cap` terminal
+/// drivers: the chief, the lead with a task, and workers under the lead, each with a task.
+struct OneLogin {
+    p: Project,
+    daemon: x100_core::fold::DaemonState,
+    tasks: std::collections::BTreeMap<x100_core::id::AgentId, x100_core::id::TaskId>,
+    workers: Vec<x100_core::id::AgentId>,
+}
+
+impl OneLogin {
+    fn new(cap: u32, workers: u128, first: u128) -> Self {
+        let mut p = Project::new(
+            &[CHEAP],
+            EffortRange::FULL,
+            Money::from_dollars(10),
+            Money::from_dollars(50),
+        );
+        let mut tasks = std::collections::BTreeMap::new();
+        tasks.insert(p.lead, p.task(Low));
+        let workers: Vec<_> = (first..first + workers)
+            .map(x100_core::id::AgentId::from_u128)
+            .collect();
+        for w in &workers {
+            p.b.push(
+                Actor::Agent(p.lead),
+                ProjectEvent::AgentAdded(Agent {
+                    id: *w,
+                    role: "Builder".into(),
+                    charter: "c".into(),
+                    position: Position::Worker {
+                        parent: p.lead,
+                        effort: None,
+                        manager: false,
+                        budget: None,
+                    },
+                    appearance: Default::default(),
+                    max_concurrency: 1,
+                }),
+            );
+            let t = p.b.open_delegated(Party::Agent(p.lead), *w, "w", "a", Low);
+            tasks.insert(*w, t);
+        }
+        let daemon = daemon_on_login(8, &[], true, Some((CHEAP_LOGIN, cap)));
+        OneLogin {
+            p,
+            daemon,
+            tasks,
+            workers,
+        }
+    }
+
+    /// `agent`'s next turn, counting the live drivers and managers of every project in `all`.
+    fn ask(
+        &self,
+        agent: x100_core::id::AgentId,
+        all: &[&x100_core::fold::ProjectState],
+    ) -> Result<Decision, Vec<Incompatible>> {
+        let installed = installed();
+        let occupancy = x100_router::Occupancy::count(all.iter().copied(), &self.daemon);
+        choose(
+            &world(&self.daemon, self.p.state(), &installed, &occupancy, START),
+            &Need {
+                agent,
+                task: self.tasks.get(&agent).copied(),
+                purpose: Purpose::Work,
+                warm: None,
+                avoid: Default::default(),
+                in_flight: false,
+                model: None,
+                effort: None,
+                advisory_effort: None,
+                wider_than: None,
+            },
+        )
+    }
+
+    /// Asks for `agent` within its own project alone, and starts what is chosen.
+    fn start(&mut self, agent: x100_core::id::AgentId) -> Result<(), Vec<Incompatible>> {
+        let decision = self.ask(agent, &[self.p.state()])?;
+        self.started(agent, decision);
+        Ok(())
+    }
+
+    fn started(&mut self, agent: x100_core::id::AgentId, decision: Decision) {
+        let Decision::Start { choice, .. } = decision else {
+            panic!("expected a start, got {decision:?}");
+        };
+        assert_eq!(choice.harness, CHEAP);
+        let on = HarnessModel {
+            harness: choice.harness,
+            model: choice.model,
+        };
+        self.p
+            .b
+            .start_driver(agent, on, choice.effort, StartReason::Wake);
+    }
+
+    /// Why a driver is refused: the dear harness is not allowed, and the cheap one's login
+    /// keeps its slots for managers.
+    fn kept() -> Vec<Incompatible> {
+        vec![
+            Incompatible::NothingAllowed,
+            Incompatible::LoginKeptForManagers {
+                login: Login(CHEAP_LOGIN.into()),
+            },
+        ]
+    }
+
+    /// The same, with the login at its cap.
+    fn full() -> Vec<Incompatible> {
+        vec![
+            Incompatible::NothingAllowed,
+            Incompatible::LoginFull {
+                login: Login(CHEAP_LOGIN.into()),
+            },
+        ]
+    }
+}
+
+/// Workers that start first stop where only a slot for each chief and lead without a driver is
+/// left, so the lead still gets a driver to review and merge with, and so does the chief.
+/// Without the slots, the workers took every slot and the lead waited with the login full.
+#[test]
+fn workers_leave_a_slot_on_the_login_for_each_chief_and_lead_without_a_driver() {
+    let mut t = OneLogin::new(4, 4, 10);
+    let mut refused = Vec::new();
+    for w in t.workers.clone() {
+        if let Err(why) = t.start(w) {
+            refused.push(why);
+        }
+    }
+    assert_eq!(refused, vec![OneLogin::kept(), OneLogin::kept()]);
+    t.start(t.p.lead)
+        .expect("the lead gets one of the kept slots");
+    // The lead has its driver now: the last slot is the chief's, still kept from the workers.
+    assert_eq!(t.start(t.workers[2]), Err(OneLogin::kept()));
+    t.start(t.p.ceo).expect("the chief gets the last slot");
+    assert_eq!(t.start(t.workers[2]), Err(OneLogin::full()));
+}
+
+/// The slots kept are only a worker's limit. Whatever the cap and however many workers are
+/// live under it, the chief and the lead start a driver while the login has any slot free, and
+/// a worker is refused for the kept slots exactly when the rest are taken. At most all but one
+/// slot is kept, so worker work goes on even where the managers are as many as the cap.
+#[test]
+fn a_chief_or_lead_is_never_refused_for_the_slots_kept_for_managers() {
+    for cap in 1..=5u32 {
+        for live in 0..=cap {
+            let mut t = OneLogin::new(cap, u128::from(live) + 1, 10);
+            // The live workers started before the slots were kept, or under a higher cap.
+            for &w in &t.workers.clone()[..live as usize] {
+                let on = small();
+                t.p.b.start_driver(w, on, Low, StartReason::Wake);
+            }
+            let waiting = t.workers[live as usize];
+            let all = [t.p.state()];
+            let full = Err(OneLogin::full());
+            for manager in [t.p.ceo, t.p.lead] {
+                let got = t.ask(manager, &all);
+                if live < cap {
+                    assert!(
+                        matches!(got, Ok(Decision::Start { .. })),
+                        "cap {cap}, {live} live: a manager got {got:?}"
+                    );
+                } else {
+                    assert_eq!(got, full, "cap {cap}, {live} live");
+                }
+            }
+            let kept = 2.min(cap - 1);
+            let got = t.ask(waiting, &all);
+            if live >= cap {
+                assert_eq!(got, full, "cap {cap}, {live} live");
+            } else if live + kept >= cap {
+                assert_eq!(got, Err(OneLogin::kept()), "cap {cap}, {live} live");
+            } else {
+                assert!(
+                    matches!(got, Ok(Decision::Start { .. })),
+                    "cap {cap}, {live} live: a worker got {got:?}"
+                );
+            }
+        }
+    }
+}
+
+/// A login's cap counts every project's drivers, so the slots it keeps are for the managers of
+/// every project that may run on it: another project's workers leave them too.
+#[test]
+fn another_projects_workers_leave_the_slots_kept_for_managers() {
+    let ours = OneLogin::new(6, 0, 10);
+    let mut theirs = OneLogin::new(6, 3, 20);
+    // Their chief and lead hold drivers; ours have none, and keep two slots.
+    theirs.start(theirs.p.ceo).unwrap();
+    theirs.start(theirs.p.lead).unwrap();
+    for w in theirs.workers.clone() {
+        let decision = theirs.ask(w, &[ours.p.state(), theirs.p.state()]);
+        match decision {
+            Ok(d) => theirs.started(w, d),
+            Err(why) => {
+                assert_eq!(why, OneLogin::kept());
+                assert_eq!(theirs.p.state().live_drivers().count(), 4);
+                return;
+            }
+        }
+    }
+    panic!("their workers took the slots our chief and lead need");
+}

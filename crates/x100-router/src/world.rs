@@ -2,10 +2,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use x100_core::agent::Position;
 use x100_core::capacity::Room;
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::harness::Login;
-use x100_core::id::{HarnessId, MachineId};
+use x100_core::id::{AgentId, HarnessId, MachineId};
 use x100_core::time::Timestamp;
 
 /// What this daemon can start: on which machine, and which harnesses. A harness the log remembers
@@ -32,16 +33,54 @@ pub struct Slot {
     pub login: Option<Login>,
 }
 
-/// Live drivers across every project, by machine and by login. A machine's cap and a login's cap
-/// count drivers of every project, so this is the daemon's, not one project's.
+/// The chief and the leads of one project, and the logins its allowed harnesses run on. Each of
+/// them without a live driver keeps a slot on each of those logins, so a worker cannot take the
+/// last room a manager needs to review and merge its work. A paused project's turns wait, and so
+/// do those of an agent the builder stopped, so neither keeps anything.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Managers {
+    pub agents: BTreeSet<AgentId>,
+    pub logins: BTreeSet<Login>,
+}
+
+impl Managers {
+    pub fn of(project: &ProjectState, daemon: &DaemonState) -> Self {
+        let Some(p) = project.project().filter(|_| !project.is_paused()) else {
+            return Managers::default();
+        };
+        let agents = p
+            .team
+            .members()
+            .filter(|(id, position)| {
+                matches!(position, Position::Ceo { .. } | Position::Lead { .. })
+                    && !p.team.is_retired(*id)
+                    && project.stop_holding(*id).is_none()
+            })
+            .map(|(id, _)| id)
+            .collect();
+        let logins = p
+            .settings
+            .allowed
+            .iter()
+            .filter_map(|h| daemon.harness(*h)?.login.clone())
+            .collect();
+        Managers { agents, logins }
+    }
+}
+
+/// Live drivers across every project, by machine and by login, and the slots each login keeps for
+/// managers without a driver. A machine's cap and a login's cap count drivers of every project,
+/// so this is the daemon's, not one project's.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Occupancy {
     machines: BTreeMap<MachineId, u32>,
     logins: BTreeMap<Login, u32>,
+    kept: BTreeMap<Login, u32>,
 }
 
 impl Occupancy {
-    /// Counted from the records: every live driver of every project in `states`.
+    /// Counted from the records: every live driver of every project in `states`, and every
+    /// manager of theirs without one.
     pub fn count<'a>(
         states: impl IntoIterator<Item = &'a ProjectState>,
         daemon: &DaemonState,
@@ -51,8 +90,23 @@ impl Occupancy {
             for d in s.live_drivers() {
                 o.take(&slot(daemon, d.driver.harness, d.driver.machine));
             }
+            let driving: BTreeSet<AgentId> = s.live_drivers().map(|d| d.driver.agent).collect();
+            o.keep_for(&Managers::of(s, daemon), |a| driving.contains(&a));
         }
         o
+    }
+
+    /// Keeps a slot on each of `managers`' logins for each of them that `driving` says has no
+    /// live driver.
+    pub fn keep_for(&mut self, managers: &Managers, driving: impl Fn(AgentId) -> bool) {
+        let without = managers.agents.iter().filter(|a| !driving(**a)).count();
+        let without = u32::try_from(without).unwrap_or(u32::MAX);
+        if without == 0 {
+            return;
+        }
+        for login in &managers.logins {
+            *self.kept.entry(login.clone()).or_default() += without;
+        }
     }
 
     pub fn take(&mut self, slot: &Slot) {
@@ -77,6 +131,11 @@ impl Occupancy {
 
     pub fn on_login(&self, login: &Login) -> u32 {
         self.logins.get(login).copied().unwrap_or(0)
+    }
+
+    /// The slots `login` keeps for managers without a live driver.
+    pub fn kept_on(&self, login: &Login) -> u32 {
+        self.kept.get(login).copied().unwrap_or(0)
     }
 }
 

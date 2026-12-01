@@ -30,7 +30,7 @@ use std::sync::Arc;
 
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::{JoinHandle, JoinSet};
-use x100_core::agent::{AgentEvent, AgentState, Waiting};
+use x100_core::agent::{AgentEvent, AgentState, Position, Waiting};
 use x100_core::capacity::Priority;
 use x100_core::codebase::BranchStatus;
 use x100_core::driver::{
@@ -799,16 +799,30 @@ impl Loop {
 
     /// The oldest idle warm driver belonging to another slot, for LRU slot eviction when a
     /// working agent hits a concurrency or memory cap. Prefers evicting non-chief drivers first
-    /// so the chief session keeps higher permanence while project work is active.
-    fn lru_warm_victim(&self, exclude: Slot) -> Option<Slot> {
-        let ceo = self
-            .ctx
-            .store
-            .log
-            .with_state(|s| s.project().map(|p| p.ceo));
+    /// so the chief session keeps higher permanence while project work is active. A worker held
+    /// back by a login never retires a chief's or a lead's driver: the login would keep the slot
+    /// that frees for that manager, so the worker would still wait.
+    fn lru_warm_victim(&self, exclude: Slot, login_blocked: bool) -> Option<Slot> {
+        let (ceo, managers) = self.ctx.store.log.with_state(|s| {
+            let managers: HashSet<AgentId> = s
+                .project()
+                .map(|p| {
+                    p.team
+                        .members()
+                        .filter(|(_, at)| {
+                            matches!(at, Position::Ceo { .. } | Position::Lead { .. })
+                        })
+                        .map(|(id, _)| id)
+                        .collect()
+                })
+                .unwrap_or_default();
+            (s.project().map(|p| p.ceo), managers)
+        });
+        let spare_managers = login_blocked && !managers.contains(&exclude.0);
         self.live
             .iter()
             .filter(|(s, l)| **s != exclude && l.state == LiveState::Warm)
+            .filter(|(s, _)| !(spare_managers && managers.contains(&s.0)))
             .min_by_key(|(s, l)| {
                 let is_ceo = ceo == Some(s.0);
                 (
@@ -932,11 +946,17 @@ impl Loop {
             .collect();
         let resuming: HashSet<AgentId> = self.handoffs.keys().map(|(a, _)| *a).collect();
         let live: Vec<Slot> = self.live.keys().copied().collect();
-        let mut waiting: Vec<_> = blocking(move || {
+        let shared = Arc::clone(&self.shared);
+        let (managers, mut waiting): (_, Vec<_>) = blocking(move || {
             ctx.store.log.with_state(|s| {
+                // Read with the pass, so a pause, a stop or a new lead reaches the slots each
+                // login keeps for managers before any project's worker is decided again.
+                let managers = shared
+                    .daemon
+                    .with_state(|d| x100_router::Managers::of(s, d));
                 // A paused project starts no turn, and work the builder stopped waits for it.
                 if s.is_paused() {
-                    return Vec::new();
+                    return (managers, Vec::new());
                 }
                 let mut out = Vec::new();
                 for a in s
@@ -975,10 +995,11 @@ impl Loop {
                         out.push((slot, max_c, items, (since, order), rank));
                     }
                 }
-                out
+                (managers, out)
             })
         })
         .await;
+        self.shared.fleet.managers(self.ctx.id, managers);
         // Across agents by rank and how long each waited; an agent's own tasks by priority, then
         // oldest first, so one that runs a task at a time takes the most pressing next.
         waiting.sort_by_key(|(_, _, _, since, rank)| {
@@ -1067,18 +1088,23 @@ impl Loop {
                 )
             })
             .await;
-            let slot_blocked = match &planned {
-                Err(why) => why.iter().any(|w| {
-                    matches!(
-                        w,
-                        Incompatible::LoginFull { .. }
-                            | Incompatible::MachineFull { .. }
-                            | Incompatible::MemoryLow { .. }
-                    )
-                }),
-                Ok(_) => false,
-            };
-            if slot_blocked && let Some(victim) = self.lru_warm_victim(slot) {
+            let why = planned.as_ref().err().map_or(&[][..], Vec::as_slice);
+            let slot_blocked = why.iter().any(|w| {
+                matches!(
+                    w,
+                    Incompatible::LoginFull { .. }
+                        | Incompatible::LoginKeptForManagers { .. }
+                        | Incompatible::MachineFull { .. }
+                        | Incompatible::MemoryLow { .. }
+                )
+            });
+            let login_blocked = why.iter().any(|w| {
+                matches!(
+                    w,
+                    Incompatible::LoginFull { .. } | Incompatible::LoginKeptForManagers { .. }
+                )
+            });
+            if slot_blocked && let Some(victim) = self.lru_warm_victim(slot, login_blocked) {
                 self.end(victim, RetireReason::SlotNeeded, None).await;
                 continue;
             }

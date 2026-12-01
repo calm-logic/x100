@@ -383,6 +383,11 @@ pub enum Incompatible {
     LoginFull {
         login: Login,
     },
+    /// A worker's new driver would take one of the slots the login keeps for the chief and the
+    /// leads that have no live driver, of every project that may run on it.
+    LoginKeptForManagers {
+        login: Login,
+    },
     Budget(BudgetReached),
     /// One of the account's usage windows is at or past the share at which this kind of work
     /// stops starting: `stops_at` is that share, 100 for work already in flight.
@@ -430,6 +435,7 @@ impl Incompatible {
                 | Incompatible::BuildRoom { .. }
                 | Incompatible::MachineFull { .. }
                 | Incompatible::LoginFull { .. }
+                | Incompatible::LoginKeptForManagers { .. }
                 | Incompatible::CoolingOff(_)
         )
     }

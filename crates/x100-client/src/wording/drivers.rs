@@ -30,6 +30,10 @@ pub fn incompatible(n: &Names, why: &Incompatible) -> String {
         ),
         Incompatible::MachineFull { .. } => "the machine is full".into(),
         Incompatible::LoginFull { login } => format!("the login at {} is full", login.0),
+        Incompatible::LoginKeptForManagers { login } => format!(
+            "the login at {} keeps its last slots for the chief and leads",
+            login.0
+        ),
         Incompatible::Budget(b) => match b {
             BudgetReached::Project => "the project is at its budget".into(),
             BudgetReached::Lead(lead) => format!("{} is at its budget", n.agent(*lead)),
