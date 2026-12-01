@@ -91,6 +91,14 @@ Two rules hold throughout:
 One daemon per machine owns all state and all agents. The desktop app holds no state it cannot rebuild from the
 daemon. Closing the window does not stop the agents.
 
+**decided (owner, 2026-12-01)** `open_daemon_log` in `x100-store` takes a POSIX record lock (`fcntl(2)`
+`F_SETLK`) on `daemon.lock` beside `daemon.sqlite`. A POSIX record lock belongs to the process, not to the
+open-file description, so a child that `fork(2)`s from the daemon does not inherit it. A killed daemon cannot
+leave the lock held by a half-forked child waiting to `exec(2)`, which the previous `flock(2)` approach
+allowed. An in-process registry (`HELD`) refuses a second `Lock::take` for the same path in one process,
+because POSIX releases all record locks for a file when any descriptor the process holds for it closes; the
+registry ensures only one descriptor for the lock path is ever open here.
+
 ## Crates
 
 **proposed** A Cargo workspace. Each crate is one subagent-sized area with a narrow public interface.
