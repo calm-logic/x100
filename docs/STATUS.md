@@ -5,6 +5,26 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A lead's accept of a task it handed on before per-task branches merges onto a branch for that task (T-263,
+  2026-12-01, PRD Organisation, ADD Agents and drivers).** Merge failure #117716: Tech's accept of T-084 failed
+  with "cannot change to '.../worktrees/<Tech>'". The first start on per-task branches (`branches::adopt`) made
+  branches only for tasks an agent still held, then removed its own worktree, so a lead's accept of a task it had
+  handed on whole went to `Target::Agent` and ran in the missing worktree.
+  - The accept now makes the lead's branch first, for the nearest of the task and the tasks above it that the
+    lead held, when it has a branch for none of them (`branches::Unbranched`, `ready_unbranched`, a
+    `BranchCreated`), from the lead's own branch where it is still there, and merges there.
+  - `branches::land` makes a missing worktree again on its branch, for an agent's own branch and its branch for a
+    task alike.
+  - `adopt` counts tasks the agent held and handed on since (anyone in the assignment chain), not only those it
+    holds.
+  - Checked: `x100-orch` `handed_on_accept` (3 cases: a handed-on task, a part under a handed-on task, and
+    `adopt` of a handed-on task) on the fake harness with real git and a log rewritten to the earlier layout;
+    the first two fail on 81aefe92 with the production error. `branches::tests` checks `land` with both worktrees
+    gone, and fails without the remake. On Linux (WSL2) with `X100_SKIP=browser,containers` and no test
+    SKIPPED: workspace build, clippy and fmt clean; x100-orch and x100-store pass; x100d 160 passed and 9 failed,
+    8 of them the sandbox's known network, nested-sandbox and real-harness tests and one access test that passed
+    3 of 3 alone. Not verified on macOS.
+
 - **A project's after-merge command (2026-12-01, branch `feat/after-merge` from main at 6c1a6bf2;
   proposed in [ARCHITECTURE.md](ARCHITECTURE.md#after-a-merge-into-main)).** The builder sets a command x100 runs
   on main once its merges into main stop for `quiet_for` (5 minutes by default): in a sandbox as the check runs, or
