@@ -195,6 +195,57 @@ fn the_transcript_tail_stays_within_its_cap_on_a_million_token_window() {
     assert!(tail.contains("tail entry 1999 "));
 }
 
+/// Half of a million-token window is two million characters. Whatever the task's note and the
+/// transcript hold, the whole pack takes at most its cap, and a head over it is cut with a note.
+#[test]
+fn a_million_token_models_pack_is_at_most_its_cap() {
+    let f = fernleaf();
+    let (_store_dir, store) = store_of(&f);
+    for i in 0..2_000 {
+        let text = format!("tail entry {i:04} {}", "z".repeat(480));
+        store.transcripts.append(f.backend, said(&f, text)).unwrap();
+    }
+    let split = build_split(&store, None, f.backend, &million(&f, Some(f.api)));
+    let sent = split.system.len() + split.initial.len();
+    assert!(sent <= PACK_CHARS, "{sent}");
+    assert!(split.initial.contains("YOUR TRANSCRIPT, LATEST LAST"));
+
+    let note = format!("{} NOTE-END", "n".repeat(300_000));
+    store
+        .log
+        .append(
+            Actor::Agent(f.backend),
+            ProjectEvent::Task {
+                task: f.api,
+                event: TaskEvent::ProgressNoted(Progress { note, done: None }),
+            },
+        )
+        .unwrap();
+    let split = build_split(&store, None, f.backend, &million(&f, Some(f.api)));
+    let sent = split.system.len() + split.initial.len();
+    assert!(sent <= PACK_CHARS, "{sent}");
+    assert!(
+        split
+            .initial
+            .ends_with("\n[cut: this start pack is over its budget]\n")
+    );
+    assert!(!split.initial.contains("NOTE-END"));
+}
+
+/// A system prompt over the budget is cut with the same note, so nothing passes the cap.
+#[test]
+fn a_system_prompt_over_the_budget_is_cut_too() {
+    let split = assemble("S".repeat(5_000), "h".repeat(100), &[], 1_000, |_| {
+        String::new()
+    });
+    assert!(split.system.len() + split.initial.len() <= 1_000);
+    assert!(
+        split
+            .system
+            .ends_with("[cut: this start pack is over its budget]\n")
+    );
+}
+
 /// A new driver's transcript holds the start pack it was given, which the tail never shows: no
 /// section and no pointer to entries that are not there.
 #[test]
@@ -290,9 +341,9 @@ fn other_open_tasks_are_a_line_each_with_the_note_cut() {
 /// on any window, and less when a model refused a prompt as too long.
 #[test]
 fn a_turns_input_has_an_absolute_cap() {
-    assert_eq!(turn_budget(1_000_000, None), 120_000);
-    assert_eq!(turn_budget(200_000, None), 120_000);
-    assert_eq!(turn_budget(100_000, None), 100_000);
+    assert_eq!(turn_budget(1_000_000, None), 60_000);
+    assert_eq!(turn_budget(200_000, None), 60_000);
+    assert_eq!(turn_budget(50_000, None), 50_000);
     assert_eq!(turn_budget(1_000_000, Some(30_000)), 30_000);
 }
 

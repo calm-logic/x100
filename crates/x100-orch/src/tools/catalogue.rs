@@ -691,7 +691,7 @@ impl Tool {
                 "Read back your own transcript, the record of what your drivers said, called and \
                  got back, for what your start pack's tail has no room for. Gives the entries \
                  before position `before`, or the latest without it, at most `limit` (50 if left \
-                 out, 200 at most) and 24,000 characters, oldest first, each with its position. \
+                 out, 200 at most) and 20,000 characters, oldest first, each with its position. \
                  The last line names the `before` that reads on back."
             }
             Tool::FormTeam => {

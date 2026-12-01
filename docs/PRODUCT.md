@@ -788,7 +788,7 @@ say whether its teams climb better than a lone agent or a team that never change
     the start pack's changing part and of the turn's inbox items. So the same model never gets the same prompt
     twice.
   - After three refusals in a row, the task goes back to its delegator with the reason.
-  - A turn's inbox items take at most a quarter of the model's window, and never more than 120,000
+  - A turn's inbox items take at most a quarter of the model's window, and never more than 60,000
     characters. What does not fit waits, unhandled, for the agent's next turn, which is told how many wait.
 - **v1** x100 also hands work to a new driver on purpose: when a driver's context fills up mid-task, when a
   task's effort changes, or when the builder turns off the driver's harness or model.

@@ -517,14 +517,17 @@ chief's recent chat as `[attached: name (fil_…), …]`. The current task lists
 opens one by its id with `read_file`, among the agents' tools below.
 
 The pack takes at most a set share of the new model's context window, and no section can push it past that.
-The tool calls take at most 10% of it: the latest 20 are shown with their arguments and results clipped to
+**proposed (2026-11-30, the owner)** It also takes at most 100,000 characters, about 25,000 tokens, whatever
+the window (`pack::PACK_CHARS`): the owner keeps a driver's context under half its window, and a pack of
+100,000 tokens on a million-token model was already pushing that before the work began. The share applies
+when it is smaller. The tool calls take at most 10% of the budget, 10,000 characters at the cap: the latest 20 are shown with their arguments and results clipped to
 300 characters, and earlier ones are counted by tool (a brief lives in its task, so clipping loses nothing
 durable). **proposed (2026-11-30)** The pack carries no diff of the agent's work. A diff from the commit the
 task began on counted everything the branch had merged since, and reached 500,000 characters; the agent asks
 git for its own work against the branch named in its task instead. The transcript tail gets what is left, at
-most 24,000 characters whatever the window, each text entry cut to 4,000, and ends with the position to read
+most 20,000 characters whatever the window, each text entry cut to 4,000, and ends with the position to read
 back from with `read_transcript`. A final hard ceiling cuts the volatile part to what the system prompt leaves
-of the budget. Older transcript is what gets cut, which is why the progress note matters. A fresh task, a wake after a long wait, a planned handoff and a takeover after
+of the budget, with a note saying so, and cuts the system prompt the same way if it alone were over. Older transcript is what gets cut, which is why the progress note matters. A fresh task, a wake after a long wait, a planned handoff and a takeover after
 a crash all start a driver the same way. They differ only in what the records hold.
 
 **proposed** A failure takeover always rebuilds from the start pack, even when the new driver uses the same
@@ -988,7 +991,7 @@ every Working agent is taken over as above.
   - It ends when a turn of the agent's completes. After the third refusal, the task goes to its delegator with
     each refusal.
 - **A turn's input is bounded.** A turn's inbox items take at most a quarter of the model's window and at
-  most 120,000 characters on any window (`pack::turn_input_within`). They are given in order while they fit, always the first, which is cut if it alone
+  most 60,000 characters on any window (`pack::turn_input_within`). They are given in order while they fit, always the first, which is cut if it alone
   is over. The rest stay unhandled in the inbox for the next turn, and the turn says how many wait. A backlog
   given at once had made every driver's prompt too long for its model.
 - **Releasing a hold.** `harnesses.release_window`, the builder's alone, ends a usage window's hold that x100
@@ -3052,7 +3055,7 @@ machine.
   `search_log` and `read_transcript`, one low-risk gate row; `load_skill`. Each note read is a `NoteRead` event
   and each skill load a `SkillLoaded` event. `search_log` covers messages, tasks, reports, progress notes and
   specs, not transcripts. `read_transcript { before?, limit? }` pages back through the caller's own transcript:
-  the entries before position `before`, or the latest, at most `limit` (50 by default, 200 at most) and 24,000
+  the entries before position `before`, or the latest, at most `limit` (50 by default, 200 at most) and 20,000
   characters, oldest first with their positions, ending with the `before` of the page before. It appends
   nothing and reads no other agent's transcript.
 - A start pack carries the note index, at most 4 KiB with the newest first, and the skills list, at most 6 KiB

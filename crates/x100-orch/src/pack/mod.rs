@@ -48,10 +48,10 @@ const CHARS_PER_TOKEN: u64 = 4;
 /// The most of a model's context window one turn's inbox items take. The start pack has its own
 /// share, and what is left is for the model's work.
 const TURN_SHARE_PERCENT: u64 = 25;
-/// The most characters one turn's input takes whatever the window. A quarter of a million-token
-/// window is a million characters, far more than any turn needs, and every one of them is paid
-/// for again on each later turn of the driver.
-const TURN_CHARS: usize = 120_000;
+/// The most characters one turn's input takes whatever the window, about 15,000 tokens. A quarter
+/// of a million-token window is a million characters, far more than any turn needs, and every one
+/// of them stays in the driver's context, which the owner keeps under half the window.
+const TURN_CHARS: usize = 60_000;
 
 /// How many characters one turn's input may take on a model with `window_tokens`, at most
 /// [`TURN_CHARS`], and no more than `cap` if a model refused a prompt as too long
@@ -63,12 +63,18 @@ pub(crate) fn turn_budget(window_tokens: u64, cap: Option<usize>) -> usize {
         .min(TURN_CHARS)
         .min(cap.unwrap_or(usize::MAX))
 }
-/// The most characters the transcript tail takes whatever the window. The progress note and the
-/// thread say where the work stands; the tail is only its latest steps, and the agent pages back
-/// with `read_transcript` for more.
-const TAIL_CHARS: usize = 24_000;
-/// The most of the budget the daemon tool calls take: they only stop the agent repeating a call,
-/// which a short line each does as well as the full arguments.
+/// The most characters a whole start pack takes whatever the window, about 25,000 tokens; the
+/// share of the window still applies when it is smaller. The owner keeps a driver's context under
+/// half its window, and a pack of 100,000 tokens on a million-token model was already pushing it
+/// before the work began. What an agent needs beyond this it reads with its tools.
+const PACK_CHARS: usize = 100_000;
+/// The most characters the transcript tail takes, a fifth of [`PACK_CHARS`]. The progress note
+/// and the thread say where the work stands; the tail is only its latest steps, and the agent
+/// pages back with `read_transcript` for more.
+const TAIL_CHARS: usize = 20_000;
+/// The most of the budget the daemon tool calls take, 10,000 characters of [`PACK_CHARS`]: they
+/// only stop the agent repeating a call, which a short line each does as well as the full
+/// arguments.
 const CALLS_SHARE_PERCENT: usize = 10;
 /// How many of the latest tool calls are shown one by one; earlier ones are counted by tool.
 const RECENT_CALLS: usize = 20;
@@ -183,7 +189,9 @@ pub(crate) fn build_split(
         }
     }
     let budget = window_tokens.saturating_mul(u64::from(share_percent)) / 100 * CHARS_PER_TOKEN;
-    let budget = usize::try_from(budget).unwrap_or(usize::MAX);
+    let budget = usize::try_from(budget)
+        .unwrap_or(usize::MAX)
+        .min(PACK_CHARS);
     let budget = match for_.cap {
         Some(cap) => budget.min(system.len().saturating_add(cap)),
         None => budget,
@@ -195,7 +203,8 @@ pub(crate) fn build_split(
 
 /// Joins the sections after the head and holds the whole pack to `budget`. The calls take at most
 /// their share, the transcript tail what is left up to [`TAIL_CHARS`], and the volatile part is
-/// cut to what the system prompt leaves, so no section can push the pack past it.
+/// cut to what the system prompt leaves, so no section can push the pack past it. A system prompt
+/// alone over the budget is cut too, though its sections are each bounded and it never has been.
 fn assemble(
     system: String,
     mut initial: String,
@@ -217,15 +226,19 @@ fn assemble(
     if !tail.is_empty() {
         let _ = write!(initial, "\nYOUR TRANSCRIPT, LATEST LAST:\n{tail}");
     }
-    let ceiling = budget.saturating_sub(system.len());
-    if initial.len() > ceiling {
-        const NOTE: &str = "\n[cut: this start pack is over its budget]\n";
-        let kept = cut(&initial, ceiling.saturating_sub(NOTE.len())).len();
-        initial.truncate(kept);
-        if ceiling >= NOTE.len() {
-            initial.push_str(NOTE);
+    const NOTE: &str = "\n[cut: this start pack is over its budget]\n";
+    let over = |text: &mut String, ceiling: usize| {
+        if text.len() > ceiling {
+            let kept = cut(text, ceiling.saturating_sub(NOTE.len())).len();
+            text.truncate(kept);
+            if ceiling >= NOTE.len() {
+                text.push_str(NOTE);
+            }
         }
-    }
+    };
+    let mut system = system;
+    over(&mut system, budget);
+    over(&mut initial, budget.saturating_sub(system.len()));
     Split { system, initial }
 }
 
