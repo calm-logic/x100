@@ -5,6 +5,48 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **The daemon moves onto a new build by itself, between agent turns (2026-12-01, branch `feat/self-upgrade`
+  from `feat/after-merge` at f36639e4; proposed in
+  [ARCHITECTURE.md](ARCHITECTURE.md#protocol)).** An install left the old daemon
+  running until someone killed it, which cut every turn in flight, or until a client of another build met it idle,
+  which never happened while the app and the builder's MCP server stayed connected.
+  - `x100d` `upgrade`: every 30 s (`--upgrade-check-ms` in tests) the daemon compares its program on disk with what
+    it started from. Once replaced, the log says `Upgrade::Pending`, and the daemon starts again at the first
+    moment no turn or compaction runs in any project: it counts each loop's turns, then holds every loop's turns
+    (`Orchestrator::hold_turns`) and counts again, letting them go if one started. Clients do not hold it. Past
+    the daemon setting `upgrade_wait` (20 minutes) it drains (`Upgrade::Draining`): no turn starts, a held `wait`
+    ends its turn with the end-the-turn answer and none is held, and a turn still running a stall timeout after
+    the drain began stops with the daemon (failed, `daemon_restarted`) and is taken over.
+  - It then stops as on SIGTERM; `main` drops the runtime, so the log and its lock go, and starts the new program
+    with the same arguments and `--upgraded-from <build>` in its own process group. The new daemon retries the
+    data directory's lock for up to 30 s and records `Upgrade::Started { from, to }`. Chosen over `exec` because
+    the old daemon's children (a host after-merge run) are reparented and reaped, not left zombies of the new
+    image that `killpg(pid, 0)` would still find. Works with today's `flock` lock and with T-115's `fcntl` one,
+    which is not on main yet: the lock goes when the old process ends either way.
+  - Warm drivers end as at any stop (`stopped when the daemon restarted`); their agent's next turn is on a new
+    driver, since a provider session is not in the log for the new daemon to resume.
+  - Clients: unchanged code. The app, the terminal and the MCP server reconnect to a daemon of their build and say
+    `Stale::OtherBuild` for another one; the MCP server refuses calls until it is restarted from the new build.
+  - Stored shapes: a new daemon event and a new setting with a default, additive; no migration, fixtures not
+    replaced (no scenario writes the new event).
+  - Tests, x100d `upgrade` (6, real daemon processes run from a folder of the test's own, the program replaced by
+    a rename): a turn running when the program is replaced ends, and its driver was warm when the daemon stopped;
+    with a client and no turn the daemon moves at once and the client follows it; a client whose daemon moves
+    onto another build says `Stale::OtherBuild`; a turn that never ends (fake clock) meets the drain's limit
+    while a message to another project's chief starts no turn, then the new daemon answers it; a held `wait`
+    ends its turn as the daemon drains; an after-merge command that installs the daemon is recorded once, by the
+    new one. One daemon at a time is checked as a second daemon refusing the data directory and the lock free
+    after the new one stops. Each was shown failing with its part reverted (no watcher: 6 of 6 fail; no wait for
+    a quiet moment, turns not held, no drain limit, held wait not ended, no restart: each named test fails). The
+    lock's 30 s wait has no test that fails without it: the old daemon lets go before it starts the new one.
+    Run 10 times alone: 10 of 10 passed.
+  - Workspace on this branch (Linux/WSL2): build, Clippy `--all-targets -D warnings` and `cargo fmt --check`
+    clean; `cargo test --workspace --no-fail-fast` 1694 passed, 3 failed: x100-mcp `builder`
+    `the_daemons_settings_are_read_and_changed_over_mcp` (counted 31 settings; now 32, fixed and passing),
+    `a_daemon_gone_or_of_another_build…` (known intermittent; passed on its rerun), x100-orch `after_merge`
+    `a_merge_into_main_runs_the_command_once_on_the_new_main` (reads the scheduled looks once, under load; passed 3
+    of 3 alone; not touched here). Not verified on macOS or Windows: the relay carries the same reconnect, unrun.
+
 - **A project's after-merge command (2026-12-01, branch `feat/after-merge` from main at 6c1a6bf2;
   proposed in [ARCHITECTURE.md](ARCHITECTURE.md#after-a-merge-into-main)).** The builder sets a command x100 runs
   on main once its merges into main stop for `quiet_for` (5 minutes by default): in a sandbox as the check runs, or
