@@ -5,6 +5,34 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Every task of a lead or a worker on its own branch (T-093, 2026-11-30).** Decided by the owner on
+  2026-11-28, which changed the decided default in `docs/ARCHITECTURE.md`. Every task a lead or a worker holds
+  now runs on its own branch, `x100/<agent>-<task>`, in its own worktree, whatever its `max_concurrency`.
+  Accepting a task merges only that task's commits, so no "forward checkpoint" commits are needed. A one-slot
+  agent runs one driver at a time: its idle driver gives up its slot before the next task's starts, and it
+  takes its tasks by priority, then oldest first. The working directory, checkpoint, start pack, each turn's
+  "Current task" line, sandbox, recorded pages, the gate's workspace and merges follow the task, and a
+  subtask's branch starts from, and merges back into, the delegator's branch for the task above it. An item
+  about a task the agent handed on whole goes to its slot for that task. A done task's worktree, build output
+  and sandbox go once no driver works in it, its agent runs no process and holds the task no more. The branch
+  stays. On the first start of this build, each lead or worker that has its own worktree and holds tasks with
+  no branch has its uncommitted work committed, and each such task's branch starts from its branch
+  (`branches::adopt`). Nothing is lost, but the first merge of each of those tasks may still carry the commits
+  the tasks shared. After a restart, each open task whose driver the restart ended is taken over on its own
+  slot, one at a time for a one-slot agent
+  (`one_slot_tasks::after_a_restart_mid_task_a_one_slot_worker_takes_up_both_its_tasks_in_turn`). No stored
+  event changed shape, so there is no migration and no new fixture. New tests, each failing before the change:
+  x100-orch `one_slot_tasks` (4), the unit tests `a_report_on_a_task_handed_on_whole_goes_to_that_tasks_slot`
+  and `a_turn_names_the_task_its_driver_was_started_for`, and x100d `task_sandbox` (1). `task_branches` failed
+  5 of 8 copies run side by side before the routing fix, and 0 of 18 after it; main passed 8 of 8.
+  `prompt_too_long` and `repair_head`, from main, were rewritten for per-task slots. On Linux (WSL2) at
+  615266d5, with no `X100_SKIP`: workspace build, Clippy and fmt passed, and `cargo test --workspace
+  --no-fail-fast` passed 1559 with 18 ignored and one failure, x100-mcp's build-mismatch test, which T-226
+  found intermittent and which failed once and passed twice when run alone. The `merge_review` checks that run
+  against the wall clock (`checks_of_merges_into_different_branches_run_side_by_side` and the two
+  running-check tests) fail under heavy load on main's build as well as this one. The chief still keeps one
+  branch for all the builder's tasks, so a builder task's work reaches main with whatever else is on it: see
+  Open questions. Not verified on macOS or Windows.
 - **Queued agents released by one reset start in priority order under load (T-227, 2026-11-30).** `route::decide`
   read the clock afresh for each agent of a pass, so a reset the clock passed mid-pass let a lower rank start before
   the one ranked above it. This was seen on the builder's host at load about 30, and beside 48 busy loops.
@@ -3315,6 +3343,15 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   the builder installs `libwebkit2gtk-4.1-dev`. Unanswered messages keep the reminders and the notice; a message
   that asks nothing ("No reply needed") never counts as unanswered; at the limit the builder is only told (built).
   A wait on something that has already happened is over at once, its answer saying what happened (built).
+- **Not built: a branch per builder task for the chief.** The owner wants each builder task's work to
+  reach main on its own. The chief still merges every lead's accepted work into its one branch, and its
+  report on any builder task merges that whole branch into main. Giving it a branch per builder task needs
+  more than the leads' and workers' change did: the chief never writes, so its task branches would be refs
+  with no worktree, which `branches::land` cannot move today (it fast-forwards a worktree); its settled ref
+  and own-changes check would stay on its own worktree; its own branch would still have to take the
+  accepted work, or be refreshed from main, so it can read and run what its leads made; and its branch for
+  a builder task would be made when it takes the task up, so that `branches::branch_task` finds it for the
+  leads' tasks under it. A test would have two builder tasks each land on main alone, in either order.
 - **Pending, the owner's: the least budget for a lead the chief adds (R3).** The owner kept R3's other bounds on
   2026-11-28 and left the $1 minimum (`CHIEF_LEAST_BUDGET` in `x100-gate`) to the Usage task
   (tsk_01M8HHRC81618E1X90V92GTY25).
