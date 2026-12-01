@@ -70,7 +70,12 @@ steps = [{ text = "nothing to do" }]
 fn reported(p: &x100_core::fold::ProjectState, title: &str) -> Option<TaskId> {
     p.tasks()
         .find(|t| t.task.title == title)
-        .filter(|t| !matches!(t.state, TaskState::NewIdea | TaskState::InProgress(_)))
+        .filter(|t| {
+            matches!(
+                t.state,
+                TaskState::InReview(..) | TaskState::Promoting(..) | TaskState::Done(..)
+            )
+        })
         .map(|t| t.task.id)
 }
 
