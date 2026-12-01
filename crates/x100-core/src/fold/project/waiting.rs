@@ -8,12 +8,15 @@ use super::{Ch, ProjectPart, ProjectState};
 use crate::action::{ActionState, Request};
 use crate::agent::{AgentEvent, AgentState, Waiting as AgentWaiting};
 use crate::control::StopTarget;
-use crate::driver::{DriverEvent, DriverWait, FAILURES_BEFORE_GIVING_UP, Incompatible, Purpose};
+use crate::driver::{
+    DriverEvent, DriverWait, FAILURES_BEFORE_HOLDING, Failure, Incompatible, Purpose,
+};
 use crate::event::ProjectEvent;
 use crate::fold::records::ChatItem;
 use crate::fold::{Answer, DaemonState};
 use crate::harness::Blocked;
 use crate::id::{ActionId, AgentId, HarnessId, MessageId, TaskId};
+use crate::job::{JobState, ProjectJob, ProjectRoutine};
 use crate::ledger::{BudgetReached, Budgets, Payer};
 use crate::message::Route;
 use crate::money::Money;
@@ -86,16 +89,21 @@ pub enum Stuck {
     /// builder's message to the chief, a lead's to a worker. Its tasks were reported failed, each
     /// listed as given up. Leaves when a driver is found for it, or anything new reaches it.
     WaitRanOut { why: Vec<Incompatible> },
-    /// Its drivers failed three times running, so the daemon stopped starting them, and what
-    /// reached it is still unread, and nothing new has reached it since, which would have it try
-    /// again. An agent on a task is not: its task is given up, and listed so. A reflection is not
-    /// such a task: given up, it closes and is not listed. Leaves when a turn of its ends, or
-    /// anything new reaches it.
-    DriversFailed { failures: u32 },
-    /// The daemon gave its task up for it: its drivers failed three times running, it took the
-    /// set number of turns without reporting or waiting, or its wait for a driver ran out. Leaves
-    /// when the delegator reviews the report, or for the builder's own task, when the builder
-    /// writes to the chief after it.
+    /// Its drivers failed three times running, so the daemon holds it, and what reached it is
+    /// still unread, and nothing new has reached it since, which would have it try again. Its
+    /// task, if it has one, stays with it: a driver failing is no fault of the work. `last` is
+    /// the last failure, with the daemon's own words cleared of credential values, and `retry_at`
+    /// when the daemon tries it again by itself. Not listed while a driver of its tries again.
+    /// Leaves when a turn of its ends, or anything new reaches it.
+    DriversFailed {
+        failures: u32,
+        task: Option<TaskId>,
+        last: Failure,
+        retry_at: Option<Timestamp>,
+    },
+    /// The daemon gave its task up for it: it took the set number of turns without reporting or
+    /// waiting, or its wait for a driver ran out. Leaves when the delegator reviews the report,
+    /// or for the builder's own task, when the builder writes to the chief after it.
     GaveUp { task: TaskId, failure: TaskFailure },
     /// The chief has nothing to do, or only a reflection, idle or waiting in it, which takes up
     /// nothing the builder asked for, and messages of the builder's it was reminded of are still
@@ -384,16 +392,6 @@ impl ProjectState {
                 since: reported.map_or(t.opened, |r| r.at),
             });
         }
-        let gave_up: Vec<AgentId> = out
-            .iter()
-            .filter_map(|w| match w.kind {
-                WaitingKind::Stuck {
-                    agent,
-                    why: Stuck::GaveUp { .. },
-                } => Some(agent),
-                _ => None,
-            })
-            .collect();
         // A reflection is the chief's own, so an agent holding only one is on no task, as the
         // reminders of an unanswered message take it.
         let on_task = |a: &crate::fold::AgentRecord| {
@@ -420,21 +418,32 @@ impl ProjectState {
                     .get(d)
                     .is_some_and(|r| r.driver.purpose == Purpose::Work && r.state.is_live())
             });
-            // An agent on a task has it given up after the same failures, in an append of its
-            // own: listing it here first would notify of an item that is gone a moment later.
-            if let Some(&(failures, since, tried_since)) = self.failures_in_row.get(&a.id)
-                && failures >= FAILURES_BEFORE_GIVING_UP
-                && !tried_since
+            let retry_at = self.jobs().find_map(|j| match (&j.job.does, j.state) {
+                (
+                    ProjectJob::Routine(ProjectRoutine::RetryDrivers { agent }),
+                    JobState::Scheduled { due, .. },
+                ) if *agent == a.id => Some(due),
+                _ => None,
+            });
+            // Three counted failures hold an agent, and so does a usage limit that came back
+            // before the reset its hold named, which only the orchestrator can tell: its retry
+            // job says it holds the agent.
+            if let Some(run) = self.failures_in_row.get(&a.id)
+                && (run.counted >= FAILURES_BEFORE_HOLDING || retry_at.is_some())
+                && !run.tried_since
                 && !live
-                && !gave_up.contains(&a.id)
-                && !on_task(a)
             {
                 out.push(Waiting {
                     kind: WaitingKind::Stuck {
                         agent: a.id,
-                        why: Stuck::DriversFailed { failures },
+                        why: Stuck::DriversFailed {
+                            failures: run.count,
+                            task: run.task,
+                            last: run.last.clone(),
+                            retry_at,
+                        },
                     },
-                    since,
+                    since: run.since,
                 });
             }
         }
@@ -510,6 +519,21 @@ impl ProjectState {
     }
 }
 
+/// An agent's driver failures since a turn of its last ended, as the waiting list counts them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FailureRun {
+    pub count: u32,
+    /// Those that are not a usage limit, three of which hold the agent.
+    pub counted: u32,
+    /// When the last failed.
+    pub since: Timestamp,
+    /// Something new reached it after the last, which has it try again.
+    pub tried_since: bool,
+    pub last: Failure,
+    /// The task the last failed driver was on, if any.
+    pub task: Option<TaskId>,
+}
+
 impl ProjectState {
     /// Keeps which agents' waits for a driver ran out and how many times running each one's
     /// drivers failed, from the event about to be applied (`before`, read first) and after it.
@@ -538,11 +562,13 @@ impl ProjectState {
     ) {
         match event {
             ProjectEvent::Agent { agent, event } => {
-                // Anything new is a reason to try again, as the orchestrator takes it.
-                if let (AgentEvent::Delivered { .. }, Some(f)) =
+                // Anything new is a reason to try again, as the orchestrator takes it. Word that a
+                // turn of its own failed is not new.
+                if let (AgentEvent::Delivered { what, .. }, Some(run)) =
                     (event, self.failures_in_row.get_mut(agent))
+                    && !what.is_failure_notice()
                 {
-                    f.2 = true;
+                    run.tried_since = true;
                 }
                 // A retired agent's failures end with it: one a revert brings back starts afresh.
                 if matches!(event, AgentEvent::Retired) {
@@ -570,16 +596,33 @@ impl ProjectState {
                     return;
                 };
                 let agent = d.driver.agent;
+                let task = d.driver.task.or_else(|| {
+                    self.agents
+                        .get(&agent)
+                        .and_then(|a| a.open_tasks.last().copied())
+                });
                 match event {
-                    // As the orchestrator counts: a spent login or a blocked harness is not the
-                    // driver failing, nor is a restart.
+                    // As the orchestrator counts: a blocked harness is not the driver failing, nor
+                    // is a restart, and a spent login holds the agent only when its hold did not
+                    // keep the pair out.
                     DriverEvent::Failed(f)
-                        if f.counts_against_harness()
-                            && !f.is_usage_limit()
-                            && f.blocks().is_none() =>
+                        if f.counts_against_harness() && f.blocks().is_none() =>
                     {
-                        let n = self.failures_in_row.entry(agent).or_insert((0, at, false));
-                        *n = (n.0 + 1, at, false);
+                        let (count, counted) = self
+                            .failures_in_row
+                            .get(&agent)
+                            .map_or((0, 0), |r| (r.count, r.counted));
+                        self.failures_in_row.insert(
+                            agent,
+                            FailureRun {
+                                count: count + 1,
+                                counted: counted + u32::from(!f.is_usage_limit()),
+                                since: at,
+                                tried_since: false,
+                                last: f.clone(),
+                                task,
+                            },
+                        );
                     }
                     DriverEvent::TurnEnded => {
                         self.failures_in_row.remove(&agent);

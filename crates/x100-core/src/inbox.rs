@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::action::Decision;
 use crate::comment::Target;
-use crate::driver::Incompatible;
+use crate::driver::{Failure, Incompatible};
 use crate::event::Seq;
 use crate::id::{
     ActionId, AgentId, CommentId, DriverId, InboxItemId, JobId, MessageId, TaskId, WaitId,
@@ -76,6 +76,30 @@ pub enum InboxItem {
     /// The merge of a task it accepted did not land in its branch before any action stood for
     /// it, such as when its check failed: the task went back to its assignee, for `why`.
     NotMerged { task: TaskId, why: String },
+    /// One of its turns failed after its driver started: how, with the daemon's own words, and
+    /// the items that turn held, which wait for its next turn again. `task` is the one its driver
+    /// was on, if any. It is not news: an agent whose drivers keep failing is not tried again for
+    /// it, or every failure would start the next.
+    TurnFailed {
+        task: Option<TaskId>,
+        failure: Failure,
+        redoing: Vec<InboxItemId>,
+    },
+    /// For a delegator: a driver for `agent`, to whom it gave `task`, could not start, so no turn
+    /// on it began: how, with the daemon's own words. The task stays with `agent`, which is tried
+    /// again. Told on the first such failure since a turn of the agent's last completed.
+    CouldNotStart {
+        agent: AgentId,
+        task: TaskId,
+        failure: Failure,
+    },
+}
+
+impl InboxItem {
+    /// Whether it tells an agent only that its own turn failed, which is no reason to try again.
+    pub fn is_failure_notice(&self) -> bool {
+        matches!(self, InboxItem::TurnFailed { .. })
+    }
 }
 
 /// Which items an agent has been given and not yet handled.

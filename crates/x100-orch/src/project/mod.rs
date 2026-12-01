@@ -17,7 +17,8 @@
 //! to the caps, not all at once.
 //!
 //! It also takes what the job clock fires, ends a warm driver when its warm period is over, and
-//! gives a task up for its agent when its drivers fail three times in a row.
+//! holds an agent whose drivers fail three times in a row, trying it again after a backoff or
+//! when something new reaches it. A driver failing never gives the agent's task up.
 //!
 //! When a driver ends while its agent is mid-task, it is told how: failed, replaced by the
 //! builder, or handed off. The agent's next driver is started as that handoff, with the old
@@ -34,8 +35,8 @@ use x100_core::agent::{AgentEvent, AgentState, Position, Waiting};
 use x100_core::capacity::Priority;
 use x100_core::codebase::BranchStatus;
 use x100_core::driver::{
-    DriverEvent, Failure, Handoff, HandoffCause, InFlight, Incompatible, OverShare, PlannedReason,
-    Purpose, RetireReason,
+    DriverEvent, Handoff, HandoffCause, InFlight, Incompatible, OverShare, PlannedReason, Purpose,
+    RetireReason,
 };
 use x100_core::event::ProjectEvent;
 use x100_core::harness::HarnessModel;
@@ -212,16 +213,16 @@ struct Loop {
     /// An agent waits for free memory or disk, so the loop tries again after the daemon's
     /// recheck interval.
     room_wait: bool,
-    /// Agents whose drivers failed three times running, until something new reaches them. It
-    /// keeps a driver that fails at once from being started again without end.
-    gave_up: HashSet<AgentId>,
+    /// Agents whose drivers failed three times running, until something new reaches them or their
+    /// retry job fires. It keeps a driver that fails at once from being started again without end.
+    held: HashMap<AgentId, takeover::Hold>,
     /// Where in the log each agent was last given something, and each driver failed: a driver's
     /// end reaches the loop on its own channel, after events logged later than it, and what came
     /// after the failure is still something new.
     delivered: HashMap<AgentId, u64>,
     failed_at: HashMap<DriverId, u64>,
     /// Each agent's driver failures since its last completed turn.
-    failures: HashMap<AgentId, Vec<Failure>>,
+    failing: HashMap<AgentId, takeover::Failing>,
     /// The handoff each slot's next driver starts in, from the driver that ended mid-task.
     handoffs: HashMap<Slot, Handoff>,
     /// The task each agent's drivers last failed on, or none for an agent with no task, and the
@@ -268,10 +269,10 @@ pub(crate) fn spawn(
         no_driver: HashSet::new(),
         refused: HashSet::new(),
         room_wait: false,
-        gave_up: HashSet::new(),
+        held: HashMap::new(),
         delivered: HashMap::new(),
         failed_at: HashMap::new(),
-        failures: HashMap::new(),
+        failing: HashMap::new(),
         handoffs: HashMap::new(),
         failed_on: HashMap::new(),
         too_long: HashMap::new(),
@@ -327,7 +328,11 @@ fn by_task(
             }
             | InboxItem::Report { task }
             | InboxItem::Stopped { task }
-            | InboxItem::NotMerged { task, .. } => own(task),
+            | InboxItem::NotMerged { task, .. }
+            | InboxItem::CouldNotStart { task, .. }
+            | InboxItem::TurnFailed {
+                task: Some(task), ..
+            } => own(task),
             _ => None,
         });
         grouped.entry(task).or_default().push(id);
@@ -425,11 +430,15 @@ impl Loop {
                 event = events.recv() => {
                     let Some(event) = event else { return };
                     match &event.event {
-                        ProjectEvent::Agent { agent, event: AgentEvent::Delivered { .. } } => {
-                            self.delivered.insert(*agent, event.seq.0);
+                        ProjectEvent::Agent { agent, event: AgentEvent::Delivered { what, .. } } => {
                             self.no_driver.remove(agent);
                             self.refused.remove(agent);
-                            self.gave_up.remove(agent);
+                            // Word that its own turn failed is not new: were it, each failure
+                            // would start the next driver.
+                            if !what.is_failure_notice() {
+                                self.delivered.insert(*agent, event.seq.0);
+                                self.release(*agent).await;
+                            }
                         }
                         ProjectEvent::Driver { driver, event: DriverEvent::Failed(_) } => {
                             self.failed_at.insert(*driver, event.seq.0);
@@ -484,7 +493,7 @@ impl Loop {
                         }
                     }
                     Msg::TurnEnded { agent, driver, task, after } => {
-                        self.failures.remove(&agent);
+                        self.failing.remove(&agent);
                         self.too_long.remove(&agent);
                         self.limited.remove(&agent);
                         // What failed between tasks is not held against the next request's
@@ -665,6 +674,13 @@ impl Loop {
                     if !keep_chief_open {
                         self.end(slot, RetireReason::WarmTooLong, None).await;
                     }
+                }
+            }
+            // A held agent's backoff passed: it is tried again. A retry an earlier hold left
+            // scheduled lets nothing go.
+            ProjectJob::Routine(ProjectRoutine::RetryDrivers { agent }) => {
+                if self.held.get(&agent).is_some_and(|h| h.job == job.id) {
+                    self.held.remove(&agent);
                 }
             }
             // A wait for a driver that ran out leaves the agent idle with its items. It tries
@@ -933,7 +949,7 @@ impl Loop {
         let skip: HashSet<AgentId> = self
             .no_driver
             .iter()
-            .chain(&self.gave_up)
+            .chain(self.held.keys())
             .chain(&self.refused)
             .copied()
             .collect();

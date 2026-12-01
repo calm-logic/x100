@@ -2061,7 +2061,7 @@ Errors: not_found, wrong_state
 
 ### `agents.inbox`
 
-What has been delivered to an agent and not yet handled.
+What has been delivered to an agent and not yet handled. Among the items, `turn_failed` tells an agent that a turn of its own failed after its driver started, with the driver's failure in the daemon's own words and the items that turn held, which wait again; and `could_not_start` tells a delegator that a driver for the agent it gave a task could not start, with the failure.
 
 Params type `ReadInbox`, result type `Inbox`.
 

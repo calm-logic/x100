@@ -18,9 +18,10 @@ use crate::objective::RoundNo;
 use crate::time::Timestamp;
 use crate::trial::Arm;
 
-/// After this many driver failures in a row on one task, with no turn completed between them, the
-/// task is reported failed to its delegator.
-pub const FAILURES_BEFORE_GIVING_UP: u32 = 3;
+/// After this many driver failures in a row, with no turn completed between them, the agent is
+/// held: no driver is started for it until something new reaches it or a backoff passes. Its task
+/// stays with it, since a driver failing says nothing about the work.
+pub const FAILURES_BEFORE_HOLDING: u32 = 3;
 
 /// A driver as it starts: everything about it that never changes.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

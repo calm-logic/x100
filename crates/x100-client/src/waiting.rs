@@ -227,10 +227,24 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
                     why.join("; ")
                 )
             }
-            Stuck::DriversFailed { failures } => format!(
-                "{}'s drivers failed {failures} times running, and what reached it is unread",
-                n.agent(*agent)
-            ),
+            Stuck::DriversFailed {
+                failures,
+                task,
+                last,
+                retry_at,
+            } => {
+                let on = task.map_or_else(String::new, |t| format!(" on {}", n.task(t)));
+                let retry = retry_at.map_or_else(
+                    || ".".to_owned(),
+                    |at| format!("; it is tried again at {}.", words::moment(at)),
+                );
+                format!(
+                    "{}'s drivers failed {failures} times running{on}, the last with: {}. Its \
+                     work stays with it{retry}",
+                    n.agent(*agent),
+                    exact(last)
+                )
+            }
             Stuck::NotInitialized => format!(
                 "This project was never initialized, so no lead or worker can join its team: \
                  {} has been asked to call `initialize_project`",
@@ -262,6 +276,20 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
                  projects that do"
             )
         }
+    }
+}
+
+/// A driver failure with the daemon's own words whole, on one line: the list is where the builder
+/// reads why work stopped.
+fn exact(f: &x100_core::driver::Failure) -> String {
+    use x100_core::driver::Failure;
+    match f {
+        Failure::Error { detail, .. }
+        | Failure::Unusable { detail, .. }
+        | Failure::PromptTooLong { detail } => {
+            detail.split_whitespace().collect::<Vec<_>>().join(" ")
+        }
+        other => wording::failure(other),
     }
 }
 

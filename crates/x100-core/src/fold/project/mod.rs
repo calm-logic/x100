@@ -193,10 +193,10 @@ pub struct ProjectState {
     #[serde(default)]
     pub(super) driver_wait_ran_out:
         BTreeMap<AgentId, (Timestamp, Vec<crate::driver::Incompatible>)>,
-    /// How many times running each agent's drivers failed since its last turn ended, when the
-    /// last did, and whether anything has reached it since.
+    /// How many times running each agent's drivers failed since its last turn ended, the last
+    /// failure and when, and whether anything new has reached it since.
     #[serde(default)]
-    pub(super) failures_in_row: BTreeMap<AgentId, (u32, Timestamp, bool)>,
+    pub(super) failures_in_row: BTreeMap<AgentId, waiting::FailureRun>,
     /// Every change to the team after the chief was created, oldest first.
     #[serde(default)]
     pub(super) team_history: Vec<history::TeamChangeRecord>,

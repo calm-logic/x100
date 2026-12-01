@@ -17,7 +17,7 @@ use x100_core::message::{Message, Route};
 use x100_core::money::Money;
 use x100_core::party::Actor;
 use x100_core::project::SettingChange;
-use x100_core::task::{Outcome, Report, TaskEvent, TaskFailure, Verdict};
+use x100_core::task::{Outcome, Report, TaskEvent, TaskFailure, TaskState, Verdict};
 use x100_core::testing::{LogBuilder, fernleaf};
 
 fn keys(s: &ProjectState) -> Vec<Key> {
@@ -735,22 +735,90 @@ fn an_agent_whose_drivers_failed_three_times_waits_until_a_turn_of_its_ends() {
             },
         );
     };
-    // The chief is on the builder's brief: three failures give the brief up, which is the item,
-    // so nothing is listed for the chief in the moment before.
-    assert!(b.state().current_task(f.ceo).is_some());
+    // The chief is on the builder's brief: three failures hold it, and the brief stays with it,
+    // since nothing about the work failed. It is listed with the brief and the last failure in
+    // the daemon's own words.
+    let brief = b
+        .state()
+        .current_task(f.ceo)
+        .expect("the chief's brief")
+        .task
+        .id;
     b.deliver(
         f.ceo,
         InboxItem::Message {
             message: f.budget_question,
         },
     );
-    for _ in 0..3 {
-        fail(&mut b, f.ceo, Failure::StreamBroke);
-    }
-    assert!(
-        !has(b.state(), Key::DriversFailed(f.ceo)),
+    fail(&mut b, f.ceo, Failure::StreamBroke);
+    fail(&mut b, f.ceo, Failure::StreamBroke);
+    let last = Failure::Error {
+        detail: "could not create the worktree: No space left on device".into(),
+        provider: None,
+    };
+    fail(&mut b, f.ceo, last.clone());
+    let stuck = |b: &LogBuilder, agent| {
+        b.state()
+            .waiting()
+            .into_iter()
+            .find(|w| w.key() == Key::DriversFailed(agent))
+            .map(|w| w.kind)
+    };
+    let held = WaitingKind::Stuck {
+        agent: f.ceo,
+        why: Stuck::DriversFailed {
+            failures: 3,
+            task: Some(brief),
+            last: last.clone(),
+            retry_at: None,
+        },
+    };
+    assert_eq!(
+        stuck(&b, f.ceo),
+        Some(held.clone()),
         "{:?}",
         keys(b.state())
+    );
+    assert!(
+        matches!(
+            b.state().task(brief).unwrap().state,
+            TaskState::InProgress(_)
+        ),
+        "the brief stays with the chief"
+    );
+    // Word that its own turn failed is no reason to try again, and leaves it listed.
+    b.deliver(
+        f.ceo,
+        InboxItem::TurnFailed {
+            task: Some(brief),
+            failure: last.clone(),
+            redoing: vec![],
+        },
+    );
+    assert_eq!(stuck(&b, f.ceo), Some(held));
+    // The daemon's own retry is listed with it.
+    let retry_at = x100_core::time::Timestamp::from_millis(9_000_000_000_000);
+    b.push(
+        Actor::Daemon,
+        ProjectEvent::JobScheduled(x100_core::job::Job {
+            id: x100_core::id::JobId::from_u128(0x7e7),
+            when: x100_core::job::Schedule::Once { at: retry_at },
+            does: x100_core::job::ProjectJob::Routine(
+                x100_core::job::ProjectRoutine::RetryDrivers { agent: f.ceo },
+            ),
+        }),
+    );
+    assert_eq!(
+        stuck(&b, f.ceo),
+        Some(WaitingKind::Stuck {
+            agent: f.ceo,
+            why: Stuck::DriversFailed {
+                failures: 3,
+                task: Some(brief),
+                last,
+                retry_at: Some(retry_at),
+            },
+        })
     );
 
     // An agent on no task, with something unread.
@@ -790,7 +858,12 @@ fn an_agent_whose_drivers_failed_three_times_waits_until_a_turn_of_its_ends() {
         item.kind,
         WaitingKind::Stuck {
             agent,
-            why: Stuck::DriversFailed { failures: 3 }
+            why: Stuck::DriversFailed {
+                failures: 3,
+                task: None,
+                last: Failure::ProcessExited { code: Some(1) },
+                retry_at: None,
+            }
         }
     );
     // Something new reaching it is a reason to try again; failing once more stops it again.

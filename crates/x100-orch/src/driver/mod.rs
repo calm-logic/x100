@@ -189,6 +189,9 @@ struct Actor_ {
     too_long: Option<TooLong>,
     /// The characters it has been given in the parts x100 can shorten.
     prompt: Prompt,
+    /// Its harness started it. A failure before then is the daemon's or the machine's to mend,
+    /// never the agent's, so its delegator is told instead.
+    launched: bool,
 }
 
 /// Reports how the driver ended, so the loop can count failures in a row and tell the next driver
@@ -221,6 +224,7 @@ pub(crate) async fn run(
         interrupting: false,
         too_long: start.too_long,
         prompt: Prompt::default(),
+        launched: false,
     };
     let exit = actor.drive(start, &mut cmds, &msgs).await;
     if let Some(rest) = actor.screen.finish(actor.ctx.clock.now()) {
@@ -419,6 +423,7 @@ impl Actor_ {
             }
             Err(e) => return self.fail(start_failure(e)).await,
         };
+        self.launched = true;
         if let Some(session) = handle.info().session.clone() {
             let _ = msgs.send(Msg::Session {
                 agent,
@@ -452,8 +457,8 @@ impl Actor_ {
                     }
                     Some(Cmd::End(why, over, ack)) => {
                         let over = over.map(DriverEvent::OverShare);
-                        self.end(over.into_iter().chain([DriverEvent::Retired(why)]).collect())
-                            .await;
+                        let ending = over.into_iter().chain([DriverEvent::Retired(why)]);
+                        self.end(ending.collect(), None).await;
                         control.stop().await;
                         let _ = ack.send(());
                         return Exit::Quiet;

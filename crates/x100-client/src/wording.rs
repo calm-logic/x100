@@ -1080,6 +1080,19 @@ pub fn inbox(n: &Names, item: &InboxItem) -> String {
         InboxItem::NotMerged { task, .. } => {
             format!("word that {} did not merge", n.task(*task))
         }
+        InboxItem::TurnFailed { failure, .. } => {
+            format!("word that its turn failed: {}", drivers::failure(failure))
+        }
+        InboxItem::CouldNotStart {
+            agent,
+            task,
+            failure,
+        } => format!(
+            "word that {} could not start on {}: {}",
+            n.agent(*agent),
+            n.task(*task),
+            drivers::failure(failure)
+        ),
         InboxItem::Comment { on, .. } => match on {
             Target::Task(t) => format!("a comment on {}", n.task(*t)),
             Target::File(f) => format!("a comment on {}", n.file(*f)),
@@ -1200,6 +1213,12 @@ pub fn job(n: &Names, does: &ProjectJob) -> String {
             format!("the end of round {round}'s time")
         }
         ProjectJob::Routine(ProjectRoutine::Reflect) => "the scheduled reflection".into(),
+        ProjectJob::Routine(ProjectRoutine::RetryDrivers { agent }) => {
+            format!(
+                "another try for {}, whose drivers kept failing",
+                n.agent(*agent)
+            )
+        }
     }
 }
 

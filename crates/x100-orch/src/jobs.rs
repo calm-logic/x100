@@ -94,9 +94,12 @@ pub(crate) fn fired(
             let reflection = crate::reflect::scheduled(state, clock, &out);
             out.extend(reflection);
         }
-        // A wait's own deadline is closed by `settle`, like any other event that ends a wait.
+        // A wait's own deadline is closed by `settle`, like any other event that ends a wait. The
+        // turn loop lets a held agent go, which records nothing.
         ProjectJob::Routine(
-            ProjectRoutine::WaitDeadline { .. } | ProjectRoutine::EndWarmPeriod { .. },
+            ProjectRoutine::WaitDeadline { .. }
+            | ProjectRoutine::EndWarmPeriod { .. }
+            | ProjectRoutine::RetryDrivers { .. },
         ) => {}
     }
     out

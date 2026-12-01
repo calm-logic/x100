@@ -407,8 +407,71 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
              its work is done, `report` it now. If it needs something first, `wait` for that. \
              Otherwise carry on, and end this turn with one of the two.\nTask: {task}"
         ),
+        InboxItem::TurnFailed {
+            task,
+            failure,
+            redoing,
+        } => {
+            let mut text = format!(
+                "Your last turn failed before it ended: {}.\nFailure: {}",
+                super::why::failure(failure),
+                super::why::kind(failure)
+            );
+            if let Some(task) = task {
+                text.push_str(&format!("\nTask: {task}"));
+            }
+            if redoing.is_empty() {
+                text.push_str("\nIt had been given nothing from your inbox.");
+            } else {
+                text.push_str(
+                    "\nWhat it had been given waits for you again, in this turn or a later one, \
+                     so you are redoing it:",
+                );
+                let a = state.agent(reader);
+                for id in redoing {
+                    let label = match a.and_then(|a| a.items.get(id)) {
+                        Some(InboxItem::TurnFailed { .. }) => {
+                            "word that an earlier turn failed".to_owned()
+                        }
+                        Some(item) => {
+                            let text = describe(state, reader, item);
+                            let first = text.lines().next().unwrap_or_default();
+                            super::cut(first, LABEL).to_owned()
+                        }
+                        None => "an item since handled".to_owned(),
+                    };
+                    text.push_str(&format!("\n- {id}: {label}"));
+                }
+            }
+            text.push_str(
+                "\nThat turn may have done part of the work before it failed: check your \
+                 worktree and what your calls recorded before you redo anything.",
+            );
+            text
+        }
+        InboxItem::CouldNotStart {
+            agent,
+            task,
+            failure,
+        } => {
+            let title = state.task(*task).map_or("", |t| t.task.title.as_str());
+            format!(
+                "A driver for {} could not start on a task you gave it, so no turn of its began: \
+                 {}.\nTask: {task} \"{title}\"\nAgent: {agent}\nFailure: {}\nNothing about the \
+                 work failed, and the task stays with it: the daemon tries it again, and after \
+                 three failures in a row, again after a while, and the builder is shown it. You \
+                 may wait, `comment` on the task with what would help, or tell whoever gave you \
+                 the work if it cannot wait.",
+                party(state, Party::Agent(*agent)),
+                super::why::failure(failure),
+                super::why::kind(failure)
+            )
+        }
     }
 }
+
+/// The longest an item is named in the list of what a failed turn held.
+const LABEL: usize = 160;
 
 /// A comment that reached the owner of what it is on, with the thread before it, so the owner
 /// can act on it and answer.

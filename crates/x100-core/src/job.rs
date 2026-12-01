@@ -112,6 +112,8 @@ pub enum ProjectRoutine {
     RoundTime { round: RoundNo },
     /// The builder's schedule for reflection: the chief reflects if there is anything new.
     Reflect,
+    /// An agent whose drivers kept failing has waited long enough, and is tried again.
+    RetryDrivers { agent: AgentId },
 }
 
 /// What a job in the daemon's log does. These belong to no project.

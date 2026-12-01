@@ -83,7 +83,7 @@ pub mod worker {
 pub mod agent_run {
     pub use crate::driver::{
         ContextFill, Driver as AgentRun, DriverEvent as AgentRunEvent,
-        DriverState as AgentRunState, DriverWait, EndReason, FAILURES_BEFORE_GIVING_UP, Failure,
+        DriverState as AgentRunState, DriverWait, EndReason, FAILURES_BEFORE_HOLDING, Failure,
         Handoff, HandoffCause, InFlight, Incompatible, PlannedReason, Purpose, RetireReason,
         StartReason, StopReason, TakeoverCause, Unfit, View, next,
     };

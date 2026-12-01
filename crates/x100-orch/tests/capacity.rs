@@ -280,8 +280,8 @@ async fn the_floors_hold_a_driver_back_while_free_space_looks_low_and_start_it_o
     w.finish().await;
 }
 
-/// Three failures in a row and the chief stops asking for a driver until something new reaches
-/// it. Nothing here waits on the wall clock: the test waits for the third driver to have failed
+/// Three failures in a row hold the chief: it asks for no driver until something new reaches it,
+/// and word of its own turns failing is not new. Nothing here waits on the wall clock: the test waits for the third driver to have failed
 /// and for the loop to have seen its task end, then sends something new, and reads in the log that
 /// no driver started between the third failure and the new message.
 #[tokio::test(flavor = "multi_thread")]
@@ -297,7 +297,7 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { input_contains = "again" }
+when = { input_contains = "Try once more." }
 repeat = true
 steps = [{ text = "Back." }]
 
@@ -318,7 +318,7 @@ steps = [{ fail = "run", detail = "broken" }]
                 .all(|d| matches!(s.driver(*d).unwrap().state, DriverState::Failed(_)))
     };
     w.until("the third driver failed", failed).await;
-    // The loop has seen the third driver's task end. Had it not given up, it would have started
+    // The loop has seen the third driver's task end. Had it not held the chief, it would have started
     // a fourth before, and that task would still be running.
     w.drivers_done().await;
     assert_eq!(
@@ -326,7 +326,7 @@ steps = [{ fail = "run", detail = "broken" }]
         3,
         "no fourth driver"
     );
-    w.say("again").await;
+    w.say("Try once more.").await;
     w.settle().await;
     let log = w.log();
     let third_failed = log

@@ -16,10 +16,11 @@ use common::WAIT;
 use rig::*;
 use x100_client::waiting::{Across, Item, Watch};
 use x100_core::agent::{AgentState, Waiting};
-use x100_core::driver::Incompatible;
+use x100_core::driver::{Failure, Incompatible};
 use x100_core::fold::{Key, ProjectState, Stuck, WaitingKind};
 use x100_core::harness::{Blocked, HarnessKind};
 use x100_core::id::HarnessId;
+use x100_core::job::{JobState, ProjectJob, ProjectRoutine};
 use x100_core::message::Route;
 use x100_core::money::Money;
 use x100_core::objective::{Direction, Objective};
@@ -406,25 +407,44 @@ steps = [{ crash = 3 }]
         .send_chat(rig.project, "Hello.", vec![], None)
         .await
         .unwrap();
+    // Listed once the daemon holds it, with when it tries again by itself.
     let item = until_listed(&rig, "the chief's drivers failed three times", |items| {
         items
             .iter()
-            .find(|i| i.waiting.key() == Key::DriversFailed(rig.ceo))
+            .find(|i| {
+                matches!(&i.waiting.kind, WaitingKind::Stuck {
+                    agent,
+                    why: Stuck::DriversFailed { retry_at: Some(_), .. },
+                } if *agent == rig.ceo)
+            })
             .cloned()
     })
     .await;
+    let (task, retry_at) = rig
+        .until("the chief's retry is scheduled", |p| {
+            let due = p.jobs().find_map(|j| match (&j.job.does, j.state) {
+                (
+                    ProjectJob::Routine(ProjectRoutine::RetryDrivers { agent }),
+                    JobState::Scheduled { due, .. },
+                ) if *agent == rig.ceo => Some(due),
+                _ => None,
+            })?;
+            Some((p.current_task(rig.ceo).map(|t| t.task.id), due))
+        })
+        .await;
     assert_eq!(
         item.waiting.kind,
         WaitingKind::Stuck {
             agent: rig.ceo,
-            why: Stuck::DriversFailed { failures: 3 }
+            why: Stuck::DriversFailed {
+                failures: 3,
+                task,
+                last: Failure::ProcessExited { code: Some(3) },
+                retry_at: Some(retry_at),
+            }
         }
     );
-    assert_eq!(
-        rig.drivers_of(rig.ceo).len(),
-        3,
-        "the daemon stopped trying"
-    );
+    assert_eq!(rig.drivers_of(rig.ceo).len(), 3, "the daemon holds it");
 
     // The harness is mended; the builder writes again, and the chief's turn goes through.
     write_turns(&rig.env, CHEAP, ANSWER);
