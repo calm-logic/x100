@@ -512,6 +512,25 @@ impl World {
             .attach(self.project, self.store.clone(), self.scheduler.clone());
     }
 
+    /// As [`World::restart`], with the stored log changed by `rewrite` while no daemon holds it,
+    /// and read again from disk: a log as a daemon of an earlier build wrote it, which no append
+    /// of this build's could make. The store is read from a copy of its directory, since the
+    /// stopped orchestrator's handles keep the lock on the first.
+    pub async fn restart_rewritten(&mut self, rewrite: impl FnOnce(&rusqlite::Connection)) {
+        self.orch.shutdown().await;
+        let from = self.store.dir.clone();
+        let to = self.dir.path().join("rewritten");
+        copy_dir(&from, &to);
+        let lock = to.join("store.lock");
+        let _ = std::fs::remove_file(&lock);
+        let db = rusqlite::Connection::open(to.join(x100_store::DATABASE)).expect("the database");
+        rewrite(&db);
+        drop(db);
+        let shared: Arc<dyn Clock> = Arc::new(self.clock.clone());
+        self.store = ProjectStore::open(&to, shared).expect("the rewritten store");
+        self.restart().await;
+    }
+
     pub fn state(&self) -> ProjectState {
         self.store.log.state()
     }
@@ -920,4 +939,18 @@ fn id_bits(body: &str) -> u128 {
     body.bytes().fold(0xcbf2_9ce4_8422_2325_u128, |h, b| {
         (h ^ u128::from(b)).wrapping_mul(0x1_0000_01b3)
     }) & ((1 << 80) - 1)
+}
+
+/// Copies a directory and everything in it.
+fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).expect("the copy's directory");
+    for entry in std::fs::read_dir(from).expect("the directory reads") {
+        let entry = entry.expect("an entry");
+        let target = to.join(entry.file_name());
+        if entry.file_type().expect("its type").is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), &target).expect("the file copies");
+        }
+    }
 }
