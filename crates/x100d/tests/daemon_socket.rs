@@ -68,6 +68,7 @@ fn probe(data: &Path, root: &str) -> String {
 fn toolchain_probe() -> String {
     [
         "echo \"TOOLCHAIN ${CARGO_HOME:-unset} ${RUSTUP_HOME:-unset}\"",
+        "echo \"INCREMENTAL ${CARGO_INCREMENTAL:-unset}\"",
         "[ -f \"$CARGO_HOME/registry/mark\" ] && echo REGISTRY-SHOWN",
         "[ -f \"$RUSTUP_HOME/mark\" ] && echo RUSTUP-SHOWN",
         "touch \"$CARGO_HOME/registry/planted\" \"$RUSTUP_HOME/planted\" 2>/dev/null",
@@ -139,6 +140,10 @@ fn shares_the_toolchain(what: &str, out: &str, home: &Path) {
     ] {
         assert!(out.lines().any(|l| l == seen), "{what}: no {seen}: {out}");
     }
+    assert!(
+        out.lines().any(|l| l == "INCREMENTAL 0"),
+        "{what} builds with no incremental data: {out}"
+    );
     assert!(
         !out.lines().any(|l| l.starts_with("SAW-CARGO-")),
         "{what} sees more of the builder's .cargo than its toolchain: {out}"

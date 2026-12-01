@@ -337,9 +337,14 @@ impl Sandboxes {
 
     /// What a command in `sandbox` is given so its builds use what the sandbox shows: the
     /// builder's toolchain ([`toolchain_env`]) and, with the daemon's build slots shown, a `PATH`
-    /// whose first `cargo` takes one. Given before the project's own variables.
+    /// whose first `cargo` takes one, and no incremental data. Given before the project's own
+    /// variables.
     fn build_env(&self, settings: &DaemonSettings, sandbox: &Sandbox) -> Vec<(String, String)> {
         let mut env = toolchain_env(sandbox.programs());
+        // Incremental data only speeds a rebuild of the same crate, and across a team's worktrees
+        // it filled the builder's disk (2026-11-30). A project's own variables, given after, may
+        // turn it back on.
+        env.push(("CARGO_INCREMENTAL".into(), "0".into()));
         let (Some(builds), Some((dir, n))) = (&self.containment.builds, self.slots(settings))
         else {
             return env;

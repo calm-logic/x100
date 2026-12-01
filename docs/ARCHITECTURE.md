@@ -2539,6 +2539,16 @@ replace or add one. Every compile counts, not only a whole workspace's: a build 
 all of it. A sandbox made before `build_slots_dir` changed shows x100's own folder and keeps taking those slots
 until it is made again; the daemon's restart makes every sandbox again.
 
+**No incremental data in sandbox builds (ADD-29, 2026-11-30).** `Sandboxes::build_env` also sets
+`CARGO_INCREMENTAL=0` for every sandboxed process: an agent's, a lab driver's, a check's and a preview's. The
+builder's disk alert of 2026-11-30 found the team's build output near 340 GB. Measured on one build of
+`x100-orch` from a clean target: with incremental data the target was 2.07 GB, 0.71 GB of it `incremental/`, and
+2.53 GB (1.17 GB) after one rebuild with `x100-core` touched; without it, 1.39 GB both times. A project that wants
+incremental builds sets `CARGO_INCREMENTAL=1` in its sandbox variables, which are given after. The first build in
+each sandbox after this change is a full one. x100d `daemon_socket` reads it from inside each kind of sandbox.
+An agent builds into `target/t` inside its own worktree, not under `/tmp`: the short path keeps a rig test's
+daemon socket under `SUN_LEN`, and a `/tmp` target makes the containment tests see a nested sandbox's own `/tmp`.
+
 What it does not do:
 - **It is cooperative.** An agent that runs `~/.cargo/bin/cargo` or `rustup run` itself, or unsets the
   variables, is not held. An enforced limit needs a CPU cgroup per sandbox, which bubblewrap 0.6 does not make
