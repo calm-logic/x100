@@ -120,3 +120,8 @@ pub fn fold(size: f32) -> impl IntoElement {
 pub fn restore(size: f32) -> impl IntoElement {
     icon(RESTORE, size)
 }
+
+/// A line icon drawn from SVG `paths` in the same stroke, for views outside the chat.
+pub(crate) fn drawn(paths: &'static str, size: f32) -> impl IntoElement {
+    icon(paths, size)
+}

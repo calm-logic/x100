@@ -6,7 +6,7 @@
 pub mod activity;
 mod attach;
 mod composer;
-mod icons;
+pub(crate) mod icons;
 pub mod model_picker;
 pub mod opening;
 mod pick;
