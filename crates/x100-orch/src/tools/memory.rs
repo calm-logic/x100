@@ -1,5 +1,5 @@
 //! The memory and log tools: `remember`, `read_note`, `search_notes`, `load_skill`,
-//! `search_log` and the CEO's `read_memories`, and the file and log work of reflection's
+//! `search_log`, `read_transcript` and the CEO's `read_memories`, and the file and log work of reflection's
 //! `read_log` and `propose_change` ([`super::reflect`]). What they do is read or write files and the log's
 //! text, which a pure planner cannot, so the planner only checks what the folded state decides and
 //! names the work in a [`MemoryPlan`]. The desk runs it ([`crate::recall`]) before it appends, since
@@ -59,6 +59,11 @@ pub(crate) enum MemoryPlan {
     },
     SearchLog {
         query: String,
+        limit: usize,
+    },
+    /// The calling agent's own transcript, read back before `before`.
+    ReadTranscript {
+        before: Option<u64>,
         limit: usize,
     },
     /// The CEO reads the log from `from` to `to`, both in it.
@@ -368,6 +373,14 @@ pub(crate) fn promote(
         note,
         prune,
     }))
+}
+
+/// Reads only the caller's own transcript, which the desk names, so it has nothing to refuse.
+pub(crate) fn read_transcript(before: Option<u64>, limit: Option<u32>) -> Plan {
+    let limit = limit
+        .map_or(crate::pack::READ_ENTRIES, |l| l as usize)
+        .clamp(1, crate::pack::READ_ENTRIES_MAX);
+    plan(MemoryPlan::ReadTranscript { before, limit })
 }
 
 pub(crate) fn search_log(_at: &At, text: &str, limit: Option<u32>) -> Result<Plan, Refusal> {

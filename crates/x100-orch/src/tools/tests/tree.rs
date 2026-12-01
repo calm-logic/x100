@@ -1007,7 +1007,7 @@ fn discarding_planned_work_requires_a_manager_with_the_branch() {
     );
     assert!(
         s.refused(chief, &discard(s.f.site, "Obsolete"))
-            .contains("only a planned task")
+            .contains("only a planned or a queued task")
     );
 
     s.state = s.folds(s.f.tech, &raise("Tech's suggestion", Some(s.f.site), None));
@@ -1037,6 +1037,7 @@ fn a_planned_parent_cannot_hide_work_that_was_taken_up() {
         &delegate_under(s.f.backend, "Live child", Some(parent)),
     );
     let child = opened(&s.state, "Live child");
+    // Backend has the API in progress, so the child waits in its queue: still work given out.
     let why = s.refused(
         chief,
         &ToolCall::DiscardTask {
@@ -1045,7 +1046,7 @@ fn a_planned_parent_cannot_hide_work_that_was_taken_up() {
         },
     );
     assert!(
-        why.contains(&child.to_string()) && why.contains("InProgress"),
+        why.contains(&child.to_string()) && why.contains("Queued"),
         "{why}"
     );
     assert_eq!(s.state.task(parent).unwrap().state, TaskState::NewIdea);

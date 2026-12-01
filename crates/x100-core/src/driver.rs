@@ -18,9 +18,10 @@ use crate::objective::RoundNo;
 use crate::time::Timestamp;
 use crate::trial::Arm;
 
-/// After this many driver failures in a row on one task, with no turn completed between them, the
-/// task is reported failed to its delegator.
-pub const FAILURES_BEFORE_GIVING_UP: u32 = 3;
+/// After this many driver failures in a row, with no turn completed between them, the agent is
+/// held: no driver is started for it until something new reaches it or a backoff passes. Its task
+/// stays with it, since a driver failing says nothing about the work.
+pub const FAILURES_BEFORE_HOLDING: u32 = 3;
 
 /// A driver as it starts: everything about it that never changes.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -38,18 +39,18 @@ pub struct Driver {
     /// What chose its model and effort, which the Log says.
     #[serde(default, skip_serializing_if = "Chosen::is_router")]
     pub chosen: Chosen,
-    /// Task pinned to this driving agent when a worker runs multiple concurrent tasks
-    /// (`max_concurrency > 1`). `None` for single-concurrency workers and logs before swarm support.
+    /// The task this driver was started for: the one its items concern, for a lead or a worker.
+    /// `None` for the chief, and for a driver given only items on no task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task: Option<TaskId>,
 }
 
 /// The task a work driver of an agent acts for: the one rule behind the orchestrator's driver
 /// slots and the fold's refusal of a second driver for a task. A driver started for a task
-/// (`Driver::task`, set when its agent runs drivers side by side with `max_concurrency > 1`) acts
-/// for that task and no other, whatever its agent took up last. One started for no task acts for
-/// its agent's `current` task when that agent runs one driver at a time, and for none when it
-/// runs several, since each of those tasks has a driver of its own.
+/// (`Driver::task`) acts for that task and no other, whatever its agent took up last. Every driver
+/// of a lead or worker that is given a task's items is started for that task. One started for no
+/// task acts for its agent's `current` task when that agent runs one driver at a time, as the
+/// chief does, and for none when it runs several.
 pub fn acts_for(
     max_concurrency: u32,
     started_for: Option<TaskId>,
@@ -60,13 +61,6 @@ pub fn acts_for(
         None if max_concurrency <= 1 => current,
         None => None,
     }
-}
-
-/// The task a driver is started for, for an agent's waiting items on `task` (none for items on no
-/// task): an agent that runs one driver at a time starts it for no task, one that runs several
-/// starts one for each task. What it then acts for is [`acts_for`].
-pub fn started_for(max_concurrency: u32, task: Option<TaskId>) -> Option<TaskId> {
-    if max_concurrency <= 1 { None } else { task }
 }
 
 /// What chose a driver's model and effort.
@@ -161,7 +155,8 @@ pub enum TakeoverCause {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PlannedReason {
-    /// Its context passed the threshold mid-task.
+    /// Its context was past the daemon's `retire_at_context` mid-task, and compacting could not
+    /// bring it under. The new driver takes over with no last turn on the old one.
     ContextFull,
     /// Its task's effort changed and it no longer fits.
     EffortChanged,
@@ -267,6 +262,8 @@ impl Failure {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RetireReason {
+    /// Its context was past the daemon's `retire_at_context` when its agent's next turn was
+    /// decided, and compacting could not bring it under.
     ContextFull,
     TooManyTasks,
     WarmTooLong,
@@ -344,6 +341,33 @@ pub struct ContextFill {
     pub window: u64,
 }
 
+impl ContextFill {
+    /// Whether it is past `share` of the window.
+    pub fn past(self, share: Percent) -> bool {
+        u128::from(self.used) * 100 > u128::from(self.window) * u128::from(share.value())
+    }
+}
+
+/// A warm driver whose context was past the daemon's `retire_at_context` share when its agent's
+/// next turn was decided, and how it is brought back under before that turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct OverShare {
+    pub fill: ContextFill,
+    pub share: Percent,
+    pub then: BringUnder,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BringUnder {
+    /// Its harness compacts it.
+    Compact,
+    /// Its harness cannot compact, so a new driver takes the turn.
+    CannotCompact,
+    /// It compacted and is still past the share, so a new driver takes the turn.
+    StillOver,
+}
+
 /// Why no compatible driver could be found for an agent.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -358,6 +382,11 @@ pub enum Incompatible {
     },
     /// The login its terminal drivers run on has as many live as the daemon allows.
     LoginFull {
+        login: Login,
+    },
+    /// A worker's new driver would take one of the slots the login keeps for the chief and the
+    /// leads that have no live driver, of every project that may run on it.
+    LoginKeptForManagers {
         login: Login,
     },
     Budget(BudgetReached),
@@ -407,6 +436,7 @@ impl Incompatible {
                 | Incompatible::BuildRoom { .. }
                 | Incompatible::MachineFull { .. }
                 | Incompatible::LoginFull { .. }
+                | Incompatible::LoginKeptForManagers { .. }
                 | Incompatible::CoolingOff(_)
         )
     }
@@ -537,6 +567,9 @@ pub enum DriverEvent {
     /// The turn was stopped on request before it ended: what it was given waits for the next.
     TurnInterrupted,
     ContextReported(ContextFill),
+    /// Its context was past the daemon's share of the window when its agent's next turn was
+    /// decided: it compacts, or a new driver takes the turn.
+    OverShare(OverShare),
     CompactionStarted,
     Compacted,
     /// A planned handoff begins, and with it the driver's last turn.
@@ -554,6 +587,7 @@ impl DriverEvent {
             DriverEvent::ItemsGiven { .. } => "ItemsGiven",
             DriverEvent::TurnInterrupted => "TurnInterrupted",
             DriverEvent::ContextReported(_) => "ContextReported",
+            DriverEvent::OverShare(_) => "OverShare",
             DriverEvent::CompactionStarted => "CompactionStarted",
             DriverEvent::Compacted => "Compacted",
             DriverEvent::HandoffStarted(_) => "HandoffStarted",
@@ -577,6 +611,7 @@ pub fn next(state: &DriverState, event: &DriverEvent) -> Result<DriverState, Rej
         (S::Running, E::ItemsGiven { .. }) => Some(S::Running),
         (S::HandingOff(reason), E::TurnEnded) => Some(S::Ended(EndReason::HandedOff(*reason))),
         (live, E::ContextReported(_)) => Some(live.clone()),
+        (S::Warm, E::OverShare(_)) => Some(S::Warm),
         (S::Warm, E::CompactionStarted) => Some(S::Compacting),
         (S::Compacting, E::Compacted) => Some(S::Warm),
         (S::Warm, E::HandoffStarted(reason)) => Some(S::HandingOff(*reason)),

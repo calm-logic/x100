@@ -221,6 +221,10 @@ fn all_settings(s: &DaemonSettings) -> Vec<DaemonSetting> {
         D::StartPackShare(s.start_pack_share),
         D::LastTurnLimit(s.last_turn_limit),
         D::TurnsWithoutProgress(s.turns_without_progress),
+        D::StuckReviewAfter(s.stuck_review_after),
+        D::StuckQueueAfter(s.stuck_queue_after),
+        D::StuckDriverAfter(s.stuck_driver_after),
+        D::StuckRenudgeAfter(s.stuck_renudge_after),
         D::CoolOff(s.cool_off),
         D::TerminalDriversPerLogin(s.terminal_drivers_per_login),
         D::NewWorkBelow(s.new_work_below),
@@ -228,6 +232,8 @@ fn all_settings(s: &DaemonSettings) -> Vec<DaemonSetting> {
         D::LimitFallback(s.limit_fallback),
         D::MemoryFloor(s.memory_floor),
         D::DiskFloor(s.disk_floor),
+        D::BuildOutputCap(s.build_output_cap),
+        D::BuildCleanupMargin(s.build_cleanup_margin),
         D::RunWithoutSandbox(s.run_without_sandbox),
         D::SandboxPrograms(s.sandbox_programs.clone()),
     ]
@@ -474,8 +480,15 @@ impl World {
     /// Stops the orchestrator as a daemon that stops does, then starts a new one on the same store,
     /// logs and clock, with new drivers, as the daemon does when it starts again.
     pub async fn restart(&mut self) {
+        self.restart_with(|_| {}).await;
+    }
+
+    /// As [`World::restart`], with `between` run on the store while no daemon holds it: what a
+    /// daemon appended just before it stopped, before it could act on it.
+    pub async fn restart_with(&mut self, between: impl FnOnce(&ProjectStore)) {
         assert!(self.tools.is_none(), "a restart serves no tools");
         self.orch.shutdown().await;
+        between(&self.store);
         let shared: Arc<dyn Clock> = Arc::new(self.clock.clone());
         self.desk = Desk::new(
             settings_of(&self.daemon),
@@ -706,6 +719,22 @@ impl World {
     }
 }
 
+/// The branch an agent's work is on: its branch for its task, for a lead or a worker with one
+/// task, or its own for the chief.
+pub fn branch_of(state: &ProjectState, agent: AgentId) -> String {
+    let mut ours = state.branches().filter(|b| b.worker == agent);
+    match (ours.next(), ours.next()) {
+        (Some(b), None) => b.name.clone(),
+        (None, _) => format!("x100/{agent}"),
+        (Some(_), Some(_)) => panic!("{agent} has a branch for more than one task"),
+    }
+}
+
+/// The worktree an agent works in for `task`.
+pub fn task_worktree(project: &Path, agent: AgentId, task: TaskId) -> PathBuf {
+    x100_store::Git::new(project.to_path_buf()).task_worktree_path(agent, task)
+}
+
 pub fn agent(state: &ProjectState, role: &str) -> AgentId {
     state
         .agents()
@@ -759,9 +788,9 @@ pub fn read(path: &Path) -> Option<String> {
     std::fs::read_to_string(path).ok()
 }
 
-/// What `agent` wrote into the project itself, as git sees it: files changed in its worktree,
-/// and commits on its branch that are not merges and are on no worker's branch. Empty for an
-/// agent that handed all of its work out.
+/// What `agent` wrote into the project itself, as git sees it: files changed in its worktrees,
+/// its own and each of its tasks', and commits on its branches that are not merges and are on no
+/// worker's branch. Empty for an agent that handed all of its work out.
 pub fn written_by_itself(project: &Path, s: &ProjectState, agent: AgentId) -> Vec<String> {
     let git = |dir: &Path, args: &[&str]| {
         let out = std::process::Command::new("git")
@@ -773,26 +802,60 @@ pub fn written_by_itself(project: &Path, s: &ProjectState, agent: AgentId) -> Ve
         assert!(out.status.success(), "git {args:?}: {out:?}");
         String::from_utf8(out.stdout).unwrap()
     };
-    let worktree = project.join(".x100/worktrees").join(agent.to_string());
-    let mut own: Vec<String> = git(&worktree, &["status", "--porcelain"])
-        .lines()
+    let exists = |rev: &str| {
+        std::process::Command::new("git")
+            .arg("-C")
+            .arg(project)
+            .args(["rev-parse", "--verify", "--quiet", rev])
+            .output()
+            .expect("git runs")
+            .status
+            .success()
+    };
+    // An agent's own branch, if it has one, and its branch for each task.
+    let branches_of = |a: AgentId| -> Vec<(String, PathBuf)> {
+        let worktrees = project.join(".x100/worktrees");
+        let mut out: Vec<(String, PathBuf)> = s
+            .branches()
+            .filter(|b| b.worker == a)
+            .map(|b| (b.name.clone(), worktrees.join(format!("{a}-{}", b.task))))
+            .collect();
+        let own = format!("x100/{a}");
+        if exists(&own) {
+            out.push((own, worktrees.join(a.to_string())));
+        }
+        out
+    };
+    let mine = branches_of(agent);
+    let mut own: Vec<String> = mine
+        .iter()
+        .filter(|(_, dir)| dir.exists())
+        .flat_map(|(_, dir)| {
+            git(dir, &["status", "--porcelain"])
+                .lines()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
         .map(|l| format!("in its worktree: {l}"))
         .collect();
+    if mine.is_empty() {
+        return own;
+    }
     let workers: Vec<String> = s
         .project()
         .unwrap()
         .team
         .members()
         .filter(|(_, p)| matches!(p, x100_core::agent::Position::Worker { .. }))
-        .map(|(id, _)| format!("x100/{id}"))
+        .flat_map(|(id, _)| branches_of(id).into_iter().map(|(b, _)| b))
         .collect();
     let mut args = vec![
         "log".to_owned(),
         "--no-merges".into(),
         "--format=committed: %s".into(),
-        format!("x100/{agent}"),
-        "--not".into(),
     ];
+    args.extend(mine.into_iter().map(|(b, _)| b));
+    args.push("--not".into());
     args.extend(workers);
     // The commit the project began from, which no agent wrote.
     args.extend(

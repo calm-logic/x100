@@ -758,9 +758,21 @@ pub fn team(p: &ProjectState, d: &DaemonState) -> String {
             ),
             None => " · no driver".into(),
         };
+        let builds = words::builds(
+            row.agent.build_output.as_ref(),
+            d.settings().build_output_cap,
+        )
+        .map(|b| format!(" · {b}"))
+        .unwrap_or_default();
+        // Only a worker that manages no one keeps to its slots: work past them waits in a queue.
+        let slots = if p.queues_work(a) {
+            format!(" · tasks {}", row.slots.words())
+        } else {
+            String::new()
+        };
         let _ = writeln!(
             out,
-            "{}{} {} · {} · effort {}-{}{task}{driver}",
+            "{}{} {} · {} · effort {}-{}{slots}{task}{driver}{builds}",
             "  ".repeat(depth),
             row.agent.role,
             a,

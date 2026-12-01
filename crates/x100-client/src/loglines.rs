@@ -113,6 +113,7 @@ fn housekeeping(event: &ProjectEvent, n: &Names) -> bool {
             )
         }),
         ProjectEvent::Checkpointed { .. }
+        | ProjectEvent::BuildOutputMeasured { .. }
         | ProjectEvent::BranchRefreshed { .. }
         | ProjectEvent::Driver {
             event: DriverEvent::ContextReported(_),

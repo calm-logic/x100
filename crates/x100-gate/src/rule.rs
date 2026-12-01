@@ -103,10 +103,10 @@ table! {
     );
     RECALL = row(
         "tool.recall",
-        "read_spec, read_note, search_notes, search_log, search_tasks, read_task",
+        "read_spec, read_note, search_notes, search_log, read_transcript, search_tasks, read_task",
         Other,
         Low,
-        "Reads project records or the agent's own notes.",
+        "Reads project records or the agent's own notes or transcript.",
     );
     CLASSIFY_BATCH = row(
         "tool.classify_batch",

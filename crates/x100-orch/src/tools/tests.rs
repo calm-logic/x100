@@ -151,15 +151,32 @@ impl Scene {
                 },
             )
         });
-        let mut batch: Vec<_> = head.into_iter().chain(plan.events).chain(landed).collect();
+        let batch: Vec<_> = head.into_iter().chain(plan.events).chain(landed).collect();
+        self.append(&mut state, &mut seq, batch, settle);
+        // A slot the call freed takes the next queued task, in an append of its own, as the
+        // desk's writer does it.
         if settle {
-            let closed = crate::settle::settle(&state, &batch, &self.clock);
+            let promoted = crate::tools::promoted(&state, &self.clock);
+            self.append(&mut state, &mut seq, promoted, true);
+        }
+        state
+    }
+
+    fn append(
+        &self,
+        state: &mut ProjectState,
+        seq: &mut u64,
+        mut batch: crate::ctx::Events,
+        settle: bool,
+    ) {
+        if settle {
+            let closed = crate::settle::settle(state, &batch, &self.clock);
             batch.extend(closed);
         }
         for (by, event) in batch {
-            seq += 1;
+            *seq += 1;
             let e = Envelope {
-                seq: Seq(seq),
+                seq: Seq(*seq),
                 at: self.clock.now(),
                 by,
                 event,
@@ -167,7 +184,6 @@ impl Scene {
             state.admit(&e).expect("the call's events are admitted");
             state.apply(&e).expect("the call's events fold");
         }
-        state
     }
 }
 
@@ -1639,9 +1655,10 @@ fn delegate_takes_an_ordered_list_of_models_checked_against_what_is_allowed() {
     };
     let list = vec![on(opus(), Effort::High), on(gpt(), Effort::Medium)];
     let plan = call_with_daemon(s.f.tech, &with(list.clone())).expect("an allowed list");
+    // Backend has the API in progress, so the task waits in its queue, with its models.
     let opened = plan.events.iter().find_map(|(_, e)| match e {
         x100_core::event::ProjectEvent::TaskOpened {
-            opening: x100_core::task::Opening::Delegated(a),
+            opening: x100_core::task::Opening::Queued(a),
             ..
         } => Some(a.models.clone()),
         _ => None,
@@ -2284,8 +2301,18 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
 fn a_wait_opened_after_a_report_below_a_hand_on_is_not_over() {
     let mut s = scene();
     let (ceo, tech, backend) = (s.f.ceo, s.f.tech, s.f.backend);
-    let _ = backend;
     let epic = s.state.current_task(ceo).unwrap().task.id;
+    // Backend's one slot is free, so the task handed on to it below is delivered, not queued.
+    s.state = s.settles(
+        backend,
+        &ToolCall::Report {
+            task: s.f.api,
+            outcome: AgentOutcome::Completed,
+            summary: "Rate limited.".into(),
+            no_evidence: None,
+            evidence: vec![],
+        },
+    );
     s.state = s.settles(
         ceo,
         &ToolCall::Delegate {
@@ -2340,5 +2367,86 @@ fn a_wait_opened_after_a_report_below_a_hand_on_is_not_over() {
             .values()
             .any(|w| w.on == WaitOn::Report(story)),
         "the chief's report is Tech's, still to come"
+    );
+}
+
+/// A task delegated to a worker whose one slot is taken waits in its queue: nothing is delivered,
+/// and its delegator is told its place, counting what is queued at its priority or above.
+#[test]
+fn a_task_delegated_to_a_busy_worker_is_queued_and_its_delegator_told_its_place() {
+    use x100_core::agent::AgentEvent;
+    use x100_core::capacity::Priority;
+    use x100_core::event::ProjectEvent;
+    let mut s = scene();
+    let (tech, backend) = (s.f.tech, s.f.backend);
+    let give = |title: &str, priority| ToolCall::Delegate {
+        to: Delegatee::Child(backend),
+        task: new_task(title),
+        effort: Effort::Low,
+        priority,
+        models: vec![],
+        size: None,
+    };
+    let plan = s
+        .call(tech, &give("Paginate", Priority::Normal))
+        .expect("delegated");
+    assert!(
+        !plan.events.iter().any(|(_, e)| matches!(
+            e,
+            ProjectEvent::Agent {
+                event: AgentEvent::Delivered { .. },
+                ..
+            }
+        )),
+        "nothing is delivered to a full worker"
+    );
+    let reply: serde_json::Value = serde_json::from_str(plan.reply.as_deref().unwrap()).unwrap();
+    assert_eq!(reply["queued"], 1, "{reply}");
+    assert_eq!(reply["agent"], serde_json::json!(backend));
+    assert!(
+        reply["note"].as_str().unwrap().contains("(1 of 1 active)"),
+        "{reply}"
+    );
+    s.state = s.settles(tech, &give("Paginate", Priority::Normal));
+    s.state = s.settles(tech, &give("Rate limit", Priority::Later));
+    let urgent = s
+        .call(tech, &give("Fix the outage", Priority::Urgent))
+        .expect("delegated");
+    let reply: serde_json::Value = serde_json::from_str(urgent.reply.as_deref().unwrap()).unwrap();
+    assert_eq!(reply["queued"], 1, "urgent goes to the head: {reply}");
+    let normal = s
+        .call(tech, &give("Cache", Priority::Normal))
+        .expect("delegated");
+    let reply: serde_json::Value = serde_json::from_str(normal.reply.as_deref().unwrap()).unwrap();
+    assert_eq!(
+        reply["queued"], 2,
+        "after Paginate, before Rate limit: {reply}"
+    );
+    // Its report is still to come, so a wait on it waits.
+    let paginate = s
+        .state
+        .tasks()
+        .find(|t| t.task.title == "Paginate")
+        .unwrap()
+        .task
+        .id;
+    let site = s.f.site;
+    s.state = s.settles(
+        tech,
+        &ToolCall::Wait {
+            on: WaitOn::Report(paginate),
+            deadline: None,
+            task: site,
+            progress: progress(),
+        },
+    );
+    assert!(
+        s.state
+            .agent(tech)
+            .unwrap()
+            .waits
+            .values()
+            .any(|w| w.on == WaitOn::Report(paginate)),
+        "a queued task's report is still to come"
     );
 }

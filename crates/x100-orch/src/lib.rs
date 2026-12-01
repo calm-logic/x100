@@ -27,6 +27,7 @@ mod access;
 mod admit;
 mod branches;
 mod builder;
+mod buildout;
 mod check;
 mod comments;
 mod control;
@@ -66,6 +67,7 @@ mod tools;
 mod tree;
 mod triage;
 mod turns;
+mod watchdog;
 mod workdir;
 
 use std::collections::HashMap;
@@ -208,6 +210,9 @@ pub(crate) struct Shared {
     pub in_flight: Mutex<HashMap<ActionId, admit::LetOut>>,
     /// The checks that may run at once on this machine, across its projects.
     pub checks: tokio::sync::Semaphore,
+    /// Held while idle agents' build output is removed for want of disk, so two projects' loops
+    /// do not both remove for the same shortage.
+    pub cleaning: tokio::sync::Mutex<()>,
 }
 
 impl Shared {
@@ -300,6 +305,7 @@ impl Orchestrator {
                 wait_hold: config.wait_hold,
                 in_flight: Mutex::new(HashMap::new()),
                 checks: tokio::sync::Semaphore::new(check::AT_ONCE),
+                cleaning: tokio::sync::Mutex::new(()),
             }),
             projects: Arc::new(Mutex::new(HashMap::new())),
         };
@@ -317,6 +323,7 @@ impl Orchestrator {
             store,
             Arc::clone(&self.shared.clock),
             Arc::clone(&self.shared.dice),
+            Arc::clone(&self.shared.settings),
             jobs,
         );
         let (ctl, task) = project::spawn(Arc::clone(&self.shared), Arc::clone(&ctx));
@@ -1121,6 +1128,8 @@ impl Orchestrator {
             let _ = p.task.await;
             let _ = self.shared.sandboxes.destroy_project(p.ctx.id).await;
         }
+        // After its loop has stopped, which would otherwise say who its managers are again.
+        self.shared.fleet.forget(project);
     }
 
     /// Stops every driver, recording a warm one as ended and a running one as failed, both

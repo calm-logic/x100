@@ -26,7 +26,6 @@ use x100_core::ledger::{BudgetReached, CostBasis};
 use x100_core::message::{Message, Route};
 use x100_core::money::{Money, Percent, Usage};
 use x100_core::party::Actor;
-use x100_core::task::TaskFailure;
 use x100_core::time::Clock;
 use x100_router::{Choice, Decision, Ending, Need, Upkeep, Warm, World};
 
@@ -34,12 +33,12 @@ use crate::Shared;
 use crate::ctx::{Events, ProjectCtx};
 use crate::ids::new_id;
 use crate::settle::deliver;
-use crate::tools::{report_failed, who};
+use crate::tools::who;
 
 /// The router's decision, with the new driver's id and its room already taken.
 pub(crate) enum Planned {
     Reuse {
-        compact: bool,
+        compact: Option<x100_router::Compact>,
     },
     Start {
         driver: DriverId,
@@ -70,7 +69,7 @@ pub(crate) fn decide(
 ) -> (Result<Planned, Vec<Incompatible>>, Option<TaskId>) {
     let installed = shared.installed();
     let room = (shared.room)();
-    shared.fleet.allocate(|occupancy| {
+    shared.fleet.allocate(ctx.id, agent, |occupancy| {
         let (decision, task) = ctx.store.log.with_state(|p| {
             let concurrency = p.agent(agent).map_or(1, |a| a.max_concurrency);
             let current = p.current_task(agent).map(|t| t.task.id);
@@ -190,8 +189,8 @@ pub(crate) fn hand_off_in(
 /// The agent waits for a driver: why, who is told, and a deadline. An agent that was working
 /// begins a wait; one already waiting takes the reasons of this try if they differ, and nobody is
 /// told again. The deadline is at least the daemon's default wait from now, and that long past
-/// the time the work is expected to start, so a queue for a weekly window does not fail its work
-/// after a day. A wait on the round's end alone has no deadline and tells nobody, so the first
+/// the time the work is expected to start, so a queue for a weekly window is not listed as
+/// waiting too long after a day; the deadline fails nothing ([`deadline_passed`]). A wait on the round's end alone has no deadline and tells nobody, so the first
 /// other reason after it is told as a new wait.
 pub(crate) fn no_driver(
     state: &ProjectState,
@@ -340,10 +339,11 @@ fn deadlines(state: &ProjectState, agent: AgentId) -> Vec<(JobId, x100_core::tim
         .collect()
 }
 
-/// The wait for a driver reached its deadline: every task the agent holds is reported failed to
-/// its delegator, and the agent goes idle. What reached it stays unread in its inbox for when a
-/// driver is found, and the list of what needs the builder shows it until then; the chief's is
-/// the builder's own, who is told so in the chat.
+/// The wait for a driver reached its deadline. Infrastructure never fails a task: the agent goes
+/// on waiting with its tasks in progress, and is tried again whenever capacity changes, as any
+/// waiting agent is. The job's firing marks it in the list of what needs the builder until a
+/// driver is found, and the chief's wait is the builder's own, who is told so in the chat. A
+/// delegator was told of the wait when it began, and the watchdog tells it again while it lasts.
 pub(crate) fn deadline_passed(
     state: &ProjectState,
     daemon: &DaemonState,
@@ -356,37 +356,18 @@ pub(crate) fn deadline_passed(
     let AgentState::Waiting(Waiting::ForDriver(why)) = &a.state else {
         return Vec::new();
     };
-    let mut out = Vec::new();
-    for task in &a.open_tasks {
-        let summary = format!("No driver could be found: {}.", reasons(state, daemon, why));
-        out.extend(report_failed(
-            state,
-            clock,
-            *task,
-            TaskFailure::NoDriver(why.clone()),
-            summary,
-        ));
+    if state.project().is_none_or(|p| p.ceo != agent) {
+        return Vec::new();
     }
-    let chief = state.project().is_some_and(|p| p.ceo == agent);
-    if chief && a.inbox.waiting().next().is_some() {
-        out.push(notice(
-            clock,
-            format!(
-                "No driver was found for the chief in time: {}. It has stopped trying, and what \
-                 you wrote waits unread in its inbox until a driver is found; the list of what \
-                 needs you says what would help.",
-                reasons(state, daemon, why)
-            ),
-        ));
-    }
-    out.push((
-        Actor::Daemon,
-        ProjectEvent::Agent {
-            agent,
-            event: AgentEvent::WentIdle,
-        },
-    ));
-    out
+    vec![notice(
+        clock,
+        format!(
+            "The chief has waited for a driver past its deadline: {}. Nothing is given up: it \
+             goes on waiting, and starts by itself once a driver can be found. The list of what \
+             needs you says what would help.",
+            reasons(state, daemon, why)
+        ),
+    )]
 }
 
 /// The charge for a turn, and for each budget it takes to its limit, the record and the notice:
@@ -593,6 +574,11 @@ fn reasons(state: &ProjectState, daemon: &DaemonState, why: &[Incompatible]) -> 
             Incompatible::MachineFull { .. } => "the machine is at its cap of drivers".into(),
             Incompatible::LoginFull { login } => format!(
                 "the login at {} has as many terminal drivers as the daemon allows",
+                login.0
+            ),
+            Incompatible::LoginKeptForManagers { login } => format!(
+                "the login at {} keeps its free slots for the chief and leads that have no \
+                 driver, so they can always review and merge",
                 login.0
             ),
             Incompatible::Budget(BudgetReached::Project) => {

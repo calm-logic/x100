@@ -368,15 +368,19 @@ async fn a_change_to_the_working_tree_during_the_eval_does_not_change_the_score(
             .is_some_and(|r| !matches!(r.state, RoundState::Open))
     })
     .await;
-    // While the eval sleeps: the project's checkout, the chief's worktree and the worker's are
-    // all changed, as an agent or the builder might.
+    // While the eval sleeps: the project's checkout, the chief's worktree and every worktree
+    // the worker still has are all changed, as an agent or the builder might.
     let dir = w.project_dir();
-    for d in [
-        dir.clone(),
-        dir.join(".x100/worktrees").join(w.ceo.to_string()),
-        dir.join(".x100/worktrees")
-            .join(w.agent("Scorer").to_string()),
-    ] {
+    let worktrees: Vec<_> = std::fs::read_dir(dir.join(".x100/worktrees"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .collect();
+    assert!(
+        worktrees.contains(&dir.join(".x100/worktrees").join(w.ceo.to_string())),
+        "the chief's worktree is there"
+    );
+    for d in std::iter::once(dir.clone()).chain(worktrees) {
         std::fs::write(d.join("score.txt"), "999\n").unwrap();
     }
     w.until("round 1 is scored", |s| {

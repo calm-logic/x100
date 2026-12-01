@@ -209,7 +209,10 @@ fn the_tab_shows_work_in_progress_and_planned_and_finished_work_only_once_opened
         Some("Needs you"),
         "the chief's question"
     );
-    assert_eq!(epic.needs_you_below, 1, "the stopped Deploy");
+    assert_eq!(
+        epic.needs_you_below, 2,
+        "the stopped Deploy, and the Waitlist form reported failed and not yet reviewed"
+    );
 
     o.click("finished".into());
     pump_until(&mut o.vcx, "the finished work shows in place", |vcx| {
@@ -268,8 +271,8 @@ fn a_branch_collapses_with_its_roll_up_and_what_needs_the_builder_and_opens_agai
         Some("2 of 6 done, 1 failed")
     );
     assert_eq!(
-        closed[0].needs_you_below, 1,
-        "the stopped Deploy is under it"
+        closed[0].needs_you_below, 2,
+        "the stopped Deploy and the failed Waitlist form are under it"
     );
 
     o.click(format!("task-fold-{epic}"));

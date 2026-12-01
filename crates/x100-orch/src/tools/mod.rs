@@ -46,7 +46,7 @@ pub(crate) use process::ProcessPlan;
 pub(crate) use reflect::{READ_LOG_MAX, TrialPlan};
 pub(crate) use schema::schema;
 pub(crate) use team::{read_as_image, unreadable};
-pub(crate) use work::{merged, report_failed};
+pub(crate) use work::{merged, promoted, report_failed};
 
 /// Who is calling, and what the call may assume about the world outside the log.
 pub(crate) struct Ctx<'a> {
@@ -571,6 +571,7 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
         ToolCall::ReadNote { note } => memory::read_note(&at, note),
         ToolCall::SearchNotes { query } => memory::search_notes(&at, query),
         ToolCall::SearchLog { query, limit } => memory::search_log(&at, query, *limit),
+        ToolCall::ReadTranscript { before, limit } => Ok(memory::read_transcript(*before, *limit)),
         ToolCall::LoadSkill { skill } => memory::load_skill(&at, skill),
         ToolCall::ReadMemories { agent } => memory::read_memories(&at, *agent),
         ToolCall::ReadLog { from, to } => reflect::read_log(&at, *from, *to),
@@ -598,6 +599,12 @@ impl At<'_> {
 
     pub fn is_ceo(&self) -> bool {
         self.project.team.ceo() == self.me.id
+    }
+
+    /// The task the calling driver was started for, whose worktree it works in: none for the
+    /// chief's.
+    pub fn driver_task(&self) -> Option<TaskId> {
+        self.state.driver(self.ctx.driver?)?.driver.task
     }
 }
 
@@ -746,7 +753,21 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
                 } => Some(*agent),
                 _ => None,
             });
-            json!({ "task": task(), "agent": agent })
+            let queued_for = events.iter().find_map(|e| match e {
+                ProjectEvent::TaskOpened {
+                    opening: x100_core::task::Opening::Queued(a),
+                    ..
+                }
+                | ProjectEvent::Task {
+                    event: TaskEvent::Queued(a),
+                    ..
+                } => Some(a.assignee),
+                _ => None,
+            });
+            match queued_for {
+                Some(agent) => json!({ "task": task(), "agent": agent, "queued": true }),
+                None => json!({ "task": task(), "agent": agent }),
+            }
         }
         ToolCall::Review { task, .. } => json!({ "task": task }),
         ToolCall::Report { task, .. } => {

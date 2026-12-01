@@ -206,7 +206,12 @@ fn the_drivers_list_shows_every_live_driver() {
     for d in s.live_drivers() {
         assert_eq!(d.driver.machine, MACHINE);
         assert_eq!(d.state, DriverState::Warm);
-        assert_eq!(d.context.unwrap().window, 200_000);
+        // Product's driver compacted last, and what its context holds since is not reported.
+        if d.driver.agent == f.product {
+            assert_eq!(d.context, None);
+        } else {
+            assert_eq!(d.context.unwrap().window, 200_000);
+        }
         assert!(d.spent.cost > Money::ZERO);
     }
     let marketing = s

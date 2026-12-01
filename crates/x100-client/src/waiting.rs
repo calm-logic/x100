@@ -207,6 +207,15 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
                     .collect();
                 format!("{} waits for a driver: {}", n.agent(*agent), why.join("; "))
             }
+            Stuck::GaveUp {
+                task,
+                failure: TaskFailure::Assignee { reason },
+            } => format!(
+                "{} reported {} failed: {}",
+                n.agent(*agent),
+                n.task(*task),
+                wording::snippet(reason)
+            ),
             Stuck::GaveUp { task, failure } => {
                 format!(
                     "{} gave up {}: {}",
@@ -219,18 +228,33 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
                 "The chief stopped without answering {} of your messages",
                 messages.len()
             ),
-            Stuck::WaitRanOut { why } => {
+            Stuck::WaitedTooLong { why } => {
                 let why: Vec<String> = why.iter().map(|r| wording::incompatible(&n, r)).collect();
                 format!(
-                    "No driver was found for {} in time, and what reached it is unread: {}",
+                    "{} has waited too long for a driver: {}. Its work stays with it and starts \
+                     by itself once a driver can be found",
                     n.agent(*agent),
                     why.join("; ")
                 )
             }
-            Stuck::DriversFailed { failures } => format!(
-                "{}'s drivers failed {failures} times running, and what reached it is unread",
-                n.agent(*agent)
-            ),
+            Stuck::DriversFailed {
+                failures,
+                task,
+                last,
+                retry_at,
+            } => {
+                let on = task.map_or_else(String::new, |t| format!(" on {}", n.task(t)));
+                let retry = retry_at.map_or_else(
+                    || ".".to_owned(),
+                    |at| format!("; it is tried again at {}.", words::moment(at)),
+                );
+                format!(
+                    "{}'s drivers failed {failures} times running{on}, the last with: {}. Its \
+                     work stays with it{retry}",
+                    n.agent(*agent),
+                    exact(last)
+                )
+            }
             Stuck::NotInitialized => format!(
                 "This project was never initialized, so no lead or worker can join its team: \
                  {} has been asked to call `initialize_project`",
@@ -265,11 +289,24 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
     }
 }
 
+/// A driver failure with the daemon's own words whole, on one line: the list is where the builder
+/// reads why work stopped.
+fn exact(f: &x100_core::driver::Failure) -> String {
+    use x100_core::driver::Failure;
+    match f {
+        Failure::Error { detail, .. }
+        | Failure::Unusable { detail, .. }
+        | Failure::PromptTooLong { detail } => {
+            detail.split_whitespace().collect::<Vec<_>>().join(" ")
+        }
+        other => wording::failure(other),
+    }
+}
+
 fn gave_up(failure: &TaskFailure) -> String {
     match failure {
         TaskFailure::Assignee { reason } => reason.clone(),
         TaskFailure::DriverFailures(f) => format!("its drivers failed {} times running", f.len()),
-        TaskFailure::NoDriver(_) => "no driver could be found in time".into(),
         TaskFailure::NoProgress { turns } => {
             format!("{turns} turns went by without a report or a wait")
         }

@@ -254,6 +254,13 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
             "tool.recall",
         ),
         (
+            ToolCall::ReadTranscript {
+                before: None,
+                limit: None,
+            },
+            "tool.recall",
+        ),
+        (
             ToolCall::FormTeam {
                 leads: vec![lead(Money::from_dollars(5))],
             },
@@ -596,6 +603,7 @@ fn variant_index(call: &ToolCall) -> usize {
         ToolCall::ScratchPrune { .. } => 61,
         ToolCall::Promote { .. } => 62,
         ToolCall::SetTaskSize { .. } => 63,
+        ToolCall::ReadTranscript { .. } => 64,
     }
 }
 
@@ -607,7 +615,7 @@ fn every_tool_variant_has_a_rule() {
     seen.sort_unstable();
     assert_eq!(
         seen,
-        (0..64).collect::<Vec<_>>(),
+        (0..65).collect::<Vec<_>>(),
         "a case per variant and kind of proposal"
     );
     for (call, expected) in calls {

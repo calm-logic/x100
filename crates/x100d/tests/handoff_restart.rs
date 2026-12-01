@@ -1,6 +1,7 @@
 //! M9's check, through the daemon as a child process on the fake harness posing as two providers,
-//! on the fake clock with a seed: three failures in a row report the task failed to its
-//! delegator, and killing the daemon mid-task, every working agent carries on after the restart.
+//! on the fake clock with a seed: three failures in a row hold the agent with its task, which is
+//! never reported failed for it (the owner's rule of 2026-12-01, T-210), and killing the daemon
+//! mid-task, every working agent carries on after the restart.
 
 mod common;
 #[path = "handoff/rig.rs"]
@@ -10,11 +11,12 @@ use rig::*;
 use x100_core::agent::{AgentEvent, AgentState};
 use x100_core::driver::{DriverState, Failure, HandoffCause, StartReason, TakeoverCause};
 use x100_core::event::ProjectEvent;
-use x100_core::fold::ProjectState;
+use x100_core::fold::{ProjectState, Stuck, WaitingKind};
 use x100_core::id::{AgentId, TaskId};
 use x100_core::inbox::InboxItem;
+use x100_core::job::{JobState, ProjectJob, ProjectRoutine};
 use x100_core::party::Party;
-use x100_core::task::{Outcome, Report, TaskFailure, TaskState};
+use x100_core::task::{Report, TaskState};
 
 fn reported(p: &ProjectState, task: TaskId) -> Option<Report> {
     match &p.task(task)?.state {
@@ -58,26 +60,25 @@ steps = [
 "#;
 
 #[tokio::test(flavor = "multi_thread")]
-async fn three_failures_in_a_row_report_the_task_failed_to_its_delegator() {
+async fn three_failures_in_a_row_hold_the_agent_with_its_task_and_list_it() {
     let turns = format!("{}{THREE}", set_up("THREE"));
     let rig = Rig::start("three", &turns).await;
-    let brief = rig.brief("THREE").await;
+    rig.brief("THREE").await;
     let ceo = rig.ceo;
     let (crasher, task) = rig
         .until("the crasher has its task", |p| worker(p, "Crasher"))
         .await;
-    let report = rig
-        .until("the crasher's task is reported", |p| reported(p, task))
+    let retry_at = rig
+        .until("the crasher is held", |p| {
+            p.jobs().find_map(|j| match (&j.job.does, j.state) {
+                (
+                    ProjectJob::Routine(ProjectRoutine::RetryDrivers { agent }),
+                    JobState::Scheduled { due, .. },
+                ) if *agent == crasher => Some(due),
+                _ => None,
+            })
+        })
         .await;
-    let Outcome::Failed(TaskFailure::DriverFailures(failures)) = &report.outcome else {
-        panic!("reported failed with each failure: {report:?}")
-    };
-    assert_eq!(failures.len(), 3);
-    assert!(
-        failures
-            .iter()
-            .all(|f| *f == Failure::ProcessExited { code: Some(4) })
-    );
 
     // The harness that failed is avoided while the other is there; with both failed, the skip is
     // dropped rather than leaving nothing to try.
@@ -95,20 +96,40 @@ async fn three_failures_in_a_row_report_the_task_failed_to_its_delegator() {
         ));
     }
 
-    // The report reached the chief, which delegated it to its lead Crasher, and the chief carried
-    // on.
-    let log = rig.log().await;
-    assert!(log.iter().any(|e| matches!(&e.event,
-        ProjectEvent::Agent { agent, event: AgentEvent::Delivered { what: InboxItem::Report { task: t }, .. } }
-            if *agent == ceo && *t == task)));
+    // Nothing is reported: the task stays with the crasher, and the chief, which delegated it,
+    // hears nothing of drivers that started. The builder's list shows the crasher held.
     let s = rig.state();
-    assert_eq!(
-        s.task(task).unwrap().state.assignment().unwrap().delegator,
-        Party::Agent(ceo)
+    assert!(
+        reported(&s, task).is_none(),
+        "{:?}",
+        s.task(task).unwrap().state
     );
-    rig.until("the CEO reports its own task", |p| reported(p, brief))
-        .await;
-    // It stopped trying: no driver after the third.
+    assert!(
+        matches!(&s.task(task).unwrap().state, TaskState::InProgress(a)
+        if a.assignee == crasher && a.delegator == Party::Agent(ceo))
+    );
+    let log = rig.log().await;
+    assert!(!log.iter().any(|e| matches!(&e.event,
+        ProjectEvent::Agent { agent, event: AgentEvent::Delivered { what: InboxItem::Report { .. } | InboxItem::CouldNotStart { .. }, .. } }
+            if *agent == ceo)));
+    let listed: Vec<_> = s
+        .waiting()
+        .into_iter()
+        .filter(|i| i.agent() == Some(crasher))
+        .map(|i| i.kind)
+        .collect();
+    assert_eq!(
+        listed,
+        vec![WaitingKind::Stuck {
+            agent: crasher,
+            why: Stuck::DriversFailed {
+                failures: 3,
+                task: Some(task),
+                last: Failure::ProcessExited { code: Some(4) },
+                retry_at: Some(retry_at),
+            },
+        }]
+    );
     assert_eq!(rig.drivers_of(crasher).len(), 3);
     assert!(
         rig.state()

@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::access::Grant;
 use crate::action::{Action, ActionEvent, RoutineEgress};
 use crate::agent::{Agent, AgentEvent};
+use crate::capacity::ByteCount;
 use crate::codebase::{Branch, BranchStatus, Codebase, CommitRecord};
 use crate::comment::Comment;
 use crate::control::{Stop, StopTarget};
@@ -31,6 +32,7 @@ use crate::process::{Exposed, Process, ProcessEnd, ProcessName};
 use crate::project::{Identity, Opened, SettingChange, Settings};
 use crate::rating::ChiefRating;
 use crate::review::{Approval, CheckRun, Remade};
+use crate::sandbox::BuildOutput;
 use crate::scratchpad::ScratchId;
 use crate::signal::Reflection;
 use crate::spec::{SpecDocument, SpecRevision, Specification};
@@ -113,6 +115,27 @@ pub enum ProjectEvent {
     Checkpointed {
         agent: AgentId,
         commit: CommitId,
+    },
+    /// The daemon measured the agent's build output after one of its turns. Replaces the last
+    /// figure.
+    BuildOutputMeasured {
+        agent: AgentId,
+        output: BuildOutput,
+    },
+    /// The daemon removed one of an idle agent's cargo target directories because the disk was
+    /// low. The Log shows which, whose, and how much it freed.
+    BuildOutputRemoved {
+        agent: AgentId,
+        path: PathBuf,
+        bytes: ByteCount,
+    },
+    /// The daemon, short of disk, left one of an agent's cargo target directories alone and says
+    /// why: git tracks files in it, the agent is not idle any more, or it is no longer what it was
+    /// when measured. Recorded once for each directory and reason, not at every try.
+    BuildOutputKept {
+        agent: AgentId,
+        path: PathBuf,
+        why: String,
     },
     /// Before a task goes to an agent that already exists, its delegator's branch is merged into the
     /// agent's, so it starts from current work. The builder's branch is the project's main branch.

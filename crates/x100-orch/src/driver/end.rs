@@ -12,13 +12,17 @@
 
 use std::sync::Arc;
 
+use x100_core::agent::AgentState;
 use x100_core::driver::{DriverEvent, Failure, InFlight, PlannedReason, StopReason};
 use x100_core::event::ProjectEvent;
+use x100_core::fold::ProjectState;
 use x100_core::git::CommitId;
 use x100_core::harness::{HarnessModel, ProviderFailure};
-use x100_core::id::AgentId;
+use x100_core::id::{AgentId, DriverId, TaskId};
+use x100_core::inbox::InboxItem;
 use x100_core::job::JobEvent;
 use x100_core::party::Actor;
+use x100_core::time::Clock;
 use x100_core::transcript::{Item, TurnEnd as Ended};
 use x100_drivers::DriverControl;
 
@@ -42,6 +46,8 @@ pub(crate) enum Exit {
         in_flight: InFlight,
         /// What it had been given, which a refusal as too long halves for the next driver.
         prompt: super::Prompt,
+        /// Its harness had started it. One that never started is its delegator's to hear of.
+        launched: bool,
     },
     /// The builder replaced it, or stopped its work.
     Stopped {
@@ -57,7 +63,8 @@ pub(crate) enum Exit {
 }
 
 impl Actor_ {
-    /// The driver failed: the turn it was in is lost and its items wait for the next driver. A
+    /// The driver failed: the turn it was in is lost and its items wait for the next driver, and
+    /// its agent is told how in the same append, with what it is to redo. A
     /// failure that looks like the provider's cools its harness and model off for every project,
     /// except a usage limit, which spends its login's window until it resets, and a refused key,
     /// which no wait cures and blocks the harness until the builder acts. Each is recorded before
@@ -121,19 +128,25 @@ impl Actor_ {
                 }
             }
         }
-        if self.turn.take().is_some() {
+        // A planned handoff's last turn holds no items, and the takeover tells the next driver.
+        let mid_turn = self.turn.take().is_some();
+        if mid_turn {
             let detail = format!("{failure:?}");
             self.transcript(Item::TurnEnded {
                 how: Ended::Failed { detail },
             })
             .await;
         }
-        let in_flight = self.end(vec![DriverEvent::Failed(failure.clone())]).await;
+        let tell = (mid_turn && self.handing_off.is_none()).then(|| failure.clone());
+        let in_flight = self
+            .end(vec![DriverEvent::Failed(failure.clone())], tell)
+            .await;
         self.checkpoint_now().await;
         Exit::Failed {
             failure,
             in_flight,
             prompt: self.prompt,
+            launched: self.launched,
         }
     }
 
@@ -154,7 +167,7 @@ impl Actor_ {
             How::Shutdown if mid_turn => DriverEvent::Failed(Failure::DaemonRestarted),
             How::Shutdown => DriverEvent::Stopped(StopReason::DaemonRestarted),
         };
-        let in_flight = self.end(vec![event]).await;
+        let in_flight = self.end(vec![event], None).await;
         control.stop().await;
         self.checkpoint_now().await;
         match how {
@@ -177,10 +190,14 @@ impl Actor_ {
     /// Gives a driver that is handing off its last turn, which has no inbox items: those wait for
     /// the next driver.
     pub(super) async fn last_turn(&mut self, control: &DriverControl, reason: PlannedReason) {
-        let agent = self.agent;
-        let task = self
-            .read(move |s| s.current_task(agent).map(|t| t.task.id))
-            .await;
+        let (agent, task) = (self.agent, self.task);
+        let task = match task {
+            Some(t) => Some(t),
+            None => {
+                self.read(move |s| s.current_task(agent).map(|t| t.task.id))
+                    .await
+            }
+        };
         self.handing_off = Some((reason, self.ctx.clock.now()));
         // Its end is not judged for progress, so what it waited on is not counted.
         self.turn = Some(Turn {
@@ -207,9 +224,10 @@ impl Actor_ {
         })
         .await;
         self.shared.desk.close(self.driver).await;
-        let (ctx, agent, driver) = (Arc::clone(&self.ctx), self.agent, self.driver);
+        let (ctx, agent, driver, task) =
+            (Arc::clone(&self.ctx), self.agent, self.driver, self.task);
         blocking(move || {
-            let commit = checkpoint(&ctx, agent);
+            let commit = checkpoint(&ctx, agent, task);
             ctx.commit(|s, _| (turns::last_turn_ended(s, agent, driver, commit), ()))
         })
         .await
@@ -218,17 +236,26 @@ impl Actor_ {
     }
 
     /// Closes the desk to the driver, then records its end and calls off its warm period, which
-    /// has no driver left to end. Returns what it was doing when it ended.
-    pub(super) async fn end(&mut self, ending: Vec<DriverEvent>) -> InFlight {
+    /// has no driver left to end. A turn that failed, `tell`, is told to its agent in the same
+    /// append. Returns what it was doing when it ended.
+    pub(super) async fn end(
+        &mut self,
+        ending: Vec<DriverEvent>,
+        tell: Option<Failure>,
+    ) -> InFlight {
         let last = self.shared.desk.close(self.driver).await;
         let in_flight = in_flight(&self.open, last);
         self.open.clear();
-        let (ctx, driver) = (Arc::clone(&self.ctx), self.driver);
+        let (ctx, driver, agent, task) =
+            (Arc::clone(&self.ctx), self.driver, self.agent, self.task);
         let ended = blocking(move || {
-            ctx.commit(|s, _| {
+            ctx.commit(|s, clock| {
+                let told =
+                    tell.and_then(|failure| turn_failed(s, clock, agent, driver, task, failure));
                 let mut events: Events = ending
                     .into_iter()
                     .map(|event| (Actor::Daemon, ProjectEvent::Driver { driver, event }))
+                    .chain(told)
                     .collect();
                 if let Some(job) = turns::warm_period_job(s, driver) {
                     let cancel = JobEvent::Cancelled { by: Actor::Daemon };
@@ -249,9 +276,9 @@ impl Actor_ {
 
     /// The worktree as the driver left it, once it can change it no more.
     async fn checkpoint_now(&self) {
-        let (ctx, agent) = (Arc::clone(&self.ctx), self.agent);
+        let (ctx, agent, task) = (Arc::clone(&self.ctx), self.agent, self.task);
         let done = blocking(move || {
-            let Some(commit) = checkpoint(&ctx, agent) else {
+            let Some(commit) = checkpoint(&ctx, agent, task) else {
                 return Ok(());
             };
             let event = ProjectEvent::Checkpointed { agent, commit };
@@ -264,15 +291,41 @@ impl Actor_ {
     }
 }
 
-/// Commits the agent's worktree to its hidden checkpoint ref, if the project has code and the
-/// worktree is there. Blocks.
-pub(crate) fn checkpoint(ctx: &ProjectCtx, agent: AgentId) -> Option<CommitId> {
+/// The word to `agent` that the turn on `driver` failed, naming the items the turn held, which
+/// the driver's end gives back to wait for its next turn. Nothing for a retired agent.
+fn turn_failed(
+    s: &ProjectState,
+    clock: &dyn Clock,
+    agent: AgentId,
+    driver: DriverId,
+    task: Option<TaskId>,
+    failure: Failure,
+) -> Option<(Actor, ProjectEvent)> {
+    let a = s.agent(agent).filter(|a| a.state != AgentState::Retired)?;
+    let redoing = a.inbox.held_by(driver).collect();
+    let task = task.or_else(|| s.current_task(agent).map(|t| t.task.id));
+    let item = InboxItem::TurnFailed {
+        task,
+        failure,
+        redoing,
+    };
+    Some(crate::settle::deliver(clock, agent, item))
+}
+
+/// Commits the worktree the agent works in for `task`, or its own for none, to its hidden
+/// checkpoint ref, if the project has code and the worktree is there. Blocks.
+pub(crate) fn checkpoint(
+    ctx: &ProjectCtx,
+    agent: AgentId,
+    task: Option<TaskId>,
+) -> Option<CommitId> {
     let git = ctx.git()?;
-    let dir = git.worktree_path(agent);
+    let dir = crate::branches::worktree_dir(&git, agent, task);
     if !dir.exists() {
         return None;
     }
-    git.checkpoint(&dir, &agent.to_string())
+    let name = task.map_or_else(|| agent.to_string(), |t| format!("{agent}-{t}"));
+    git.checkpoint(&dir, &name)
         .inspect_err(|e| eprintln!("x100: could not checkpoint {agent}: {e}"))
         .ok()
 }

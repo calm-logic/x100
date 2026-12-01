@@ -199,9 +199,10 @@ async fn two_drivers_reach_their_own_tools_over_http_at_once() {
     expected.sort();
     got.sort();
     assert_eq!(got, expected, "a lead gets every other tool the CEO gets");
-    assert_eq!(ceo_names.len(), 61, "every tool is offered to the CEO");
+    assert_eq!(ceo_names.len(), 62, "every tool is offered to the CEO");
     // Memory in both tiers is every agent's, and a lead is a manager, so it promotes too.
     for name in [
+        "read_transcript",
         "read_memories",
         "scratch_write",
         "scratch_update",

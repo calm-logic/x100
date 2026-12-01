@@ -30,6 +30,18 @@ fn dirs(p: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+/// Defaults the owner changed after builds whose fixtures are kept: where in the facts, what
+/// those builds folded, and what a log that never set it means now. Meaning the new value is the
+/// point of the change, so a fixture that folded the old default is expected to fold the new one;
+/// one that set any value still folds what it set. No kept fixture sets these.
+const CHANGED_DEFAULTS: &[(&str, u64, u64)] = &[
+    // Decided by the owner, 2026-11-30: keep a driver's context under half its window.
+    ("/daemon/settings/retire_at_context", 70, 50),
+    // Chosen with it, 2026-11-30: a warm driver compacts after an accepted task before it is
+    // forced to.
+    ("/daemon/settings/compact_at_context", 50, 40),
+];
+
 #[test]
 fn every_stored_log_from_an_earlier_build_folds_to_what_its_build_folded() {
     let fixtures = fixtures();
@@ -37,9 +49,16 @@ fn every_stored_log_from_an_earlier_build_folds_to_what_its_build_folded() {
     let mut failed = Vec::new();
     for f in &fixtures {
         let name = f.strip_prefix(FIXTURES).unwrap().display().to_string();
-        let stored: serde_json::Value =
+        let mut stored: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(f.join(fixture::FACTS)).unwrap())
                 .unwrap();
+        for (at, old, new) in CHANGED_DEFAULTS {
+            if let Some(v) = stored.pointer_mut(at)
+                && v.as_u64() == Some(*old)
+            {
+                *v = (*new).into();
+            }
+        }
         // A fixture that says nothing would pass whatever today's code reads.
         let projects = stored["projects"].as_object().map_or(0, |p| p.len());
         assert!(
@@ -213,27 +232,28 @@ fn logs_from_earlier_builds_list_what_waits_in_them() {
     assert!(unanswered > 0, "a chief out of reminders is listed");
 }
 
-/// A wait for a driver that ran out and drivers that failed three times running are worked out
-/// from events every build wrote, so a log is listed for them whichever build wrote it, from the
-/// first build whose fixtures hold them on.
+/// A wait for a driver past its deadline and drivers that failed three times running are worked
+/// out from events every build wrote, so a log is listed for them whichever build wrote it, from
+/// the first build whose fixtures hold them on: a deadline's firing while the agent waits, and
+/// the failures themselves.
 #[test]
-fn a_wait_that_ran_out_and_drivers_that_kept_failing_are_listed_from_any_build() {
+fn a_wait_past_its_deadline_and_drivers_that_kept_failing_are_listed_from_any_build() {
     use x100_core::fold::Key;
-    let (mut ran_out, mut failed) = (Vec::new(), Vec::new());
+    let (mut late, mut failed) = (Vec::new(), Vec::new());
     for f in fixtures() {
         let data = tempfile::tempdir().unwrap();
         fixture::restore(&f, data.path());
         let keys = fixture::ever_waiting(data.path());
-        if keys.iter().any(|k| matches!(k, Key::WaitRanOut(_))) {
-            ran_out.push(f.clone());
+        if keys.iter().any(|k| matches!(k, Key::WaitedTooLong(_))) {
+            late.push(f.clone());
         }
         if keys.iter().any(|k| matches!(k, Key::DriversFailed(_))) {
             failed.push(f.clone());
         }
     }
     assert!(
-        ran_out.iter().any(|f| f.ends_with("refused")),
-        "a chief whose wait ran out is listed: {ran_out:?}"
+        late.iter().any(|f| f.ends_with("refused")),
+        "a chief whose wait passed its deadline is listed: {late:?}"
     );
     assert!(
         failed.iter().any(|f| f.ends_with("crashes")),

@@ -304,6 +304,27 @@ fn project_events() -> Vec<ProjectEvent> {
             agent: agent(1),
             commit: commit(),
         },
+        P::BuildOutputMeasured {
+            agent: agent(1),
+            output: x100_core::sandbox::BuildOutput {
+                at: at(61_000),
+                dirs: vec![x100_core::sandbox::BuildDir {
+                    path: "/work/target".into(),
+                    bytes: x100_core::capacity::ByteCount::gib(12),
+                }],
+                partial: false,
+            },
+        },
+        P::BuildOutputRemoved {
+            agent: agent(1),
+            path: "/work/target".into(),
+            bytes: x100_core::capacity::ByteCount::gib(12),
+        },
+        P::BuildOutputKept {
+            agent: agent(1),
+            path: "/work/target".into(),
+            why: "git tracks files in it".into(),
+        },
         P::OneOffCalled(OneOffCall {
             id: OneOffCallId::from_u128(1),
             purpose: OneOffPurpose::Classify {
@@ -1331,6 +1352,9 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::PortExposed { .. } => "PortExposed",
         P::ProcessStopped { .. } => "ProcessStopped",
         P::Checkpointed { .. } => "Checkpointed",
+        P::BuildOutputMeasured { .. } => "BuildOutputMeasured",
+        P::BuildOutputRemoved { .. } => "BuildOutputRemoved",
+        P::BuildOutputKept { .. } => "BuildOutputKept",
         P::BranchRefreshed { .. } => "BranchRefreshed",
         P::OneOffCalled(_) => "OneOffCalled",
         P::ChiefRated(_) => "ChiefRated",
@@ -1446,7 +1470,7 @@ where
 
 #[test]
 fn every_project_event_round_trips() {
-    round_trip(&project_events(), project_variant, 78);
+    round_trip(&project_events(), project_variant, 81);
 }
 
 #[test]

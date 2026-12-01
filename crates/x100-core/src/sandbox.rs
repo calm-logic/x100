@@ -8,6 +8,7 @@ use std::path::{Component, Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::capacity::ByteCount;
+use crate::time::Timestamp;
 
 /// The project's setup for its sandboxes. A project stored before R12 has none of it, which is
 /// what every project had then: the daemon's `sandbox_programs` only, no variables, no reserve.
@@ -26,6 +27,54 @@ pub struct SandboxSetup {
     /// project's live drivers, which may each be building. `None` reserves nothing.
     #[serde(default)]
     pub build_room: Option<ByteCount>,
+}
+
+/// A cargo target directory in an agent's worktree, sandbox home or sandbox `/tmp`, and how much
+/// disk it takes. Found by what cargo writes in it, never by guessing at a folder's name.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct BuildDir {
+    pub path: PathBuf,
+    pub bytes: ByteCount,
+}
+
+/// What an agent's builds leave on the disk, as the daemon measured it after the agent's turn
+/// (ADD-29): its cargo target directories, largest first. Recorded as a fact, so every client
+/// shows the same figure, and a turn's input says to clean up once the total passes the daemon's
+/// `build_output_cap`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct BuildOutput {
+    pub at: Timestamp,
+    pub dirs: Vec<BuildDir>,
+    /// The walk stopped at its bound, so the figures are least values.
+    #[serde(default)]
+    pub partial: bool,
+}
+
+impl BuildOutput {
+    pub fn total(&self) -> ByteCount {
+        ByteCount(self.dirs.iter().map(|d| d.bytes.0).sum())
+    }
+
+    /// The note that tells an agent its build output passed `cap`, naming each directory and
+    /// what to do. `None` while it is under the cap or the cap is 0, which limits nothing.
+    pub fn over(&self, cap: ByteCount) -> Option<String> {
+        let total = self.total();
+        if cap.0 == 0 || total <= cap {
+            return None;
+        }
+        let dirs: Vec<String> = self
+            .dirs
+            .iter()
+            .map(|d| format!("{} ({})", d.path.display(), d.bytes))
+            .collect();
+        Some(format!(
+            "Your builds take {total}{}, over the {cap} the daemon allows each agent. Free the \
+             disk now: run `cargo clean`, or remove these directories, which are cargo target \
+             directories: {}.",
+            if self.partial { " at least" } else { "" },
+            dirs.join(", ")
+        ))
+    }
 }
 
 /// Where credentials live under a home directory. A path shown to a sandbox may not be one of

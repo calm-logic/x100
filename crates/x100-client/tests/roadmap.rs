@@ -363,6 +363,11 @@ fn a_collapsed_branch_keeps_its_roll_up_and_says_what_under_it_needs_the_builder
         1,
         "the builder's own stop waits on the halted story"
     );
+    assert_eq!(
+        row(&open, FAILING).needs_you,
+        1,
+        "its failed report waits for its delegator's review"
+    );
     assert_eq!(row(&open, SITE).needs_words(), None);
 
     folding.toggle(SITE);
@@ -377,7 +382,11 @@ fn a_collapsed_branch_keeps_its_roll_up_and_says_what_under_it_needs_the_builder
     let site = row(&closed, SITE);
     assert!(site.collapsed);
     assert_eq!(site.below, row(&open, SITE).below, "the roll-up is kept");
-    assert_eq!(site.needs_words().as_deref(), Some("1 below need you"));
+    assert_eq!(
+        site.needs_words().as_deref(),
+        Some("2 below need you"),
+        "the halted story, and the failing story's report its delegator has not reviewed"
+    );
 
     folding.toggle(SITE);
     assert_eq!(

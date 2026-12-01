@@ -131,6 +131,7 @@ pub(crate) fn close(
         driver: c.driver,
         carried: c.carried,
         accepted: false,
+        compacted: false,
     };
     let set_up = state.project().is_some_and(|p| p.code_dir.is_some());
     let waited = waits_opened(state, c.driver) > c.waits_before;
