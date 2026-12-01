@@ -403,6 +403,8 @@ impl Loop {
             events.extend(crate::lab::unfinished(s));
             events.extend(crate::reflect::schedule_job(s, clock));
             events.extend(crate::tools::setup::remind_to_initialize(s, clock));
+            // Promotions a daemon stopped before it appended them.
+            events.extend(crate::tools::promoted(s, clock));
             events
         })
         .await;

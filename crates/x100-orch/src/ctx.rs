@@ -137,8 +137,22 @@ impl Writer<'_> {
     }
 
     /// Appends `events` as one unit, with the end of every wait they end, and wakes the job clock
-    /// for any job among them.
-    pub fn append(&self, mut events: Events) -> x100_store::Result<Vec<Envelope<ProjectEvent>>> {
+    /// for any job among them. Then, if they freed a slot a queued task waits for, appends that
+    /// task's promotion as a unit of its own: a daemon stopped between the two promotes it when
+    /// the project attaches again.
+    pub fn append(&self, events: Events) -> x100_store::Result<Vec<Envelope<ProjectEvent>>> {
+        let mut appended = self.append_settled(events)?;
+        if !appended.is_empty() {
+            let promoted = self.read(|s| crate::tools::promoted(s, &*self.ctx.clock));
+            appended.extend(self.append_settled(promoted)?);
+        }
+        Ok(appended)
+    }
+
+    fn append_settled(
+        &self,
+        mut events: Events,
+    ) -> x100_store::Result<Vec<Envelope<ProjectEvent>>> {
         if events.is_empty() {
             return Ok(Vec::new());
         }

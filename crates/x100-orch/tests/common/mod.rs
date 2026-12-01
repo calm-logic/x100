@@ -474,8 +474,15 @@ impl World {
     /// Stops the orchestrator as a daemon that stops does, then starts a new one on the same store,
     /// logs and clock, with new drivers, as the daemon does when it starts again.
     pub async fn restart(&mut self) {
+        self.restart_with(|_| {}).await;
+    }
+
+    /// As [`World::restart`], with `between` run on the store while no daemon holds it: what a
+    /// daemon appended just before it stopped, before it could act on it.
+    pub async fn restart_with(&mut self, between: impl FnOnce(&ProjectStore)) {
         assert!(self.tools.is_none(), "a restart serves no tools");
         self.orch.shutdown().await;
+        between(&self.store);
         let shared: Arc<dyn Clock> = Arc::new(self.clock.clone());
         self.desk = Desk::new(
             settings_of(&self.daemon),

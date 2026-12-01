@@ -758,9 +758,15 @@ pub fn team(p: &ProjectState, d: &DaemonState) -> String {
             ),
             None => " · no driver".into(),
         };
+        // Only a worker that manages no one keeps to its slots: work past them waits in a queue.
+        let slots = if p.queues_work(a) {
+            format!(" · tasks {}", row.slots.words())
+        } else {
+            String::new()
+        };
         let _ = writeln!(
             out,
-            "{}{} {} · {} · effort {}-{}{task}{driver}",
+            "{}{} {} · {} · effort {}-{}{slots}{task}{driver}",
             "  ".repeat(depth),
             row.agent.role,
             a,

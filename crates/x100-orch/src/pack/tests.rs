@@ -1117,3 +1117,56 @@ fn a_failed_report_stays_in_its_delegators_open_business_until_reviewed() {
     );
     assert!(!open_business(&s, f.tech).contains("Reported failed"));
 }
+
+/// A worker's queue is in its own start pack, in the order it starts, and its manager sees how
+/// full its slots are among its workers.
+#[test]
+fn a_queued_task_is_in_its_workers_queue_and_its_managers_list_of_workers() {
+    let (f, mut s) = scenario();
+    let tech = f.tech;
+    assert!(
+        s.current_task(f.backend).is_some(),
+        "Backend's one slot is taken"
+    );
+    let queued = TaskId::from_u128(0x71);
+    push(
+        &mut s,
+        &f,
+        Actor::Agent(tech),
+        ProjectEvent::TaskOpened {
+            task: Task {
+                id: queued,
+                title: "Paginate the API".into(),
+                ask: "Pages of fifty.".into(),
+                part: None,
+                raised_by: Party::Agent(tech),
+                attachments: vec![],
+                parent: Some(f.site),
+                serves: None,
+                also_serves: vec![],
+                spec_ids: vec![],
+                codebases: vec![],
+            },
+            opening: Opening::Queued(x100_core::task::Assignment::new(
+                Party::Agent(tech),
+                f.backend,
+                x100_core::effort::Effort::Low,
+            )),
+        },
+    );
+    let worker = pack_of(&s, f.backend);
+    let number = x100_core::task::task_code(s.task(queued).unwrap().seq + 1);
+    assert!(
+        worker.contains("YOUR QUEUE (tasks given to you that start")
+            && worker.contains(&format!("- {number} {queued} (Paginate the API)\n")),
+        "{worker}"
+    );
+    let manager = pack_of(&s, tech);
+    assert!(
+        manager.contains("; tasks: 1 of 1 active, 1 queued"),
+        "{manager}"
+    );
+    // A lead is given everything it is delegated, so its own slots are not shown.
+    let chief = pack_of(&s, f.ceo);
+    assert!(!chief.contains("; tasks: "), "{chief}");
+}

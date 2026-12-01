@@ -737,6 +737,16 @@ fn head_split(
             );
         }
     }
+    let queue = state.queue_words(agent);
+    if !queue.is_empty() {
+        init.push_str(
+            "\nYOUR QUEUE (tasks given to you that start, in this order, as your slots free; \
+             nothing to do on them yet, and no reason to report on them):\n",
+        );
+        for line in queue {
+            let _ = writeln!(init, "- {line}");
+        }
+    }
     let recent = recent_tasks(state, agent);
     if !recent.is_empty() {
         init.push_str(
@@ -1035,17 +1045,23 @@ fn member(state: &ProjectState, agent: AgentId) -> String {
     format!("{position} {role}: {agent}\n")
 }
 
-/// A child worker in volatile context: its labelled id line followed by its status and a short
-/// charter summary so its lead can tell which existing worker to reuse.
+/// A child worker in volatile context: its labelled id line followed by its status, how full its
+/// slots are when work past them waits in its queue, and a short charter summary so its lead can
+/// tell which existing worker to reuse and which has room.
 fn member_detail(state: &ProjectState, agent: AgentId) -> String {
     let mut out = member(state, agent);
     if let Some(a) = state.agent(agent) {
-        let clipped = one_line(&a.charter, 160);
-        if clipped.is_empty() {
-            let _ = writeln!(out, "  status: {:?}", a.state);
-        } else {
-            let _ = writeln!(out, "  status: {:?}; charter: {clipped}", a.state);
+        let mut line = format!("  status: {:?}", a.state);
+        if state.queues_work(agent)
+            && let Some(slots) = state.slots(agent)
+        {
+            let _ = write!(line, "; tasks: {}", slots.words());
         }
+        let clipped = one_line(&a.charter, 160);
+        if !clipped.is_empty() {
+            let _ = write!(line, "; charter: {clipped}");
+        }
+        let _ = writeln!(out, "{line}");
     }
     out
 }

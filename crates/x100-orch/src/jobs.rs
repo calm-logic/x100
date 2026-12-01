@@ -69,19 +69,27 @@ pub(crate) fn fired(
                     spec_ids: Vec::new(),
                     codebases: Vec::new(),
                 };
-                let opening = Opening::Delegated(Assignment {
+                let assignment = Assignment {
                     delegator: Party::Agent(*scheduled_by),
                     assignee: *to,
                     effort: range.clamp(*effort),
                     models: vec![],
                     parent_tier: *parent_tier,
                     handed_from: None,
-                });
+                };
+                let queues = state.delegation_queues(*to);
+                let opening = if queues {
+                    Opening::Queued(assignment)
+                } else {
+                    Opening::Delegated(assignment)
+                };
                 out.push((
                     Actor::Agent(*scheduled_by),
                     ProjectEvent::TaskOpened { task, opening },
                 ));
-                out.push(deliver(clock, *to, InboxItem::Task { task: id }));
+                if !queues {
+                    out.push(deliver(clock, *to, InboxItem::Task { task: id }));
+                }
             }
         }
         ProjectJob::Routine(ProjectRoutine::DriverWaitDeadline { agent }) => {

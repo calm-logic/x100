@@ -2,7 +2,8 @@
 //! gives Coder, which has one slot, Feature A and then Feature B. Coder works on each in a
 //! worktree and on a branch of its own, one after the other, and each accept merges only its own
 //! task's commits, read by commit from git and the log's commit records, whichever merge lands
-//! first. A done task's worktree goes once no driver works in it. A daemon that stops mid-task
+//! first, and a task delegated while the slot is taken waits in Coder's queue. A done task's
+//! worktree goes once no driver works in it. A daemon that stops mid-task
 //! takes each open task up again by itself, and a first start on an earlier build's layout, one
 //! branch per agent, carries the agent's uncommitted work into its open task's branch.
 
@@ -341,10 +342,24 @@ async fn a_one_slot_worker_does_two_tasks_in_turn_and_each_accept_merges_only_it
     w.finish().await;
 }
 
+/// A has Coder's one slot from the moment it is delegated, so B, urgent as it is, waits in
+/// Coder's queue until A is reported.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_urgent_task_goes_first_and_each_accept_still_merges_only_its_own() {
-    let (w, coder, merges) = two_tasks_in_turn("urgent", "A").await;
-    worked_and_merged(&w, coder, &merges, ["Feature B", "Feature A"]);
+async fn an_urgent_task_waits_for_a_busy_one_slot_worker_and_each_accept_still_merges_only_its_own()
+{
+    let (w, coder, merges) = two_tasks_in_turn("urgent", "B").await;
+    worked_and_merged(&w, coder, &merges, ["Feature A", "Feature B"]);
+    let b = task_titled(&w.state(), "Feature B").unwrap();
+    assert!(
+        w.log().iter().any(|e| matches!(
+            &e.event,
+            x100_core::event::ProjectEvent::TaskOpened {
+                task,
+                opening: x100_core::task::Opening::Queued(_),
+            } if task.id == b
+        )),
+        "B was queued"
+    );
     w.finish().await;
 }
 

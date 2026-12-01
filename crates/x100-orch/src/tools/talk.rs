@@ -182,9 +182,10 @@ pub(super) fn wait(
 /// its own agents, or further down by that agent handing it on again.
 fn handed_on_by(at: &At, task: TaskId) -> bool {
     at.state.task(task).is_some_and(|t| match &t.state {
-        TaskState::InProgress(a) | TaskState::InReview(a, _) | TaskState::Promoting(a, _) => {
-            a.handed_on_by(at.id())
-        }
+        TaskState::Queued(a)
+        | TaskState::InProgress(a)
+        | TaskState::InReview(a, _)
+        | TaskState::Promoting(a, _) => a.handed_on_by(at.id()),
         _ => false,
     })
 }

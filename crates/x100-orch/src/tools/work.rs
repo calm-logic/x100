@@ -107,6 +107,15 @@ pub(super) fn delegate(
     let mut assignment = Assignment::new(Party::Agent(me), assignee, range.clamp(effort));
     assignment.models = super::team::validate_models(at, models, range)?;
     assignment.parent_tier = at.driver_tier();
+    // A worker given more than it may run at once would only put it off: it waits in a queue.
+    let queues = at.state.delegation_queues(assignee);
+    let given = |a: Assignment| {
+        if queues {
+            TaskEvent::Queued(a)
+        } else {
+            TaskEvent::Delegated(a)
+        }
+    };
     let id = match task {
         Delegated::New {
             title,
@@ -148,7 +157,11 @@ pub(super) fn delegate(
                 Actor::Agent(me),
                 ProjectEvent::TaskOpened {
                     task,
-                    opening: Opening::Delegated(assignment),
+                    opening: if queues {
+                        Opening::Queued(assignment)
+                    } else {
+                        Opening::Delegated(assignment)
+                    },
                 },
             ));
             id
@@ -179,20 +192,12 @@ pub(super) fn delegate(
                     ));
                 }
             }
-            events.push(task_event(
-                Actor::Agent(me),
-                *id,
-                TaskEvent::Delegated(assignment),
-            ));
+            events.push(task_event(Actor::Agent(me), *id, given(assignment)));
             *id
         }
         Delegated::Held(id) => {
             handed_on(at, *id)?;
-            events.push(task_event(
-                Actor::Agent(me),
-                *id,
-                TaskEvent::Delegated(assignment),
-            ));
+            events.push(task_event(Actor::Agent(me), *id, given(assignment)));
             *id
         }
     };
@@ -224,6 +229,18 @@ pub(super) fn delegate(
             },
         ));
     }
+    if queues {
+        let priority = match at.state.task(id) {
+            Some(t) if priority.is_normal() => t.priority,
+            _ => priority,
+        };
+        return Ok(Plan {
+            commit: vec![me],
+            events,
+            reply: Some(queued_reply(at.state, id, assignee, priority)),
+            ..Plan::default()
+        });
+    }
     events.push(deliver(
         at.ctx.clock,
         assignee,
@@ -234,6 +251,31 @@ pub(super) fn delegate(
         events,
         ..Plan::default()
     })
+}
+
+/// What a delegator is told of a task that went into its worker's queue: its place in the queue,
+/// counting the tasks of its priority or above already there, and how the worker's slots stand.
+fn queued_reply(state: &ProjectState, task: TaskId, agent: AgentId, priority: Priority) -> String {
+    let place = 1 + state
+        .queue(agent)
+        .iter()
+        .filter(|t| state.task(**t).is_some_and(|r| r.priority >= priority))
+        .count();
+    let slots = state.slots(agent).map(|s| s.words()).unwrap_or_default();
+    let role = state.agent(agent).map_or("the worker", |a| a.role.as_str());
+    serde_json::json!({
+        "task": task,
+        "agent": agent,
+        "queued": place,
+        "note": format!(
+            "{agent} ({role}) has no slot free for it ({slots}), so this task waits in its \
+             queue, number {place}, and nothing is sent to it yet. It starts when a slot \
+             frees, urgent first, then normal, then later, and the one queued first within \
+             each. Wait on its report as for any task; discard it with `discard_task` if it is \
+             no longer needed."
+        ),
+    })
+    .to_string()
 }
 
 pub(super) fn review(at: &At, task: TaskId, verdict: &Verdict) -> Result<Plan, Refusal> {
@@ -594,10 +636,10 @@ fn merging_words(state: &ProjectState, t: TaskId) -> String {
     )
 }
 
-/// The tasks under `task` that were delegated and are not finished: in progress, or reported and
-/// waiting for review. A task only planned, never delegated, holds no work, and a discarded one is
-/// done with, so neither keeps the task open. Below an open task, its assignee answers for the
-/// rest, so the walk stops there.
+/// The tasks under `task` that were delegated and are not finished: queued, in progress, or
+/// reported and waiting for review. A task only planned, never delegated, holds no work, and a
+/// discarded one is done with, so neither keeps the task open. Below an open task, its assignee
+/// answers for the rest, so the walk stops there.
 fn open_below(state: &ProjectState, task: TaskId) -> Vec<TaskId> {
     let mut open = Vec::new();
     let mut next: Vec<TaskId> = state
@@ -607,7 +649,9 @@ fn open_below(state: &ProjectState, task: TaskId) -> Vec<TaskId> {
     while let Some(t) = next.pop() {
         let Some(rec) = state.task(t) else { continue };
         match rec.state {
-            TaskState::InProgress(_) | TaskState::InReview(..) => open.push(t),
+            TaskState::Queued(_) | TaskState::InProgress(_) | TaskState::InReview(..) => {
+                open.push(t)
+            }
             _ => next.extend(rec.children.iter().rev().copied()),
         }
     }
@@ -642,6 +686,11 @@ fn open_below_words(state: &ProjectState, me: AgentId, task: TaskId, open: &[Tas
                 TaskState::InProgress(a) => format!(
                     "- {name}, in progress with {}: wait on its report with `wait` on \
                      `report` = {t}",
+                    who(a.assignee)
+                ),
+                TaskState::Queued(a) => format!(
+                    "- {name}, queued for {} until a slot of its frees: wait on its report \
+                     with `wait` on `report` = {t}, or discard it with `discard_task`",
                     who(a.assignee)
                 ),
                 _ => format!("- {name}"),
@@ -1084,6 +1133,21 @@ pub(crate) fn merged(
         gate::finished(merge, Some(conflict)),
         deliver(clock, assignee, InboxItem::Task { task: plan.task }),
     ]
+}
+
+/// The queued tasks whose workers have a slot free, each promoted and delivered to its worker in
+/// one append, so a restart neither loses a delivery nor makes one twice.
+pub(crate) fn promoted(state: &ProjectState, clock: &dyn Clock) -> Events {
+    state
+        .promotions()
+        .into_iter()
+        .flat_map(|(task, agent)| {
+            [
+                task_event(Actor::Daemon, task, TaskEvent::Promoted),
+                deliver(clock, agent, InboxItem::Task { task }),
+            ]
+        })
+        .collect()
 }
 
 /// The daemon reports a task failed on its assignee's behalf, so it ends in a report to its
