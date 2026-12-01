@@ -35,6 +35,7 @@ Two rules hold throughout:
 | [Delegation, the inbox and waiting](#delegation-the-inbox-and-waiting) | How work moves through the tree, and the agents' tools. |
 | [The task tree and threads](#the-task-tree-and-threads) | Tasks tied to the specs, their threads, and where a comment goes. |
 | [Review before merge](#review-before-merge) | Which merges wait for the builder, the check command, a merge's diff and comments on its lines. |
+| [After a merge into main](#after-a-merge-into-main) | The builder's command run once x100's merges into main stop for a while, on the host or in a sandbox. |
 | [What needs the builder, pause and stop](#what-needs-the-builder-pause-and-stop) | One list across projects, the notification, and the builder's controls. |
 | [Scheduled jobs](#scheduled-jobs) | The one clock that fires everything time-based. |
 | [Objective and rounds](#objective-and-rounds) | A number the builder wants moved, scored in a sandbox of its own at each round's end. |
@@ -1912,6 +1913,56 @@ to none. Fixtures saved from each round's build are under `crates/x100-store/tes
 
 **Not built.** A comment from an agent on a line; a lane that orders merges into one branch by anything but the
 order their checks were asked for; a number of checks at once that the builder sets.
+
+## After a merge into main
+
+**proposed (2026-12-01, built the same day)** A project setting, the builder's alone, names a command x100 runs
+after its merges into main, so a project gets a fresh local build, preview or deploy once work lands. The first
+use is x100's own project, whose install script builds and installs the WSL and Windows binaries and starts the
+daemon again.
+
+- **The setting.** `SettingChange::AfterMerge(Option<AfterMerge>)`: the command, run by `/bin/sh -c` in the
+  project's code folder; `on_host`; `timeout` (an hour unless set, twelve at most); `quiet_for` (five minutes
+  unless set); and `network`, for a sandboxed run. The fold refuses it from anyone but the builder, as it refuses
+  the check command, and no agent tool names it. The daemon refuses one that fails `AfterMerge::check`.
+- **On the host or in a sandbox.** Off the host, a run is the check command's kind: main's commit copied out with
+  `git archive` under the project's store, a sandbox of its own, no credential, and the network only if set.
+  `on_host` runs it on this machine as the builder, with the daemon's environment and no sandbox. Turning that on,
+  or changing a command that has it, asks first everywhere: the builder's MCP refuses the first `change_setting`
+  with the question and a code made then, and only a second call with the same change and that code as `confirm`
+  sets it, as `run_without_sandbox` is turned on (`x100-mcp` `confirm.rs`, one code per project and change, once,
+  five minutes); the command line asks yes or no on a terminal and refuses without one. The protocol itself takes
+  it from the builder as any setting.
+- **When it runs.** The fold records the newest commit x100 merged into main (`TaskEvent::Merged` of a task the
+  builder delegated) as `AfterMergeRecord::merged`. The project's loop looks on each merge, each run's end, each
+  change to the setting and when its `ProjectRoutine::AfterMerge` job fires: when main is owed a run (its newest
+  merge is not the commit of the run under way or of the last that ended other than lost) and has been quiet for
+  `quiet_for` since that merge, it appends `AfterMergeStarted` and starts it; before then it schedules the job for
+  that moment. So merges while one runs, or within `quiet_for` of each other, are covered by one run of the
+  newest, and one run is under way at a time; the fold refuses a second start while one runs. Merges are never
+  held or slowed by it: the loop reads what the merge appended. The builder's `projects.run_after_merge` (MCP
+  `run_after_merge`, `x100 after-merge run`) starts one now on the code folder's `HEAD`, refused while one runs.
+- **What it is given.** `X100_COMMIT` (the main it runs for) and `X100_PROJECT`; on the host also
+  `X100_DATA_DIR` and `X100_SOCKET`, so a script can use x100's command line, and `X100_DAEMON_PID`.
+- **Outliving the daemon.** A run on the host is started in a process group of its own with no terminal, by a
+  small `/bin/sh` wrapper that writes its pid, sends the command's output to `output.log`, and writes its exit
+  status last, each file whole by a rename, in a directory of the run under the project's store
+  (`after-merge/<started-at>-<commit>`; the runs before it are removed as it starts). The daemon follows it by
+  those files every tenth of a second. A daemon that starts while the log has a run under way follows it the same
+  way: to its status if it ended while none ran, or to its end or its limit if it still runs. Its end is
+  appended under the project's lock only while the log still has that run under way, and the fold refuses an end
+  with none under way, so each run is recorded ended once. A group gone with no status is lost; nothing is known
+  of it and main is owed a run again. A sandboxed run is the daemon's: one under way when the daemon stopped is
+  recorded lost when the next starts, and run again.
+- **Its end.** Past its limit, measured from its start on the project's clock, the whole group is killed:
+  `TimedOut`. Otherwise `Passed` on 0, `Failed` with the code or none for a signal, `CouldNotRun` when it could not
+  be started. `AfterMergeFinished` keeps the end of its output, at most 200 lines and 16 KiB, with every
+  credential value the vault knows cut; `output.log` is written again cut the same way. A run that does not pass
+  is in the list of what needs the builder (`WaitingKind::AfterMerge`, act Run it again) until a run passes or the
+  builder clears the command.
+- **Where it shows.** One Log line at each start and end; the builder's MCP `settings`, the app's Project card
+  and the terminal's Settings tab show the command and its last run, read-only in the app and the terminal for
+  now; `x100 after-merge` shows, sets, clears and runs it.
 
 ## What needs the builder, pause and stop
 
