@@ -427,10 +427,14 @@ reads), so it reaches the one agent that can act, with ids it can use.
 Before 2026-11-28 a worker with `max_concurrency == 1` kept one branch and one worktree for all its tasks, so
 the merge of one of its tasks carried the commits of the others, and agents made "forward checkpoint" commits
 by hand to keep merges apart. The first start of a build with per-task branches moves that layout over
-(`branches::adopt`): for each lead or worker that has its own worktree and holds tasks with no branch, the
-daemon commits what the worktree has uncommitted to its branch, starts each such task's branch from it, and
-removes the worktree. Nothing is lost, but the first merge of each of those tasks may still carry the other
-tasks' commits that were already on the shared branch.
+(`branches::adopt`): for each lead or worker that has its own worktree and holds open tasks with no branch,
+counting those it handed on whole since, the daemon commits what the worktree has uncommitted to its branch,
+starts each such task's branch from it, and removes the worktree. A task handed on needs its branch as much as
+one held, since the accept of the work below it merges there. Nothing is lost, but the first merge of each of
+those tasks may still carry the other tasks' commits that were already on the shared branch. A build before
+2026-12-01 left handed-on tasks without a branch; a lead's accept that finds no branch for the task, or for any
+task above it that the lead held, first makes one for the nearest such task (`branches::ready_unbranched`, a
+`BranchCreated`) from the lead's own branch where it is still there, and merges into it.
 
 **decided (owner, 2026-11-28, PRD-89)** A task handed on whole between two
 agents that each run several tasks at once has a branch for each of them: an agent's branch for a task is
@@ -449,7 +453,9 @@ that task, or for the nearest task above it that the delegator has a branch for 
 its accept merges back there (`Target::Task`); only the chief's branch takes its leads' work as a whole. The
 working directory, the checkpoint (`refs/x100/checkpoints/<agent>-<task>`), the start pack's current task and
 diff, the sandbox's mounts and the merges all follow the task the driver was started for, so a sandbox never
-shows another task's worktree. A worktree removed while its branch stays is made again on that branch.
+shows another task's worktree. A worktree removed while its branch stays is made again on that branch, by the
+driver that starts for the task and by a merge that lands there (`branches::land`), for an agent's own branch
+and for its branch for a task alike.
 
 **decided (owner, 2026-11-28)** A task's worktree goes once the task is done: when its branch is merged or
 discarded, its ignored build output is moved aside at once (if its agent runs no process), and once no driver
