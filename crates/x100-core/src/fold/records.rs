@@ -26,6 +26,7 @@ use crate::message::Message;
 use crate::money::{Money, Usage};
 use crate::party::Actor;
 use crate::process::{Exposed, ProcessName};
+use crate::sandbox::BuildOutput;
 use crate::scratchpad::Scratchpad;
 use crate::signal::Reflection;
 use crate::size::{Size, SizeChange};
@@ -89,6 +90,10 @@ pub struct AgentRecord {
     pub skills: Vec<LoadedSkill>,
     /// Processes running in its sandbox, which outlive its drivers.
     pub processes: BTreeMap<ProcessName, RunningProcess>,
+    /// What its builds took on the disk, as last measured after one of its turns. `None` until
+    /// the daemon measured it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build_output: Option<BuildOutput>,
     /// What its work drivers cost. Lab runs are on the lab's line, not here.
     pub spent: Spent,
     /// Maximum number of concurrent tasks (and parallel driving agents/sandboxes) this worker

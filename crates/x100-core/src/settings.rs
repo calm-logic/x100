@@ -111,6 +111,16 @@ pub struct DaemonSettings {
     /// memory than this.
     #[serde(default = "eight_gib")]
     pub build_memory_floor: ByteCount,
+    /// The most disk one agent's build output may take (ADD-29): its cargo target directories in
+    /// its worktree, sandbox home and sandbox `/tmp`. Past it, the agent's next turn says to run
+    /// `cargo clean` or remove them. 0 limits nothing.
+    #[serde(default = "thirty_gib")]
+    pub build_output_cap: ByteCount,
+    /// How far above `disk_floor` the free disk may fall before the daemon removes the cargo
+    /// target directories of agents that are idle or between tasks, largest first, until it is
+    /// back above. An agent mid-turn, running a process or holding a build is never touched.
+    #[serde(default = "twenty_gib")]
+    pub build_cleanup_margin: ByteCount,
     /// The active decision model that classifies actions no rule covers. Kept in step with the
     /// first enabled entry in `decision_models`, and read as fallback for logs written before
     /// multiple providers existed.
@@ -146,6 +156,14 @@ fn two() -> u32 {
 
 fn eight_gib() -> ByteCount {
     ByteCount::gib(8)
+}
+
+fn thirty_gib() -> ByteCount {
+    ByteCount::gib(30)
+}
+
+fn twenty_gib() -> ByteCount {
+    ByteCount::gib(20)
 }
 
 fn an_hour() -> Duration {
@@ -198,6 +216,8 @@ impl Default for DaemonSettings {
             build_slots: two(),
             build_slots_dir: None,
             build_memory_floor: eight_gib(),
+            build_output_cap: thirty_gib(),
+            build_cleanup_margin: twenty_gib(),
             decision_model: None,
             decision_models: Vec::new(),
             decision_threshold: percent(70),
@@ -244,6 +264,8 @@ pub enum DaemonSetting {
     BuildSlots(u32),
     BuildSlotsDir(Option<PathBuf>),
     BuildMemoryFloor(ByteCount),
+    BuildOutputCap(ByteCount),
+    BuildCleanupMargin(ByteCount),
     DecisionModel(Option<DecisionModel>),
     DecisionModels(Vec<ConfiguredDecisionModel>),
     DecisionThreshold(Percent),
@@ -284,6 +306,8 @@ impl DaemonSettings {
             S::BuildSlots(v) => self.build_slots = v,
             S::BuildSlotsDir(v) => self.build_slots_dir = v,
             S::BuildMemoryFloor(v) => self.build_memory_floor = v,
+            S::BuildOutputCap(v) => self.build_output_cap = v,
+            S::BuildCleanupMargin(v) => self.build_cleanup_margin = v,
             S::DecisionModel(v) => {
                 self.decision_model = v;
                 match v {

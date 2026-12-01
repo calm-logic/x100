@@ -27,6 +27,7 @@ mod access;
 mod admit;
 mod branches;
 mod builder;
+mod buildout;
 mod check;
 mod comments;
 mod control;
@@ -209,6 +210,9 @@ pub(crate) struct Shared {
     pub in_flight: Mutex<HashMap<ActionId, admit::LetOut>>,
     /// The checks that may run at once on this machine, across its projects.
     pub checks: tokio::sync::Semaphore,
+    /// Held while idle agents' build output is removed for want of disk, so two projects' loops
+    /// do not both remove for the same shortage.
+    pub cleaning: tokio::sync::Mutex<()>,
 }
 
 impl Shared {
@@ -301,6 +305,7 @@ impl Orchestrator {
                 wait_hold: config.wait_hold,
                 in_flight: Mutex::new(HashMap::new()),
                 checks: tokio::sync::Semaphore::new(check::AT_ONCE),
+                cleaning: tokio::sync::Mutex::new(()),
             }),
             projects: Arc::new(Mutex::new(HashMap::new())),
         };

@@ -99,6 +99,8 @@ pub enum Field {
     MemoryFloor,
     DiskFloor,
     ProjectsRoot,
+    BuildOutputCap,
+    BuildCleanupMargin,
     DefaultWaitDeadline,
     MinimumRepeat,
     StuckReviewAfter,
@@ -122,7 +124,7 @@ const OWN_SLOTS: &str = "x100's own, in its data folder";
 
 impl Field {
     /// Every one, in the order they are shown: group by group, as [`Group::ALL`] orders them.
-    pub const ALL: [Field; 29] = [
+    pub const ALL: [Field; 31] = [
         Field::RetireAtContext,
         Field::CompactAtContext,
         Field::RetireAfterTasks,
@@ -139,6 +141,8 @@ impl Field {
         Field::MemoryFloor,
         Field::DiskFloor,
         Field::ProjectsRoot,
+        Field::BuildOutputCap,
+        Field::BuildCleanupMargin,
         Field::DefaultWaitDeadline,
         Field::MinimumRepeat,
         Field::StuckReviewAfter,
@@ -168,7 +172,11 @@ impl Field {
             | F::CoolOff
             | F::TerminalDriversPerLogin => Group::Agents,
             F::NewWorkBelow | F::ChiefAndLeadsBelow | F::LimitFallback => Group::Windows,
-            F::MemoryFloor | F::DiskFloor | F::ProjectsRoot => Group::Room,
+            F::MemoryFloor
+            | F::DiskFloor
+            | F::ProjectsRoot
+            | F::BuildOutputCap
+            | F::BuildCleanupMargin => Group::Room,
             F::DefaultWaitDeadline | F::MinimumRepeat => Group::Scheduling,
             F::StuckReviewAfter
             | F::StuckQueueAfter
@@ -208,7 +216,11 @@ impl Field {
             | F::StuckQueueAfter
             | F::StuckDriverAfter
             | F::StuckRenudgeAfter => Kind::Time,
-            F::MemoryFloor | F::DiskFloor | F::BuildMemoryFloor => Kind::Bytes,
+            F::MemoryFloor
+            | F::DiskFloor
+            | F::BuildMemoryFloor
+            | F::BuildOutputCap
+            | F::BuildCleanupMargin => Kind::Bytes,
             F::ProjectsRoot | F::BuildSlotsDir => Kind::Folder,
             F::SandboxPrograms => Kind::Paths,
             F::RunWithoutSandbox | F::DesktopNotifications => Kind::Switch,
@@ -245,6 +257,8 @@ impl Field {
             F::BuildSlots => "Builds at once, at most",
             F::BuildSlotsDir => "Build slots' folder",
             F::BuildMemoryFloor => "Free memory before a build",
+            F::BuildOutputCap => "Build output one agent may keep",
+            F::BuildCleanupMargin => "Free disk margin before idle cleanup",
             F::DecisionThreshold => "Raise the risk when it is less sure than",
             F::DesktopNotifications => "Desktop notifications",
         }
@@ -349,6 +363,17 @@ impl Field {
             F::BuildMemoryFloor => {
                 "A build that has its slot waits until the machine has this much free memory."
             }
+            F::BuildOutputCap => {
+                "The most disk one agent's cargo target directories may take, in its worktree, \
+                 sandbox home and sandbox /tmp. Past it, the agent's next turn says to run \
+                 cargo clean or remove them. 0 limits nothing."
+            }
+            F::BuildCleanupMargin => {
+                "When free disk falls below the disk floor plus this, the daemon removes the \
+                 cargo target directories of agents that are idle or between tasks, largest \
+                 first, until it is above again. An agent mid-turn, running a process or \
+                 holding a build is never touched."
+            }
             F::DecisionThreshold => {
                 "A decision model's answer less sure than this has its risk raised one level. \
                  From 50 to 95."
@@ -407,6 +432,8 @@ impl Field {
                 .as_ref()
                 .map_or_else(|| OWN_SLOTS.to_owned(), |p| p.display().to_string()),
             F::BuildMemoryFloor => bytes(s.build_memory_floor),
+            F::BuildOutputCap => bytes(s.build_output_cap),
+            F::BuildCleanupMargin => bytes(s.build_cleanup_margin),
             F::DecisionThreshold => share(s.decision_threshold),
             F::DesktopNotifications => on(s.desktop_notifications),
         }
@@ -453,6 +480,8 @@ impl Field {
             F::BuildSlots => "build_slots",
             F::BuildSlotsDir => "build_slots_dir",
             F::BuildMemoryFloor => "build_memory_floor",
+            F::BuildOutputCap => "build_output_cap",
+            F::BuildCleanupMargin => "build_cleanup_margin",
             F::DecisionThreshold => "decision_threshold",
             F::DesktopNotifications => "desktop_notifications",
         }
@@ -509,6 +538,8 @@ impl Field {
             F::BuildSlots => S::BuildSlots(s.build_slots),
             F::BuildSlotsDir => S::BuildSlotsDir(s.build_slots_dir.clone()),
             F::BuildMemoryFloor => S::BuildMemoryFloor(s.build_memory_floor),
+            F::BuildOutputCap => S::BuildOutputCap(s.build_output_cap),
+            F::BuildCleanupMargin => S::BuildCleanupMargin(s.build_cleanup_margin),
             F::DecisionThreshold => S::DecisionThreshold(s.decision_threshold),
             F::DesktopNotifications => S::DesktopNotifications(s.desktop_notifications),
         })
@@ -562,6 +593,8 @@ impl Field {
             F::BuildSlotsDir if text.is_empty() => S::BuildSlotsDir(None),
             F::BuildSlotsDir => S::BuildSlotsDir(Some(folder(text)?)),
             F::BuildMemoryFloor => S::BuildMemoryFloor(parse_bytes(text)?),
+            F::BuildOutputCap => S::BuildOutputCap(parse_bytes(text)?),
+            F::BuildCleanupMargin => S::BuildCleanupMargin(parse_bytes(text)?),
             F::DecisionThreshold => S::DecisionThreshold(share(text)?),
             F::DesktopNotifications => S::DesktopNotifications(switch(text)?),
         })
@@ -831,6 +864,8 @@ mod tests {
             build_slots: 3,
             build_slots_dir: Some("/srv/slots".into()),
             build_memory_floor: ByteCount::gib(4),
+            build_output_cap: ByteCount::gib(40),
+            build_cleanup_margin: ByteCount::gib(15),
             // Each of these has a method of its own, so no field here sets it.
             decision_model: None,
             decision_models: Vec::new(),

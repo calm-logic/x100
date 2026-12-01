@@ -58,6 +58,7 @@ use crate::route::{self, Planned};
 use crate::store::blocking;
 use crate::{jobs, settle};
 
+mod builds;
 mod sweep;
 mod takeover;
 
@@ -132,6 +133,9 @@ pub(crate) enum Msg {
         exit: Exit,
     },
 }
+
+/// A directory the cleanup left alone, and why: said once.
+type KeptDir = (AgentId, std::path::PathBuf, &'static str);
 
 /// Key for a live or resumable driver slot: `(agent, Some(task))` for a lead's or a worker's
 /// driver on a task, `(agent, None)` for the chief's and for one on no task.
@@ -250,6 +254,17 @@ struct Loop {
     /// Rounds whose eval this loop has started, and the evals under way.
     scoring: HashSet<RoundNo>,
     scorers: JoinSet<()>,
+    /// The agents whose build output is being measured, and the measures under way.
+    measuring: HashSet<AgentId>,
+    measures: JoinSet<AgentId>,
+    /// The removal of idle agents' build output, while the disk is low. One at a time.
+    cleaners: JoinSet<()>,
+    /// Keeps a turn from starting on an agent whose build output is being removed.
+    gate: Arc<crate::buildout::Gate>,
+    /// Agents whose turn waits for a removal to end.
+    waiting_for_removal: HashSet<AgentId>,
+    /// What the cleanup has said it left alone, so that it says it once.
+    kept: Arc<std::sync::Mutex<HashSet<KeptDir>>>,
 }
 
 pub(crate) fn spawn(
@@ -284,6 +299,12 @@ pub(crate) fn spawn(
         changes,
         scoring: HashSet::new(),
         scorers: JoinSet::new(),
+        measuring: HashSet::new(),
+        measures: JoinSet::new(),
+        cleaners: JoinSet::new(),
+        gate: Arc::default(),
+        waiting_for_removal: HashSet::new(),
+        kept: Arc::default(),
     };
     (ctl_tx, tokio::spawn(lp.run(events, ctl_rx, msgs_rx)))
 }
@@ -431,6 +452,13 @@ impl Loop {
         // Merges a stopped daemon left underway are carried on from where each stands.
         self.merges();
         self.evaluate().await;
+        // The disk is looked at as often as a start waiting for room is tried again.
+        let mut cleanup = tokio::time::interval(
+            self.shared
+                .room_recheck
+                .max(std::time::Duration::from_millis(1)),
+        );
+        cleanup.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tokio::select! {
                 event = events.recv() => {
@@ -499,6 +527,7 @@ impl Loop {
                         }
                     }
                     Msg::TurnEnded { agent, driver, task, after } => {
+                        self.measure_builds(agent);
                         self.failing.remove(&agent);
                         self.too_long.remove(&agent);
                         self.limited.remove(&agent);
@@ -554,6 +583,18 @@ impl Loop {
                 },
                 Some(_) = self.drivers.join_next(), if !self.drivers.is_empty() => {}
                 Some(_) = self.scorers.join_next(), if !self.scorers.is_empty() => {}
+                Some(done) = self.measures.join_next(), if !self.measures.is_empty() => {
+                    match done {
+                        Ok(agent) => {
+                            self.measuring.remove(&agent);
+                        }
+                        // Not known which agent it was: measure them all again after the next turn.
+                        Err(_) => self.measuring.clear(),
+                    }
+                }
+                Some(_) = self.cleaners.join_next(), if !self.cleaners.is_empty() => {}
+                _ = self.gate.released.notified(), if !self.waiting_for_removal.is_empty() => self.waiting_for_removal.clear(),
+                _ = cleanup.tick() => self.clean_builds(),
                 Some(c) = ctl.recv() => match c {
                     Ctl::Stop { driver, ack } => self.stop(driver, ack),
                     Ctl::Resize { driver, size, ack } => self.resize(driver, size, ack),
@@ -579,6 +620,7 @@ impl Loop {
             }
             self.tidy().await;
             self.evaluate().await;
+            self.publish_busy();
         }
     }
 
@@ -881,6 +923,8 @@ impl Loop {
         // An eval cut off here is run again when the project is next attached.
         self.scorers.abort_all();
         while self.scorers.join_next().await.is_some() {}
+        self.measures.abort_all();
+        self.cleaners.abort_all();
         let mut stopped = Vec::new();
         for live in self.live.values() {
             let (done, rx) = oneshot::channel();
@@ -941,6 +985,7 @@ impl Loop {
             .iter()
             .chain(self.held.keys())
             .chain(&self.refused)
+            .chain(&self.waiting_for_removal)
             .copied()
             .collect();
         let ctx = Arc::clone(&self.ctx);
@@ -1012,6 +1057,11 @@ impl Loop {
             (rank.is_none(), std::cmp::Reverse(*rank), *since)
         });
         for (slot, max_c, items, _, _) in waiting {
+            // Its build output is being removed: the turn starts when the removal is over.
+            if self.gate.claimed(slot.0) {
+                self.waiting_for_removal.insert(slot.0);
+                continue;
+            }
             if self
                 .live
                 .get(&slot)
@@ -1122,6 +1172,9 @@ impl Loop {
             Ok(Planned::Reuse {
                 compact: Some(compact),
             }) => {
+                if !self.begin_turn(agent) {
+                    return false;
+                }
                 if let Some(live) = self.live.get_mut(&slot) {
                     live.state = LiveState::Busy;
                     live.warm_since = None;
@@ -1135,6 +1188,9 @@ impl Loop {
             }
             // The wait for a driver, if the agent had one, ends when the turn is written.
             Ok(Planned::Reuse { compact: None }) => {
+                if !self.begin_turn(agent) {
+                    return false;
+                }
                 if let Some(live) = self.live.get_mut(&slot) {
                     live.state = LiveState::Busy;
                     live.warm_since = None;
@@ -1150,6 +1206,9 @@ impl Loop {
                 choice,
                 ending,
             }) => {
+                if !self.begin_turn(agent) {
+                    return false;
+                }
                 if let Some(e) = ending {
                     // A driver past the daemon's share whose agent is mid-task gives its work to
                     // the new one as a planned handoff with no last turn, which would run past

@@ -306,6 +306,7 @@ impl AgentRecord {
             scratchpad: Default::default(),
             skills: Vec::new(),
             processes: BTreeMap::new(),
+            build_output: None,
             spent: Spent::default(),
             max_concurrency: 1,
         }
@@ -500,6 +501,20 @@ impl ProjectState {
             P::Checkpointed { agent, .. } | P::BranchRefreshed { agent, .. } => {
                 self.agent_mut(*agent).map(|_| ())
             }
+            P::BuildOutputMeasured { agent, output } => {
+                self.agent_mut(*agent)?.build_output = Some(output.clone());
+                ch.part(ProjectPart::Team).record(Record::Agent(*agent));
+                Ok(())
+            }
+            P::BuildOutputRemoved { agent, path, .. } => {
+                let a = self.agent_mut(*agent)?;
+                if let Some(output) = &mut a.build_output {
+                    output.dirs.retain(|d| &d.path != path);
+                }
+                ch.part(ProjectPart::Team).record(Record::Agent(*agent));
+                Ok(())
+            }
+            P::BuildOutputKept { agent, .. } => self.agent_mut(*agent).map(|_| ()),
             P::OneOffCalled(_) | P::CredentialUsed(_) | P::Removed { .. } => Ok(()),
             P::ChiefRated(r) => self.chief_rated(r, ch),
             P::Charged(c) => self.charged(c, ch),
