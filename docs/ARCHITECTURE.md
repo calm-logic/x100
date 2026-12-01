@@ -818,7 +818,7 @@ before it, `limits::limit_notice`). The screen also shows the prompt the driver 
 tools' output. On 2026-11-30 a line of the App worker's inbox about a 7-day usage window was read as the notice,
 and held the login's 7-day window at 100% until its real reset (T-226). Codex's `usageLimitExceeded` gets its
 reset from the windows it last reported. A limit is not an outage, so nothing cools off, and not the work's
-fault, so it does not count toward the three failures that give a task up while its hold keeps its harness and
+fault, so it does not count toward the three failures that hold an agent while its hold keeps its harness and
 model out. A report of the account's real usage replaces a hold. If the same pair is let back in before the
 reset its last limit named and stops on a limit again, the hold did not take: that limit counts toward the
 three and the pair is skipped, so a limit that does not hold cannot repeat without end. The window it names is recorded at 100% until the time the words name, read by
@@ -978,7 +978,7 @@ reason, except for whether the old driver can help:
 4. The router finds a compatible driver as for any start, skipping any that are cooling off, and skipping a
    harness and model whose driver already failed on this task. A driver the builder replaced or a daemon
    restart ended does not count against its harness. If that skip leaves nothing compatible, it is dropped, so
-   the limit of three failures below is what ends the attempts.
+   the limit of three failures below is what holds the attempts.
 5. The new driver starts from the start pack, which says why the last one stopped and what was in flight: a
    daemon tool call, which the daemon finishes and whose result is in the pack, or a command, whose outcome is
    unknown.
@@ -989,8 +989,10 @@ Throughout, the agent keeps its sandbox and its task, and stays Working unless n
 found, in which case it waits for one. Inbox items stay unhandled until a turn on the new driver completes. Its
 workers, messages, jobs and held actions belong to the agent, not to the driver, so they carry on untouched.
 
-**proposed** After three failures in a row on one task, with no turn completed between them, the agent stops
-trying and the task is reported failed to its delegator, with each failure.
+**decided (owner, 2026-12-01)** A driver failing never gives work up: nothing about the work failed. After three
+failures in a row, with no turn completed between them, the agent is held and its task stays with it, in
+progress. A real task (T-214) was reported failed after its drivers failed to start three times, through no
+fault of the work, and so this replaced the earlier rule that reported the task failed to its delegator.
 
 **proposed** Drivers are child processes of the daemon and do not outlive it. When the daemon restarts, every
 driver the log shows as Starting, Running, Compacting or Handing off is marked Failed, warm ones are Ended, and
@@ -1013,7 +1015,26 @@ every Working agent is taken over as above.
   the same model again and stopped after three (T-011). A spent account and a blocked harness are not in the skip:
   the router already keeps them out, and they do not count toward the three.
 - `agents.replace_driver` is the builder's replacement. Every method in the protocol is now served.
-- **Limit.** An agent whose task was given up after three failures stays Working and starts no more drivers.
+- **Who hears of a failure (T-210).** Every failure reaches someone who can act on it, with the daemon's own
+  words, cleared of credential values:
+  - *A turn that failed after its driver started* (a crash, a broken stream, a stall, an error): the agent is
+    told in the same append as the driver's `Failed`, with `InboxItem::TurnFailed { task, failure, redoing }`.
+    `redoing` lists what the failed turn held, which waits for its next turn again, so the next turn says what it
+    redoes and that the failed one may have done part of it. A planned handoff's last turn holds nothing and is
+    not told; the takeover says it.
+  - *A driver that never started* (its worktree could not be made ready, its sandbox could not be placed, its
+    harness is not registered or would not start): the agent cannot mend that, so the delegator of its task is
+    told at once, with `InboxItem::CouldNotStart { agent, task, failure }`, on the first such failure since a turn
+    of the agent's completed. The delegator may wait, comment, or tell its own delegator. The builder's own task
+    has no inbox to go to; the list below shows it once the agent is held.
+- **Hold.** After three failures in a row the agent is held: no driver starts for it, its task stays with it,
+  and the builder's list shows it as "Stuck: drivers failed", with the count, the task and the last failure. It
+  is tried again when something new reaches it (word of its own turn failing is not new, or each failure would
+  start the next driver), or when its retry job (`ProjectRoutine::RetryDrivers`) fires: the daemon's cool-off
+  after the first hold, twice as long each hold after, up to an hour, so a fault that mends by itself or that
+  someone mends (WSL interop, a full disk, a broken worktree) does not leave the work stopped. Something new
+  calls the job off. A held agent tried again is held again on its next failure, until a turn of its completes.
+  The hold and its backoff are kept in memory: after a restart the agent is tried again at once.
 - **A prompt too long (T-226).** A model that refuses the prompt as longer than its context window fails as
   `Failure::PromptTooLong`. Its words are Claude Code's "Prompt is too long", Codex's `contextWindowExceeded`
   ("Codex ran out of room in the model's context window") and Gemini's "The input token count (N) exceeds the
@@ -1025,8 +1046,7 @@ every Working agent is taken over as above.
     order for the next driver (`Need::wider_than`).
   - A driver whose window is no larger gets at most half of each of those parts, so the same model never gets
     the same prompt again. The system half (role, charter, rules) is the same for every driver.
-  - It ends when a turn of the agent's completes. After the third refusal, the task goes to its delegator with
-    each refusal.
+  - It ends when a turn of the agent's completes. After the third refusal, the agent is held as for any failure.
 - **A turn's input is bounded.** A turn's inbox items take at most a quarter of the model's window and at
   most 60,000 characters on any window (`pack::turn_input_within`). They are given in order while they fit, always the first, which is cut if it alone
   is over. The rest stay unhandled in the inbox for the next turn, and the turn says how many wait. A backlog
@@ -1841,8 +1861,8 @@ a fact of the log, never by a mark the builder sets:
 | Budget reached | The project's, a lead's or the lab's line stops turns. | It is raised past what was spent: by the builder, or a lead's by the chief, within the project's total. | Raise the budget |
 | Stuck: no driver | An agent waits for a driver and only a setting clears the wait: nothing it may run on is allowed, or nothing runs in its effort range (`DriverWait::Setting`). | A driver is found, or the wait's reasons come to something that clears by itself or is an item of its own. | Look at the agent |
 | Stuck: wait ran out | An agent's wait for a driver ran out, and what reached it (the builder's message, for the chief) is still unread in its inbox. | A driver of its starts, or anything new reaches it. | Look at the agent |
-| Stuck: drivers failed | An agent on no task, a reflection aside, whose drivers failed three times running, so the daemon stopped starting them, with what reached it still unread and nothing new since. An agent on a task has it "given up" instead, and is not listed here in the moment before; a reflection given up closes and is not listed, so a chief holding only one is listed at once. | A turn of its ends, or anything new reaches it, which has it try again. | Look at the agent |
-| Stuck: given up | The daemon reported a task failed for its agent: three driver failures, the turns without progress, or a wait for a driver that ran out. Not a reflection, whose failed report closes it in the same append. | Its delegator reviews the report; for the builder's own task, the builder writes to the chief after it. | Look at the agent |
+| Stuck: drivers failed | An agent whose drivers failed three times running, so the daemon holds it, with what reached it still unread and nothing new since (word of its own turn failing is not new). It names the count, the task the last driver was on, the last failure in the daemon's own words, and when the daemon tries it again. Its task stays with it. Not listed while a driver of its tries again. | A turn of its ends, or anything new reaches it, which has it try again. | Look at the agent |
+| Stuck: given up | A task reported failed: by its assignee, or by the daemon for it after the turns without progress or a wait for a driver that ran out. Not a reflection, whose failed report closes it in the same append. | Its delegator reviews the report; for the builder's own task, the builder writes to the chief after it. | Look at the agent |
 | Stuck: unanswered | The chief is idle, or holds only a reflection and is idle or waiting in it (R6a's reminders count a reflection as no work of the builder's), and is out of reminders (R6a's `Unanswered`), with messages of the builder's it was reminded of still neither answered nor taken up. A log from before the reminders holds none, so its old messages are never brought up. | It answers them or takes work up, or anything new reaches it. | Answer, Look at the agent |
 | Stopped | A stop of the builder's. | The builder starts it again. | Start again |
 | Paused | The project is paused. | The builder resumes it. | Resume |
@@ -1861,8 +1881,11 @@ events.
 
 What is not in the list, and why: work queued for a usage window, the machine's room, a login's cap or a cool-off
 starts by itself when that clears and needs no decision; the Budget tab shows it. A round that ended at its budget
-is scored and the next one opened by the daemon. A failed report on a task an agent delegated waits for that
-agent, not the builder, unless the daemon made it, which is "given up".
+is scored and the next one opened by the daemon.
+
+A failed report on a task an agent delegated is listed too (T-210): it waits for that agent's `review`, and a
+delegator that never reviews it no longer hides it. The delegator's start pack lists it under open business,
+with the reason and that it stays open until reviewed.
 
 **A wait for a driver needs the builder only when nothing would clear it by itself** (proposed R8, round 2). The
 router gives one reason per candidate driver, so a harness the builder disallowed, an ordinary setting, puts
@@ -1887,8 +1910,8 @@ builder's "try it again" (`harnesses.try_again`), after a login or with the prog
 replaced or given a new scope unblocks a refused key too, since the log cannot say which credential is which
 harness's, and a rescan that changed what it found unblocks everything; each is a new try, and the harness is
 blocked again if it fails the same way. Such a failure is `Failure::Unusable` for a start, or the provider's
-`KeyRefused`; `Failure::blocks` says which, and neither counts toward the three failures that give work up, since
-nothing about the work failed. The item is the daemon's, listed once, while any project allows the harness.
+`KeyRefused`; `Failure::blocks` says which, and neither counts toward the three failures that hold an agent,
+since nothing about the work failed. The item is the daemon's, listed once, while any project allows the harness.
 
 **Nobody working and nothing listed.** Every way an agent can be left idle or waiting with no driver of its own,
 and why the builder is not needed or which item says so:
@@ -1900,9 +1923,10 @@ and why the builder is not needed or which item says so:
   records nothing, so no new wait or deadline begins. For the chief the chat says so: "No driver was found for
   the chief in time: ... It has stopped trying, and what you wrote waits unread in its inbox until a driver is
   found". The builder's message is never dropped: it is read by the chief's next driver.
-- *A chief with no task whose drivers failed three times running.* Nothing is reported, since there is no task:
-  "drivers failed" lists it until a turn ends. A message that reaches it after the third failure is something
-  new, and it tries again, even when the loop hears of the failure after the message.
+- *An agent whose drivers failed three times running*, on a task or not. Nothing is reported: "drivers
+  failed" lists it until a turn ends, and its retry job tries it again by itself. A message that reaches it
+  after the third failure is something new, and it tries again, even when the loop hears of the failure after
+  the message.
 - *Every harness cooling off.* A cool-off ends at a time, by a job, so the wait clears by itself; if it keeps
   failing, its wait's deadline runs out and the case above lists it. A refused key no longer cools off.
 - *A held action whose agent was retired or stopped.* It stays a held item until the builder decides it: the
@@ -3241,7 +3265,7 @@ in `docs/BENCHMARK.md`, and what Track C, learning across tasks, measures.
   |---|---|---|---|
   | Sent back | `review` with a send-back | the assignee | medium; strong from the second return of the same task |
   | Redone | an accepted task's merge failing | the assignee | medium |
-  | Failed | a report with a failed outcome, the assignee's or the daemon's for it (drivers failing, no driver, no progress) | the assignee | strong |
+  | Failed | a report with a failed outcome, the assignee's or the daemon's for it (no driver, no progress; drivers failing in logs from before T-210) | the assignee | strong |
   | Denied | the builder's Deny of a held action | the agent that asked, and its current task | strong |
   | Corrected | the builder's first message after the chief reported the builder's task | the chief and that task | medium |
   | Steered | the builder's message while the chief works on the builder's task | the chief and that task | weak |
@@ -3994,7 +4018,8 @@ None of these blocks work. Each is built as written unless the owner says otherw
 5. A takeover always rebuilds the new driver's context from x100's own records, never from a provider's own
    resume, even on the same harness.
 6. Drivers do not outlive the daemon, so a daemon restart is a takeover for every working agent.
-7. After three driver failures in a row on one task, the task is reported failed to its delegator.
+7. After three driver failures in a row the agent is held and tried again after a backoff; its task is never
+   reported failed for it (the owner overruled the earlier default on 2026-12-01, after T-214).
 8. A compatible driver only has to meet the task's effort, so a takeover may run at a lower effort level than the
    driver it replaces when the task needs no more.
 9. Trial before commit is off for a new project. A trial runs each arm three times, and a change needs to be no

@@ -488,7 +488,7 @@ Each item is tagged:
   97% the chief and the leads wait too, and work already begun runs to the end of the window. A turn that stops on
   a limit anyway moves its work to another allowed harness, or queues it until the time the limit names; nothing
   is retried in a loop. A limit that comes back on the same model before the reset it named counts toward the
-  three failures that send a task back to its delegator. **v1 (T-226)** The builder can release a window x100
+  three driver failures that hold an agent for a while. **v1 (T-226)** The builder can release a window x100
   held wrongly with `x100 release-window` or the MCP tool `release_window`. The window then reads as unknown
   until its harness reports it again. When the window resets, queued work starts in order: work in flight, the chief, the leads,
   then workers, urgent before normal before later as the delegator marked them. The thresholds are settings.
@@ -781,13 +781,19 @@ say whether its teams climb better than a lone agent or a team that never change
 - **v1** When a driver fails mid-task (it crashes, hangs, or its provider fails), x100 starts a compatible one,
   from another provider if need be, which carries on from where the work stood. The agent, its task, its files
   and its history are unchanged, and the Log says what happened.
+- **v1 (T-210, owner, 2026-12-01)** A driver failing never fails the work. The agent whose turn failed is told
+  how, in the daemon's own words, and which items it is redoing. A driver that could not start at all (a broken
+  worktree, a full disk, a program that would not run) is told to the agent's delegator at once, since the agent
+  cannot mend it. After three failures in a row the agent is held, keeps its task, and shows in the list of what
+  needs the builder with the last error; it is tried again when something new reaches it, and by itself after a
+  wait that starts at the cool-off and doubles up to an hour.
 - **v1 (T-226, 2026-11-30)** A model that refuses a turn's prompt as longer than its context window ("Prompt
   is too long") is not a usage limit or a provider failure.
   - Nothing is held or cooled off.
   - The next driver prefers an allowed model with a larger window. Without one, it gets a shorter prompt: half of
     the start pack's changing part and of the turn's inbox items. So the same model never gets the same prompt
     twice.
-  - After three refusals in a row, the task goes back to its delegator with the reason.
+  - After three refusals in a row, the agent is held as for any three driver failures; its task stays with it.
   - A turn's inbox items take at most a quarter of the model's window, and never more than 60,000
     characters. What does not fit waits, unhandled, for the agent's next turn, which is told how many wait.
 - **v1** x100 keeps every driver's context under half its window. Before an agent's next turn, a driver past
@@ -818,8 +824,9 @@ say whether its teams climb better than a lone agent or a team that never change
 - **v1** A waiting action shows what it is, why it was flagged, and Approve and Deny.
 - **v1** One list, across every project, shows everything that waits for the builder (the owner's decision of
   2026-11-17): held actions, every question the chief asked that the builder has not answered, merges to review,
-  budgets reached, agents stuck (an agent nothing allowed can run, a task the daemon gave up for its agent, an
-  agent whose wait for a driver ran out or whose drivers kept failing with what reached it unread, a chief that
+  budgets reached, agents stuck (an agent nothing allowed can run, a task reported failed that its delegator has
+  not reviewed, an agent whose wait for a driver ran out, an agent whose drivers kept failing, named with the
+  last error and when it is tried again, a chief that
   stopped without answering, a project with a team that was never initialized), a harness that cannot be used
   until the builder acts (a refused key, no login, its program gone), work the builder stopped, paused projects,
   and a merge whose check could not run. Each says its project, what it

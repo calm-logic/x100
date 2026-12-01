@@ -5,6 +5,50 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A driver failing never fails or abandons work (T-210, 2026-12-01).** PRD-111 part B, with the owner's rule
+  on top: a real task (T-214) was reported failed after its drivers failed to start three times, through no
+  fault of the work.
+  - No driver failure, before or after launch, reports a task failed any more. After three in a row the
+    project's loop holds the agent: no driver starts for it, its task stays in progress with it, and a
+    `ProjectRoutine::RetryDrivers` job tries it again after the daemon's cool-off, doubled each hold up to an
+    hour. Anything new delivered to it releases the hold and calls the job off; word of its own turn failing
+    (`InboxItem::is_failure_notice`) does not, so failures cannot start each other.
+  - A turn that fails after launch delivers `InboxItem::TurnFailed { task, failure, redoing }` to the agent in
+    the same append as `DriverEvent::Failed`; `redoing` lists the items the failed turn held, which wait again,
+    and the turn input names each one. A planned handoff's last turn is not told.
+  - A driver that never started (worktree not ready, sandbox not placed, harness unregistered or not starting)
+    delivers `InboxItem::CouldNotStart { agent, task, failure }` to the delegator of its task, on the first
+    such failure since a turn of the agent's completed. A blocked harness and a usage limit tell no one: the
+    harness item and the queue already show them.
+  - The builder's list shows a held agent as "Stuck: drivers failed" on a task or not, now with the task, the
+    last failure in the daemon's words (redacted as before) and the retry time. It follows the retry job too,
+    so a usage limit that came back before its hold's reset, which only the loop counts, is listed.
+  - An assignee's own failed report is listed as "given up" until its delegator reviews it (it was skipped
+    before), and the delegator's start pack says so under open business.
+  - Stored shapes: `TurnFailed`, `CouldNotStart` and `RetryDrivers` are new variants, which older logs never
+    hold. `TaskFailure::DriverFailures` stays, since logs hold it (T-214's report among them), though nothing
+    makes it now. No migration and no new fixture.
+  - Tests, each shown failing with its part of the change reverted: x100-orch `failures`
+    `a_task_whose_driver_crashes_is_finished_by_the_next_and_reported` (extended),
+    `a_worker_whose_drivers_keep_crashing_is_held_with_its_task_and_tries_again_on_news`,
+    `a_worker_that_cannot_start_is_held_its_delegator_told_and_it_starts_once_mended`; x100-core `waiting`
+    `a_failed_report_waits_until_its_delegator_reviews_it`; x100-orch
+    `pack::tests::a_failed_report_stays_in_its_delegators_open_business_until_reviewed`. Updated to the new
+    behaviour: x100-orch `failures` (the old give-up test replaced), `prompt_too_long` (two tests: the third
+    refusal and a limit that did not hold now hold Dev), x100d `needs_drivers`
+    `a_chief_whose_drivers_failed_three_times_is_listed_until_a_turn_of_its_ends`, x100-core `waiting`
+    `an_agent_whose_drivers_failed_three_times_waits_until_a_turn_of_its_ends`, x100-app `roadmap` (two
+    tests count the failed Waitlist form as needing the builder), and the `verify::takeover` model (held, then
+    done; a driver failure never reports the task failed).
+  - The fake harness's scripts match turn input by words, and the new notice says "waits for you again", so
+    x100-orch `capacity` `a_chief_with_no_task_whose_drivers_fail_stops_after_three` now answers "Try once
+    more." instead of "again"; x100-orch `reflection`'s chief test now keeps its reflection open and is listed
+    from the third failure; x100d `process` and `handoff_restart` expect the held agent and the notices.
+  - On Linux (WSL2) at 69f12847, with no `X100_SKIP`: workspace build, Clippy and fmt passed, and `cargo test
+    --workspace --no-fail-fast` passed 1621 with 18 ignored and 1 failed, x100-mcp `builder`
+    `a_daemon_gone_or_of_another_build_is_never_answered_from_the_last_snapshot`, the known intermittent one,
+    which passed alone after (9 of 9). Not verified on macOS.
+
 - **A login keeps a slot for each chief and lead without a driver (2026-12-01).** Seen in a real project with
   `terminal_drivers_per_login` at 4 to 5 on one Claude login: workers started first and held every slot
   mid-turn, and the lead Tech waited with `LoginFull` to review and merge, so the whole team stalled. Retiring
@@ -3731,6 +3775,11 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
 
 Each failed under heavy load and passed alone.
 
+- `x100d/tests/capacity.rs`, `twenty_agents_run_a_scripted_project_to_the_end_within_the_caps`: "the project
+  did not finish" at line 564, also when run alone. Found on 2026-12-01 while building T-210, and present before
+  it: on d76fda8d it failed 3 runs in 8 alone, and on T-210's build 7 in 18 (a
+  whole-workspace run, then 1 alone, 5 alone, 3 at once and 8 alone: 1, 1, 0, 0 and 5 failed). Each time one worker's single driver
+  stays Running with its part's task in progress, nothing failed, and the rest of the project done. Not traced.
 - `x100-orch/tests/merge_review.rs`, `checks_of_merges_into_the_same_branch_run_one_after_another_on_what_landed`: at
   line 1904, "one after another", the two checks' times overlapping, the one holding both files having started first.
   Once in the orchestrator's whole-workspace run on 2026-11-20 with R16 staged, at a load of 3 to 6; 20 passes alone
@@ -4110,6 +4159,12 @@ One line each, kept because each changed something.
 - **2026-11-14. A real file dialog and drag and drop.** The owner: "when you click + for a file it should not
   say "path to a file" it should show a file dialog. you shoudl also support drag and drop into the field". This
   added a decided line to ARCHITECTURE's Interface section and the platforms to PRODUCT's chat attachments.
+
+- **2026-12-01. Infrastructure failures never give a task up.** After T-214 was reported failed because its
+  drivers failed to start three times, the owner ruled that driver failures, of any kind, must not report a task
+  failed: the agent is held and shown as stuck with the last error, tried again on anything new and by itself
+  after a backoff (the cool-off, doubled, up to an hour), and a driver that cannot start is told to the
+  delegator at once. This overrules ARCHITECTURE's default 7 and the proposed limit of three failures (T-210).
 
 ## Decisions that changed a document
 
