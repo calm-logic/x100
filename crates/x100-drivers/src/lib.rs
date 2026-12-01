@@ -43,6 +43,11 @@ mod wire;
 /// answers first.
 pub const MCP_TOOL_TIMEOUT_MS: u64 = 600_000;
 
+/// The share of its window at which Claude Code compacts by itself within a turn. x100 keeps a
+/// driver under half its window between turns (`retire_at_context`); this catches one turn that
+/// grows past the window, as reading a long build's output can, before the provider refuses it.
+pub const AUTOCOMPACT_PCT: u8 = 75;
+
 pub use failure::{classify_antigravity, classify_claude, classify_codex, is_prompt_too_long};
 pub use handle::{DriverControl, DriverHandle, DriverInfo, InputError};
 pub use harness::{

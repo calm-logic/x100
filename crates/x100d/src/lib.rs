@@ -179,6 +179,7 @@ impl Daemon {
             ]),
             room_recheck: std::time::Duration::from_secs(30),
             wait_hold: config.wait_hold,
+            data_dir: config.data_dir.clone(),
         });
         // Before any driver starts: until then the proxy lets nothing out.
         opened.proxy.admit_with(orch.admission());

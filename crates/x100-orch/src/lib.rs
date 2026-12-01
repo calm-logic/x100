@@ -25,6 +25,7 @@
 
 mod access;
 mod admit;
+mod after_merge;
 mod branches;
 mod builder;
 mod buildout;
@@ -185,6 +186,9 @@ pub struct Config {
     pub room_recheck: std::time::Duration,
     /// How long a `wait` is held open in the turn: [`WAIT_HOLD`], or shorter in tests.
     pub wait_hold: std::time::Duration,
+    /// The daemon's data directory, where its socket is, which an after-merge command run on the
+    /// host is told so it can use x100's command line.
+    pub data_dir: std::path::PathBuf,
 }
 
 pub(crate) struct Shared {
@@ -205,6 +209,7 @@ pub(crate) struct Shared {
     pub room: RoomProbe,
     pub room_recheck: std::time::Duration,
     pub wait_hold: std::time::Duration,
+    pub data_dir: std::path::PathBuf,
     /// Requests out the gate let go whose report must do more than end an action already
     /// recorded: one using an approval, and one recorded only once it has ended.
     pub in_flight: Mutex<HashMap<ActionId, admit::LetOut>>,
@@ -303,6 +308,7 @@ impl Orchestrator {
                 room: config.room,
                 room_recheck: config.room_recheck,
                 wait_hold: config.wait_hold,
+                data_dir: config.data_dir,
                 in_flight: Mutex::new(HashMap::new()),
                 checks: tokio::sync::Semaphore::new(check::AT_ONCE),
                 cleaning: tokio::sync::Mutex::new(()),
@@ -873,6 +879,24 @@ impl Orchestrator {
             (self.shared.room)(),
             self.shared.fleet.live_on(self.shared.machine),
         )
+    }
+
+    /// The builder runs the project's after-merge command now, on main as it is, and gets the
+    /// commit it runs for. Refused when the project has no command or a run is under way.
+    pub async fn run_after_merge(
+        &self,
+        project: ProjectId,
+    ) -> Result<x100_core::git::CommitId, Refused> {
+        self.ctx(project)?;
+        let ctl = self
+            .ctl(project)
+            .ok_or_else(|| Refused::WrongState("the project is not running".into()))?;
+        let (ack, done) = oneshot::channel();
+        ctl.send(project::Ctl::RunAfterMerge(ack))
+            .map_err(|_| Refused::WrongState("the project is not running".into()))?;
+        done.await
+            .map_err(|_| Refused::WrongState("the project stopped".into()))?
+            .map_err(Refused::WrongState)
     }
 
     /// Starts or restarts the project's preview server on its main branch using its recorded

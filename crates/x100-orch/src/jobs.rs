@@ -107,9 +107,10 @@ pub(crate) fn fired(
             out.extend(reflection);
         }
         // A wait's own deadline is closed by `settle`, like any other event that ends a wait. The
-        // turn loop lets a held agent go, which records nothing.
+        // turn loop lets a held agent go, which records nothing, and starts an after-merge run.
         ProjectJob::Routine(
             ProjectRoutine::WaitDeadline { .. }
+            | ProjectRoutine::AfterMerge
             | ProjectRoutine::EndWarmPeriod { .. }
             | ProjectRoutine::RetryDrivers { .. },
         ) => {}

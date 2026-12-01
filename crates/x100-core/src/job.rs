@@ -118,6 +118,9 @@ pub enum ProjectRoutine {
     /// The watchdog sweeps the project for stuck work and tells each manager of what is stuck
     /// under it. Due when the next piece of work would become stuck or be told again.
     Watchdog,
+    /// Main may have been quiet long enough since x100 last merged into it for the project's
+    /// after-merge command to run.
+    AfterMerge,
 }
 
 /// What a job in the daemon's log does. These belong to no project.

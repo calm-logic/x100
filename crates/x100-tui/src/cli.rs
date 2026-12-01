@@ -75,6 +75,87 @@ fn field(s: &str) -> String {
     s.replace(['\t', '\r'], " ").replace('\n', "\\n")
 }
 
+/// The after-merge command: shown, set, cleared or run now. One on the host is set only after
+/// the builder answers yes on a terminal, so no script sets one by itself.
+async fn after_merge(
+    client: &Client,
+    id: ProjectId,
+    what: crate::args::AfterMergeCmd,
+) -> Result<(), Stop> {
+    use crate::args::AfterMergeCmd;
+    use x100_core::project::SettingChange;
+    let current = client.with_state(|s| {
+        s.projects
+            .get(&id)
+            .and_then(|p| p.project())
+            .map(|p| (p.settings.after_merge.clone(), p.after_merge.clone()))
+    });
+    let Some((setting, runs)) = current else {
+        return Err(Stop::Failed(format!("no project {id}")));
+    };
+    match what {
+        AfterMergeCmd::Show => {
+            out(&format!(
+                "{id}\t{}",
+                field(
+                    &setting
+                        .as_ref()
+                        .map_or_else(|| "none".into(), words::after_merge)
+                )
+            ))?;
+            if let Some((run, at)) = &runs.running {
+                out(&format!(
+                    "{id}\trunning\t{}\t{}",
+                    words::moment(*at),
+                    run.commit.0
+                ))?;
+            }
+            match &runs.last {
+                Some(last) => out(&format!(
+                    "{id}\tlast\t{}\t{}\t{}",
+                    words::moment(last.at),
+                    last.commit.0,
+                    field(&words::after_merge_outcome(&last.outcome))
+                )),
+                None => Ok(()),
+            }
+        }
+        AfterMergeCmd::Set(a) => {
+            if a.on_host && setting.as_ref() != Some(&a) {
+                let question = words::after_merge_on_host_question(&a);
+                if !std::io::IsTerminal::is_terminal(&std::io::stdin()) {
+                    return Err(Stop::Failed(format!(
+                        "{question} Not changed: it asks first, so run this on a terminal to \
+                         answer"
+                    )));
+                }
+                eprint!("{question} (y/n) ");
+                let mut answer = String::new();
+                std::io::stdin().read_line(&mut answer)?;
+                if !matches!(answer.trim(), "y" | "Y" | "yes") {
+                    return Err(Stop::Failed("not changed".into()));
+                }
+            }
+            client
+                .change_setting(id, SettingChange::AfterMerge(Some(a)))
+                .await?;
+            out(&format!("{id}\tset"))
+        }
+        AfterMergeCmd::Clear => {
+            client
+                .change_setting(id, SettingChange::AfterMerge(None))
+                .await?;
+            out(&format!("{id}\tcleared"))
+        }
+        AfterMergeCmd::Run => {
+            let running = client
+                .request(x100_proto::RunAfterMerge { project: id })
+                .await?;
+            out(&format!("{id}\t{}\trunning", running.commit.0))
+        }
+    }
+}
+
 fn out(line: &str) -> Result<(), Stop> {
     let mut stdout = std::io::stdout().lock();
     writeln!(stdout, "{line}")?;
@@ -345,6 +426,10 @@ pub async fn run(client: Client, command: Command, remember: &Remember) -> Resul
         Command::StopEverything => {
             client.request(x100_proto::StopEverything {}).await?;
             out("stopped everything; every project is paused")
+        }
+        Command::AfterMerge { project, what } => {
+            let id = project_for(&client, project, remember)?;
+            after_merge(&client, id, what).await
         }
         Command::Log {
             project,

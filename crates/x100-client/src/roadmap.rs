@@ -415,7 +415,10 @@ pub fn waits_on(p: &ProjectState, w: &Waiting) -> Option<TaskId> {
             target: StopTarget::Agent(agent),
         } => on(*agent),
         WaitingKind::Question { .. } => on(p.project()?.ceo),
-        WaitingKind::Budget { .. } | WaitingKind::Paused | WaitingKind::Harness { .. } => None,
+        WaitingKind::Budget { .. }
+        | WaitingKind::Paused
+        | WaitingKind::Harness { .. }
+        | WaitingKind::AfterMerge { .. } => None,
     }
 }
 

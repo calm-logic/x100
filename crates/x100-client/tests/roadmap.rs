@@ -69,6 +69,7 @@ impl Log {
                 sandbox: Default::default(),
                 trial_before_commit: false,
                 remote_repo: false,
+                after_merge: None,
                 allowed: BTreeSet::new(),
                 reflection: Default::default(),
             },

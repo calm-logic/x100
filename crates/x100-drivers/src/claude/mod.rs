@@ -207,7 +207,13 @@ impl ClaudeCode {
             .collect();
         let set = [
             ("CLAUDE_CONFIG_DIR", config_dir.display().to_string()),
-            ("DISABLE_AUTO_COMPACT", "1".into()),
+            // x100 compacts between turns, past `retire_at_context`; this is the backstop for a
+            // single turn that grows past the window, which would otherwise fail on "Prompt is
+            // too long" with nothing left to compact it.
+            (
+                "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
+                crate::AUTOCOMPACT_PCT.to_string(),
+            ),
             // Claude Code ends a call to an MCP tool after 60 s without this, which a held `wait`
             // outlasts; measured on 2.1.332.
             ("MCP_TOOL_TIMEOUT", crate::MCP_TOOL_TIMEOUT_MS.to_string()),
@@ -389,6 +395,31 @@ mod tests {
     use std::sync::Arc;
 
     use x100_core::time::{FakeClock, Timestamp};
+
+    /// Every Claude Code driver compacts by itself within a turn at 75% of its window, the backstop
+    /// to x100's compaction between turns: with auto-compaction off, one long turn on a 200k-token
+    /// model failed on "Prompt is too long".
+    #[test]
+    fn every_claude_code_driver_compacts_by_itself_within_a_turn() {
+        let clock = Arc::new(FakeClock::new(Timestamp::from_millis(0)));
+        let headless = super::ClaudeCode::new(super::ClaudeCodeConfig::new(), clock.clone())
+            .environment(Path::new("/config"));
+        let terminal = super::ClaudeTerminal::new(super::ClaudeTerminalConfig::new(), clock)
+            .environment_for_test(Path::new("/home"));
+        for env in [headless, terminal] {
+            let get = |k: &str| {
+                env.iter()
+                    .rev()
+                    .find(|(n, _)| n == k)
+                    .map(|(_, v)| v.clone())
+            };
+            assert_eq!(
+                get("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE").as_deref(),
+                Some("75")
+            );
+            assert_eq!(get("DISABLE_AUTO_COMPACT"), None);
+        }
+    }
 
     /// Every Claude Code driver, headless or in a terminal, starts with all of Claude Code's own
     /// switches for its telemetry, error reports, feature flags, survey and updater on.

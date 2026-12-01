@@ -202,7 +202,13 @@ impl ClaudeTerminal {
             ("HOME", home.display().to_string()),
             ("TERM", "xterm-256color".into()),
             ("COLORTERM", "truecolor".into()),
-            ("DISABLE_AUTO_COMPACT", "1".into()),
+            // x100 compacts between turns, past `retire_at_context`; this is the backstop for a
+            // single turn that grows past the window, which would otherwise fail on "Prompt is
+            // too long" with nothing left to compact it.
+            (
+                "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
+                crate::AUTOCOMPACT_PCT.to_string(),
+            ),
             // Claude Code ends a call to an MCP tool after 60 s without this, which a held `wait`
             // outlasts; measured on 2.1.332.
             ("MCP_TOOL_TIMEOUT", crate::MCP_TOOL_TIMEOUT_MS.to_string()),

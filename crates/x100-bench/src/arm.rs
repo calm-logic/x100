@@ -83,6 +83,7 @@ impl Arm {
             lab_share: lab_share(),
             trial_before_commit: false,
             remote_repo: false,
+            after_merge: None,
             allowed: BTreeSet::from([harness]),
             reflection: self.reflection()?,
             review: review(),
