@@ -5,6 +5,41 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Every driver's context stays under half its window (2026-11-30).** Decided by the owner: a session forced
+  over 50% is compacted, or reset to a new driver, before its next turn. One rule for the chief, leads and
+  workers, mid-task or between tasks, in `x100_router::choose`'s `keep`: when the next turn is decided and the
+  warm driver's last reported context is past `retire_at_context` (50%), it compacts first; where its harness
+  cannot compact, or compacting leaves it past the share, it is retired (`ContextFull`) and a new driver takes
+  the turn, mid-task as a planned handoff (`Planned(ContextFull)`) with no last turn on the full driver.
+  - The turn's end no longer judges context: the mid-task `ContextFull` handoff with a last turn, and the
+    between-tasks `ContextFull` retirement, are gone (`x100_router::hand_off`, `worn`). Compaction clears the
+    driver's recorded context until the harness reports it again, so "still past" is judged on a fresh report.
+  - A `wait` held open (T-055) ends the turn, before anything more is given to it, once the driver is past the
+    share (`desk/hold.rs`, `OVER_SHARE`). What it waits for brings the next turn, which the rule above governs.
+  - A driver past the share that gives up its slot leaves no session to resume.
+  - The Log shows each forced compaction or reset in one line, from the new `DriverEvent::OverShare` (the
+    fill, the share, and compact, cannot compact, or still past after compacting).
+  - `compact_at_context` stays, as the voluntary threshold after an accepted task, with its default lowered
+    from 50% to 40%, so a warm driver compacts where a task ends before it is forced to mid-task. This resolves
+    the open question of the start-pack entry below. No stored setting was renamed or removed, so there is no
+    migration; the stored-log test lists the changed default.
+  - No stored event changed shape: `OverShare` is a new `DriverEvent` variant, which older logs never hold. No
+    new fixture.
+  - New tests, each failing without its fix (checked by reverting each piece): x100-orch `context_share` (3:
+    a worker mid-task compacts; a harness that cannot compact gets a new driver; one still past after
+    compacting gets a new driver, which without its fix compacts again without end and never finishes),
+    x100d `keep_session::a_chief_past_half_its_window_in_a_held_wait_ends_the_turn_and_compacts_before_the_next`,
+    x100-orch `prompt_cache::a_warm_driver_past_the_share_evicted_on_slot_pressure_starts_fresh`, and five
+    cases in x100-router `choice`. x100-orch `router`'s between-tasks test and x100-router `upkeep`'s tables
+    were rewritten for the new rule, and x100d `handoff_planned`'s context case, whose last turn no longer
+    exists, was removed.
+  - On Linux (WSL2) at 00451d76, with no `X100_SKIP`: workspace build, Clippy and fmt passed, and `cargo test
+    --workspace --no-fail-fast` passed 1612 with 18 ignored and two failures. x100d `access`'s
+    mention-with-a-space test passed when run alone. x100-mcp's build-mismatch test, intermittent since T-226,
+    passed 5 of 8 runs alone on this branch and 3 of 8 on 901b3943. An earlier full run failed x100d
+    `capacity`'s 240-second scripted project, whose script reports no context, and it passed alone three times
+    in under 5 seconds. Not verified on macOS.
+
 - **A start pack fits in 100,000 characters (2026-11-30).** Measured by the builder on 9 agent sessions:
   six first prompts were over 200,000 characters, median 282,000, and `claude-sonnet-4-6` and
   `claude-opus-4-6` refused theirs as too long. The diff "since the task began" (median 136,000, at most
@@ -30,8 +65,8 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     removed), and x100-drivers `claude_4_models_have_a_200k_window_and_claude_5_models_a_million`.
   - On Linux (WSL2) at 8854515d, with no `X100_SKIP`: workspace build, Clippy and fmt passed, and `cargo test
     --workspace --no-fail-fast` passed 1610 with 18 ignored and none failed. Not verified on macOS.
-  - With `compact_at_context` also at 50%, a warm driver past half its window between tasks is retired
-    rather than compacted: see Open questions.
+  - With `compact_at_context` also at 50%, a warm driver past half its window between tasks was retired
+    rather than compacted. Settled by the entry above.
 
 - **Every task of a lead or a worker on its own branch (T-093, 2026-11-30).** Decided by the owner on
   2026-11-28, which changed the decided default in `docs/ARCHITECTURE.md`. Every task a lead or a worker holds
@@ -3357,12 +3392,6 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   ends, after the report card.
 
 ## Open questions
-
-- **Compaction and retirement at the same share (2026-11-30).** `retire_at_context` and
-  `compact_at_context` both default to 50%. Retirement is "past" the share and compaction "at or past" it, so
-  between tasks a warm driver compacts only at exactly half its window and is otherwise retired. If
-  compaction should still keep warm drivers, `compact_at_context` needs a lower default; that is the owner's
-  call.
 
 - **Decided by the owner on 2026-11-28** (builder msg_01M8JNBADW5A78DSWXJB1QFDVZ, accepting the chief's 14
   recommendations): each is marked **decided (owner, 2026-11-28)** where `PRODUCT.md`, `ARCHITECTURE.md` and
