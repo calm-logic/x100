@@ -75,11 +75,24 @@ pub(crate) fn quota_notice(text: &str) -> bool {
 /// your usage limit", and is a rate limit to cool off from instead.
 pub(crate) fn looks_like_usage_limit(text: &str) -> bool {
     let text = text.to_lowercase();
-    if text.contains("not your usage limit") {
+    if text.contains("not your usage limit") || usage_warning(&text) {
         return false;
     }
     text.contains("limit")
         && (text.contains("usage") || text.contains("hit your") || text.contains("reset"))
+}
+
+/// Whether lowered text is Claude Code's warning that a window is filling, such as "You've used
+/// 93% of your weekly limit · resets 11pm". It names a limit and a reset, but the window still
+/// has room: taken for a limit, it held the whole login until the reset.
+fn usage_warning(text: &str) -> bool {
+    let text = text.replace('\u{2019}', "'");
+    ["you've used ", "you have used "].iter().any(|start| {
+        text.split(start).skip(1).any(|rest| {
+            rest.split_once("% of your")
+                .is_some_and(|(n, _)| n.trim().parse::<f64>().is_ok())
+        })
+    })
 }
 
 /// Whether a line of a terminal's screen is Claude Code's own notice that a usage window is spent,
@@ -620,6 +633,7 @@ mod tests {
             "- Usage instead of Budget: one optional project usage limit, reset weekly",
             "> the weekly limit resets on Monday, so hold new work",
             "fn looks_like_usage_limit(text: &str) -> bool {",
+            "\u{23bf}  You've used 93% of your weekly limit \u{b7} resets 11pm (America/Chicago)",
         ];
         for line in others {
             assert!(!limit_notice(line), "not a notice: {line}");
@@ -645,6 +659,8 @@ mod tests {
             "API Error: 500 fake api_error. This is a server-side issue",
             "Please run /login \u{b7} API Error: 401",
             "Prompt is too long",
+            "You've used 93% of your weekly limit \u{b7} resets 11pm (America/Chicago)",
+            "You\u{2019}ve used 89% of your 5-hour limit \u{b7} resets 3pm",
         ];
         for said in limits {
             assert!(looks_like_usage_limit(said), "a limit: {said}");

@@ -6,24 +6,27 @@
 use x100_core::comment::{Said, Target, ThreadEntry};
 use x100_core::evidence::{Shown, Step};
 use x100_core::fold::ProjectState;
-use x100_core::id::{AgentId, CommentId, FileId, InboxItemId};
+use x100_core::id::{AgentId, CommentId, FileId, InboxItemId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::message::Route;
 use x100_core::party::Party;
+use x100_core::stuck::StuckWork;
 use x100_core::task::{Outcome, TaskFailure, TaskState};
+use x100_core::time::Timestamp;
 use x100_core::wait::WaitEnd;
 
 use crate::tools::who;
 
 /// The text of one turn: what the given items say, then anything the daemon must add, then the
-/// agent's current task.
+/// task the turn is for: the one its driver was `started_for`, or else the agent's current task.
 pub fn turn_input(
     state: &ProjectState,
     agent: AgentId,
+    started_for: Option<TaskId>,
     items: &[InboxItemId],
     notes: &[String],
 ) -> String {
-    turn_input_within(state, agent, items, notes, usize::MAX).0
+    turn_input_within(state, agent, started_for, items, notes, usize::MAX).0
 }
 
 /// The text of one turn held to `budget` characters for its inbox items, and the items it gives.
@@ -33,6 +36,7 @@ pub fn turn_input(
 pub fn turn_input_within(
     state: &ProjectState,
     agent: AgentId,
+    started_for: Option<TaskId>,
     items: &[InboxItemId],
     notes: &[String],
     budget: usize,
@@ -52,7 +56,7 @@ pub fn turn_input_within(
             let mut text = describe(state, agent, item);
             if given.is_empty() && text.len() > budget {
                 const CUT: &str = "\n[cut: this item is longer than a turn may be]";
-                let kept = super::diff::cut(&text, budget.saturating_sub(CUT.len())).len();
+                let kept = super::cut(&text, budget.saturating_sub(CUT.len())).len();
                 text.truncate(kept);
                 text.push_str(CUT);
             }
@@ -93,7 +97,12 @@ pub fn turn_input_within(
         }
     }
     // A warm driver's start pack may name a task that is over, so each turn says which is current.
-    // Its id only: the title would read as if the task had just arrived.
+    // Its id only: the title would read as if the task had just arrived. A driver started for a
+    // task acts for it alone, even once its agent has handed it on and holds no task.
+    if let Some(task_id) = started_for {
+        parts.push(format!("Current task: {task_id}"));
+        return (parts.join("\n\n---\n\n"), given);
+    }
     let given_task = given.iter().find_map(|id| match a.items.get(id)? {
         InboxItem::Task { task } | InboxItem::Nudge { task, .. } => Some(*task),
         InboxItem::Comment {
@@ -400,8 +409,175 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
              its work is done, `report` it now. If it needs something first, `wait` for that. \
              Otherwise carry on, and end this turn with one of the two.\nTask: {task}"
         ),
+        InboxItem::TurnFailed {
+            task,
+            failure,
+            redoing,
+        } => {
+            let mut text = format!(
+                "Your last turn failed before it ended: {}.\nFailure: {}",
+                super::why::failure(failure),
+                super::why::kind(failure)
+            );
+            if let Some(task) = task {
+                text.push_str(&format!("\nTask: {task}"));
+            }
+            if redoing.is_empty() {
+                text.push_str("\nIt had been given nothing from your inbox.");
+            } else {
+                text.push_str(
+                    "\nWhat it had been given waits for you again, in this turn or a later one, \
+                     so you are redoing it:",
+                );
+                let a = state.agent(reader);
+                for id in redoing {
+                    let label = match a.and_then(|a| a.items.get(id)) {
+                        Some(InboxItem::TurnFailed { .. }) => {
+                            "word that an earlier turn failed".to_owned()
+                        }
+                        Some(item) => {
+                            let text = describe(state, reader, item);
+                            let first = text.lines().next().unwrap_or_default();
+                            super::cut(first, LABEL).to_owned()
+                        }
+                        None => "an item since handled".to_owned(),
+                    };
+                    text.push_str(&format!("\n- {id}: {label}"));
+                }
+            }
+            text.push_str(
+                "\nThat turn may have done part of the work before it failed: check your \
+                 worktree and what your calls recorded before you redo anything.",
+            );
+            text
+        }
+        InboxItem::CouldNotStart {
+            agent,
+            task,
+            failure,
+        } => {
+            let title = state.task(*task).map_or("", |t| t.task.title.as_str());
+            format!(
+                "A driver for {} could not start on a task you gave it, so no turn of its began: \
+                 {}.\nTask: {task} \"{title}\"\nAgent: {agent}\nFailure: {}\nNothing about the \
+                 work failed, and the task stays with it: the daemon tries it again, and after \
+                 three failures in a row, again after a while, and the builder is shown it. You \
+                 may wait, `comment` on the task with what would help, or tell whoever gave you \
+                 the work if it cannot wait.",
+                party(state, Party::Agent(*agent)),
+                super::why::failure(failure),
+                super::why::kind(failure)
+            )
+        }
+        InboxItem::Stuck { at, work } => stuck_text(state, *at, work),
     }
 }
+
+/// The watchdog's nudge: each piece of stuck work on a line of its own, most urgent first, with
+/// how long it has been stuck and what the reader can do about it.
+fn stuck_text(state: &ProjectState, at: Timestamp, work: &[StuckWork]) -> String {
+    let task_line = |t: TaskId| {
+        state.task(t).map_or_else(
+            || t.to_string(),
+            |r| {
+                format!(
+                    "{} {t} \"{}\", {}",
+                    x100_core::task::task_code(r.seq + 1),
+                    r.task.title,
+                    r.priority.name()
+                )
+            },
+        )
+    };
+    let mut text = String::from(
+        "Work under you is stuck. The daemon's watchdog found it, and tells you again only if \
+         it stays stuck for a while or something new joins it:",
+    );
+    for w in work {
+        let waited = span(at.since(w.since()));
+        let line = match w {
+            StuckWork::Review {
+                task, failed: true, ..
+            } => format!(
+                "A report you have not reviewed for {waited}, reported failed: {}. Read it, then \
+                 `review` it: send it back with what would unblock it, or discard it.",
+                task_line(*task)
+            ),
+            StuckWork::Review { task, .. } => format!(
+                "A report you have not reviewed for {waited}, with nothing under it still going: \
+                 {}. `review` it: accept it, send it back or discard it.",
+                task_line(*task)
+            ),
+            StuckWork::Queue { worker, tasks, .. } => {
+                let slots = state
+                    .slots(*worker)
+                    .map_or_else(String::new, |s| format!(" ({})", s.words()));
+                let order: Vec<String> = tasks.iter().map(|t| task_line(*t)).collect();
+                format!(
+                    "{} task{} waiting in the queue of {}{slots} for {waited}, in the order they \
+                     start: {}. Its tasks in progress are not finishing. Wait, look at what holds \
+                     it, or give a queued task to another worker (`discard_task`, then \
+                     `delegate` it again).\nAgent: {worker}",
+                    tasks.len(),
+                    if tasks.len() == 1 { "" } else { "s" },
+                    party(state, Party::Agent(*worker)),
+                    order.join("; ")
+                )
+            }
+            StuckWork::Driver {
+                agent, held: true, ..
+            } => format!(
+                "{} has been held for {waited} after its drivers kept failing. Its work stays \
+                 with it and the daemon tries it again by itself; the builder is shown it. If the \
+                 work cannot wait, tell whoever gave it to you.\nAgent: {agent}",
+                party(state, Party::Agent(*agent))
+            ),
+            StuckWork::Driver { agent, .. } => format!(
+                "{} has waited {waited} for a driver, longer than it was expected to: {}. Its \
+                 work stays with it and starts by itself once a driver can be found; the builder \
+                 is shown it. If the work cannot wait, tell whoever gave it to you.\nAgent: \
+                 {agent}",
+                party(state, Party::Agent(*agent)),
+                driver_wait(state, *agent)
+            ),
+        };
+        text.push_str("\n- ");
+        text.push_str(&line);
+    }
+    text
+}
+
+/// What `agent` waits for a driver on, in a few words.
+fn driver_wait(state: &ProjectState, agent: AgentId) -> &'static str {
+    use x100_core::agent::{AgentState, Waiting};
+    use x100_core::driver::DriverWait;
+    match state.agent(agent).map(|a| &a.state) {
+        Some(AgentState::Waiting(Waiting::ForDriver(why))) => match DriverWait::of(why) {
+            DriverWait::Budget => "a budget stops it",
+            DriverWait::Queued { .. } => {
+                "it is queued for capacity: a usage window, the machine's room or a cap"
+            }
+            DriverWait::RoundEnd => "the objective's round is over",
+            DriverWait::Harness => "a harness it needs is blocked until the builder acts",
+            DriverWait::Setting => "nothing it may run on is allowed, or in its effort range",
+        },
+        _ => "it no longer waits",
+    }
+}
+
+/// A length of time as an agent reads it: "2h 5m", "45m", or "under a minute".
+fn span(d: std::time::Duration) -> String {
+    let minutes = d.as_secs() / 60;
+    match (minutes / 60, minutes % 60) {
+        (0, 0) => "under a minute".into(),
+        (0, m) => format!("{m}m"),
+        (h, 0) => format!("{h}h"),
+        (h, m) => format!("{h}h {m}m"),
+    }
+}
+
+/// The longest an item is named in the list of what a failed turn held.
+const LABEL: usize = 160;
 
 /// A comment that reached the owner of what it is on, with the thread before it, so the owner
 /// can act on it and answer.
@@ -655,7 +831,6 @@ pub(crate) fn failure(f: &TaskFailure) -> String {
         TaskFailure::DriverFailures(fs) => {
             format!("its drivers failed {} times in a row", fs.len())
         }
-        TaskFailure::NoDriver(why) => format!("no driver could be found: {why:?}"),
         TaskFailure::NoProgress { turns } => {
             format!("{turns} turns in a row ended with it neither reported nor waited on")
         }

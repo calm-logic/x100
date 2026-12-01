@@ -649,8 +649,8 @@ carry continuous sessions across a period of work so prompt caching pays off to 
    ending at five minutes. Chief and lead drivers request extended cache TTL where the harness supports it,
    while workers keep the short sliding cache.
 3. **Context-gated post-task compaction.** Post-task compaction runs only when a warm driver's reported context
-   fill is at or above the daemon setting `compact_at_context` (default 50%), rather than compacting
-   unconditionally after every accepted task and busting the KV cache.
+   fill is at or above the daemon setting `compact_at_context` (default 40% since 2026-11-30), rather than
+   compacting unconditionally after every accepted task and busting the KV cache.
 4. **Static-first start pack split.** `pack::build` splits instructions into a static system prompt ordered
    from project-wide static sections (project identity, role guide, workspace rules, `AGENTS.md`, skills) to
    agent-static sections (role, id, charter, team), and a volatile initial-turn context block (memory index,

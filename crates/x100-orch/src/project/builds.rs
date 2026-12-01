@@ -68,7 +68,7 @@ impl Loop {
     pub(super) fn begin_turn(&mut self, agent: AgentId) -> bool {
         let ok = self.gate.begin_turn(agent);
         if !ok {
-            self.held.insert(agent);
+            self.waiting_for_removal.insert(agent);
         }
         ok
     }

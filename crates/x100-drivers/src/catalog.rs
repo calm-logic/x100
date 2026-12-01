@@ -680,7 +680,7 @@ fn inferred_context_window(provider: HarnessProvider, id: &str) -> u64 {
     if lower.starts_with("gemini-") {
         1_048_576
     } else if lower.starts_with("claude-") {
-        1_000_000
+        claude::context_window(&lower)
     } else {
         match provider {
             HarnessProvider::ClaudeCode => 1_000_000,
@@ -764,6 +764,45 @@ mod tests {
         );
         assert_eq!(parsed[0].efforts, Effort::ALL.to_vec());
         assert_eq!(parsed[2].efforts, vec![Effort::Low]);
+    }
+
+    /// Claude Code refused prompts of 231k and 249k tokens to claude-sonnet-4-6 as too long, and
+    /// took 361k to claude-opus-5-5, so a 4 model is offered 200k and a 5 model a million, both in
+    /// the static list and for a model only discovery names.
+    #[test]
+    fn claude_4_models_have_a_200k_window_and_claude_5_models_a_million() {
+        for offer in claude::models() {
+            assert_eq!(
+                offer.context_window,
+                inferred_context_window(HarnessProvider::ClaudeCode, &offer.model.0),
+                "{}",
+                offer.model.0
+            );
+        }
+        let window = |id: &str| inferred_context_window(HarnessProvider::ClaudeCode, id);
+        assert_eq!(window("claude-sonnet-4-6"), 200_000);
+        assert_eq!(window("claude-opus-4-6"), 200_000);
+        assert_eq!(window("claude-haiku-4-5-20251001"), 200_000);
+        assert_eq!(window("claude-opus-5-5"), 1_000_000);
+        assert_eq!(window("claude-sonnet-5-5"), 1_000_000);
+        assert_eq!(window("claude-fable-5-2"), 1_000_000);
+        let discovered = enrich(
+            HarnessProvider::ClaudeCode,
+            parse_claude_init(
+                r#"{"type":"control_response","response":{"subtype":"success","request_id":"x100_models","response":{"models":[{"value":"sonnet","resolvedModel":"claude-sonnet-4-6"},{"value":"opus","resolvedModel":"claude-opus-5-5"}]}}}"#,
+            ),
+        );
+        let windows: Vec<(&str, u64)> = discovered
+            .iter()
+            .map(|o| (o.model.0.as_str(), o.context_window))
+            .collect();
+        assert_eq!(
+            windows,
+            vec![
+                ("claude-sonnet-4-6", 200_000),
+                ("claude-opus-5-5", 1_000_000)
+            ]
+        );
     }
 
     #[test]

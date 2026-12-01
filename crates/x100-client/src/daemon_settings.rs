@@ -21,17 +21,19 @@ pub enum Group {
     Windows,
     Room,
     Scheduling,
+    Stuck,
     Sandbox,
     Decision,
     App,
 }
 
 impl Group {
-    pub const ALL: [Group; 7] = [
+    pub const ALL: [Group; 8] = [
         Group::Agents,
         Group::Windows,
         Group::Room,
         Group::Scheduling,
+        Group::Stuck,
         Group::Sandbox,
         Group::Decision,
         Group::App,
@@ -43,6 +45,7 @@ impl Group {
             Group::Windows => "Usage windows",
             Group::Room => "The machine's room",
             Group::Scheduling => "Scheduling",
+            Group::Stuck => "Stuck work",
             Group::Sandbox => "Sandbox",
             Group::Decision => "Decision model",
             Group::App => "The desktop app",
@@ -100,6 +103,10 @@ pub enum Field {
     BuildCleanupMargin,
     DefaultWaitDeadline,
     MinimumRepeat,
+    StuckReviewAfter,
+    StuckQueueAfter,
+    StuckDriverAfter,
+    StuckRenudgeAfter,
     SandboxPrograms,
     RunWithoutSandbox,
     BuildSlots,
@@ -117,7 +124,7 @@ const OWN_SLOTS: &str = "x100's own, in its data folder";
 
 impl Field {
     /// Every one, in the order they are shown: group by group, as [`Group::ALL`] orders them.
-    pub const ALL: [Field; 27] = [
+    pub const ALL: [Field; 31] = [
         Field::RetireAtContext,
         Field::CompactAtContext,
         Field::RetireAfterTasks,
@@ -138,6 +145,10 @@ impl Field {
         Field::BuildCleanupMargin,
         Field::DefaultWaitDeadline,
         Field::MinimumRepeat,
+        Field::StuckReviewAfter,
+        Field::StuckQueueAfter,
+        Field::StuckDriverAfter,
+        Field::StuckRenudgeAfter,
         Field::SandboxPrograms,
         Field::RunWithoutSandbox,
         Field::BuildSlots,
@@ -167,6 +178,10 @@ impl Field {
             | F::BuildOutputCap
             | F::BuildCleanupMargin => Group::Room,
             F::DefaultWaitDeadline | F::MinimumRepeat => Group::Scheduling,
+            F::StuckReviewAfter
+            | F::StuckQueueAfter
+            | F::StuckDriverAfter
+            | F::StuckRenudgeAfter => Group::Stuck,
             F::SandboxPrograms
             | F::RunWithoutSandbox
             | F::BuildSlots
@@ -196,7 +211,11 @@ impl Field {
             | F::CoolOff
             | F::LimitFallback
             | F::DefaultWaitDeadline
-            | F::MinimumRepeat => Kind::Time,
+            | F::MinimumRepeat
+            | F::StuckReviewAfter
+            | F::StuckQueueAfter
+            | F::StuckDriverAfter
+            | F::StuckRenudgeAfter => Kind::Time,
             F::MemoryFloor
             | F::DiskFloor
             | F::BuildMemoryFloor
@@ -211,8 +230,8 @@ impl Field {
     pub fn label(self) -> &'static str {
         use Field as F;
         match self {
-            F::RetireAtContext => "Retire a driver at context",
-            F::CompactAtContext => "Compact a driver at context",
+            F::RetireAtContext => "Keep a driver's context under",
+            F::CompactAtContext => "Compact after a task at context",
             F::RetireAfterTasks => "Retire a driver after tasks",
             F::RetireAfterAge => "Retire a driver at age",
             F::StallTimeout => "Stall timeout",
@@ -229,6 +248,10 @@ impl Field {
             F::ProjectsRoot => "New projects' folders",
             F::DefaultWaitDeadline => "A wait with no deadline ends after",
             F::MinimumRepeat => "Shortest repeat",
+            F::StuckReviewAfter => "A report unreviewed is stuck after",
+            F::StuckQueueAfter => "Queued work is stuck after",
+            F::StuckDriverAfter => "A wait for a driver is stuck after",
+            F::StuckRenudgeAfter => "Tell a manager again after",
             F::SandboxPrograms => "Also shown to every sandbox",
             F::RunWithoutSandbox => "Run drivers without a sandbox (unsafe)",
             F::BuildSlots => "Builds at once, at most",
@@ -246,12 +269,14 @@ impl Field {
         use Field as F;
         match self {
             F::RetireAtContext => {
-                "A driver is replaced between tasks, or handed off mid-task, once its context \
-                 passes this share of its model's window."
+                "No turn starts on a driver whose context is past this share of its model's \
+                 window: it is compacted first, or replaced by a new driver if its harness cannot \
+                 compact or compacting leaves it past the share. A held wait past it ends the turn."
             }
             F::CompactAtContext => {
-                "Between accepted tasks, a warm driver compacts its context only once it passes \
-                 this share of its model's window. At 0, it compacts after every accepted task."
+                "After a task it carried is accepted, a warm driver compacts its context once it \
+                 reaches this share of its model's window, before it would be forced to. At 0, it \
+                 compacts after every accepted task."
             }
             F::RetireAfterTasks => "A driver is replaced once it has carried this many tasks.",
             F::RetireAfterAge => "A driver is replaced once it has been alive this long.",
@@ -301,6 +326,22 @@ impl Field {
             }
             F::DefaultWaitDeadline => "When an agent waits without naming a deadline.",
             F::MinimumRepeat => "The shortest interval you or an agent may repeat a job at.",
+            F::StuckReviewAfter => {
+                "How long a task may wait for its delegator's review before the watchdog tells \
+                 the delegator: a failed report, or one with nothing under it still going."
+            }
+            F::StuckQueueAfter => {
+                "How long tasks may wait in a busy worker's queue before the watchdog tells the \
+                 worker's manager, with the queue's depth and order."
+            }
+            F::StuckDriverAfter => {
+                "How long an agent may wait for a driver past when it was expected to start, or \
+                 be held after its drivers kept failing, before the watchdog tells its manager."
+            }
+            F::StuckRenudgeAfter => {
+                "The watchdog tells a manager of the same stuck work again only after this long. \
+                 Anything new that is stuck is told at once."
+            }
             F::SandboxPrograms => {
                 "Folders or files every sandbox shows read-only, besides the programs on the \
                  daemon's search path: a toolchain installed somewhere unusual."
@@ -378,6 +419,10 @@ impl Field {
                 .map_or_else(|| DAEMON_ROOT.to_owned(), |p| p.display().to_string()),
             F::DefaultWaitDeadline => words::duration(s.default_wait_deadline),
             F::MinimumRepeat => words::duration(s.minimum_repeat.get()),
+            F::StuckReviewAfter => words::duration(s.stuck_review_after),
+            F::StuckQueueAfter => words::duration(s.stuck_queue_after),
+            F::StuckDriverAfter => words::duration(s.stuck_driver_after),
+            F::StuckRenudgeAfter => words::duration(s.stuck_renudge_after),
             F::SandboxPrograms if s.sandbox_programs.is_empty() => "none".to_owned(),
             F::SandboxPrograms => paths(&s.sandbox_programs),
             F::RunWithoutSandbox => on(s.run_without_sandbox),
@@ -426,6 +471,10 @@ impl Field {
             F::ProjectsRoot => "projects_root",
             F::DefaultWaitDeadline => "default_wait_deadline",
             F::MinimumRepeat => "minimum_repeat",
+            F::StuckReviewAfter => "stuck_review_after",
+            F::StuckQueueAfter => "stuck_queue_after",
+            F::StuckDriverAfter => "stuck_driver_after",
+            F::StuckRenudgeAfter => "stuck_renudge_after",
             F::SandboxPrograms => "sandbox_programs",
             F::RunWithoutSandbox => "run_without_sandbox",
             F::BuildSlots => "build_slots",
@@ -480,6 +529,10 @@ impl Field {
             F::ProjectsRoot => S::ProjectsRoot(s.projects_root.clone()?),
             F::DefaultWaitDeadline => S::DefaultWaitDeadline(s.default_wait_deadline),
             F::MinimumRepeat => S::MinimumRepeat(s.minimum_repeat),
+            F::StuckReviewAfter => S::StuckReviewAfter(s.stuck_review_after),
+            F::StuckQueueAfter => S::StuckQueueAfter(s.stuck_queue_after),
+            F::StuckDriverAfter => S::StuckDriverAfter(s.stuck_driver_after),
+            F::StuckRenudgeAfter => S::StuckRenudgeAfter(s.stuck_renudge_after),
             F::SandboxPrograms => S::SandboxPrograms(s.sandbox_programs.clone()),
             F::RunWithoutSandbox => S::RunWithoutSandbox(s.run_without_sandbox),
             F::BuildSlots => S::BuildSlots(s.build_slots),
@@ -530,6 +583,10 @@ impl Field {
             F::MinimumRepeat => S::MinimumRepeat(
                 Interval::new(time(text)?).map_err(|_| "A repeat must be above zero".to_owned())?,
             ),
+            F::StuckReviewAfter => S::StuckReviewAfter(time(text)?),
+            F::StuckQueueAfter => S::StuckQueueAfter(time(text)?),
+            F::StuckDriverAfter => S::StuckDriverAfter(time(text)?),
+            F::StuckRenudgeAfter => S::StuckRenudgeAfter(time(text)?),
             F::SandboxPrograms => S::SandboxPrograms(path_list(text)),
             F::RunWithoutSandbox => S::RunWithoutSandbox(switch(text)?),
             F::BuildSlots => S::BuildSlots(count(text)?),
@@ -790,6 +847,10 @@ mod tests {
             start_pack_share: Percent::new(40).unwrap(),
             last_turn_limit: Duration::from_secs(240),
             turns_without_progress: 5,
+            stuck_review_after: Duration::from_secs(1800),
+            stuck_queue_after: Duration::from_secs(3 * 3600),
+            stuck_driver_after: Duration::from_secs(2 * 3600),
+            stuck_renudge_after: Duration::from_secs(8 * 3600),
             cool_off: Duration::from_secs(1200),
             terminal_drivers_per_login: 2,
             new_work_below: Percent::new(80).unwrap(),

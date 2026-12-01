@@ -16,7 +16,8 @@ use std::time::Duration;
 
 use tokio::sync::{mpsc, oneshot};
 use x100_core::driver::{
-    Driver, DriverEvent, Failure, Handoff, PlannedReason, Purpose, RetireReason, StartReason, View,
+    Driver, DriverEvent, Failure, Handoff, OverShare, PlannedReason, Purpose, RetireReason,
+    StartReason, View,
 };
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
@@ -51,10 +52,12 @@ pub(crate) enum Cmd {
         carried: BTreeSet<TaskId>,
     },
     Stop(How, oneshot::Sender<()>),
-    /// The router retired it between turns.
-    End(RetireReason, oneshot::Sender<()>),
-    /// A task it carried was accepted and its harness can compact.
-    Compact,
+    /// The router retired it between turns, with its context past the daemon's share if that is
+    /// why.
+    End(RetireReason, Option<OverShare>, oneshot::Sender<()>),
+    /// Compact before its agent's next turn: its context is past the daemon's share, or a task it
+    /// carried was accepted.
+    Compact(Option<OverShare>),
     /// A viewer's pane for its terminal. Answered with whether the terminal took it.
     Resize(Size, oneshot::Sender<bool>),
     /// Stop the running turn now, keeping the driver: its supervisor or the builder asked.
@@ -77,8 +80,8 @@ pub(crate) enum How {
 pub(crate) struct Start {
     pub agent: AgentId,
     pub driver: DriverId,
-    /// Task this driver is pinned to when running on a `max_concurrency > 1` worker (`None` for
-    /// single-concurrency workers).
+    /// The task it is started for, whose worktree it works in: `None` for the chief and for a
+    /// driver given only items on no task.
     pub task: Option<TaskId>,
     pub choice: Choice,
     pub first: Vec<InboxItemId>,
@@ -161,7 +164,7 @@ struct Actor_ {
     ctx: Arc<ProjectCtx>,
     agent: AgentId,
     driver: DriverId,
-    /// Task pinned to this driver when running under `max_concurrency > 1`.
+    /// The task it is started for, as [`Start::task`].
     task: Option<TaskId>,
     /// Its record, once it is in the log.
     record: Option<Driver>,
@@ -186,6 +189,9 @@ struct Actor_ {
     too_long: Option<TooLong>,
     /// The characters it has been given in the parts x100 can shorten.
     prompt: Prompt,
+    /// Its harness started it. A failure before then is the daemon's or the machine's to mend,
+    /// never the agent's, so its delegator is told instead.
+    launched: bool,
 }
 
 /// Reports how the driver ended, so the loop can count failures in a row and tell the next driver
@@ -218,6 +224,7 @@ pub(crate) async fn run(
         interrupting: false,
         too_long: start.too_long,
         prompt: Prompt::default(),
+        launched: false,
     };
     let exit = actor.drive(start, &mut cmds, &msgs).await;
     if let Some(rest) = actor.screen.finish(actor.ctx.clock.now()) {
@@ -416,6 +423,7 @@ impl Actor_ {
             }
             Err(e) => return self.fail(start_failure(e)).await,
         };
+        self.launched = true;
         if let Some(session) = handle.info().session.clone() {
             let _ = msgs.send(Msg::Session {
                 agent,
@@ -447,14 +455,16 @@ impl Actor_ {
                         let _ = ack.send(());
                         return exit;
                     }
-                    Some(Cmd::End(why, ack)) => {
-                        self.end(vec![DriverEvent::Retired(why)]).await;
+                    Some(Cmd::End(why, over, ack)) => {
+                        let over = over.map(DriverEvent::OverShare);
+                        let ending = over.into_iter().chain([DriverEvent::Retired(why)]);
+                        self.end(ending.collect(), None).await;
                         control.stop().await;
                         let _ = ack.send(());
                         return Exit::Quiet;
                     }
-                    Some(Cmd::Compact) => {
-                        if let Err(detail) = self.compact(&control).await {
+                    Some(Cmd::Compact(over)) => {
+                        if let Err(detail) = self.compact(&control, over).await {
                             return self.abort(&control, detail).await;
                         }
                     }
@@ -524,6 +534,7 @@ impl Actor_ {
     }
     async fn start_pack(&self, why: StartReason, workspace: String) -> pack::Split {
         let (ctx, agent, shared) = (Arc::clone(&self.ctx), self.agent, Arc::clone(&self.shared));
+        let task = self.task;
         let window = self.window();
         let cap = self
             .too_long
@@ -545,6 +556,7 @@ impl Actor_ {
                 allowed_drivers,
                 now: ctx.clock.now(),
                 cap,
+                task,
             };
             crate::recall::ensure_shared(&ctx);
             pack::build_split(&ctx.store, ctx.git().as_ref(), agent, &pack)
@@ -608,7 +620,8 @@ impl Actor_ {
         ready: Ready,
         msgs: &mpsc::UnboundedSender<Msg>,
     ) -> Result<(), String> {
-        let (agent, driver, mut notes) = (self.agent, self.driver, ready.notes);
+        let (agent, driver, task, mut notes) =
+            (self.agent, self.driver, self.task, ready.notes);
         // Past the daemon's cap on build output, the turn says so and what to remove. A figure
         // is as of the agent's last turn, so what has gone since (a merge drops a worktree's
         // build output) is left out.
@@ -635,7 +648,7 @@ impl Actor_ {
         let budget = pack::turn_budget(window, cap);
         let (text, items, waits_before) = self
             .read(move |s| {
-                let (text, given) = pack::turn_input_within(s, agent, &items, &notes, budget);
+                let (text, given) = pack::turn_input_within(s, agent, task, &items, &notes, budget);
                 (text, given, turns::waits_opened(s, driver))
             })
             .await;
@@ -845,9 +858,21 @@ impl Actor_ {
         Ok(())
     }
 
-    /// A task it carried was accepted: it compacts, and is warm again once it says so.
-    async fn compact(&mut self, control: &DriverControl) -> Result<(), String> {
-        self.event(DriverEvent::CompactionStarted).await?;
+    /// It compacts, and is warm again once it says so. Why, when its context is past the
+    /// daemon's share, is in the same append.
+    async fn compact(
+        &mut self,
+        control: &DriverControl,
+        over: Option<OverShare>,
+    ) -> Result<(), String> {
+        let driver = self.driver;
+        let events = over
+            .map(DriverEvent::OverShare)
+            .into_iter()
+            .chain([DriverEvent::CompactionStarted])
+            .map(|event| (Actor::Daemon, ProjectEvent::Driver { driver, event }))
+            .collect();
+        self.append(events).await?;
         control
             .compact()
             .await
@@ -869,7 +894,8 @@ impl Actor_ {
             how: Ended::Completed,
         })
         .await;
-        let (ctx, agent, driver) = (Arc::clone(&self.ctx), self.agent, self.driver);
+        let (ctx, agent, driver, task) =
+            (Arc::clone(&self.ctx), self.agent, self.driver, self.task);
         let shared = Arc::clone(&self.shared);
         let mut close = turns::Close {
             agent,
@@ -895,7 +921,7 @@ impl Actor_ {
                     .map(|a| a.inbox.held_by(driver).collect())
                     .unwrap_or_default()
             });
-            close.checkpoint = end::checkpoint(&ctx, agent);
+            close.checkpoint = end::checkpoint(&ctx, agent, task);
             ctx.commit(|s, clock| turns::close(&shared, s, clock, close))
         })
         .await
@@ -929,9 +955,17 @@ pub(crate) fn ready_for(
             None => Party::Builder,
         };
         let hands_out = branches::hands_out(s, agent);
-        let task_from = task
-            .and_then(|t| s.task(t)?.state.assignment().map(|a| a.delegator))
-            .unwrap_or(home);
+        let task_from = task.map(|t| {
+            let from = s
+                .task(t)
+                .and_then(|r| r.state.assignment().map(|a| a.delegator))
+                .unwrap_or(home);
+            let from_task = match from {
+                Party::Agent(d) => branches::branch_task(s, d, t),
+                Party::Builder => None,
+            };
+            (t, from, from_task)
+        });
         (
             git_of(s),
             hands_out,
@@ -940,13 +974,14 @@ pub(crate) fn ready_for(
             task_from,
         )
     });
-    if let Some(t) = task {
+    if let Some((t, from, from_task)) = task_from {
         return branches::ready_task(
             git.as_ref(),
             &ctx.store.scratch(),
             agent,
             t,
-            task_from,
+            from,
+            from_task,
             &*ctx.clock,
         );
     }

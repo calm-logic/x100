@@ -154,7 +154,10 @@ async fn a_done_builder_task_has_its_work_on_main_when_waits_are_answered_inside
             "log",
             "-1",
             "--format=%H",
-            &format!("x100/{writer}"),
+            &p.branches()
+                .find(|b| b.worker == writer)
+                .expect("Page's branch for its task")
+                .name,
             "--",
             "shipped.txt",
         ],

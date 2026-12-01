@@ -188,15 +188,17 @@ pub struct ProjectState {
     /// The builder's messages the daemon has reminded the chief of, as unanswered.
     #[serde(default)]
     pub(super) reminded: std::collections::BTreeSet<MessageId>,
-    /// Agents whose wait for a driver ran out, since when and why, until a driver of theirs
-    /// starts or they leave idle.
+    /// Agents that have waited too long for a driver, and since when they have, until their wait
+    /// ends: its deadline fired, or the watchdog told their manager of it.
     #[serde(default)]
-    pub(super) driver_wait_ran_out:
-        BTreeMap<AgentId, (Timestamp, Vec<crate::driver::Incompatible>)>,
-    /// How many times running each agent's drivers failed since its last turn ended, when the
-    /// last did, and whether anything has reached it since.
+    pub(super) driver_wait_overdue: BTreeMap<AgentId, Timestamp>,
+    /// The last nudge about stuck work each manager was given: when, and what it named.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) stuck_told: BTreeMap<AgentId, crate::stuck::StuckTold>,
+    /// How many times running each agent's drivers failed since its last turn ended, the last
+    /// failure and when, and whether anything new has reached it since.
     #[serde(default)]
-    pub(super) failures_in_row: BTreeMap<AgentId, (u32, Timestamp, bool)>,
+    pub(super) failures_in_row: BTreeMap<AgentId, waiting::FailureRun>,
     /// Every change to the team after the chief was created, oldest first.
     #[serde(default)]
     pub(super) team_history: Vec<history::TeamChangeRecord>,
@@ -298,6 +300,7 @@ impl AgentRecord {
             items: BTreeMap::new(),
             waits: BTreeMap::new(),
             open_tasks: Vec::new(),
+            queued: Vec::new(),
             drivers: Vec::new(),
             memories: BTreeMap::new(),
             scratchpad: Default::default(),
@@ -454,7 +457,6 @@ impl ProjectState {
         if self.project.is_none() && !matches!(event, P::Created { .. }) {
             return Err((None, Corrupt::NotCreated));
         }
-        let ran_out = self.waiting_before(event);
         match event {
             P::Created {
                 ceo,
@@ -520,7 +522,7 @@ impl ProjectState {
                 ch.part(ProjectPart::Budget);
                 Ok(())
             }
-            P::TaskOpened { task, opening } => self.task_opened(s.at, task, opening, ch),
+            P::TaskOpened { task, opening } => self.task_opened(s, task, opening, ch),
             P::Task { task, event } => self.task_event(s, *task, event, ch),
             P::Commented(c) => self.commented(s, c, ch),
             P::MergePrepared { task, commit } => self.merge_prepared(s, *task, commit, ch),
@@ -634,7 +636,7 @@ impl ProjectState {
         ) {
             self.note_waiting(s.at, ch);
         }
-        self.waiting_after(s.at, event, ran_out);
+        self.waiting_after(s.at, event);
         if let P::Agent {
             event:
                 crate::agent::AgentEvent::Delivered {

@@ -831,7 +831,7 @@ async fn the_daemons_settings_are_read_and_changed_over_mcp() {
             "{f:?}'s change\n{text}"
         );
     }
-    assert_eq!(Field::ALL.len(), 27);
+    assert_eq!(Field::ALL.len(), 31);
     for group in Group::ALL {
         assert!(text.contains(&format!("## {}", group.title())), "{text}");
     }

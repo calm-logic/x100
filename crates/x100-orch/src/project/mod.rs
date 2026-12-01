@@ -17,7 +17,8 @@
 //! to the caps, not all at once.
 //!
 //! It also takes what the job clock fires, ends a warm driver when its warm period is over, and
-//! gives a task up for its agent when its drivers fail three times in a row.
+//! holds an agent whose drivers fail three times in a row, trying it again after a backoff or
+//! when something new reaches it. A driver failing never gives the agent's task up.
 //!
 //! When a driver ends while its agent is mid-task, it is told how: failed, replaced by the
 //! builder, or handed off. The agent's next driver is started as that handoff, with the old
@@ -30,11 +31,17 @@ use std::sync::Arc;
 
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::{JoinHandle, JoinSet};
-use x100_core::agent::{AgentEvent, AgentState, Waiting};
-use x100_core::driver::{DriverEvent, Failure, Handoff, Incompatible, Purpose, RetireReason};
+use x100_core::agent::{AgentEvent, AgentState, Position, Waiting};
+use x100_core::capacity::Priority;
+use x100_core::codebase::BranchStatus;
+use x100_core::driver::{
+    DriverEvent, Handoff, HandoffCause, InFlight, Incompatible, OverShare, PlannedReason, Purpose,
+    RetireReason,
+};
 use x100_core::event::ProjectEvent;
 use x100_core::harness::HarnessModel;
 use x100_core::id::{AgentId, DriverId, InboxItemId, TaskId};
+use x100_core::inbox::InboxItem;
 use x100_core::job::{Job, ProjectJob, ProjectRoutine};
 use x100_core::objective::{RoundEvent, RoundNo, RoundState};
 use x100_core::party::Actor;
@@ -42,7 +49,7 @@ use x100_core::project::SettingChange;
 use x100_core::task::{TaskEvent, Verdict};
 use x100_core::time::Timestamp;
 use x100_drivers::terminal::Size;
-use x100_router::{Need, Upkeep, Warm};
+use x100_router::{Compact, Need, Upkeep, Warm};
 
 use crate::Shared;
 use crate::ctx::ProjectCtx;
@@ -52,6 +59,7 @@ use crate::store::blocking;
 use crate::{jobs, settle};
 
 mod builds;
+mod sweep;
 mod takeover;
 
 pub(crate) enum Ctl {
@@ -126,8 +134,8 @@ pub(crate) enum Msg {
     },
 }
 
-/// Key for a live or resumable driver slot: `(agent, None)` for single-concurrency workers,
-/// `(agent, Some(task))` for parallel swarm workers (`max_concurrency > 1`).
+/// Key for a live or resumable driver slot: `(agent, Some(task))` for a lead's or a worker's
+/// driver on a task, `(agent, None)` for the chief's and for one on no task.
 pub(super) type Slot = (AgentId, Option<TaskId>);
 
 struct Live {
@@ -139,6 +147,8 @@ struct Live {
     carried: BTreeSet<TaskId>,
     /// A task it carried was accepted since it last compacted.
     accepted: bool,
+    /// It compacted since its last turn.
+    compacted: bool,
     /// Provider session or thread id reported on start, if the harness supports resume.
     session: Option<String>,
     /// When this driver last went warm, for LRU slot eviction.
@@ -172,6 +182,7 @@ impl Live {
             driver: self.driver,
             carried: self.carried.clone(),
             accepted: self.accepted,
+            compacted: self.compacted,
         }
     }
 
@@ -187,6 +198,9 @@ struct Loop {
     shared: Arc<Shared>,
     ctx: Arc<ProjectCtx>,
     live: HashMap<Slot, Live>,
+    /// Every driver whose actor has not exited yet, with its slot: one ended or retired is out of
+    /// `live` at once, but still checkpoints its worktree on its way out.
+    running: HashMap<DriverId, Slot>,
     /// Provider sessions of healthy warm drivers that gave up their OS process (for example on
     /// `SlotNeeded` or `SandboxChanged`), kept until their prompt cache expires.
     resumable: HashMap<Slot, Resumable>,
@@ -200,18 +214,18 @@ struct Loop {
     /// An agent waits for free memory or disk, so the loop tries again after the daemon's
     /// recheck interval.
     room_wait: bool,
-    /// Agents whose drivers failed three times running, until something new reaches them. It
-    /// keeps a driver that fails at once from being started again without end.
-    gave_up: HashSet<AgentId>,
+    /// Agents whose drivers failed three times running, until something new reaches them or their
+    /// retry job fires. It keeps a driver that fails at once from being started again without end.
+    held: HashMap<AgentId, takeover::Hold>,
     /// Where in the log each agent was last given something, and each driver failed: a driver's
     /// end reaches the loop on its own channel, after events logged later than it, and what came
     /// after the failure is still something new.
     delivered: HashMap<AgentId, u64>,
     failed_at: HashMap<DriverId, u64>,
     /// Each agent's driver failures since its last completed turn.
-    failures: HashMap<AgentId, Vec<Failure>>,
-    /// The handoff each agent's next driver starts in, from the driver that ended mid-task.
-    handoffs: HashMap<AgentId, Handoff>,
+    failing: HashMap<AgentId, takeover::Failing>,
+    /// The handoff each slot's next driver starts in, from the driver that ended mid-task.
+    handoffs: HashMap<Slot, Handoff>,
     /// The task each agent's drivers last failed on, or none for an agent with no task, and the
     /// harnesses and models that failed.
     failed_on: HashMap<AgentId, (Option<TaskId>, BTreeSet<HarnessModel>)>,
@@ -245,7 +259,7 @@ struct Loop {
     /// Keeps a turn from starting on an agent whose build output is being removed.
     gate: Arc<crate::buildout::Gate>,
     /// Agents whose turn waits for a removal to end.
-    held: HashSet<AgentId>,
+    waiting_for_removal: HashSet<AgentId>,
     /// What the cleanup has said it left alone, so that it says it once.
     kept: Arc<std::sync::Mutex<HashSet<(AgentId, std::path::PathBuf, &'static str)>>>,
 }
@@ -262,14 +276,15 @@ pub(crate) fn spawn(
         shared,
         ctx,
         live: HashMap::new(),
+        running: HashMap::new(),
         resumable: HashMap::new(),
         no_driver: HashSet::new(),
         refused: HashSet::new(),
         room_wait: false,
-        gave_up: HashSet::new(),
+        held: HashMap::new(),
         delivered: HashMap::new(),
         failed_at: HashMap::new(),
-        failures: HashMap::new(),
+        failing: HashMap::new(),
         handoffs: HashMap::new(),
         failed_on: HashMap::new(),
         too_long: HashMap::new(),
@@ -285,10 +300,86 @@ pub(crate) fn spawn(
         measures: JoinSet::new(),
         cleaners: JoinSet::new(),
         gate: Arc::default(),
-        held: HashSet::new(),
+        waiting_for_removal: HashSet::new(),
         kept: Arc::default(),
     };
     (ctl_tx, tokio::spawn(lp.run(events, ctl_rx, msgs_rx)))
+}
+
+/// An agent's waiting items by the slot whose driver takes them. The chief takes all of its items
+/// on one driver started for no task. A lead or a worker takes each task's items on a driver of its
+/// own, which works in that task's worktree, so each task's work stays on its own branch; an item
+/// about another task goes with the task of its own above it, or with one it handed on whole. Items
+/// on no task of its own, such as a message, go to a driver the agent has, or else with its current
+/// task's, so a word from its lead does not end the driver working on the task; only an agent with
+/// neither takes them on a driver for no task, in its own worktree.
+fn by_task(
+    s: &x100_core::fold::ProjectState,
+    a: &x100_core::fold::AgentRecord,
+    live: &[Slot],
+    items: Vec<InboxItemId>,
+) -> std::collections::BTreeMap<Option<TaskId>, Vec<InboxItemId>> {
+    let mut grouped: std::collections::BTreeMap<Option<TaskId>, Vec<InboxItemId>> =
+        Default::default();
+    if crate::branches::hands_out(s, a.id) {
+        grouped.insert(None, items);
+        return grouped;
+    }
+    for id in items {
+        // An item about another task, such as a report on one it delegated or a comment in a
+        // thread it was named in, is for the task of its own that task is part of, if any. A
+        // task it handed on whole is still its own while its branch for it is active: the report
+        // on it merges there, and it comes back to report it.
+        let own = |task: &TaskId| {
+            s.ancestry(*task).into_iter().find(|t| {
+                a.open_tasks.contains(t)
+                    || s.task_branches(*t)
+                        .any(|b| b.worker == a.id && b.status == BranchStatus::Active)
+            })
+        };
+        let task = a.items.get(&id).and_then(|item| match item {
+            InboxItem::Task { task } => Some(*task),
+            InboxItem::Nudge { task, .. }
+            | InboxItem::Comment {
+                on: x100_core::comment::Target::Task(task),
+                ..
+            }
+            | InboxItem::Report { task }
+            | InboxItem::Stopped { task }
+            | InboxItem::NotMerged { task, .. }
+            | InboxItem::CouldNotStart { task, .. }
+            | InboxItem::TurnFailed {
+                task: Some(task), ..
+            } => own(task),
+            _ => None,
+        });
+        grouped.entry(task).or_default().push(id);
+    }
+    if let Some(loose) = grouped.remove(&None) {
+        // A driver on a task it holds first, then any it has, such as one still warm on a task
+        // just done: an answer needs no worktree of its own. With no driver, the task it holds,
+        // then one whose items wait, then the last it handed on whole, whose wait may be what
+        // ended.
+        let open = |t: &Option<TaskId>| t.is_none_or(|t| a.open_tasks.contains(&t));
+        let handed = s
+            .branches()
+            .filter(|b| b.worker == a.id && b.status == BranchStatus::Active)
+            .filter_map(|b| Some((s.task(b.task)?.seq, b.task)))
+            .max()
+            .map(|(_, t)| Some(t));
+        let home = live
+            .iter()
+            .filter(|(agent, _)| *agent == a.id)
+            .map(|(_, t)| (!open(t), *t))
+            .min()
+            .map(|(_, t)| t)
+            .or_else(|| a.open_tasks.last().map(|t| Some(*t)))
+            .or_else(|| grouped.keys().next().copied())
+            .or(handed)
+            .unwrap_or(None);
+        grouped.entry(home).or_default().extend(loose);
+    }
+    grouped
 }
 
 /// Whether `event` could let an agent waiting for a driver find one.
@@ -324,16 +415,24 @@ impl Loop {
     ) {
         // Waits whose end a stopped daemon wrote but did not act on, and approvals it did not
         // carry out.
-        self.commit(|s, clock| {
+        let limits = crate::watchdog::Limits::of(&(self.shared.settings)());
+        self.commit(move |s, clock| {
             let mut events = settle::reconcile(s, clock);
             events.extend(crate::decide::unfinished(s, clock));
             events.extend(crate::lab::unfinished(s));
             events.extend(crate::reflect::schedule_job(s, clock));
             events.extend(crate::tools::setup::remind_to_initialize(s, clock));
+            // Promotions a daemon stopped before it appended them.
+            events.extend(crate::tools::promoted(s, clock));
+            // The watchdog's tick as the log and the settings now have it: what it told before
+            // the restart is in the log, so it tells nobody again.
+            events.extend(crate::watchdog::armed(s, clock, limits));
             events
         })
         .await;
+        self.adopt().await;
         self.after_restart().await;
+        self.sweep().await;
         // A round that ended before a restart and was not scored is scored now.
         let ctx = Arc::clone(&self.ctx);
         let unscored = blocking(move || {
@@ -362,11 +461,15 @@ impl Loop {
                 event = events.recv() => {
                     let Some(event) = event else { return };
                     match &event.event {
-                        ProjectEvent::Agent { agent, event: AgentEvent::Delivered { .. } } => {
-                            self.delivered.insert(*agent, event.seq.0);
+                        ProjectEvent::Agent { agent, event: AgentEvent::Delivered { what, .. } } => {
                             self.no_driver.remove(agent);
                             self.refused.remove(agent);
-                            self.gave_up.remove(agent);
+                            // Word that its own turn failed is not new: were it, each failure
+                            // would start the next driver.
+                            if !what.is_failure_notice() {
+                                self.delivered.insert(*agent, event.seq.0);
+                                self.release(*agent).await;
+                            }
                         }
                         ProjectEvent::Driver { driver, event: DriverEvent::Failed(_) } => {
                             self.failed_at.insert(*driver, event.seq.0);
@@ -396,6 +499,11 @@ impl Loop {
                             self.no_driver.clear();
                             self.tidy = true;
                         }
+                        ProjectEvent::BranchUpdated {
+                            status: Some(BranchStatus::Merged | BranchStatus::Discarded),
+                            ..
+                        }
+                        | ProjectEvent::ProcessStopped { .. } => self.sweep().await,
                         other if could_help(other) => {
                             self.no_driver.clear();
                             self.refused.clear();
@@ -417,7 +525,7 @@ impl Loop {
                     }
                     Msg::TurnEnded { agent, driver, task, after } => {
                         self.measure_builds(agent);
-                        self.failures.remove(&agent);
+                        self.failing.remove(&agent);
                         self.too_long.remove(&agent);
                         self.limited.remove(&agent);
                         // What failed between tasks is not held against the next request's
@@ -449,6 +557,7 @@ impl Loop {
                             l.driver == driver && l.state != LiveState::Ending
                         }) {
                             l.accepted = false;
+                            l.compacted = true;
                         }
                         self.idle(slot, driver, None);
                     }
@@ -458,10 +567,15 @@ impl Loop {
                             self.refused.remove(&agent);
                         }
                         let slot = (agent, task);
+                        self.running.remove(&driver);
                         if self.live.get(&slot).is_some_and(|l| l.driver == driver) {
                             self.live.remove(&slot);
                         }
                         self.exited(agent, task, driver, exit).await;
+                        // A done task's worktree waits for its last driver to end.
+                        if task.is_some() {
+                            self.sweep().await;
+                        }
                     }
                 },
                 Some(_) = self.drivers.join_next(), if !self.drivers.is_empty() => {}
@@ -476,7 +590,7 @@ impl Loop {
                     }
                 }
                 Some(_) = self.cleaners.join_next(), if !self.cleaners.is_empty() => {}
-                _ = self.gate.released.notified(), if !self.held.is_empty() => self.held.clear(),
+                _ = self.gate.released.notified(), if !self.waiting_for_removal.is_empty() => self.waiting_for_removal.clear(),
                 _ = cleanup.tick() => self.clean_builds(),
                 Some(c) = ctl.recv() => match c {
                     Ctl::Stop { driver, ack } => self.stop(driver, ack),
@@ -603,25 +717,16 @@ impl Loop {
                             && x100_router::has_active_tasks(s)
                     });
                     if !keep_chief_open {
-                        self.end(slot, RetireReason::WarmTooLong).await;
+                        self.end(slot, RetireReason::WarmTooLong, None).await;
                     }
                 }
             }
-            // A wait for a driver that ran out leaves the agent idle with its items. It tries
-            // again whenever something could let it find a driver, as a waiting agent does: the
-            // builder who allows a harness or mends one expects it to read what waits. An idle
-            // agent that finds none records nothing, so no new wait and no new deadline begin.
-            ProjectJob::Routine(ProjectRoutine::DriverWaitDeadline { agent }) => {
-                let ctx = Arc::clone(&self.ctx);
-                let idle = blocking(move || {
-                    ctx.store
-                        .log
-                        .with_state(|s| s.agent(agent).map(|a| a.state == AgentState::Idle))
-                })
-                .await;
-                if idle == Some(true) {
-                    self.no_driver.insert(agent);
-                }
+            // A held agent's backoff passed: it is tried again. A retry an earlier hold left
+            // scheduled lets nothing go.
+            ProjectJob::Routine(ProjectRoutine::RetryDrivers { agent })
+                if self.held.get(&agent).is_some_and(|h| h.job == job.id) =>
+            {
+                self.held.remove(&agent);
             }
             _ => {}
         }
@@ -697,12 +802,20 @@ impl Loop {
 
     /// Ends `slot`'s warm driver and waits until its end is recorded and its process is gone.
     /// When the driver is healthy and only stepped aside for a slot or sandbox change, remember
-    /// its provider session so the next turn before cache expiry can resume it.
-    async fn end(&mut self, slot: Slot, why: RetireReason) {
+    /// its provider session so the next turn before cache expiry can resume it, unless its
+    /// context is past the daemon's share: a resumed session would start a turn past it.
+    async fn end(&mut self, slot: Slot, why: RetireReason, over: Option<OverShare>) {
         let Some(live) = self.live.remove(&slot) else {
             return;
         };
-        let keep_session = matches!(why, RetireReason::SlotNeeded | RetireReason::SandboxChanged);
+        let share = (self.shared.settings)().retire_at_context;
+        let past = self.ctx.store.log.with_state(|s| {
+            s.driver(live.driver)
+                .and_then(|d| d.context)
+                .is_some_and(|fill| fill.past(share))
+        });
+        let keep_session =
+            !past && matches!(why, RetireReason::SlotNeeded | RetireReason::SandboxChanged);
         if keep_session
             && let (Some(session), Some(expires_at)) = (live.session, live.warm_until)
             && self.ctx.clock.now() < expires_at
@@ -722,7 +835,7 @@ impl Loop {
             self.resumable.remove(&slot);
         }
         let (ack, done) = oneshot::channel();
-        if live.cmds.send(Cmd::End(why, ack)).is_ok() {
+        if live.cmds.send(Cmd::End(why, over, ack)).is_ok() {
             let _ = done.await;
         }
         // Release the slot synchronously so an immediate retry in `turn` sees the freed room.
@@ -731,16 +844,30 @@ impl Loop {
 
     /// The oldest idle warm driver belonging to another slot, for LRU slot eviction when a
     /// working agent hits a concurrency or memory cap. Prefers evicting non-chief drivers first
-    /// so the chief session keeps higher permanence while project work is active.
-    fn lru_warm_victim(&self, exclude: Slot) -> Option<Slot> {
-        let ceo = self
-            .ctx
-            .store
-            .log
-            .with_state(|s| s.project().map(|p| p.ceo));
+    /// so the chief session keeps higher permanence while project work is active. A worker held
+    /// back by a login never retires a chief's or a lead's driver: the login would keep the slot
+    /// that frees for that manager, so the worker would still wait.
+    fn lru_warm_victim(&self, exclude: Slot, login_blocked: bool) -> Option<Slot> {
+        let (ceo, managers) = self.ctx.store.log.with_state(|s| {
+            let managers: HashSet<AgentId> = s
+                .project()
+                .map(|p| {
+                    p.team
+                        .members()
+                        .filter(|(_, at)| {
+                            matches!(at, Position::Ceo { .. } | Position::Lead { .. })
+                        })
+                        .map(|(id, _)| id)
+                        .collect()
+                })
+                .unwrap_or_default();
+            (s.project().map(|p| p.ceo), managers)
+        });
+        let spare_managers = login_blocked && !managers.contains(&exclude.0);
         self.live
             .iter()
             .filter(|(s, l)| **s != exclude && l.state == LiveState::Warm)
+            .filter(|(s, _)| !(spare_managers && managers.contains(&s.0)))
             .min_by_key(|(s, l)| {
                 let is_ceo = ceo == Some(s.0);
                 (
@@ -772,7 +899,7 @@ impl Loop {
                         stopping.push(ended);
                     }
                 }
-                Some(_) => self.end(slot, RetireReason::SandboxChanged).await,
+                Some(_) => self.end(slot, RetireReason::SandboxChanged, None).await,
                 None => {}
             }
         }
@@ -833,14 +960,15 @@ impl Loop {
             };
             let (shared, ctx) = (Arc::clone(&self.shared), Arc::clone(&self.ctx));
             if let Upkeep::End(why) = blocking(move || route::upkeep(&shared, &ctx, &w)).await {
-                self.end(slot, why).await;
+                self.end(slot, why, None).await;
             }
         }
     }
 
     /// For every agent with items waiting: give them to its warm driver, or start one, as the
-    /// router decides. Workers with `max_concurrency > 1` partition waiting items by task so up to
-    /// `max_concurrency` concurrent drivers run in parallel in separate branches and sandboxes.
+    /// router decides. A lead's or a worker's items are taken by task, as [`by_task`] says, each on
+    /// a driver of its own in that task's worktree and sandbox, up to `max_concurrency` at once:
+    /// one that runs one at a time ends its idle driver on one task before it starts on the next.
     async fn evaluate(&mut self) {
         let serial = self.shared.serial;
         // One time for every agent of this pass, so the order of the ranking is the order they
@@ -852,9 +980,9 @@ impl Loop {
         let skip: HashSet<AgentId> = self
             .no_driver
             .iter()
-            .chain(&self.gave_up)
+            .chain(self.held.keys())
             .chain(&self.refused)
-            .chain(&self.held)
+            .chain(&self.waiting_for_removal)
             .copied()
             .collect();
         let ctx = Arc::clone(&self.ctx);
@@ -864,12 +992,19 @@ impl Loop {
             .filter(|(_, l)| l.state == LiveState::Warm)
             .map(|(s, l)| (*s, l.warm()))
             .collect();
-        let resuming: HashSet<AgentId> = self.handoffs.keys().copied().collect();
-        let mut waiting: Vec<_> = blocking(move || {
+        let resuming: HashSet<AgentId> = self.handoffs.keys().map(|(a, _)| *a).collect();
+        let live: Vec<Slot> = self.live.keys().copied().collect();
+        let shared = Arc::clone(&self.shared);
+        let (managers, mut waiting): (_, Vec<_>) = blocking(move || {
             ctx.store.log.with_state(|s| {
+                // Read with the pass, so a pause, a stop or a new lead reaches the slots each
+                // login keeps for managers before any project's worker is decided again.
+                let managers = shared
+                    .daemon
+                    .with_state(|d| x100_router::Managers::of(s, d));
                 // A paused project starts no turn, and work the builder stopped waits for it.
                 if s.is_paused() {
-                    return Vec::new();
+                    return (managers, Vec::new());
                 }
                 let mut out = Vec::new();
                 for a in s
@@ -884,12 +1019,12 @@ impl Loop {
                     let queued = matches!(a.state, AgentState::Waiting(Waiting::ForDriver(_)));
                     let since = a.inbox.waiting_since();
                     let max_c = a.max_concurrency.max(1);
-                    if max_c <= 1 {
-                        let slot = (a.id, None);
+                    for (task, items) in by_task(s, a, &live, items) {
+                        let slot = (a.id, task);
                         let rank = queued.then(|| {
                             let need = Need {
                                 agent: a.id,
-                                task: None,
+                                task,
                                 purpose: Purpose::Work,
                                 warm: warm.get(&slot).cloned(),
                                 avoid: Default::default(),
@@ -901,58 +1036,27 @@ impl Loop {
                             };
                             x100_router::rank(s, &need)
                         });
-                        out.push((slot, max_c, items, since, rank));
-                    } else {
-                        let mut grouped: std::collections::BTreeMap<
-                            Option<TaskId>,
-                            Vec<InboxItemId>,
-                        > = std::collections::BTreeMap::new();
-                        for id in items {
-                            let task = a.items.get(&id).and_then(|item| match item {
-                                x100_core::inbox::InboxItem::Task { task }
-                                | x100_core::inbox::InboxItem::Nudge { task, .. } => Some(*task),
-                                x100_core::inbox::InboxItem::Comment {
-                                    on: x100_core::comment::Target::Task(task),
-                                    ..
-                                } => Some(*task),
-                                _ => None,
-                            });
-                            grouped.entry(task).or_default().push(id);
-                        }
-                        for (task, group_items) in grouped {
-                            // Each task's items get a driver of their own, which the fold takes
-                            // to act for that task alone: the one rule both read.
-                            let slot = (a.id, x100_core::driver::started_for(max_c, task));
-                            let rank = queued.then(|| {
-                                let need = Need {
-                                    agent: a.id,
-                                    task,
-                                    purpose: Purpose::Work,
-                                    warm: warm.get(&slot).cloned(),
-                                    avoid: Default::default(),
-                                    in_flight: resuming.contains(&a.id),
-                                    model: None,
-                                    effort: None,
-                                    advisory_effort: None,
-                                    wider_than: None,
-                                };
-                                x100_router::rank(s, &need)
-                            });
-                            out.push((slot, max_c, group_items, since, rank));
-                        }
+                        let (priority, opened) = task
+                            .and_then(|t| s.task(t))
+                            .map_or((Priority::Normal, 0), |t| (t.priority, t.seq));
+                        let order = (std::cmp::Reverse(priority), opened);
+                        out.push((slot, max_c, items, (since, order), rank));
                     }
                 }
-                out
+                (managers, out)
             })
         })
         .await;
+        self.shared.fleet.managers(self.ctx.id, managers);
+        // Across agents by rank and how long each waited; an agent's own tasks by priority, then
+        // oldest first, so one that runs a task at a time takes the most pressing next.
         waiting.sort_by_key(|(_, _, _, since, rank)| {
             (rank.is_none(), std::cmp::Reverse(*rank), *since)
         });
         for (slot, max_c, items, _, _) in waiting {
             // Its build output is being removed: the turn starts when the removal is over.
             if self.gate.claimed(slot.0) {
-                self.held.insert(slot.0);
+                self.waiting_for_removal.insert(slot.0);
                 continue;
             }
             if self
@@ -975,7 +1079,7 @@ impl Loop {
                         })
                         .map(|(s, _)| *s);
                     match idle_same {
-                        Some(victim) => self.end(victim, RetireReason::SlotNeeded).await,
+                        Some(victim) => self.end(victim, RetireReason::SlotNeeded, None).await,
                         None => continue,
                     }
                 }
@@ -1008,7 +1112,7 @@ impl Loop {
         // A warm driver's sandbox shows what the project showed when it was made: after a grant,
         // the turn is on a new driver in a new sandbox, which shows it.
         if self.live.contains_key(&slot) && !self.sandbox_current(slot).await {
-            self.end(slot, RetireReason::SandboxChanged).await;
+            self.end(slot, RetireReason::SandboxChanged, None).await;
         }
         let advisory_effort = if !rated && !self.live.contains_key(&slot) {
             crate::triage::route_turn(&self.shared, &self.ctx, agent, slot_task, &items).await
@@ -1018,7 +1122,7 @@ impl Loop {
         let warm = self.live.get(&slot).map(Live::warm);
         let failed_on = self.failed_on.get(&agent).cloned();
         let too_long = self.too_long.get(&agent).copied();
-        let in_flight = self.handoffs.contains_key(&agent);
+        let in_flight = self.handoffs.contains_key(&slot);
         let (planned, task) = loop {
             let (shared, ctx) = (Arc::clone(&self.shared), Arc::clone(&self.ctx));
             let (warm_try, failed_try) = (warm.clone(), failed_on.clone());
@@ -1037,19 +1141,24 @@ impl Loop {
                 )
             })
             .await;
-            let slot_blocked = match &planned {
-                Err(why) => why.iter().any(|w| {
-                    matches!(
-                        w,
-                        Incompatible::LoginFull { .. }
-                            | Incompatible::MachineFull { .. }
-                            | Incompatible::MemoryLow { .. }
-                    )
-                }),
-                Ok(_) => false,
-            };
-            if slot_blocked && let Some(victim) = self.lru_warm_victim(slot) {
-                self.end(victim, RetireReason::SlotNeeded).await;
+            let why = planned.as_ref().err().map_or(&[][..], Vec::as_slice);
+            let slot_blocked = why.iter().any(|w| {
+                matches!(
+                    w,
+                    Incompatible::LoginFull { .. }
+                        | Incompatible::LoginKeptForManagers { .. }
+                        | Incompatible::MachineFull { .. }
+                        | Incompatible::MemoryLow { .. }
+                )
+            });
+            let login_blocked = why.iter().any(|w| {
+                matches!(
+                    w,
+                    Incompatible::LoginFull { .. } | Incompatible::LoginKeptForManagers { .. }
+                )
+            });
+            if slot_blocked && let Some(victim) = self.lru_warm_victim(slot, login_blocked) {
+                self.end(victim, RetireReason::SlotNeeded, None).await;
                 continue;
             }
             break (planned, task);
@@ -1057,25 +1166,32 @@ impl Loop {
         let task = slot_task.or(task);
         match planned {
             // The turn is decided again once the driver has compacted.
-            Ok(Planned::Reuse { compact: true }) => {
+            Ok(Planned::Reuse {
+                compact: Some(compact),
+            }) => {
                 if !self.begin_turn(agent) {
                     return false;
                 }
                 if let Some(live) = self.live.get_mut(&slot) {
                     live.state = LiveState::Busy;
                     live.warm_since = None;
-                    let _ = live.cmds.send(Cmd::Compact);
+                    let over = match compact {
+                        Compact::OverShare(over) => Some(over),
+                        Compact::Accepted => None,
+                    };
+                    let _ = live.cmds.send(Cmd::Compact(over));
                 }
                 true
             }
             // The wait for a driver, if the agent had one, ends when the turn is written.
-            Ok(Planned::Reuse { compact: false }) => {
+            Ok(Planned::Reuse { compact: None }) => {
                 if !self.begin_turn(agent) {
                     return false;
                 }
                 if let Some(live) = self.live.get_mut(&slot) {
                     live.state = LiveState::Busy;
                     live.warm_since = None;
+                    live.compacted = false;
                     live.carried.extend(task);
                     let carried = live.carried.clone();
                     let _ = live.cmds.send(Cmd::Turn { items, carried });
@@ -1091,7 +1207,20 @@ impl Loop {
                     return false;
                 }
                 if let Some(e) = ending {
-                    self.end(slot, e.why).await;
+                    // A driver past the daemon's share whose agent is mid-task gives its work to
+                    // the new one as a planned handoff with no last turn, which would run past
+                    // the share: the new driver starts from the progress note and the transcript.
+                    if e.over.is_some() && task.is_some() {
+                        self.handoffs.insert(
+                            slot,
+                            Handoff {
+                                replaces: e.driver,
+                                cause: HandoffCause::Planned(PlannedReason::ContextFull),
+                                in_flight: InFlight::Nothing,
+                            },
+                        );
+                    }
+                    self.end(slot, e.why, e.over).await;
                 }
                 // The wait for a driver, if the agent had one, ends when the driver is written.
                 self.start(slot, driver, choice, items, task);
@@ -1130,7 +1259,7 @@ impl Loop {
     ) {
         let (agent, slot_task) = slot;
         let (cmds, rx) = mpsc::unbounded_channel();
-        let handoff = self.handoffs.remove(&agent);
+        let handoff = self.handoffs.remove(&slot);
         let too_long = self
             .too_long
             .get(&agent)
@@ -1159,6 +1288,7 @@ impl Loop {
             None => (None, BTreeSet::new(), false),
         };
         carried.extend(task);
+        self.running.insert(driver, slot);
         self.live.insert(
             slot,
             Live {
@@ -1168,6 +1298,7 @@ impl Loop {
                 state: LiveState::Busy,
                 carried: carried.clone(),
                 accepted,
+                compacted: false,
                 session: resume.as_ref().map(|(_, s)| s.clone()),
                 warm_since: None,
                 warm_until: None,
@@ -1191,5 +1322,68 @@ impl Loop {
             rx,
             self.msgs.clone(),
         ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use x100_core::codebase::Branch;
+    use x100_core::event::{Envelope, Seq};
+    use x100_core::fold::ProjectState;
+    use x100_core::git::CommitId;
+    use x100_core::id::{BranchId, CodebaseId, InboxItemId};
+    use x100_core::inbox::InboxItem;
+    use x100_core::party::Actor;
+    use x100_core::testing::fernleaf;
+
+    use super::*;
+
+    /// A worker that handed two tasks on whole holds neither, but has a driver warm on each. The
+    /// report on each goes to its slot for that task, where the report merges and from where it
+    /// reports the task once it is back, never to its driver on the other.
+    #[test]
+    fn a_report_on_a_task_handed_on_whole_goes_to_that_tasks_slot() {
+        let f = fernleaf();
+        let mut s = ProjectState::fold(&f.log).expect("the scenario folds");
+        let worker = f.frontend;
+        let (first, second) = if f.landing < f.schema {
+            (f.landing, f.schema)
+        } else {
+            (f.schema, f.landing)
+        };
+        for (n, task) in [first, second].into_iter().enumerate() {
+            let e = Envelope {
+                seq: Seq(s.seq().unwrap().0 + 1),
+                at: f.log.last().unwrap().at,
+                by: Actor::Daemon,
+                event: ProjectEvent::BranchCreated(Branch {
+                    id: BranchId::from_u128(0xb0 + n as u128),
+                    codebase: CodebaseId::primary(),
+                    task,
+                    worker,
+                    name: format!("x100/{worker}-{task}"),
+                    base: CommitId("0".repeat(40)),
+                    head: CommitId("0".repeat(40)),
+                    status: BranchStatus::Active,
+                }),
+            };
+            s.apply(&e).expect("folds");
+        }
+        let mut a = s.agent(worker).unwrap().clone();
+        a.open_tasks.clear();
+        let (on_first, on_second) = (InboxItemId::from_u128(1), InboxItemId::from_u128(2));
+        a.items.insert(on_first, InboxItem::Report { task: first });
+        a.items
+            .insert(on_second, InboxItem::Report { task: second });
+        let live = [(worker, Some(first)), (worker, Some(second))];
+        assert_eq!(
+            by_task(&s, &a, &live, vec![on_first, on_second]),
+            BTreeMap::from([
+                (Some(first), vec![on_first]),
+                (Some(second), vec![on_second]),
+            ])
+        );
     }
 }

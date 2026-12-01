@@ -432,7 +432,12 @@ methods! {
     /// Replaces the driver acting for an agent. The work hands off the way any handoff does.
     ReplaceDriver, "agents.replace_driver", ReplaceDriver => Done, [NotFound, WrongState];
 
-    /// What has been delivered to an agent and not yet handled.
+    /// What has been delivered to an agent and not yet handled. Among the items, `turn_failed`
+    /// tells an agent that a turn of its own failed after its driver started, with the driver's
+    /// failure in the daemon's own words and the items that turn held, which wait again; and
+    /// `could_not_start` tells a delegator that a driver for the agent it gave a task could not
+    /// start, with the failure; and `stuck` is the watchdog's word to a manager of work under it
+    /// stuck past the daemon's thresholds, each piece with since when, most urgent first.
     ReadInbox, "agents.inbox", ReadInbox => Inbox, [NotFound];
 
     /// What an agent is waiting for, each with its deadline.

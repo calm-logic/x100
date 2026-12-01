@@ -76,6 +76,10 @@ pub struct AgentRecord {
     pub waits: BTreeMap<WaitId, Wait>,
     /// Tasks assigned to it and in progress, the one it took up last at the end.
     pub open_tasks: Vec<TaskId>,
+    /// Tasks delegated to it that wait for a slot of its, in the order they were queued. The
+    /// order they are promoted in is [`crate::fold::ProjectState::queue`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub queued: Vec<TaskId>,
     /// Every driver it has had, the first one first. Lab drivers included.
     pub drivers: Vec<DriverId>,
     /// Each memory note and the commit that last wrote it.
@@ -162,6 +166,10 @@ pub struct TaskRecord {
     pub handed_notes: BTreeMap<AgentId, Progress>,
     /// Its place in the queue when capacity is short, as its delegator marked it.
     pub priority: Priority,
+    /// When it last went into its assignee's queue, if it ever did: among queued tasks of one
+    /// priority, the one queued first is promoted first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queued: Option<Queueing>,
     /// Its estimated size from 1 to 5, as its raiser or delegator set it or as it was changed
     /// since. A task nobody sized has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -222,6 +230,13 @@ pub struct TaskRecord {
     /// Current first-class specification ids when updated after opening.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spec_ids_override: Option<Vec<SpecId>>,
+}
+
+/// When a task went into its assignee's queue: the log's place of the event, and its time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct Queueing {
+    pub seq: Seq,
+    pub at: Timestamp,
 }
 
 impl TaskRecord {

@@ -381,6 +381,7 @@ fn task_transitions() {
     };
     let states = [
         S::NewIdea,
+        S::Queued(a.clone()),
         S::InProgress(a.clone()),
         S::InReview(a.clone(), done.clone()),
         S::Promoting(a.clone(), done.clone()),
@@ -401,8 +402,14 @@ fn task_transitions() {
         conflict: "src/lib.rs".into(),
     };
     let links = E::SpecLinksSet(vec![]);
+    let discarded = E::Discarded {
+        reason: "not needed".into(),
+    };
     let events = [
         E::Delegated(a.clone()),
+        E::Queued(a.clone()),
+        E::Promoted,
+        discarded.clone(),
         progress.clone(),
         E::EffortChanged(Effort::High),
         links.clone(),
@@ -419,6 +426,16 @@ fn task_transitions() {
             S::InProgress(a.clone()),
         ),
         (S::NewIdea, links.clone(), S::NewIdea),
+        (S::NewIdea, discarded.clone(), S::Discarded),
+        (S::NewIdea, E::Queued(a.clone()), S::Queued(a.clone())),
+        (S::Queued(a.clone()), E::Promoted, S::InProgress(a.clone())),
+        (S::Queued(a.clone()), discarded, S::Discarded),
+        (S::Queued(a.clone()), links.clone(), S::Queued(a.clone())),
+        (
+            S::Queued(a.clone()),
+            E::EffortChanged(Effort::High),
+            S::Queued(higher.clone()),
+        ),
         (S::InProgress(a.clone()), progress, S::InProgress(a.clone())),
         (
             S::InProgress(a.clone()),
@@ -516,6 +533,36 @@ fn a_task_handed_on_comes_back_to_whoever_handed_it() {
     let reported = task::next(&in_progress, &E::Reported(done.clone())).unwrap();
     let promoting = task::next(&reported, &E::Reviewed(Verdict::Accept)).unwrap();
     assert_eq!(task::next(&promoting, &merged), Ok(S::Done(held, done)));
+}
+
+/// A task handed on to a worker with no slot free waits in its queue under the new assignment,
+/// is promoted from there, and when it is discarded while it waits it is back with the agent
+/// that handed it.
+#[test]
+fn a_task_handed_on_to_a_full_worker_is_queued_and_comes_back_if_discarded() {
+    use TaskEvent as E;
+    use TaskState as S;
+    let (chief, lead, worker) = (
+        AgentId::from_u128(1),
+        AgentId::from_u128(2),
+        AgentId::from_u128(3),
+    );
+    let held = Assignment::new(Party::Agent(chief), lead, Effort::Medium);
+    let given = Assignment::new(Party::Agent(lead), worker, Effort::Low);
+    let handed = Assignment {
+        handed_from: Some(Box::new(held.clone())),
+        ..given.clone()
+    };
+    let in_progress = S::InProgress(held.clone());
+    let queued = task::next(&in_progress, &E::Queued(given.clone())).unwrap();
+    assert_eq!(queued, S::Queued(handed.clone()));
+    let by_other = Assignment::new(Party::Agent(chief), worker, Effort::Low);
+    assert!(task::next(&in_progress, &E::Queued(by_other)).is_err());
+    assert_eq!(task::next(&queued, &E::Promoted), Ok(S::InProgress(handed)));
+    let discarded = E::Discarded {
+        reason: "Doing it myself.".into(),
+    };
+    assert_eq!(task::next(&queued, &discarded), Ok(in_progress));
 }
 
 #[test]

@@ -13,7 +13,7 @@ use common::{DaemonProc, Env, WAIT, create_project};
 use x100_client::Client;
 use x100_core::action::{ActionState, Request};
 use x100_core::comment::Target;
-use x100_core::driver::DriverEvent;
+use x100_core::driver::{BringUnder, ContextFill, DriverEvent, OverShare};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, DriverId, ProjectId, TaskId};
@@ -166,6 +166,24 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Idle about" }
 steps = [{ text = "Thinking about it." }]
+
+# 7. The chief's context passes half its window inside a held wait: the wait ends the turn, and
+# the chief compacts before the turn Tech's report brings.
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: FULL" }
+steps = [
+  { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Fill me", ask = "Work.", attachments = [] } }, effort = "low" } }, save = "story" },
+  { context = 120000 },
+  { call = { wait = { on = { report = "{{story.task}}" }, task = "{{input:Current task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Fill me" }
+steps = [
+  { sleep_ms = 3000 },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Filled." } } },
+]
 
 [[turn]]
 repeat = true
@@ -604,5 +622,75 @@ async fn a_turn_that_neither_reports_nor_waits_still_fails_its_task() {
             .then_some(())
     })
     .await;
+    drop(r.daemon);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chief_past_half_its_window_in_a_held_wait_ends_the_turn_and_compacts_before_the_next() {
+    let r = Rig::start().await;
+    let (project, ceo) = r.brief("FULL").await;
+    let task = r
+        .until(project, "the task exists", |p| task_titled(p, "Fill me"))
+        .await;
+    r.until(
+        project,
+        "the chief takes Tech's report in a turn of its own",
+        |p| {
+            let chief = p.agent(ceo)?.drivers.last().and_then(|d| p.driver(*d))?;
+            (reported(p, task) && chief.turns >= 2).then_some(())
+        },
+    )
+    .await;
+
+    let log = events(&r.client, project).await;
+    // The chief's driver in the worktree, after the one that set the project up.
+    let chiefs = drivers_of(&log, ceo);
+    assert_eq!(chiefs.len(), 2, "the chief keeps its driver, compacted");
+    let chief = chiefs[1];
+    assert_eq!(
+        count(&log, chief, |e| matches!(e, DriverEvent::ItemsGiven { .. })),
+        0,
+        "the report was not given to the held wait past the share"
+    );
+    let results = tool_results(&r.client, project, ceo).await;
+    assert!(
+        results
+            .iter()
+            .any(|o| o.contains("Your context is past the share of its window")),
+        "the held wait told the chief to end its turn: {results:#?}"
+    );
+    let mine: Vec<&DriverEvent> = log
+        .iter()
+        .filter_map(|e| match e {
+            ProjectEvent::Driver { driver, event } if *driver == chief => Some(event),
+            _ => None,
+        })
+        .collect();
+    let at = mine
+        .iter()
+        .position(|e| matches!(e, DriverEvent::OverShare(_)))
+        .unwrap_or_else(|| panic!("the Log shows the forced compaction: {mine:?}"));
+    assert_eq!(
+        *mine[at],
+        DriverEvent::OverShare(OverShare {
+            fill: ContextFill {
+                used: 120_000,
+                window: 200_000,
+            },
+            share: x100_core::money::Percent::new(50).unwrap(),
+            then: BringUnder::Compact,
+        })
+    );
+    assert_eq!(*mine[at - 1], DriverEvent::TurnEnded, "{mine:?}");
+    assert_eq!(*mine[at + 1], DriverEvent::CompactionStarted, "{mine:?}");
+    let next = mine[at..]
+        .iter()
+        .position(|e| matches!(e, DriverEvent::TurnStarted { .. }))
+        .map(|i| at + i)
+        .expect("the chief's next turn starts");
+    assert!(
+        mine[at..next].contains(&&DriverEvent::Compacted),
+        "compacted before the next turn: {mine:?}"
+    );
     drop(r.daemon);
 }

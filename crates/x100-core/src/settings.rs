@@ -19,11 +19,15 @@ use crate::money::Percent;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct DaemonSettings {
-    /// A driver is retired between tasks, or handed off mid-task, once its context passes this
-    /// share of the model's window.
+    /// No turn starts on a driver whose context is past this share of the model's window, for
+    /// any agent, mid-task or between tasks: it compacts first, or is retired for a new driver
+    /// if its harness cannot compact or compacting leaves it past the share. A `wait` held open
+    /// in a turn past it ends the turn.
     pub retire_at_context: Percent,
-    /// After a task a warm driver carried is accepted, compact before its next turn only once its
+    /// After a task a warm driver carried is accepted, compact before its next turn once its
     /// reported context reaches this share of the window (0 compacts after every accepted task).
+    /// Below `retire_at_context`, so a driver compacts where a task ends before it would be
+    /// forced to mid-task.
     #[serde(default = "default_compact_at_context")]
     pub compact_at_context: Percent,
     /// A driver is retired once it has carried this many tasks.
@@ -45,10 +49,27 @@ pub struct DaemonSettings {
     /// After this many turns in a row that end with the task neither reported nor waited on, the
     /// task is reported failed.
     pub turns_without_progress: u32,
+    /// The watchdog tells a delegator of a task in review it has not reviewed this long: a failed
+    /// report, or one with nothing under it still going.
+    #[serde(default = "an_hour")]
+    pub stuck_review_after: Duration,
+    /// The watchdog tells a worker's manager of tasks that have waited this long in the worker's
+    /// queue.
+    #[serde(default = "two_hours")]
+    pub stuck_queue_after: Duration,
+    /// The watchdog tells an agent's manager that it has waited this long for a driver, past
+    /// when it was expected to start, or been held this long after its drivers kept failing.
+    #[serde(default = "an_hour")]
+    pub stuck_driver_after: Duration,
+    /// The watchdog tells a manager of the same stuck work again only after this long. Anything
+    /// new stuck under it is told at once.
+    #[serde(default = "four_hours")]
+    pub stuck_renudge_after: Duration,
     /// How long a harness and model are skipped after a failure that looks like the provider's.
     pub cool_off: Duration,
     /// The most terminal drivers that may run at once on one provider login, across every
-    /// project. A subscription's limits assume one person's use.
+    /// project. A subscription's limits assume one person's use. A worker's new driver leaves a
+    /// slot for each chief and lead without a driver, up to all but one.
     pub terminal_drivers_per_login: u32,
     /// Past this share of any of a login's usage windows, new work below the chief and the leads
     /// is queued until the window resets. The rest of the window is the reserve.
@@ -145,8 +166,20 @@ fn twenty_gib() -> ByteCount {
     ByteCount::gib(20)
 }
 
+fn an_hour() -> Duration {
+    minutes(60)
+}
+
+fn two_hours() -> Duration {
+    minutes(2 * 60)
+}
+
+fn four_hours() -> Duration {
+    minutes(4 * 60)
+}
+
 fn default_compact_at_context() -> Percent {
-    percent(50)
+    percent(40)
 }
 
 const fn minutes(n: u64) -> Duration {
@@ -156,7 +189,7 @@ const fn minutes(n: u64) -> Duration {
 impl Default for DaemonSettings {
     fn default() -> Self {
         Self {
-            retire_at_context: percent(70),
+            retire_at_context: percent(50),
             compact_at_context: default_compact_at_context(),
             retire_after_tasks: 10,
             retire_after_age: minutes(4 * 60),
@@ -166,6 +199,10 @@ impl Default for DaemonSettings {
             start_pack_share: percent(50),
             last_turn_limit: minutes(3),
             turns_without_progress: 3,
+            stuck_review_after: an_hour(),
+            stuck_queue_after: two_hours(),
+            stuck_driver_after: an_hour(),
+            stuck_renudge_after: four_hours(),
             cool_off: minutes(10),
             terminal_drivers_per_login: 4,
             new_work_below: percent(90),
@@ -210,6 +247,10 @@ pub enum DaemonSetting {
     StartPackShare(Percent),
     LastTurnLimit(Duration),
     TurnsWithoutProgress(u32),
+    StuckReviewAfter(Duration),
+    StuckQueueAfter(Duration),
+    StuckDriverAfter(Duration),
+    StuckRenudgeAfter(Duration),
     CoolOff(Duration),
     TerminalDriversPerLogin(u32),
     NewWorkBelow(Percent),
@@ -248,6 +289,10 @@ impl DaemonSettings {
             S::StartPackShare(v) => self.start_pack_share = v,
             S::LastTurnLimit(v) => self.last_turn_limit = v,
             S::TurnsWithoutProgress(v) => self.turns_without_progress = v,
+            S::StuckReviewAfter(v) => self.stuck_review_after = v,
+            S::StuckQueueAfter(v) => self.stuck_queue_after = v,
+            S::StuckDriverAfter(v) => self.stuck_driver_after = v,
+            S::StuckRenudgeAfter(v) => self.stuck_renudge_after = v,
             S::CoolOff(v) => self.cool_off = v,
             S::TerminalDriversPerLogin(v) => self.terminal_drivers_per_login = v,
             S::NewWorkBelow(v) => self.new_work_below = v,

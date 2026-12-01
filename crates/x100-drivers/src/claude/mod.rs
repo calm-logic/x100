@@ -122,6 +122,16 @@ fn rates(input: u64, output: u64, cache_read: u64) -> Rates {
     }
 }
 
+/// The context window Claude Code gives a Claude model, in tokens. The 5 models and later run at
+/// a million; the 4 models and earlier at 200,000, and Claude Code refuses a longer prompt for them
+/// as too long, so a pack sized for a million would never start.
+pub fn context_window(model: &str) -> u64 {
+    match model.split('-').find_map(|part| part.parse::<u32>().ok()) {
+        Some(major) if major < 5 => 200_000,
+        _ => 1_000_000,
+    }
+}
+
 /// The listed prices of the current Claude models, 2026-11, and each one's tier: Fable and Opus at
 /// the top, Sonnet in the middle, Haiku below. Claude Code reports its own cost, so the prices
 /// serve the router's choice, not the ledger.
@@ -129,7 +139,7 @@ pub fn models() -> Vec<ModelOffer> {
     let offer = |model: &str, tier: Tier, price: Price| ModelOffer {
         model: ModelName(model.to_owned()),
         tier,
-        context_window: 1_000_000,
+        context_window: context_window(model),
         // Claude Code writes the five-minute cache.
         cache_lifetime: Duration::from_secs(5 * 60),
         levels: Effort::ALL.iter().map(|e| (*e, price)).collect(),

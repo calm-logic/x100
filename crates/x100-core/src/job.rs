@@ -106,12 +106,18 @@ pub enum ProjectRoutine {
     EndWarmPeriod { driver: DriverId },
     /// A wait reached its deadline.
     WaitDeadline { agent: AgentId, wait: WaitId },
-    /// The agent's wait for a driver reached its deadline: its tasks are reported failed.
+    /// The agent's wait for a driver reached its deadline. Nothing is given up: it goes on
+    /// waiting, and the list of what needs the builder shows it until a driver is found.
     DriverWaitDeadline { agent: AgentId },
     /// A round of the objective reached its time limit and ends, if it is still open.
     RoundTime { round: RoundNo },
     /// The builder's schedule for reflection: the chief reflects if there is anything new.
     Reflect,
+    /// An agent whose drivers kept failing has waited long enough, and is tried again.
+    RetryDrivers { agent: AgentId },
+    /// The watchdog sweeps the project for stuck work and tells each manager of what is stuck
+    /// under it. Due when the next piece of work would become stuck or be told again.
+    Watchdog,
 }
 
 /// What a job in the daemon's log does. These belong to no project.

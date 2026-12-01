@@ -369,7 +369,7 @@ fn waits(kind: &WaitingKind) -> Option<Waits> {
         },
         WaitingKind::Stuck { why, .. } => match why {
             Stuck::NoDriver(_) => Waits::NoDriver,
-            Stuck::WaitRanOut { .. } => Waits::WaitRanOut,
+            Stuck::WaitedTooLong { .. } => Waits::WaitedTooLong,
             Stuck::DriversFailed { .. } => Waits::DriversFailed,
             Stuck::GaveUp { .. } => Waits::GaveUp,
             Stuck::Unanswered { .. } => Waits::Unanswered,

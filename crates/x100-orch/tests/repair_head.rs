@@ -1,10 +1,13 @@
-//! Cold driver startup with a branch name visible only to the agent's Git view.
+//! Cold driver startup with a branch name visible only to the agent's Git view. Tech's driver
+//! on its task stops mid-turn; the test points the task's worktree at a topic branch the daemon
+//! cannot resolve and leaves work uncommitted in it, then restarts the daemon. The driver that
+//! takes the task over starts cold in that worktree and is told how to repair it.
 mod common;
 
 use common::*;
 use std::fs;
 use std::process::Command;
-use x100_core::driver::DriverState;
+use x100_core::driver::{DriverState, Failure};
 use x100_core::transcript::Item;
 
 const SCRIPT: &str = r#"
@@ -30,18 +33,31 @@ steps=[
 [[turn]]
 when={start_pack_contains="ROLE: Tech",input_contains="refs/heads/saved-topic"}
 steps=[{text="Received the checkout repair note."}]
+[[turn]]
+when={start_pack_contains="ROLE: Tech",input_contains="A task for you: Check"}
+steps=[{run="sleep 600"}]
 "#;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn cold_driver_receives_the_unresolved_head_note_and_keeps_its_work() {
-    let w = World::new(Setup::new(SCRIPT)).await;
+    let mut w = World::new(Setup::new(SCRIPT)).await;
     w.say("Form the team").await;
     w.until("Tech joins", |s| s.agents().any(|a| a.role == "Tech"))
         .await;
     let agent = w.agent("Tech");
-    let branch = format!("x100/{agent}");
+    w.send(&format!("Delegate the check\nTech id: {agent}"))
+        .await;
+    w.until("Tech's driver is on the check", |s| {
+        s.drivers().any(|d| {
+            d.driver.agent == agent && d.driver.task.is_some() && d.state == DriverState::Running
+        })
+    })
+    .await;
+    let s = w.state();
+    let task = s.tasks().find(|t| t.task.title == "Check").unwrap().task.id;
+    let branch = format!("x100/{agent}-{task}");
     let git = x100_store::Git::new(w.project_dir());
-    let work = git.create_worktree(agent, &branch, "main").unwrap();
+    let work = git.task_worktree_path(agent, task);
     let head = git.resolve(&branch).unwrap();
     let topic = "refs/heads/saved-topic";
     assert!(
@@ -54,8 +70,7 @@ async fn cold_driver_receives_the_unresolved_head_note_and_keeps_its_work() {
             .success()
     );
     fs::write(work.join("pending"), b"uncommitted").unwrap();
-    w.send(&format!("Delegate the check\nTech id: {agent}"))
-        .await;
+    w.restart().await;
     let received = || {
         w.store.transcripts.read(agent, None, 1000).unwrap().into_iter().any(|(_, e)| {
             matches!(e.item, Item::Text { text } if text.contains("Received the checkout repair note."))
@@ -66,7 +81,7 @@ async fn cold_driver_receives_the_unresolved_head_note_and_keeps_its_work() {
         |s| {
             received()
                 || s.drivers()
-                    .any(|d| d.driver.agent == agent && matches!(d.state, DriverState::Failed(_)))
+                    .any(|d| d.driver.agent == agent && matches!(&d.state, DriverState::Failed(f) if !matches!(f, Failure::DaemonRestarted)))
         },
     )
     .await;

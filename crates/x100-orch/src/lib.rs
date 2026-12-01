@@ -67,6 +67,7 @@ mod tools;
 mod tree;
 mod triage;
 mod turns;
+mod watchdog;
 mod workdir;
 
 use std::collections::HashMap;
@@ -322,6 +323,7 @@ impl Orchestrator {
             store,
             Arc::clone(&self.shared.clock),
             Arc::clone(&self.shared.dice),
+            Arc::clone(&self.shared.settings),
             jobs,
         );
         let (ctl, task) = project::spawn(Arc::clone(&self.shared), Arc::clone(&ctx));
@@ -1126,6 +1128,8 @@ impl Orchestrator {
             let _ = p.task.await;
             let _ = self.shared.sandboxes.destroy_project(p.ctx.id).await;
         }
+        // After its loop has stopped, which would otherwise say who its managers are again.
+        self.shared.fleet.forget(project);
     }
 
     /// Stops every driver, recording a warm one as ended and a running one as failed, both
