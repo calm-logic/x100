@@ -101,8 +101,16 @@ fn housekeeping(event: &ProjectEvent, n: &Names) -> bool {
     match event {
         ProjectEvent::JobScheduled(job) => matches!(
             job.does,
-            ProjectJob::Routine(ProjectRoutine::EndWarmPeriod { .. })
+            ProjectJob::Routine(ProjectRoutine::EndWarmPeriod { .. } | ProjectRoutine::AfterMerge)
         ),
+        // The after-merge command's looks: its start and end are the lines that say what it did.
+        ProjectEvent::Job { job, .. }
+            if n.project
+                .job(*job)
+                .is_some_and(|j| j.job.does == ProjectJob::Routine(ProjectRoutine::AfterMerge)) =>
+        {
+            true
+        }
         ProjectEvent::Job {
             job,
             event: JobEvent::Cancelled { .. },

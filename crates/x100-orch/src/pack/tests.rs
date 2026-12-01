@@ -436,6 +436,7 @@ fn imported_folder_start_pack_tells_chief_to_inspect_repo_and_write_project_spec
                 sandbox: Default::default(),
                 trial_before_commit: false,
                 remote_repo: false,
+                after_merge: None,
                 reflection: Default::default(),
                 allowed: Default::default(),
             },

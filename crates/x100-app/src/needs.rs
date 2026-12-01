@@ -168,6 +168,11 @@ impl NeedsView {
                     cx,
                 );
             }
+            (Act::RunAfterMerge, _) => self.request(
+                key,
+                async move { client.request(x100_proto::RunAfterMerge { project }).await },
+                cx,
+            ),
             (Act::Resume, _) => self.request(
                 key,
                 async move { client.request(ResumeProject { project }).await },

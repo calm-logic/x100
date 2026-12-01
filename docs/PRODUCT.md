@@ -643,6 +643,17 @@ audit; `x100 log --housekeeping` and `--raw` select the same views.
   - **proposed (R12, for the owner to confirm)** The whole of what a check printed, up to 64 MiB, is one of the
     project's files, named under the check in Review and opened in Files, since its end alone can lose the name of
     a test that failed early.
+- **proposed (2026-12-01)** After a merge into main: a command x100 runs once its merges into main have
+  stopped for a while (five minutes unless the builder sets another), such as a fresh local build, a preview or
+  a deploy. Only the builder sets it, and only the builder can run it by hand; no agent can set, change or start
+  it. It runs in a sandbox of its own on a copy of main, as the check does, unless the builder chooses to run it
+  on this machine as themselves, outside every sandbox, which every interface asks about first. One runs at a
+  time; merges that land while it runs, or close together, are covered by one run of the newest main. A run on
+  this machine goes on if the daemon stops, as an install script that replaces the daemon needs, and the next
+  daemon records its end. It is stopped with everything it started after an hour unless the builder sets
+  another limit. Each start and end is a line in the Log; one that does not pass waits for the builder, with
+  the end of what it printed and Run it again, until one passes. The command is given `X100_COMMIT`, the main it
+  runs for. Architecture: [After a merge into main](ARCHITECTURE.md#after-a-merge-into-main).
 - **v1 (owner, 2026-11-17, R12)** The project's sandboxes: host paths every sandbox of the project shows
   read-only, such as a toolchain and its package cache, the variables every command there is given, such as
   where that toolchain is, and how much disk each agent's build may take. Only the builder sets them.

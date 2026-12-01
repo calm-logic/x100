@@ -25,6 +25,35 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     8 of them the sandbox's known network, nested-sandbox and real-harness tests and one access test that passed
     3 of 3 alone. Not verified on macOS.
 
+- **A project's after-merge command (2026-12-01, branch `feat/after-merge` from main at 6c1a6bf2;
+  proposed in [ARCHITECTURE.md](ARCHITECTURE.md#after-a-merge-into-main)).** The builder sets a command x100 runs
+  on main once its merges into main stop for `quiet_for` (5 minutes by default): in a sandbox as the check runs, or
+  on the host as the builder, which every interface asks about first. For x100's own project it is the install
+  script.
+  - `SettingChange::AfterMerge` is the builder's alone (the fold refuses it from anyone else). `AfterMergeStarted`
+    and `AfterMergeFinished` are the daemon's alone; the fold refuses a second start while one runs and an end with
+    none under way. `ProjectRoutine::AfterMerge` is the look scheduled for when main will have been quiet.
+  - A run on the host starts in a process group of its own (not a session: `unsafe_code` is forbidden and
+    `setsid` needs `pre_exec`) and writes its pid, output and status under the project's store, so it outlives
+    the daemon; the next daemon follows it and records its end once. Its limit kills the group. Its output is cut
+    of credential values, in the log and in its file. A run that does not pass waits for the builder
+    (`WaitingKind::AfterMerge`) until one passes or the command is cleared.
+  - Builder MCP: `settings` shows it and its last run, `change_setting` sets it (one on the host needs a second call
+    with the code the first gave, as `run_without_sandbox`), `run_after_merge` runs it now. Protocol:
+    `projects.run_after_merge`. Command line: `x100 after-merge [set|clear|run]`, which asks yes or no on a
+    terminal for one on the host. The app's Project card and the terminal's Settings tab show it, read-only.
+  - Stored shapes: new variants and a new `Settings` field read as none when absent; additive. `stored_logs`
+    passes, no migration.
+  - Tests, each shown failing with its part reverted (ten reverts, run by a script and restored): x100-orch
+    `after_merge` (8: only the builder sets it, a merge into main runs it once with `X100_COMMIT` = main's tip,
+    merges close together and during a run run once on the newest, a merge into a lead's branch runs nothing, a
+    failure is listed until a pass, its limit kills what it started, its output is redacted), x100d `after_merge`
+    (2: a host run through a SIGTERM restart and one that ends while the daemon is SIGKILLed, each recorded once),
+    x100-mcp `builder` `an_after_merge_command_on_the_host_is_set_only_with_its_code_over_mcp`. Each new test file
+    run 10 times alone: 10 of 10 passed each.
+  - Not verified on macOS. Not covered: a run on the host whose process group id is reused by another process
+    while no daemon runs.
+
 - **The daemon measures, caps and cleans each agent's build output, and sandboxed cargo keeps no incremental data
   (T-228, T-229, 2026-12-01, ADD-29).** The builder's disk alert of 2026-11-30: free disk fell to 39 GB, under the
   50 GB start floor, with about 340 GB of team build output.

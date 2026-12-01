@@ -8,6 +8,7 @@
 
 pub mod access;
 pub mod action;
+pub mod after_merge;
 pub mod agent;
 pub mod appearance;
 pub mod bytes;

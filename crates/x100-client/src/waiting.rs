@@ -125,6 +125,7 @@ pub fn label(w: &Waiting) -> &'static str {
         WaitingKind::Stopped { .. } => "Stopped",
         WaitingKind::Paused => "Paused",
         WaitingKind::Harness { .. } => "Harness",
+        WaitingKind::AfterMerge { .. } => "After-merge command",
     }
 }
 
@@ -286,6 +287,11 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
                  projects that do"
             )
         }
+        WaitingKind::AfterMerge { commit, outcome } => format!(
+            "The after-merge command on main at {} {}",
+            &commit.0[..commit.0.len().min(10)],
+            words::after_merge_outcome(outcome)
+        ),
     }
 }
 
@@ -370,6 +376,7 @@ pub fn act(a: Act) -> &'static str {
         Act::StartAgain => "Start again",
         Act::Resume => "Resume",
         Act::TryAgain => "Try it again",
+        Act::RunAfterMerge => "Run it again",
     }
 }
 

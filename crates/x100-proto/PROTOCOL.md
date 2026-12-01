@@ -1398,7 +1398,7 @@ Errors: not_found, wrong_state, rejected, unavailable
 
 ### `projects.set`
 
-Changes a project setting: Ask me about, the total budget, the lab's share, whether a harness account is allowed (and with it every model it offers), which merges wait for the builder's review, or the check command that must pass before a merge, with which merges it gates (`rejected` if it fails its checks). Turning one off hands the work of drivers using it on. The Homebox link is changed with `projects.link_homebox` and `.unlink_homebox`, and the repository is x100's to record: each is `rejected` here.
+Changes a project setting: Ask me about, the total budget, the lab's share, whether a harness account is allowed (and with it every model it offers), which merges wait for the builder's review, or the check command that must pass before a merge, with which merges it gates, or the command run after x100 merges into main (`rejected` if either fails its checks). Turning one off hands the work of drivers using it on. The Homebox link is changed with `projects.link_homebox` and `.unlink_homebox`, and the repository is x100's to record: each is `rejected` here.
 
 Params type `ChangeProjectSetting`, result type `Done`.
 
@@ -1554,6 +1554,26 @@ Errors: not_found
 
 ```json result
 {}
+```
+
+### `projects.run_after_merge`
+
+The builder runs the project's after-merge command now, on main as it is, and the answer names the commit it runs for. Its start and end are in the log as a merge's run's are. `wrong_state` when the project has no after-merge command or a run is under way.
+
+Params type `RunAfterMerge`, result type `AfterMergeRunning`.
+
+Errors: not_found, wrong_state
+
+```json params
+{
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{
+  "commit": "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+}
 ```
 
 ### `projects.reflect`

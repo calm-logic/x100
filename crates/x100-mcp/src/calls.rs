@@ -51,7 +51,8 @@ pub async fn call(
         Tool::Settings => read(c, a, |p, d| {
             view::settings(p, d).ok_or_else(|| "the project is not there yet".into())
         }),
-        Tool::ChangeSetting => change_setting(c, a).await,
+        Tool::ChangeSetting => change_setting(c, confirms, a).await,
+        Tool::RunAfterMerge => run_after_merge(c, a).await,
         Tool::DaemonSettings => Ok(c.with_state(|s| view::daemon_settings(&s.daemon))),
         Tool::ChangeDaemonSetting => change_daemon_setting(c, confirms, a).await,
         Tool::ReleaseWindow => release_window(c, a).await,
@@ -331,12 +332,42 @@ async fn delete_project(c: &Client, a: &Args) -> Result<String, String> {
     Ok(format!("Deleted {name} ({id}). {kept}"))
 }
 
-async fn change_setting(c: &Client, a: &Args) -> Result<String, String> {
+async fn change_setting(c: &Client, confirms: &Confirmations, a: &Args) -> Result<String, String> {
     let id = project(c, a)?;
     let value = a.object("change")?;
     let change: SettingChange = serde_json::from_value(value.clone())
         .map_err(|e| format!("{value} is not a setting change: {e}. `settings` shows the forms"))?;
     let before = c.with_state(|s| s.projects.get(&id).and_then(|p| p.project()).cloned());
+    // A command that runs on the host, outside every sandbox, is set only by a second call with
+    // the code the first gave: a new one, or any change to one.
+    if let SettingChange::AfterMerge(Some(after)) = &change
+        && after.on_host
+        && before
+            .as_ref()
+            .and_then(|p| p.settings.after_merge.as_ref())
+            != Some(after)
+    {
+        let asked = confirm::Change::Project(id, change.clone());
+        let confirmed = a
+            .text("confirm")
+            .is_some_and(|code| confirms.take(code, &asked));
+        if !confirmed {
+            let code = confirms.ask(&asked)?;
+            let given = if a.text("confirm").is_some() {
+                "That code is not this change's, was used already or has expired, so nothing \
+                 changed. "
+            } else {
+                "Not changed: a command on the host asks first. "
+            };
+            return Err(format!(
+                "{given}{}\nTo set it, call change_setting again with the same project and change, \
+                 and confirm=\"{code}\". The code works once, for this change only, for {} \
+                 minutes.",
+                x100_client::words::after_merge_on_host_question(after),
+                confirm::LIFETIME.as_secs() / 60,
+            ));
+        }
+    }
     c.change_setting(id, change).await.map_err(failed)?;
     let _ = c
         .wait_for(SETTLE, |s| {
@@ -346,6 +377,19 @@ async fn change_setting(c: &Client, a: &Args) -> Result<String, String> {
         .await;
     let now = read(c, a, |p, d| Ok(view::settings(p, d).unwrap_or_default()))?;
     Ok(format!("Changed {value}.\n\n{now}"))
+}
+
+async fn run_after_merge(c: &Client, a: &Args) -> Result<String, String> {
+    let id = project(c, a)?;
+    let running = c
+        .request(x100_proto::RunAfterMerge { project: id })
+        .await
+        .map_err(failed)?;
+    Ok(format!(
+        "Started the after-merge command on main at {}. `log` shows when it ends, and `inbox` \
+         lists it if it does not pass.",
+        running.commit.0
+    ))
 }
 
 async fn release_window(c: &Client, a: &Args) -> Result<String, String> {
@@ -436,11 +480,12 @@ async fn change_daemon_setting(
     let turns_on = field.switched(true).as_ref() == Some(&change)
         && c.with_state(|s| field.is_on(s.daemon.settings())) != Some(true);
     if let (Some(ask), true) = (field.ask_before_on(), turns_on) {
+        let asked = confirm::Change::Daemon(change.clone());
         let confirmed = a
             .text("confirm")
-            .is_some_and(|code| confirms.take(code, &change));
+            .is_some_and(|code| confirms.take(code, &asked));
         if !confirmed {
-            let code = confirms.ask(&change)?;
+            let code = confirms.ask(&asked)?;
             let given = if a.text("confirm").is_some() {
                 "That code is not this change's, was used already or has expired, so nothing \
                  changed. "

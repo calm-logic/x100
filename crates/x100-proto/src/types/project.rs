@@ -121,6 +121,18 @@ pub struct PreviewStarted {
     pub url: String,
 }
 
+/// The builder runs the project's after-merge command now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunAfterMerge {
+    pub project: ProjectId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AfterMergeRunning {
+    /// The main the run is of, given to the command as `X100_COMMIT`.
+    pub commit: CommitId,
+}
+
 /// Stops the project's running preview server, if one was started by `projects.start_preview`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StopPreview {

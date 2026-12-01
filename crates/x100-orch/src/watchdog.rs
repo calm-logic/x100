@@ -10,8 +10,10 @@
 //! - An agent waiting for a driver, counted from when it was expected to start, or held after
 //!   its drivers kept failing (`stuck_driver_after`).
 //!
-//! A manager is told again about the same set only after `stuck_renudge_after`; anything new in
-//! it is told at once. What a manager was last told is in the log, as the delivery of the item,
+//! A manager is told again about the same set only after `stuck_renudge_after`. Anything new in
+//! it is told once the set has settled, [`SETTLE`] after the last nudge, so work found stuck one
+//! piece at a time is one nudge; and no nudge is added while the last still waits unread in the
+//! manager's inbox. What a manager was last told is in the log, as the delivery of the item,
 //! so a restart neither forgets it nor tells everyone again. The builder is no one's manager here:
 //! the chief's own waits and reports to the builder are on the builder's list instead.
 //!
@@ -42,6 +44,10 @@ use crate::ctx::Events;
 use crate::ids::new_id;
 use crate::settle::deliver;
 use crate::tools::promoted;
+
+/// How long after a nudge new stuck work waits to be told, so work found stuck one piece at a time
+/// reaches its manager as one nudge rather than one each.
+const SETTLE: Duration = Duration::from_secs(10 * 60);
 
 /// How long work may sit before it is stuck, and how long before the same set is told again.
 #[derive(Debug, Clone, Copy)]
@@ -102,15 +108,31 @@ pub(crate) fn sweep(state: &ProjectState, now: Timestamp, limits: Limits) -> Swe
         let keys: BTreeSet<_> = stuck.iter().map(|c| c.work.key()).collect();
         let told = state.stuck_told(manager);
         let again_at = told.map(|t| t.at + limits.again);
-        let tell = match (told, again_at) {
-            (Some(t), Some(again)) => !keys.is_subset(&t.keys) || now >= again,
-            _ => true,
-        };
+        let settled_at = told.map(|t| t.at + SETTLE);
+        // Work found stuck one piece at a time, as a manager's own clean-up does, is told in one
+        // nudge once the set has settled, and none is added while the last still waits unread.
+        let unread = state.agent(manager).is_some_and(|a| {
+            a.items
+                .values()
+                .any(|i| matches!(i, InboxItem::Stuck { .. }))
+        });
+        let tell = !unread
+            && match (told, again_at, settled_at) {
+                (Some(t), Some(again), Some(settled)) => {
+                    (!keys.is_subset(&t.keys) && now >= settled) || now >= again
+                }
+                _ => true,
+            };
         if tell {
             nudges.push((manager, stuck.into_iter().map(|c| c.work).collect()));
             soonest(now + limits.again);
-        } else if let Some(again) = again_at {
-            soonest(again);
+        } else {
+            let grew = told.is_some_and(|t| !keys.is_subset(&t.keys));
+            match (grew, settled_at, again_at) {
+                (true, Some(settled), _) if settled > now => soonest(settled),
+                (_, _, Some(again)) => soonest(again.max(now + SETTLE)),
+                _ => soonest(now + SETTLE),
+            }
         }
     }
     Sweep { nudges, next }
@@ -348,6 +370,7 @@ mod tests {
     use super::{Limits, Sweep, sweep};
 
     const HOUR: Duration = Duration::from_secs(3600);
+    const MINUTE: Duration = Duration::from_secs(60);
 
     fn limits() -> Limits {
         Limits {
@@ -379,6 +402,92 @@ mod tests {
                 agent,
                 event: AgentEvent::NoDriver(why),
             },
+        );
+    }
+
+    /// Tells `manager` of everything a sweep at `at` finds for it, as the tick does.
+    fn told(b: &mut LogBuilder, manager: x100_core::id::AgentId, at: x100_core::time::Timestamp) {
+        let found = sweep(b.state(), at, limits());
+        let (_, work) = found
+            .nudges
+            .into_iter()
+            .find(|(m, _)| *m == manager)
+            .expect("a nudge for the manager");
+        b.deliver(manager, x100_core::inbox::InboxItem::Stuck { at, work });
+    }
+
+    /// Work found stuck one piece at a time is told as one nudge once the set has settled, not one
+    /// nudge each: during a manager's clean-up, Tech was told 1, 2, 3 and 4 pieces within three
+    /// seconds.
+    #[test]
+    fn new_stuck_work_waits_for_the_set_to_settle_and_an_unread_nudge() {
+        let f = fernleaf();
+        let mut b = LogBuilder::after(f.log);
+        let full = Incompatible::MachineFull {
+            machine: MachineId::from_u128(1),
+        };
+        let manager = b.state().project().unwrap().team.parent(f.backend).unwrap();
+        let other = b
+            .state()
+            .project()
+            .unwrap()
+            .team
+            .children(manager)
+            .find(|a| *a != f.backend)
+            .expect("a second agent under the manager");
+        // Backend waits for a driver from now, and the other agent five minutes later.
+        waits(&mut b, f.backend, vec![full.clone()]);
+        b.advance(5 * MINUTE);
+        b.deliver(other, x100_core::inbox::InboxItem::Task { task: f.api });
+        waits(&mut b, other, vec![full]);
+        // An hour after Backend began, the manager is told of Backend alone, and reads it.
+        b.advance(HOUR - 5 * MINUTE);
+        let first = b.now();
+        told(&mut b, manager, first);
+        let live = b
+            .state()
+            .live_drivers()
+            .find(|d| d.driver.agent == manager)
+            .map(|d| d.driver.id);
+        let d = live.unwrap_or_else(|| {
+            let backend = b.state().driver(f.backend_driver).unwrap().driver.clone();
+            let on = x100_core::harness::HarnessModel {
+                harness: backend.harness,
+                model: backend.model,
+            };
+            let effort = b
+                .state()
+                .project()
+                .unwrap()
+                .team
+                .effort(manager)
+                .unwrap()
+                .min();
+            b.start_driver(manager, on, effort, x100_core::driver::StartReason::Wake)
+        });
+        b.turn(d, 1_000, |_| {});
+        // The other agent is stuck five minutes later, inside the settle window: not told yet.
+        let settles = b.state().stuck_told(manager).unwrap().at + super::SETTLE;
+        let soon = sweep(b.state(), first + 5 * MINUTE, limits());
+        assert!(
+            soon.nudges.is_empty(),
+            "told again within the settle window"
+        );
+        assert_eq!(
+            soon.next,
+            Some(settles),
+            "looked at again once the set settles"
+        );
+        // Once the set has settled, both are told in one nudge.
+        let settled = sweep(b.state(), settles, limits());
+        assert_eq!(drivers(&settled).len(), 2, "both told in one nudge");
+        // An unread nudge holds back the next, even past the window for telling again.
+        b.advance(super::SETTLE);
+        told(&mut b, manager, settles);
+        assert!(
+            sweep(b.state(), first + 10 * HOUR, limits())
+                .nudges
+                .is_empty()
         );
     }
 

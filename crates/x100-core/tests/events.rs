@@ -88,6 +88,7 @@ fn project_events() -> Vec<ProjectEvent> {
         sandbox: Default::default(),
         trial_before_commit: false,
         remote_repo: false,
+        after_merge: None,
         reflection: Default::default(),
         allowed: BTreeSet::from([hm().harness]),
     };
@@ -828,6 +829,13 @@ fn project_events() -> Vec<ProjectEvent> {
             },
         ))),
         P::SettingChanged(SettingChange::Check(None)),
+        P::SettingChanged(SettingChange::AfterMerge(Some(
+            x100_core::after_merge::AfterMerge {
+                on_host: true,
+                ..x100_core::after_merge::AfterMerge::new("scripts/install.sh")
+            },
+        ))),
+        P::SettingChanged(SettingChange::AfterMerge(None)),
         P::MergePrepared {
             task: TaskId::from_u128(1),
             commit: commit(),
@@ -880,6 +888,18 @@ fn project_events() -> Vec<ProjectEvent> {
             reused: Some(commit()),
             log: None,
         })),
+        P::AfterMergeStarted(x100_core::after_merge::AfterMergeStart {
+            commit: commit(),
+            command: "scripts/install.sh".into(),
+            on_host: true,
+            timeout: Duration::from_secs(3600),
+            by_hand: false,
+        }),
+        P::AfterMergeFinished {
+            commit: commit(),
+            outcome: x100_core::after_merge::AfterMergeOutcome::Failed { exit: Some(2) },
+            output: "error: could not compile".into(),
+        },
         P::Task {
             task: TaskId::from_u128(1),
             event: TaskEvent::Reopened {
@@ -1365,6 +1385,8 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::Commented(_) => "Commented",
         P::MergePrepared { .. } => "MergePrepared",
         P::Checked(_) => "Checked",
+        P::AfterMergeStarted(_) => "AfterMergeStarted",
+        P::AfterMergeFinished { .. } => "AfterMergeFinished",
         P::MergeApproved { .. } => "MergeApproved",
         P::MergeRemade(_) => "MergeRemade",
         P::MessageSent(_) => "MessageSent",
@@ -1470,7 +1492,7 @@ where
 
 #[test]
 fn every_project_event_round_trips() {
-    round_trip(&project_events(), project_variant, 81);
+    round_trip(&project_events(), project_variant, 83);
 }
 
 #[test]

@@ -62,6 +62,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
         sandbox: Default::default(),
         trial_before_commit: false,
         remote_repo: false,
+        after_merge: None,
         reflection: Default::default(),
         allowed: [CLAUDE, CODEX].into(),
     };

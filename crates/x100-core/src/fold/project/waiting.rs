@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{Ch, ProjectPart, ProjectState};
 use crate::action::{ActionState, Request};
+use crate::after_merge::AfterMergeOutcome;
 use crate::agent::{AgentEvent, AgentState, Waiting as AgentWaiting};
 use crate::control::StopTarget;
 use crate::driver::{
@@ -14,6 +15,7 @@ use crate::driver::{
 use crate::event::ProjectEvent;
 use crate::fold::records::ChatItem;
 use crate::fold::{Answer, DaemonState};
+use crate::git::CommitId;
 use crate::harness::Blocked;
 use crate::id::{ActionId, AgentId, HarnessId, MessageId, TaskId};
 use crate::inbox::InboxItem;
@@ -76,6 +78,12 @@ pub enum WaitingKind {
     /// of every project. Leaves when the builder says to try it again, gives a new credential, or
     /// no project allows it any more. The daemon's, not one project's: [`DaemonState::waiting`].
     Harness { harness: HarnessId, why: Blocked },
+    /// The project's after-merge command did not pass on `commit`. Leaves when a run passes, or
+    /// the builder clears the command.
+    AfterMerge {
+        commit: CommitId,
+        outcome: AfterMergeOutcome,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -138,6 +146,7 @@ pub enum Key {
     Stopped(StopTarget),
     Paused,
     Harness(HarnessId),
+    AfterMerge,
 }
 
 /// What the builder can do about an item, from the list itself.
@@ -162,6 +171,8 @@ pub enum Act {
     Resume,
     /// Let a blocked harness be tried again.
     TryAgain,
+    /// Run the after-merge command again, on main as it is.
+    RunAfterMerge,
 }
 
 impl Waiting {
@@ -184,6 +195,7 @@ impl Waiting {
             WaitingKind::Stopped { target } => Key::Stopped(*target),
             WaitingKind::Paused => Key::Paused,
             WaitingKind::Harness { harness, .. } => Key::Harness(*harness),
+            WaitingKind::AfterMerge { .. } => Key::AfterMerge,
         }
     }
 
@@ -202,6 +214,7 @@ impl Waiting {
             WaitingKind::Stopped { .. } => &[Act::StartAgain],
             WaitingKind::Paused => &[Act::Resume],
             WaitingKind::Harness { .. } => &[Act::TryAgain],
+            WaitingKind::AfterMerge { .. } => &[Act::RunAfterMerge],
         }
     }
 
@@ -231,6 +244,15 @@ impl ProjectState {
             });
         }
         self.held(&mut out);
+        if let Some(f) = self.project().and_then(|p| p.after_merge.failing.as_ref()) {
+            out.push(Waiting {
+                kind: WaitingKind::AfterMerge {
+                    commit: f.commit.clone(),
+                    outcome: f.outcome.clone(),
+                },
+                since: f.at,
+            });
+        }
         self.checks_stuck(&mut out);
         self.questions(&mut out);
         self.budgets(&mut out);

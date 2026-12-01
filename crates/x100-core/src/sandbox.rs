@@ -127,6 +127,9 @@ const SET_BY_X100: &[&str] = &[
     "DISABLE_ERROR_REPORTING",
     "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY",
     "DISABLE_AUTOUPDATER",
+    // The harness's compaction within a turn, the backstop to x100's own between turns.
+    "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
+    "DISABLE_AUTO_COMPACT",
 ];
 
 /// Words in a variable's name that say it holds a secret. Agents never hold credentials, so a

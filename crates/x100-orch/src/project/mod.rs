@@ -93,6 +93,9 @@ pub(crate) enum Ctl {
     /// The builder took a grant back, which is in the log. Acknowledged once no driver or
     /// sandbox of the project shows it.
     TakeBack(oneshot::Sender<()>),
+    /// The builder runs the after-merge command now, on main as it is. Acknowledged with the
+    /// commit it runs for, or why it does not run.
+    RunAfterMerge(oneshot::Sender<Result<x100_core::git::CommitId, String>>),
     /// How many driver tasks have not been seen to end.
     Running(oneshot::Sender<usize>),
     Shutdown(oneshot::Sender<()>),
@@ -265,6 +268,9 @@ struct Loop {
     waiting_for_removal: HashSet<AgentId>,
     /// What the cleanup has said it left alone, so that it says it once.
     kept: Arc<std::sync::Mutex<HashSet<KeptDir>>>,
+    /// The after-merge run this loop carries, while it does. Dropped with the loop, which leaves
+    /// a run on the host running for the next daemon to follow.
+    after_merges: JoinSet<()>,
 }
 
 pub(crate) fn spawn(
@@ -305,6 +311,7 @@ pub(crate) fn spawn(
         gate: Arc::default(),
         waiting_for_removal: HashSet::new(),
         kept: Arc::default(),
+        after_merges: JoinSet::new(),
     };
     (ctl_tx, tokio::spawn(lp.run(events, ctl_rx, msgs_rx)))
 }
@@ -451,6 +458,9 @@ impl Loop {
         }
         // Merges a stopped daemon left underway are carried on from where each stands.
         self.merges();
+        // A run a stopped daemon left under way is followed to its end, or one owed is started.
+        self.carry_after_merge(false);
+        self.after_merge().await;
         self.evaluate().await;
         // The disk is looked at as often as a start waiting for room is tried again.
         let mut cleanup = tokio::time::interval(
@@ -486,6 +496,11 @@ impl Loop {
                             if self.reviewed.remove(task) {
                                 self.accepted(*task);
                             }
+                            self.after_merge().await;
+                        }
+                        ProjectEvent::AfterMergeFinished { .. }
+                        | ProjectEvent::SettingChanged(SettingChange::AfterMerge(_)) => {
+                            self.after_merge().await;
                         }
                         ProjectEvent::Round { round, event: RoundEvent::Ended(_) } => {
                             self.score(*round);
@@ -593,6 +608,7 @@ impl Loop {
                     }
                 }
                 Some(_) = self.cleaners.join_next(), if !self.cleaners.is_empty() => {}
+                Some(_) = self.after_merges.join_next(), if !self.after_merges.is_empty() => {}
                 _ = self.gate.released.notified(), if !self.waiting_for_removal.is_empty() => self.waiting_for_removal.clear(),
                 _ = cleanup.tick() => self.clean_builds(),
                 Some(c) = ctl.recv() => match c {
@@ -607,6 +623,9 @@ impl Loop {
                     Ctl::TakeBack(ack) => {
                         self.take_back().await;
                         let _ = ack.send(());
+                    }
+                    Ctl::RunAfterMerge(ack) => {
+                        let _ = ack.send(self.run_after_merge().await);
                     }
                     Ctl::Running(ack) => {
                         let _ = ack.send(self.drivers.len());
@@ -694,6 +713,62 @@ impl Loop {
         }
     }
 
+    /// Starts the after-merge run main is owed, if it is owed one now, or schedules the look for
+    /// when it will be.
+    async fn after_merge(&mut self) {
+        let ctx = Arc::clone(&self.ctx);
+        let started = blocking(move || {
+            ctx.commit(|s, clock| {
+                let events = crate::after_merge::kick(s, clock);
+                let starts = events
+                    .iter()
+                    .any(|(_, e)| matches!(e, ProjectEvent::AfterMergeStarted(_)));
+                (events, starts)
+            })
+        })
+        .await;
+        match started {
+            Ok(true) => self.carry_after_merge(true),
+            Ok(false) => {}
+            Err(e) => eprintln!(
+                "x100: project {} could not start its after-merge run: {e}",
+                self.ctx.id
+            ),
+        }
+    }
+
+    /// The builder's run, now, on main as it is.
+    async fn run_after_merge(&mut self) -> Result<x100_core::git::CommitId, String> {
+        let ctx = Arc::clone(&self.ctx);
+        let head = blocking(move || {
+            let git = ctx.git().ok_or("the project has no code folder yet")?;
+            let head = git
+                .resolve("HEAD")
+                .map_err(|e| format!("main's commit cannot be read: {e}"))?;
+            ctx.commit(|s, _| match crate::after_merge::by_hand(s, head.clone()) {
+                Ok(events) => (events, Ok(head)),
+                Err(why) => (Vec::new(), Err(why)),
+            })
+            .map_err(|e| e.to_string())?
+        })
+        .await?;
+        self.carry_after_merge(true);
+        Ok(head)
+    }
+
+    /// Carries the run the log has under way: one just started when `fresh`, else one a daemon
+    /// before this one left.
+    fn carry_after_merge(&mut self, fresh: bool) {
+        if let Some(run) = self.ctx.store.log.with_state(crate::after_merge::Run::of) {
+            self.after_merges.spawn(crate::after_merge::carry(
+                Arc::clone(&self.shared),
+                Arc::clone(&self.ctx),
+                run,
+                fresh,
+            ));
+        }
+    }
+
     async fn fired(&mut self, job: Job<ProjectJob>, at: Timestamp) {
         let done = job.clone();
         let shared = Arc::clone(&self.shared);
@@ -724,6 +799,7 @@ impl Loop {
                     }
                 }
             }
+            ProjectJob::Routine(ProjectRoutine::AfterMerge) => self.after_merge().await,
             // A held agent's backoff passed: it is tried again. A retry an earlier hold left
             // scheduled lets nothing go.
             ProjectJob::Routine(ProjectRoutine::RetryDrivers { agent })

@@ -120,6 +120,7 @@ pub fn settings() -> Settings {
         sandbox: Default::default(),
         trial_before_commit: false,
         remote_repo: false,
+        after_merge: None,
         reflection: Default::default(),
         allowed: BTreeSet::from([id(HarnessId::new, 2)]),
     }
@@ -575,6 +576,12 @@ pub fn samples() -> Vec<Sample> {
             },
         ),
         s(StopPreview { project: prj }, Done {}),
+        s(
+            RunAfterMerge { project: prj },
+            AfterMergeRunning {
+                commit: x100_core::git::CommitId("4b825dc642cb6eb9a060e54bf8d69288fbee4904".into()),
+            },
+        ),
         s(Reflect { project: prj }, Reflecting { task: tsk }),
         s(PauseProject { project: prj }, Done {}),
         s(ResumeProject { project: prj }, Done {}),
