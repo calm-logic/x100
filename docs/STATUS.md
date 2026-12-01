@@ -5,6 +5,42 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A login keeps a slot for each chief and lead without a driver (2026-12-01).** Seen in a real project with
+  `terminal_drivers_per_login` at 4 to 5 on one Claude login: workers started first and held every slot
+  mid-turn, and the lead Tech waited with `LoginFull` to review and merge, so the whole team stalled. Retiring
+  idle warm drivers (`SlotNeeded`) could not help, since busy workers never yield.
+  - Rule 6 in `x100_router::rules::machine`: a worker's new driver on a login starts only if, after it, the
+    login still has a free slot for each chief and lead without a live driver, of every project that may run on
+    the login (allows a harness on it, not paused, the agent not stopped or retired). Otherwise the worker waits
+    with the new capacity reason `Incompatible::LoginKeptForManagers { login }`, worded in the Log and in the
+    agent's wait. The chief and the leads use the whole cap, a warm driver keeps its slot, and a lab driver
+    counts as a worker. At most all but one slot is kept, so a team with as many managers as the cap still
+    gets worker work done. Manager workers (`Position::Worker { manager: true }`) count as workers, as they do
+    for the usage-window share.
+  - `x100_router::Occupancy` counts the kept slots (`Managers`, `keep_for`, `kept_on`). In the daemon,
+    `x100-orch`'s fleet records whose agent holds each slot, and each project's turn loop tells it its
+    managers and logins on every pass; a change wakes every project's waiting agents, and a deleted project is
+    forgotten. A worker held back by a login no longer retires a chief's or a lead's warm driver, which would
+    only have moved the slot into the kept ones.
+  - Nothing is ended mid-turn. A manager can still wait where the cap is lowered while drivers run, where more
+    managers wait than the cap less one, or before a project's loop has passed since a new lead joined; then
+    a driver ending, or a warm worker's driver retired for it, frees a slot.
+  - No stored event changed shape for an existing log: `LoginKeptForManagers` is a new `Incompatible` variant,
+    which older logs never hold. No migration and no new fixture.
+  - New tests, each failing with the rule reverted: x100-router `choice`
+    `workers_leave_a_slot_on_the_login_for_each_chief_and_lead_without_a_driver`,
+    `a_chief_or_lead_is_never_refused_for_the_slots_kept_for_managers` and
+    `another_projects_workers_leave_the_slots_kept_for_managers`. x100-orch's unit test
+    `fleet::tests::a_login_keeps_a_slot_for_each_manager_until_its_driver_holds_room` checks the fleet's
+    bookkeeping. No test drives the whole daemon through the starved state.
+  - The loop reads its managers inside the read each pass already makes. A separate read on every pass delayed
+    the loop's own turn-end messages behind a fired warm-period job, which then found the driver still busy and
+    left it warm: x100-orch `prompt_cache` and `reflection` failed that way, 1 to 2 runs in 10 with the read
+    in place and every run with it on a blocking thread, and 0 in 10 on the base or as built. The job's reliance
+    on the loop having heard of the turn's end is older than this change and is left as it was.
+  - On Linux (WSL2) at e7acd209, with no `X100_SKIP`: workspace build, Clippy and fmt passed, and `cargo test
+    --workspace --no-fail-fast` passed 1618 with 18 ignored and none failed. Not verified on macOS.
+
 - **Every driver's context stays under half its window (2026-11-30).** Decided by the owner: a session forced
   over 50% is compacted, or reset to a new driver, before its next turn. One rule for the chief, leads and
   workers, mid-task or between tasks, in `x100_router::choose`'s `keep`: when the next turn is decided and the
