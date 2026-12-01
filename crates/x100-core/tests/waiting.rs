@@ -1161,3 +1161,67 @@ fn a_failed_report_waits_until_its_delegator_reviews_it() {
     );
     assert!(!has(b.state(), Key::GaveUp(f.api)), "{:?}", keys(b.state()));
 }
+
+/// The watchdog's nudge to a manager about an agent waiting for a driver lists the agent for the
+/// builder too, until its wait ends; the nudge is what the manager was last told.
+#[test]
+fn an_agent_the_watchdog_told_its_manager_of_is_listed_as_waiting_too_long() {
+    use x100_core::inbox::InboxItem;
+    use x100_core::stuck::{StuckKey, StuckWork};
+    let f = fernleaf();
+    let mut b = LogBuilder::after(f.log);
+    let why = vec![Incompatible::MachineFull {
+        machine: x100_core::id::MachineId::from_u128(1),
+    }];
+    b.push(
+        Actor::Daemon,
+        ProjectEvent::Agent {
+            agent: f.backend,
+            event: AgentEvent::NoDriver(why.clone()),
+        },
+    );
+    let since = b.now();
+    let late = Key::WaitedTooLong(f.backend);
+    assert!(!has(b.state(), late), "a queue for capacity is not listed");
+    let manager = b.state().project().unwrap().team.parent(f.backend).unwrap();
+    b.advance(Duration::from_secs(3600));
+    let at = b.now();
+    b.deliver(
+        manager,
+        InboxItem::Stuck {
+            at,
+            work: vec![StuckWork::Driver {
+                agent: f.backend,
+                held: false,
+                since,
+            }],
+        },
+    );
+    let told = b.state().stuck_told(manager).expect("the manager was told");
+    assert_eq!(
+        told.keys.iter().copied().collect::<Vec<_>>(),
+        [StuckKey::Driver(f.backend)]
+    );
+    let item = b
+        .state()
+        .waiting()
+        .into_iter()
+        .find(|w| w.key() == late)
+        .expect("listed for the builder");
+    assert_eq!(
+        item.kind,
+        WaitingKind::Stuck {
+            agent: f.backend,
+            why: Stuck::WaitedTooLong { why }
+        }
+    );
+    assert_eq!(item.since, since);
+    b.push(
+        Actor::Daemon,
+        ProjectEvent::Agent {
+            agent: f.backend,
+            event: AgentEvent::DriverFound,
+        },
+    );
+    assert!(!has(b.state(), late), "{:?}", keys(b.state()));
+}

@@ -16,6 +16,8 @@ use crate::id::{
     ActionId, AgentId, CommentId, DriverId, InboxItemId, JobId, MessageId, TaskId, WaitId,
 };
 use crate::objective::RoundNo;
+use crate::stuck::StuckWork;
+use crate::time::Timestamp;
 use crate::wait::WaitEnd;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -93,6 +95,10 @@ pub enum InboxItem {
         task: TaskId,
         failure: Failure,
     },
+    /// For a manager, from the watchdog: work under it has been stuck past the daemon's
+    /// thresholds, most urgent first and then the oldest. It is told again of the same work only
+    /// after the daemon's window, and at once of anything new. `at` is when the watchdog looked.
+    Stuck { at: Timestamp, work: Vec<StuckWork> },
 }
 
 impl InboxItem {

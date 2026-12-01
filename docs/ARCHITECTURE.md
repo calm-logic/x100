@@ -386,6 +386,43 @@ and manager workers are never queued: they hold a task while they wait on the re
   its worker holds work, so it is not retired. A stop of a task covers only work in progress; a queued one is
   not stopped, and a stop of the worker holds its whole queue.
 
+**The watchdog. built (2026-12-01, T-211, PRD-111 part D, ADD-33 item 6)** Nothing sits stuck silently. Each
+project has at most one `ProjectRoutine::Watchdog` job (`x100-orch` `watchdog.rs`). A sweep finds work stuck past
+a daemon setting and tells the manager who can act on it, with one `InboxItem::Stuck { at, work }` listing every
+piece of stuck work under it, urgent before normal before later, then the oldest first:
+
+- `StuckWork::Review { task, failed, since }`: a task in review its delegator has not reviewed for
+  `stuck_review_after` (default 1h), counted from the report. A failed report counts whatever is under it; a
+  completed one only when nothing under it is queued, in progress or in review. Told to the delegator.
+- `StuckWork::Queue { worker, tasks, since }`: tasks in a worker's queue for `stuck_queue_after` (default 2h),
+  behind a worker that is full, stopped by the builder or not finishing. `tasks` is the queue in the order it is
+  promoted, so the item carries its depth, `since` how long the oldest has waited. A queued task a free slot
+  could take is not told: the tick promotes it (`tools::promoted`), catching anything the promotion after each
+  append missed. Told to the worker's manager.
+- `StuckWork::Driver { agent, held, since }`: an agent waiting for a driver for `stuck_driver_after` (default 1h)
+  past when it was expected to start (a usage window's reset, so a known weekly wait is not stuck while it runs),
+  or held that long after its drivers kept failing. A wait on the round's end is the daemon's own and never
+  told. Told to the agent's manager, and an agent named as waiting is listed for the builder as "waited too
+  long" until its wait ends.
+
+The builder is no one's manager here: the chief's own waits, and reports the builder has not reviewed, are on
+the builder's list instead. A task the builder stopped, or an agent a stop holds, is not stuck.
+
+Throttle. A manager is told again of a set it was told only after `stuck_renudge_after` (default 4h); a set with
+anything new in it is told at once, and a set that only shrank is not news. The fold keeps each manager's last
+nudge (`ProjectState::stuck_told`), derived from the delivery in the log, so a restart forgets nothing and tells
+nobody again.
+
+Scheduling. The job is `Schedule::Once`, due when the next piece of work would become stuck or be told again,
+and no sooner. `ctx::Writer::append` re-arms it after every append (`watchdog::armed`): it keeps a job due no
+later than that time, and otherwise cancels and schedules one; it cancels every one in a paused project or where
+nothing could become stuck, so a project at rest has none. The tick (`watchdog::tick`) promotes, tells, and
+schedules the next. When a project attaches, the loop arms it too, with the settings in force, for a daemon that
+stopped between an append and its arming. A paused project's jobs do not fire, and a tick that finds the project
+paused does nothing. The thresholds and the window are daemon settings, changed as any other is. The nudge is a
+new inbox kind rather than a `Nudge` (which is one task's assignee's) or a notice to the builder (which no agent
+reads), so it reaches the one agent that can act, with ids it can use.
+
 Before 2026-11-28 a worker with `max_concurrency == 1` kept one branch and one worktree for all its tasks, so
 the merge of one of its tasks carried the commits of the others, and agents made "forward checkpoint" commits
 by hand to keep merges apart. The first start of a build with per-task branches moves that layout over
@@ -982,7 +1019,8 @@ Room comes from `machines.room`, which the tab asks for every five seconds while
 
 These thresholds are settings with defaults, measured and tuned in M17. They are daemon settings, the same for
 every project, along with `compact_at_context`, the stall timeout, the default wait deadline, the minimum repeat,
-the start pack's share and the limit on turns that neither report nor wait. Changing one is an event in the
+the start pack's share, the limit on turns that neither report nor wait, and the watchdog's thresholds and window
+(`stuck_review_after`, `stuck_queue_after`, `stuck_driver_after`, `stuck_renudge_after`). Changing one is an event in the
 daemon's log.
 
 ## Handoff

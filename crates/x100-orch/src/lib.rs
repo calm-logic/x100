@@ -66,6 +66,7 @@ mod tools;
 mod tree;
 mod triage;
 mod turns;
+mod watchdog;
 mod workdir;
 
 use std::collections::HashMap;
@@ -317,6 +318,7 @@ impl Orchestrator {
             store,
             Arc::clone(&self.shared.clock),
             Arc::clone(&self.shared.dice),
+            Arc::clone(&self.shared.settings),
             jobs,
         );
         let (ctl, task) = project::spawn(Arc::clone(&self.shared), Arc::clone(&ctx));

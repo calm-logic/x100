@@ -798,6 +798,13 @@ say whether its teams climb better than a lone agent or a team that never change
   deadline (a day past when it was expected to start, by default) keeps its tasks and goes on waiting: it
   starts by itself once capacity returns, and the list of what needs the builder shows it with the reasons
   until then. A worker queued behind a weekly usage limit loses nothing.
+- **v1 (T-211, 2026-12-01)** Nothing sits stuck silently. A watchdog looks over each project when something
+  could have become stuck and tells the manager who can act, in one inbox item, most urgent first: a report it
+  has not reviewed (failed, or with nothing under it still going) after an hour, tasks waiting in a busy
+  worker's queue after two hours (with how many, since when and in what order), and an agent waiting for a
+  driver an hour past when it was expected to start, or held after its drivers kept failing. A manager is not
+  told the same thing again for four hours, but is told at once of anything new. Each of these lengths is a
+  daemon setting. A paused project, or one where nothing is stuck, hears nothing.
 - **v1 (T-226, 2026-11-30)** A model that refuses a turn's prompt as longer than its context window ("Prompt
   is too long") is not a usage limit or a provider failure.
   - Nothing is held or cooled off.

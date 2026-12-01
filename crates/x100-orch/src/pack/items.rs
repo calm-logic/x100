@@ -10,7 +10,9 @@ use x100_core::id::{AgentId, CommentId, FileId, InboxItemId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::message::Route;
 use x100_core::party::Party;
+use x100_core::stuck::StuckWork;
 use x100_core::task::{Outcome, TaskFailure, TaskState};
+use x100_core::time::Timestamp;
 use x100_core::wait::WaitEnd;
 
 use crate::tools::who;
@@ -467,6 +469,110 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                 super::why::kind(failure)
             )
         }
+        InboxItem::Stuck { at, work } => stuck_text(state, *at, work),
+    }
+}
+
+/// The watchdog's nudge: each piece of stuck work on a line of its own, most urgent first, with
+/// how long it has been stuck and what the reader can do about it.
+fn stuck_text(state: &ProjectState, at: Timestamp, work: &[StuckWork]) -> String {
+    let task_line = |t: TaskId| {
+        state.task(t).map_or_else(
+            || t.to_string(),
+            |r| {
+                format!(
+                    "{} {t} \"{}\", {}",
+                    x100_core::task::task_code(r.seq + 1),
+                    r.task.title,
+                    r.priority.name()
+                )
+            },
+        )
+    };
+    let mut text = String::from(
+        "Work under you is stuck. The daemon's watchdog found it, and tells you again only if \
+         it stays stuck for a while or something new joins it:",
+    );
+    for w in work {
+        let waited = span(at.since(w.since()));
+        let line = match w {
+            StuckWork::Review {
+                task, failed: true, ..
+            } => format!(
+                "A report you have not reviewed for {waited}, reported failed: {}. Read it, then \
+                 `review` it: send it back with what would unblock it, or discard it.",
+                task_line(*task)
+            ),
+            StuckWork::Review { task, .. } => format!(
+                "A report you have not reviewed for {waited}, with nothing under it still going: \
+                 {}. `review` it: accept it, send it back or discard it.",
+                task_line(*task)
+            ),
+            StuckWork::Queue { worker, tasks, .. } => {
+                let slots = state
+                    .slots(*worker)
+                    .map_or_else(String::new, |s| format!(" ({})", s.words()));
+                let order: Vec<String> = tasks.iter().map(|t| task_line(*t)).collect();
+                format!(
+                    "{} task{} waiting in the queue of {}{slots} for {waited}, in the order they \
+                     start: {}. Its tasks in progress are not finishing. Wait, look at what holds \
+                     it, or give a queued task to another worker (`discard_task`, then \
+                     `delegate` it again).\nAgent: {worker}",
+                    tasks.len(),
+                    if tasks.len() == 1 { "" } else { "s" },
+                    party(state, Party::Agent(*worker)),
+                    order.join("; ")
+                )
+            }
+            StuckWork::Driver {
+                agent, held: true, ..
+            } => format!(
+                "{} has been held for {waited} after its drivers kept failing. Its work stays \
+                 with it and the daemon tries it again by itself; the builder is shown it. If the \
+                 work cannot wait, tell whoever gave it to you.\nAgent: {agent}",
+                party(state, Party::Agent(*agent))
+            ),
+            StuckWork::Driver { agent, .. } => format!(
+                "{} has waited {waited} for a driver, longer than it was expected to: {}. Its \
+                 work stays with it and starts by itself once a driver can be found; the builder \
+                 is shown it. If the work cannot wait, tell whoever gave it to you.\nAgent: \
+                 {agent}",
+                party(state, Party::Agent(*agent)),
+                driver_wait(state, *agent)
+            ),
+        };
+        text.push_str("\n- ");
+        text.push_str(&line);
+    }
+    text
+}
+
+/// What `agent` waits for a driver on, in a few words.
+fn driver_wait(state: &ProjectState, agent: AgentId) -> &'static str {
+    use x100_core::agent::{AgentState, Waiting};
+    use x100_core::driver::DriverWait;
+    match state.agent(agent).map(|a| &a.state) {
+        Some(AgentState::Waiting(Waiting::ForDriver(why))) => match DriverWait::of(why) {
+            DriverWait::Budget => "a budget stops it",
+            DriverWait::Queued { .. } => {
+                "it is queued for capacity: a usage window, the machine's room or a cap"
+            }
+            DriverWait::RoundEnd => "the objective's round is over",
+            DriverWait::Harness => "a harness it needs is blocked until the builder acts",
+            DriverWait::Setting => "nothing it may run on is allowed, or in its effort range",
+        },
+        _ => "it no longer waits",
+    }
+}
+
+/// A length of time as an agent reads it: "2h 5m", "45m", or "under a minute".
+fn span(d: std::time::Duration) -> String {
+    let minutes = d.as_secs() / 60;
+    match (minutes / 60, minutes % 60) {
+        (0, 0) => "under a minute".into(),
+        (0, m) => format!("{m}m"),
+        (h, 0) => format!("{h}h"),
+        (h, m) => format!("{h}h {m}m"),
     }
 }
 

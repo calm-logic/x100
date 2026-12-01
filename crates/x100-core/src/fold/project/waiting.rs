@@ -16,12 +16,14 @@ use crate::fold::records::ChatItem;
 use crate::fold::{Answer, DaemonState};
 use crate::harness::Blocked;
 use crate::id::{ActionId, AgentId, HarnessId, MessageId, TaskId};
+use crate::inbox::InboxItem;
 use crate::job::{JobEvent, JobState, ProjectJob, ProjectRoutine};
 use crate::ledger::{BudgetReached, Budgets, Payer};
 use crate::message::Route;
 use crate::money::Money;
 use crate::party::Party;
 use crate::review::CheckOutcome;
+use crate::stuck::StuckWork;
 use crate::task::{Outcome, TaskFailure, TaskState};
 use crate::time::Timestamp;
 
@@ -408,26 +410,7 @@ impl ProjectState {
             if !unread || a.state == AgentState::Retired || self.stop_holding(a.id).is_some() {
                 continue;
             }
-            let live = a.drivers.iter().any(|d| {
-                self.drivers
-                    .get(d)
-                    .is_some_and(|r| r.driver.purpose == Purpose::Work && r.state.is_live())
-            });
-            let retry_at = self.jobs().find_map(|j| match (&j.job.does, j.state) {
-                (
-                    ProjectJob::Routine(ProjectRoutine::RetryDrivers { agent }),
-                    JobState::Scheduled { due, .. },
-                ) if *agent == a.id => Some(due),
-                _ => None,
-            });
-            // Three counted failures hold an agent, and so does a usage limit that came back
-            // before the reset its hold named, which only the orchestrator can tell: its retry
-            // job says it holds the agent.
-            if let Some(run) = self.failures_in_row.get(&a.id)
-                && (run.counted >= FAILURES_BEFORE_HOLDING || retry_at.is_some())
-                && !run.tried_since
-                && !live
-            {
+            if let Some((run, retry_at)) = self.held_run(a) {
                 out.push(Waiting {
                     kind: WaitingKind::Stuck {
                         agent: a.id,
@@ -472,6 +455,51 @@ impl ProjectState {
                 });
             }
         }
+    }
+
+    /// The failures that hold `a`, and when its retry job tries it again: three counted
+    /// failures hold an agent, and so does a usage limit that came back before the reset its
+    /// hold named, which only the orchestrator can tell: its retry job says it holds the agent.
+    /// None while a driver of its tries again, or once something new has reached it.
+    fn held_run(&self, a: &crate::fold::AgentRecord) -> Option<(&FailureRun, Option<Timestamp>)> {
+        let run = self.failures_in_row.get(&a.id)?;
+        let live = a.drivers.iter().any(|d| {
+            self.drivers
+                .get(d)
+                .is_some_and(|r| r.driver.purpose == Purpose::Work && r.state.is_live())
+        });
+        let retry_at = self.jobs().find_map(|j| match (&j.job.does, j.state) {
+            (
+                ProjectJob::Routine(ProjectRoutine::RetryDrivers { agent }),
+                JobState::Scheduled { due, .. },
+            ) if *agent == a.id => Some(due),
+            _ => None,
+        });
+        ((run.counted >= FAILURES_BEFORE_HOLDING || retry_at.is_some())
+            && !run.tried_since
+            && !live)
+            .then_some((run, retry_at))
+    }
+
+    /// Since when `agent` has been held after its drivers kept failing, with what reached it
+    /// still unread, as the list shows it under "drivers failed".
+    pub fn held_since(&self, agent: AgentId) -> Option<Timestamp> {
+        let a = self.agents.get(&agent)?;
+        let unread = a.inbox.waiting().next().is_some();
+        if !unread || a.state == AgentState::Retired || self.stop_holding(agent).is_some() {
+            return None;
+        }
+        self.held_run(a).map(|(run, _)| run.since)
+    }
+
+    /// Since when `agent` has waited for a driver, while it does.
+    pub fn driver_wait_since(&self, agent: AgentId) -> Option<Timestamp> {
+        self.driver_wait_since.get(&agent).copied()
+    }
+
+    /// The last nudge about stuck work `manager` was given.
+    pub fn stuck_told(&self, manager: AgentId) -> Option<&crate::stuck::StuckTold> {
+        self.stuck_told.get(&manager)
     }
 
     /// Keeps since when each budget has stopped turns and each agent has waited for a driver, so
@@ -562,6 +590,25 @@ impl ProjectState {
                 // A retired agent's failures end with it: one a revert brings back starts afresh.
                 if matches!(event, AgentEvent::Retired) {
                     self.failures_in_row.remove(agent);
+                }
+                // The watchdog's nudge is what the manager was last told, and an agent it names
+                // as waiting for a driver has waited too long.
+                if let AgentEvent::Delivered {
+                    what: InboxItem::Stuck { work, .. },
+                    ..
+                } = event
+                {
+                    let keys = work.iter().map(StuckWork::key).collect();
+                    self.stuck_told
+                        .insert(*agent, crate::stuck::StuckTold { at, keys });
+                    for w in work {
+                        if let StuckWork::Driver {
+                            agent, held: false, ..
+                        } = w
+                        {
+                            self.overdue(*agent, at);
+                        }
+                    }
                 }
             }
             ProjectEvent::Driver { driver, event } => {

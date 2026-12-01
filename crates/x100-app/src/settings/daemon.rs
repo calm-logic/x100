@@ -597,6 +597,7 @@ fn group_slug(group: Group) -> &'static str {
         Group::Windows => "windows",
         Group::Room => "room",
         Group::Scheduling => "scheduling",
+        Group::Stuck => "stuck",
         Group::Sandbox => "sandbox",
         Group::Decision => "decision",
         Group::App => "app",

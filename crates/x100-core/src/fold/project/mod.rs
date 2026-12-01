@@ -192,6 +192,9 @@ pub struct ProjectState {
     /// ends: its deadline fired, or the watchdog told their manager of it.
     #[serde(default)]
     pub(super) driver_wait_overdue: BTreeMap<AgentId, Timestamp>,
+    /// The last nudge about stuck work each manager was given: when, and what it named.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) stuck_told: BTreeMap<AgentId, crate::stuck::StuckTold>,
     /// How many times running each agent's drivers failed since its last turn ended, the last
     /// failure and when, and whether anything new has reached it since.
     #[serde(default)]

@@ -1098,6 +1098,12 @@ pub fn inbox(n: &Names, item: &InboxItem) -> String {
             n.task(*task),
             drivers::failure(failure)
         ),
+        InboxItem::Stuck { work, .. } => format!(
+            "word from the watchdog that {} piece{} of work under it {} stuck",
+            work.len(),
+            if work.len() == 1 { "" } else { "s" },
+            if work.len() == 1 { "is" } else { "are" }
+        ),
         InboxItem::Comment { on, .. } => match on {
             Target::Task(t) => format!("a comment on {}", n.task(*t)),
             Target::File(f) => format!("a comment on {}", n.file(*f)),
@@ -1223,6 +1229,9 @@ pub fn job(n: &Names, does: &ProjectJob) -> String {
             format!("the end of round {round}'s time")
         }
         ProjectJob::Routine(ProjectRoutine::Reflect) => "the scheduled reflection".into(),
+        ProjectJob::Routine(ProjectRoutine::Watchdog) => {
+            "the watchdog's next look for stuck work".into()
+        }
         ProjectJob::Routine(ProjectRoutine::RetryDrivers { agent }) => {
             format!(
                 "another try for {}, whose drivers kept failing",

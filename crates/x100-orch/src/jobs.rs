@@ -98,6 +98,10 @@ pub(crate) fn fired(
         ProjectJob::Routine(ProjectRoutine::RoundTime { round }) => {
             out.extend(crate::rounds::ended_by_time(state, *round));
         }
+        ProjectJob::Routine(ProjectRoutine::Watchdog) => {
+            let limits = crate::watchdog::Limits::of(daemon.settings());
+            out.extend(crate::watchdog::tick(state, clock, limits));
+        }
         ProjectJob::Routine(ProjectRoutine::Reflect) => {
             let reflection = crate::reflect::scheduled(state, clock, &out);
             out.extend(reflection);

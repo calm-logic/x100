@@ -397,7 +397,8 @@ impl Loop {
     ) {
         // Waits whose end a stopped daemon wrote but did not act on, and approvals it did not
         // carry out.
-        self.commit(|s, clock| {
+        let limits = crate::watchdog::Limits::of(&(self.shared.settings)());
+        self.commit(move |s, clock| {
             let mut events = settle::reconcile(s, clock);
             events.extend(crate::decide::unfinished(s, clock));
             events.extend(crate::lab::unfinished(s));
@@ -405,6 +406,9 @@ impl Loop {
             events.extend(crate::tools::setup::remind_to_initialize(s, clock));
             // Promotions a daemon stopped before it appended them.
             events.extend(crate::tools::promoted(s, clock));
+            // The watchdog's tick as the log and the settings now have it: what it told before
+            // the restart is in the log, so it tells nobody again.
+            events.extend(crate::watchdog::armed(s, clock, limits));
             events
         })
         .await;
