@@ -30,6 +30,7 @@ pub enum Tool {
     Inbox,
     Decide,
     Team,
+    Memory,
     Log,
     Pause,
     Resume,
@@ -552,6 +553,22 @@ pub const TOOLS: &[Spec] = &[
         about: "The project's agents as a tree under the chief: each one's id, role, state, task, \
                 and the driver it runs on (harness, model, effort).",
         params: &[PROJECT],
+    },
+    Spec {
+        tool: Tool::Memory,
+        name: "memory",
+        about: "An agent's memory in its two tiers, as separate sections: its long-term notes with \
+                their text, and its short-term scratchpad (entries that expire, with the bounds \
+                and when each lapses). Each section ends with its history from the log, \
+                promotions and prunes included. The chief's unless `agent` is given.",
+        params: &[
+            PROJECT,
+            opt(
+                "agent",
+                Kind::Text,
+                "The agent's id (agt_...). The chief by default.",
+            ),
+        ],
     },
     Spec {
         tool: Tool::Log,
