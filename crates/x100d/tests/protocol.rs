@@ -407,7 +407,6 @@ fn every_method_is_real_and_listed_here() {
         "machines.set_cap",
         "machines.room",
         "harnesses.rescan",
-        "harnesses.try_again",
         "harnesses.release_window",
         "harnesses.connect",
         "harnesses.disconnect",

@@ -81,6 +81,9 @@ pub struct CoolOffRecord {
 pub struct BlockedRecord {
     pub why: Blocked,
     pub since: Timestamp,
+    /// The block outlasted the daemon's tries and the builder was told
+    /// (`DaemonEvent::HarnessStillBlocked`).
+    pub told: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -194,14 +197,30 @@ impl DaemonState {
                 if !self.harnesses.contains_key(harness) {
                     return Err(unknown(record));
                 }
-                let since = self.blocked.get(harness).map_or(at, |b| b.since);
-                self.blocked
-                    .insert(*harness, BlockedRecord { why: *why, since });
+                // The same reason again keeps when it began and whether the builder was told.
+                let (since, told) = match self.blocked.get(harness) {
+                    Some(b) if b.why == *why => (b.since, b.told),
+                    Some(b) => (b.since, false),
+                    None => (at, false),
+                };
+                self.blocked.insert(
+                    *harness,
+                    BlockedRecord {
+                        why: *why,
+                        since,
+                        told,
+                    },
+                );
                 ch.part(DaemonPart::Harnesses).record(record);
             }
             D::HarnessUnblocked { harness } => {
                 let record = Record::Harness(*harness);
                 self.blocked.remove(harness).ok_or(unknown(record))?;
+                ch.part(DaemonPart::Harnesses).record(record);
+            }
+            D::HarnessStillBlocked { harness } => {
+                let record = Record::Harness(*harness);
+                self.blocked.get_mut(harness).ok_or(unknown(record))?.told = true;
                 ch.part(DaemonPart::Harnesses).record(record);
             }
             D::CoolOffStarted { cool_off, ends } => {

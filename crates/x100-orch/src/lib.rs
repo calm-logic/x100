@@ -53,6 +53,7 @@ pub mod pack;
 mod processes;
 mod project;
 mod rate;
+mod retry;
 mod recall;
 mod recover;
 mod redact;
@@ -217,6 +218,9 @@ pub(crate) struct Shared {
     /// Requests out the gate let go whose report must do more than end an action already
     /// recorded: one using an approval, and one recorded only once it has ended.
     pub in_flight: Mutex<HashMap<ActionId, admit::LetOut>>,
+    /// Held while a harness's block is read and a change to it recorded, so drivers ending at
+    /// once record one block, or one unblock, between them.
+    pub blocks: Mutex<()>,
     /// The checks that may run at once on this machine, across its projects.
     pub checks: tokio::sync::Semaphore,
     /// Held while idle agents' build output is removed for want of disk, so two projects' loops
@@ -301,13 +305,13 @@ impl Orchestrator {
         let desk = Arc::clone(&config.desk);
         let made = Self {
             shared: Arc::new(Shared {
+                fleet: fleet::Fleet::new(Arc::clone(&config.clock)),
                 clock: config.clock,
                 dice: config.dice,
                 harnesses: RwLock::new(config.harnesses),
                 machine: config.machine,
                 daemon: config.daemon,
                 daemon_jobs: config.daemon_jobs,
-                fleet: fleet::Fleet::new(),
                 settings: config.settings,
                 processes: config.processes,
                 desk: config.desk,
@@ -319,6 +323,7 @@ impl Orchestrator {
                 wait_hold: config.wait_hold,
                 data_dir: config.data_dir,
                 in_flight: Mutex::new(HashMap::new()),
+                blocks: Mutex::new(()),
                 checks: tokio::sync::Semaphore::new(check::AT_ONCE),
                 cleaning: tokio::sync::Mutex::new(()),
                 turns_held: AtomicBool::new(false),
@@ -772,6 +777,14 @@ impl Orchestrator {
     /// again.
     pub fn reconsider(&self) {
         self.shared.fleet.changed();
+    }
+
+    /// The daemon's tries of blocked harnesses: lets each try that fell due start, and tells the
+    /// builder of a refused key that outlasted them. The daemon calls it every few seconds on the
+    /// real clock, and after it moves the fake one.
+    pub async fn retry_blocked(&self) {
+        let shared = Arc::clone(&self.shared);
+        blocking(move || route::retry_blocked(&shared)).await;
     }
 
     /// The harnesses this run can start, and the programs a sandbox shows for them, after a

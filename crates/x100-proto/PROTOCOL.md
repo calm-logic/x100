@@ -731,24 +731,6 @@ Errors: unavailable
 }
 ```
 
-### `harnesses.try_again`
-
-The builder says a blocked harness may be tried again: after a login, or with its program put back. A harness that is not blocked is `wrong_state`. It is blocked again if it fails the same way.
-
-Params type `TryHarnessAgain`, result type `Done`.
-
-Errors: not_found, wrong_state
-
-```json params
-{
-  "harness": "hns_01M74XBRM00000000000000002"
-}
-```
-
-```json result
-{}
-```
-
 ### `harnesses.release_window`
 
 The builder releases an account's usage window that holds work back, when x100 held it wrongly. The window is left empty, with no reset and no limit, until the harness next reports it, and the reply says what it held. A window the account does not have is `not_found`, and one that holds no work back is `wrong_state`.

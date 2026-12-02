@@ -367,7 +367,6 @@ pub fn act(a: Act) -> &'static str {
         Act::LookAtAgent => "Look at the agent",
         Act::StartAgain => "Start again",
         Act::Resume => "Resume",
-        Act::TryAgain => "Try it again",
         Act::RunAfterMerge => "Run it again",
     }
 }

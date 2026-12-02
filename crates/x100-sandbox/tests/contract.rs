@@ -797,6 +797,67 @@ async fn login_link_is_writable(backend: &dyn Backend) {
     sandbox.destroy().await.unwrap();
 }
 
+/// Why a driver's login can go stale: a file bound into a sandbox is the file its path named
+/// when the command started, for the command's life. The builder's own Claude Code refreshes its
+/// login by renaming a new file over the old one, so a driver already running still reads the
+/// old file, whose refresh token that refresh spent, while the next command reads the new one.
+/// Only on bubblewrap, the backend the daemon runs on Linux: how a container's file binds follow
+/// a rename was not checked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_login_file_renamed_over_outside_reaches_only_the_commands_started_after() {
+    if unusable("bubblewrap", bubblewrap_works()) {
+        return;
+    }
+    let backend = bubblewrap();
+    let base = scratch();
+    let claude = dir(base.path().join("claude-login"));
+    let login = claude.join(".credentials.json");
+    std::fs::write(&login, "old").unwrap();
+    let shared = dir(base.path().join("logins/claude"));
+    let inside = dir(shared.join("login"));
+    let own = dir(base.path().join("own"));
+    std::fs::write(own.join(".credentials.json"), "").unwrap();
+    let work = dir(base.path().join("work"));
+    let mut spec = spec("stale-login", base.path(), &work);
+    spec.paths = vec![
+        Mount::read_write(&shared),
+        Mount::bound(&own, &inside, Access::ReadWrite),
+        Mount::bound(&login, inside.join(".credentials.json"), Access::ReadWrite),
+    ];
+    let sandbox = backend.create(spec).await.unwrap();
+    let file = inside.join(".credentials.json");
+    let running = spawn(
+        &sandbox,
+        &format!(
+            "cat {f}; echo; touch started; while [ ! -e refreshed ]; do sleep 0.05; done; \
+             cat {f}; echo",
+            f = file.display()
+        ),
+        &base_env(&sandbox),
+    );
+    let started = work.join("started");
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while !started.exists() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the running command read the login");
+    // The builder's program refreshes: a new file renamed over the old.
+    let fresh = claude.join(".credentials.json.tmp");
+    std::fs::write(&fresh, "new").unwrap();
+    std::fs::rename(&fresh, &login).unwrap();
+    std::fs::write(work.join("refreshed"), "").unwrap();
+    let out = tokio::time::timeout(Duration::from_secs(30), running.wait_with_output())
+        .await
+        .expect("the running command ends")
+        .unwrap();
+    assert_eq!(stdout(&out), "old\nold", "{}", text(&out));
+    let next = run(&sandbox, &format!("cat {}", file.display())).await;
+    assert_eq!(stdout(&next), "new", "{}", text(&next));
+    sandbox.destroy().await.unwrap();
+}
+
 /// The real `claude` and `codex` start inside far enough to print their versions. No login is
 /// visible: the home is the sandbox's own.
 async fn real_harnesses_start(backend: &dyn Backend) {

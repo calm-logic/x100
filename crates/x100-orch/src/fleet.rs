@@ -7,13 +7,19 @@
 //!
 //! Each project's loop also says here who its chief and leads are and which logins it may run on,
 //! so a login keeps a slot for each of them without a live driver, whichever project's worker asks.
+//!
+//! The tries of blocked harnesses are kept here too ([`crate::retry`]), so the one driver that may
+//! try a harness is chosen under the same lock as its room, and no two projects both take it.
 
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use tokio::sync::watch;
-use x100_core::id::{AgentId, DriverId, ProjectId};
+use x100_core::id::{AgentId, DriverId, HarnessId, ProjectId};
+use x100_core::time::Clock;
 use x100_router::{Managers, Occupancy, Slot};
+
+use crate::retry::{Block, Schedule};
 
 /// The room one live driver takes, and whose driver it is.
 struct Held {
@@ -26,9 +32,18 @@ struct Held {
 struct Room {
     slots: BTreeMap<DriverId, Held>,
     managers: BTreeMap<ProjectId, Managers>,
+    retries: Schedule,
+}
+
+/// A driver the router picked: its room, and the harness it runs on.
+pub(crate) struct Taken {
+    pub driver: DriverId,
+    pub slot: Slot,
+    pub harness: HarnessId,
 }
 
 pub(crate) struct Fleet {
+    clock: Arc<dyn Clock>,
     room: Mutex<Room>,
     /// Bumped whenever room frees or the daemon changes something that could let a waiting agent
     /// find a driver, so every project's loop tries its waiting agents again.
@@ -36,23 +51,29 @@ pub(crate) struct Fleet {
 }
 
 impl Fleet {
-    pub fn new() -> Self {
+    pub fn new(clock: Arc<dyn Clock>) -> Self {
         Self {
+            clock,
             room: Mutex::new(Room::default()),
             changed: watch::channel(0).0,
         }
     }
 
     /// Runs `decide` over the room in use, and takes the room it returns for `agent` of
-    /// `project`, under one lock. Blocks while another project allocates.
+    /// `project`, under one lock. Blocks while another project allocates. A driver taken on a
+    /// blocked harness whose try is due is that try.
     pub fn allocate<R>(
         &self,
         project: ProjectId,
         agent: AgentId,
-        decide: impl FnOnce(&Occupancy) -> (R, Option<(DriverId, Slot)>),
+        decide: impl FnOnce(&Occupancy) -> (R, Option<Taken>),
     ) -> R {
+        let now = self.clock.now();
         let mut room = self.room.lock().expect("fleet lock");
         let mut occupancy = Occupancy::default();
+        for harness in room.retries.due(now) {
+            occupancy.allow_trial(harness);
+        }
         for held in room.slots.values() {
             occupancy.take(&held.slot);
         }
@@ -62,7 +83,13 @@ impl Fleet {
             });
         }
         let (r, taken) = decide(&occupancy);
-        if let Some((driver, slot)) = taken {
+        if let Some(Taken {
+            driver,
+            slot,
+            harness,
+        }) = taken
+        {
+            room.retries.started(harness, driver, now);
             room.slots.insert(
                 driver,
                 Held {
@@ -104,14 +131,28 @@ impl Fleet {
     }
 
     pub fn release(&self, driver: DriverId) {
-        let freed = self
+        let now = self.clock.now();
+        let freed = {
+            let mut room = self.room.lock().expect("fleet lock");
+            room.retries.ended(driver, now);
+            room.slots.remove(&driver).is_some()
+        };
+        if freed {
+            self.changed();
+        }
+    }
+
+    /// Brings the tries of blocked harnesses in line with `blocks`, the log's, and wakes every
+    /// project's loop when a try fell due.
+    pub fn retry(&self, blocks: Vec<Block>) {
+        let now = self.clock.now();
+        let due = self
             .room
             .lock()
             .expect("fleet lock")
-            .slots
-            .remove(&driver)
-            .is_some();
-        if freed {
+            .retries
+            .tick(blocks, now);
+        if due {
             self.changed();
         }
     }
@@ -156,6 +197,14 @@ mod tests {
         }
     }
 
+    fn taken(driver: DriverId) -> Taken {
+        Taken {
+            driver,
+            slot: on_login(),
+            harness: HarnessId::from_u128(1),
+        }
+    }
+
     /// What `fleet` keeps on the login, as an allocation that takes nothing sees it.
     fn kept(fleet: &Fleet) -> u32 {
         fleet.allocate(ProjectId::from_u128(9), AgentId::from_u128(9), |o| {
@@ -168,7 +217,9 @@ mod tests {
     /// them all back.
     #[test]
     fn a_login_keeps_a_slot_for_each_manager_until_its_driver_holds_room() {
-        let fleet = Fleet::new();
+        let fleet = Fleet::new(Arc::new(x100_core::time::FakeClock::new(
+            x100_core::time::Timestamp::from_millis(0),
+        )));
         let (ours, theirs) = (ProjectId::from_u128(1), ProjectId::from_u128(2));
         let (chief, lead, worker) = (
             AgentId::from_u128(1),
@@ -185,12 +236,12 @@ mod tests {
         assert_eq!(kept(&fleet), 2);
         // Another project's agent with the same id holds room: ours still has no driver.
         let theirs_driver = DriverId::from_u128(10);
-        fleet.allocate(theirs, lead, |_| ((), Some((theirs_driver, on_login()))));
+        fleet.allocate(theirs, lead, |_| ((), Some(taken(theirs_driver))));
         let ours_worker = DriverId::from_u128(11);
-        fleet.allocate(ours, worker, |_| ((), Some((ours_worker, on_login()))));
+        fleet.allocate(ours, worker, |_| ((), Some(taken(ours_worker))));
         assert_eq!(kept(&fleet), 2);
         let ours_lead = DriverId::from_u128(12);
-        fleet.allocate(ours, lead, |_| ((), Some((ours_lead, on_login()))));
+        fleet.allocate(ours, lead, |_| ((), Some(taken(ours_lead))));
         assert_eq!(kept(&fleet), 1);
         fleet.release(ours_lead);
         assert_eq!(kept(&fleet), 2);

@@ -11,7 +11,7 @@ use x100_proto::{
     Done, ErrorCode, GetRoom, LogId, LogPage, MachineRoom, Page, PositionedChunk, PositionedEntry,
     ReadLog, ReadTaskSeries, ReadTaskTimes, ReadTerminal, ReadTranscript, ReleaseWindow,
     RescanHarnesses, Rescanned, RpcError, SetClock, SetDaemonSetting, SetMachineCap,
-    TaskThroughput, TaskTimesList, TerminalPage, TranscriptPage, TryHarnessAgain, WindowReleased,
+    TaskThroughput, TaskTimesList, TerminalPage, TranscriptPage, WindowReleased,
 };
 use x100_store::ProjectStore;
 
@@ -426,6 +426,9 @@ pub async fn set_clock(hub: &Hub, p: SetClock) -> Result<Done, RpcError> {
     for f in fired {
         hub.orch.daemon_job_fired(f.job).await;
     }
+    // Blocked harnesses whose tries fell due, as the daemon's own tick finds them on the real
+    // clock.
+    hub.orch.retry_blocked().await;
     Ok(Done {})
 }
 
@@ -476,31 +479,6 @@ pub async fn rescan(hub: &Hub, _: RescanHarnesses) -> Result<Rescanned, RpcError
         return Err(RpcError::new(ErrorCode::Unavailable, why));
     }
     Ok(Rescanned { harnesses })
-}
-
-pub async fn try_again(hub: &Hub, p: TryHarnessAgain) -> Result<Done, RpcError> {
-    let harness = p.harness;
-    let (known, blocked) = hub.log.with_state(|d| {
-        (
-            d.harness(harness).is_some(),
-            d.is_blocked(harness).is_some(),
-        )
-    });
-    if !known {
-        return Err(RpcError::new(ErrorCode::NotFound, "no such harness"));
-    }
-    if !blocked {
-        return Err(RpcError::new(
-            ErrorCode::WrongState,
-            "the harness is not blocked",
-        ));
-    }
-    let log = hub.log.clone();
-    blocking(move || log.append(Actor::Builder, DaemonEvent::HarnessUnblocked { harness }))
-        .await
-        .map_err(|e| store_error(&e))?;
-    hub.orch.reconsider();
-    Ok(Done {})
 }
 
 /// The builder ends a usage window's hold that x100 set wrongly. The release is the builder's

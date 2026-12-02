@@ -315,9 +315,15 @@ pub enum ProviderFailure {
     },
 }
 
-/// Why a harness cannot be used until the builder does something. No wait cures it, so it does not
-/// cool off: it is kept out of every project until the builder gives a new credential, says it
-/// has logged in or put the program back, or the daemon finds the harness again.
+/// How long the daemon tries a refused key again by itself before the builder is told. A refused
+/// login is most often one a driver saw a moment before it was refreshed, which the next try gets
+/// past; one still refused after a quarter of an hour of tries needs signing in again.
+pub const KEY_REFUSED_LIMIT: Duration = Duration::from_secs(15 * 60);
+
+/// Why every driver of a harness fails the same way, so starting more of them is no use. It does
+/// not cool off for a set time: the daemon lets one driver at a time start on it to try it again,
+/// more and more rarely, and the first turn on it that completes unblocks it. A new credential,
+/// or the daemon finding the harness again, unblocks it too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Blocked {

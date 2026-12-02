@@ -113,7 +113,13 @@ fn choose(
         match decided {
             Ok((choice, slot)) => {
                 let driver = new_id(&*shared.clock, DriverId::new);
-                (Ok((driver, choice.clone())), Some((driver, slot)))
+                let harness = choice.harness;
+                let taken = crate::fleet::Taken {
+                    driver,
+                    slot,
+                    harness,
+                };
+                (Ok((driver, choice)), Some(taken))
             }
             Err(why) => (Err(why), None),
         }

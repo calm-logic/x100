@@ -169,11 +169,6 @@ methods! {
     /// Looks for harnesses on this machine again, and returns every one found.
     RescanHarnesses, "harnesses.rescan", RescanHarnesses => Rescanned, [Unavailable];
 
-    /// The builder says a blocked harness may be tried again: after a login, or with its program
-    /// put back. A harness that is not blocked is `wrong_state`. It is blocked again if it fails
-    /// the same way.
-    TryHarnessAgain, "harnesses.try_again", TryHarnessAgain => Done, [NotFound, WrongState];
-
     /// The builder releases an account's usage window that holds work back, when x100 held it
     /// wrongly. The window is left empty, with no reset and no limit, until the harness next
     /// reports it, and the reply says what it held. A window the account does not have is

@@ -192,6 +192,8 @@ struct Actor_ {
     /// Its harness started it. A failure before then is the daemon's or the machine's to mend,
     /// never the agent's, so its delegator is told instead.
     launched: bool,
+    /// The builder's login its sandbox showed it, as it was when it started.
+    login: Option<crate::sandbox::ShownLogin>,
 }
 
 /// Reports how the driver ended, so the loop can count failures in a row and tell the next driver
@@ -225,6 +227,7 @@ pub(crate) async fn run(
         too_long: start.too_long,
         prompt: Prompt::default(),
         launched: false,
+        login: None,
     };
     let exit = actor.drive(start, &mut cmds, &msgs).await;
     if let Some(rest) = actor.screen.finish(actor.ctx.clock.now()) {
@@ -353,6 +356,12 @@ impl Actor_ {
             Ok(p) => p,
             Err(detail) => return self.fail(error(detail)).await,
         };
+        // A sandbox binds the login's files as they are now, and keeps them for the driver's
+        // life. Without one the driver reads the builder's directory itself, never a stale file.
+        if placed.contained {
+            self.login = spec::login(&self.shared, choice.harness, &*harness)
+                .map(crate::sandbox::ShownLogin::now);
+        }
         let workspace = spec::workspace(self.scratch, hands_out, placed.contained);
         let split = self.start_pack(why, workspace).await;
         self.prompt.initial = split.initial.len();

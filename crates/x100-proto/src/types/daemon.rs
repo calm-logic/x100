@@ -65,12 +65,6 @@ pub struct MachineRoom {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct RescanHarnesses {}
 
-/// Lets a blocked harness be tried again.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TryHarnessAgain {
-    pub harness: x100_core::id::HarnessId,
-}
-
 /// Releases a usage window's hold on an account, which x100 set wrongly.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReleaseWindow {

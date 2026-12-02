@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
@@ -22,6 +22,10 @@ use x100_vault::Vault;
 use crate::config::Config;
 
 /// A project opened after a subscription began, for its subscriber to follow from the first event.
+/// How often the daemon looks for a blocked harness whose try fell due. The shortest wait between
+/// tries is ten seconds, so this keeps each within a few seconds of its time.
+const RETRY_TICK: Duration = Duration::from_secs(2);
+
 pub struct NewProject {
     pub id: ProjectId,
     pub store: ProjectStore,
@@ -343,12 +347,22 @@ impl Hub {
             .extend([clock_task, feed]);
     }
 
-    /// Runs the daemon log's job clock, whose jobs end cool-offs. On a fake clock
-    /// `daemon.set_clock` fires them instead.
+    /// Runs the daemon log's job clock, whose jobs end cool-offs, and the tick that tries blocked
+    /// harnesses again. On a fake clock `daemon.set_clock` does both instead.
     pub fn start_daemon_jobs(&self) {
         if self.config.fake_clock.is_some() {
             return;
         }
+        let orch = self.orch.clone();
+        let retries = tokio::spawn(async move {
+            let mut tick = tokio::time::interval(RETRY_TICK);
+            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                tick.tick().await;
+                orch.retry_blocked().await;
+            }
+        });
+        self.keep(retries);
         let (tx, mut rx) = mpsc::unbounded_channel();
         let scheduler = self.daemon_jobs.clone();
         let clock_task = tokio::spawn(async move {

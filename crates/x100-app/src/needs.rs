@@ -12,7 +12,7 @@ use x100_core::fold::{Act, Key, WaitingKind};
 use x100_core::id::ProjectId;
 use x100_core::settings::DaemonSetting;
 use x100_proto::{
-    ResumeProject, SetDaemonSetting, StartWorkAgain, StopEverything, TryHarnessAgain,
+    ResumeProject, SetDaemonSetting, StartWorkAgain, StopEverything,
 };
 
 use crate::notice::{self, Outcome};
@@ -108,15 +108,6 @@ impl NeedsView {
     pub fn act(&mut self, item: &Item, act: Act, cx: &mut Context<Self>) {
         let client = self.session.read(cx).client().clone();
         let key = item.key();
-        if let (Act::TryAgain, WaitingKind::Harness { harness, .. }) = (act, &item.waiting.kind) {
-            let harness = *harness;
-            self.request(
-                key,
-                async move { client.request(TryHarnessAgain { harness }).await },
-                cx,
-            );
-            return;
-        }
         let Some(project) = item.project else {
             return;
         };

@@ -14,7 +14,7 @@ use x100_core::control::StopTarget;
 use x100_core::fold::{Act, Stuck, WaitingKind};
 use x100_core::id::ProjectId;
 use x100_proto::{
-    PauseProject, ResumeProject, StartWorkAgain, StopEverything, StopWork, TryHarnessAgain,
+    PauseProject, ResumeProject, StartWorkAgain, StopEverything, StopWork,
 };
 
 use crate::app::{App, Tab, Where};
@@ -166,15 +166,6 @@ impl App {
                             "The after-merge command runs on main at {}",
                             &running.commit.0[..running.commit.0.len().min(10)]
                         ))
-                    });
-                }
-            }
-            KeyCode::Char('t') => {
-                if let Some(WaitingKind::Harness { harness, .. }) = item.map(|i| i.waiting.kind) {
-                    let client = self.client.clone();
-                    self.spawn(async move {
-                        client.request(TryHarnessAgain { harness }).await?;
-                        Ok("It will be tried with the next work that needs it".into())
                     });
                 }
             }
@@ -362,7 +353,6 @@ fn key_of(a: Act) -> &'static str {
         Act::LookAtAgent => "Enter look",
         Act::StartAgain => "s start again",
         Act::Resume => "r resume",
-        Act::TryAgain => "t try again",
         Act::RunAfterMerge => "m run again",
     }
 }
