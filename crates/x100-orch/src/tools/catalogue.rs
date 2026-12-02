@@ -490,8 +490,10 @@ impl Tool {
                  part in the turn. Returns the task's id."
             }
             Tool::Message => {
-                "Send a message to another agent, or, for the chief alone, to the builder. Use it to \
-                 ask or to tell; use `question` with a short header and 2 to 4 options for a decision. \
+                "The chief alone: write to the builder (`to` is always `builder`). No agent messages \
+                 another, the chief included: tell or ask an agent on the thread of the task or \
+                 spec it is about with `comment` (an @mention wakes them), hand work over with \
+                 `delegate`, and answer a report with `review`. Use it to ask or to tell; use `question` with a short header and 2 to 4 options for a decision. \
                  Put the recommended option first. Ask one decision per card. To hand work over use `delegate`. Sending a message does not keep \
                  you running after the turn ends: if you promised to check or do something, finish \
                  it in the same turn or open a task and `wait` before ending the turn. Returns \

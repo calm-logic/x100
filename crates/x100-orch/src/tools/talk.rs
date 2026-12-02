@@ -47,9 +47,9 @@ pub(super) fn message(
         }
         Recipient::Agent(_) => {
             return Err(
-                "direct worker-to-worker messages are not allowed: communicate via comments on a \
-                 task or specification thread with `comment` (using @mentions if needed), or hand \
-                 work down with `delegate`"
+                "agents never message each other, the chief included: write on the thread of the \
+                 task or spec it is about with `comment` (an @mention wakes them), hand work down \
+                 with `delegate`, or answer a report with `review`"
                     .into(),
             );
         }

@@ -242,9 +242,9 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
         }
         if tool == Tool::Message {
             return Err(
-                "direct worker-to-worker messages are not allowed: only the chief uses `message` \
-                 to talk to the builder; communicate with other workers via `comment` on a task \
-                 or spec thread (using @mentions if needed)"
+                "only the chief uses `message`, and only to write to the builder; agents talk to \
+                 each other on the thread of the task or spec it is about, with `comment` \
+                 (an @mention wakes them)"
                     .into(),
             );
         }

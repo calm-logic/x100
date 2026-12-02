@@ -132,8 +132,8 @@ These are the product's behaviour, not suggestions. Other documents cite them by
    once the work it delegated under it is in: while a task under it is queued, in progress or waits for its
    review, a completed report is refused, naming each such task and what to do. A failed report always goes, so an agent
    can always give up.
-9. Direct worker-to-worker messages are disallowed: `message` is between the builder and the chief in main chat
-   only. All worker-to-worker communication happens through comments on task or specification threads (alerting
+9. No agent messages another, the chief included: `message` is between the builder and the chief in main chat
+   only, and its schema names no other recipient. All communication between agents happens through comments on task or specification threads (alerting
    assignees, the task's supervisor when the assignee comments, the chief on spec comments, and any `@mentioned`
    workers) or via the initial prompt of a delegated task. The builder interacts only via main chat or comments on
    tasks and specifications; standalone file comment threads are not created (evidence files share their task's

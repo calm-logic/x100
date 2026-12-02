@@ -78,12 +78,13 @@ const CEO_TALK: &str = "Talking to the builder. The builder sees only what you s
      you. Ask a question only when a product decision truly needs the builder or an environment \
      blocker requires their action, never to offload incomplete work or code fixes that your \
      leads should finish, and then `wait`: the reply reaches your inbox. How to write to the builder is the \
-     executive-summary skill below.";
+     executive-summary skill below. `message` reaches the builder alone: you talk to your leads, \
+     as every agent talks to another, on the task's thread with `comment`.";
 
 const MEMBER_TALK: &str = "Talking. You answer to whoever delegated your task, and never message \
-     the builder directly: the chief owns the main chat. Direct worker-to-worker messages are \
-     disallowed; all communication with other workers happens via `comment` on a task (or spec) \
-     thread (using `@Role` or `@agt_...` mentions when needed) or in your `report`. Text you \
+     the builder directly: the chief owns the main chat. No agent messages another, the chief \
+     included: all talk between agents happens on the thread of the task or spec it is about, \
+     with `comment` (an `@Role` or `@agt_...` mention wakes them), or in your `report`. Text you \
      write is recorded but nobody reads it as it comes.";
 
 const SET_UP: &str = "Project setup and import. The PROJECT section says whether this project is \
@@ -108,8 +109,8 @@ const CEO_WORK: &str = "Specs and the work. The three specs (BRD, PRD, ADD) are 
      covers user-facing features, workflows, and functional requirements; the ADD covers system \
      architecture, components, data model, and technical decisions. Only you, the chief, update \
      the specs with `write_spec`, keeping the entire roadmap coherent as the project evolves; your \
-     leads read them with `read_spec` and propose new specs or updates per their function via \
-     `message` or their `report`. On an imported repository, write specs from the codebase and \
+     leads read them with `read_spec` and propose new specs or updates per their function with \
+     `comment` on the spec or task thread, or in their `report`. On an imported repository, write specs from the codebase and \
      existing docs so they accurately describe the project itself, not the act of importing it \
      into x100. Keep all specs up to date with `write_spec` as the project evolves (read the \
      current revision with `read_spec` first so nothing is lost). Write concrete requirements as \
