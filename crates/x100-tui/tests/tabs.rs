@@ -276,7 +276,12 @@ fn the_log_lists_the_projects_events_newest_first() {
     let events = o
         .run
         .rt
-        .block_on(o.run.client.read_events_before(o.project, None, 25))
+        // The page the tab reads, so an action's events group into its one line as they do there.
+        .block_on(
+            o.run
+                .client
+                .read_events_before(o.project, None, x100_tui::logfeed::PAGE),
+        )
         .unwrap();
     let mut files = Default::default();
     let rows = x100_tui::logfeed::rows(
