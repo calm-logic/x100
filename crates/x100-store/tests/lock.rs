@@ -23,6 +23,7 @@ use nix::fcntl::{Flock, FlockArg};
 // interfere with the parent's read_line call.
 
 #[test]
+#[ignore = "subprocess helper for the lock tests"]
 fn lock_subprocess_helper() {
     if let Ok(path_str) = std::env::var("X100_LOCK_FLOCK_HOLDER") {
         let path = PathBuf::from(&path_str);
@@ -85,7 +86,7 @@ fn spawn_helper(env: &[(&str, &str)]) -> std::process::Child {
         cmd.env(k, v);
     }
     // Helper output goes to stderr; stdout carries only the test harness's own lines.
-    cmd.args(["lock_subprocess_helper", "--exact"])
+    cmd.args(["--ignored", "--exact", "lock_subprocess_helper"])
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())

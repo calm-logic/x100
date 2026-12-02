@@ -79,7 +79,7 @@ impl Lock {
             .map(|m| !m.file_type().is_file() || m.nlink() > 1)
             .unwrap_or(false)
         {
-            return Err(Error::Locked(path));
+            return Err(Error::LockIsLink(path));
         }
         let file = OpenOptions::new()
             .create(true)
@@ -91,7 +91,7 @@ impl Lock {
         {
             let meta = file.metadata().map_err(io(&path))?;
             if meta.nlink() > 1 {
-                return Err(Error::Locked(path));
+                return Err(Error::LockIsLink(path));
             }
         }
         // F_SETLK: set an exclusive write lock without blocking. Returns EACCES or EAGAIN
@@ -148,7 +148,7 @@ mod tests {
         let link_path = dir.path().join("link.lock");
         std::fs::File::create(&real_path).unwrap();
         std::os::unix::fs::symlink(&real_path, &link_path).unwrap();
-        assert!(matches!(Lock::take(link_path), Err(Error::Locked(_))));
+        assert!(matches!(Lock::take(link_path), Err(Error::LockIsLink(_))));
     }
 
     #[test]
@@ -158,7 +158,7 @@ mod tests {
         let hard_path = dir.path().join("hard.lock");
         std::fs::File::create(&real_path).unwrap();
         std::fs::hard_link(&real_path, &hard_path).unwrap();
-        assert!(matches!(Lock::take(real_path), Err(Error::Locked(_))));
-        assert!(matches!(Lock::take(hard_path), Err(Error::Locked(_))));
+        assert!(matches!(Lock::take(real_path), Err(Error::LockIsLink(_))));
+        assert!(matches!(Lock::take(hard_path), Err(Error::LockIsLink(_))));
     }
 }
