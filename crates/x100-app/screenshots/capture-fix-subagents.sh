@@ -67,17 +67,17 @@ project=$(x100 projects | head -1 | cut -f1)
 [[ -n $project ]] || { echo "capture-fix-subagents: the message made no project" >&2; exit 1; }
 x100 chat --project "$project" --until "Set up." --timeout 30 >/dev/null
 sleep 2
-[[ ${CAPTURE_ONLY_START:-} ]] && { shot fix-subagents-start; exit 0; }
+# Where the picker's button, its checkbox and the Fake Cheap row are drawn.
+picker=(535 861) fix=(230 773) cheap=(290 625)
 # The picker opens on Auto: the checkbox is off and cannot be ticked.
-drive click "$PICKER_X" "$PICKER_Y" sleep 1.5
-drive click "$FIX_X" "$FIX_Y" sleep 0.5 move "$FIX_X" "$FIX_Y" sleep 1.5
+drive click "${picker[@]}" sleep 1.5
+drive click "${fix[@]}" sleep 0.5 move "${fix[@]}" sleep 1.5
 shot fix-subagents-auto
-[[ ${CAPTURE_ONLY_AUTO:-} ]] && exit 0
 # A model picked, the checkbox ticked, the pointer resting on it for its explanation.
-drive click "$CHEAP_X" "$CHEAP_Y" sleep 0.8 click "$FIX_X" "$FIX_Y" sleep 0.3 move "$FIX_X" "$FIX_Y" sleep 1.5
+drive click "${cheap[@]}" sleep 0.8 click "${fix[@]}" sleep 0.3 move "${fix[@]}" sleep 1.5
 shot fix-subagents-on
 # Sent with a message, the pick is the daemon's, and the Log says every other agent is fixed to it.
-drive key Escape sleep 0.5 click 700 840 sleep 0.4 type "ping one" sleep 0.4 key Return
+drive click "${picker[@]}" sleep 0.8 click 380 820 sleep 0.4 type "ping one" sleep 0.4 key Return
 x100 chat --project "$project" --until "Pong." --timeout 30 >/dev/null
 sleep 2
 shot fix-subagents-sent

@@ -5,6 +5,32 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **"Fix subagents" holds every agent to the chat pick's model, and a turn queued on room starts once room frees
+  (2026-12-02, owner's requests, branch `feat/fix-subagents`).**
+  - The model picker's bottom left has a "Fix subagents" checkbox (off and disabled on Auto). With it on, every
+    lead, worker and lab driver runs on the picked model (`x100_router::pick_for`, `Chosen::Fixed`), overriding a
+    task's list and tier. Each keeps its own effort; where the model offers no level the agent's range admits,
+    as Claude Code's Haiku offers only Low, the turn runs at the model's nearest level rather than wait, and the
+    chief's model-only pick now does the same. A model no allowed harness offers makes the turn wait with
+    `PickNotOffered`. The flag is `ChatPick::fix_subagents`, serde default off, so stored logs read unchanged
+    and no fixture or migration is needed. MCP `send` takes `fix_subagents`; `settings` and the Log say it. The
+    terminal's command line sets no chat pick (it never did; PRODUCT.md had said it did).
+  - The room recheck was a sleep made afresh each time round the project loop, which the cleanup beat of the
+    same 30-second period always beat, so a turn queued on the disk floor waited for an unrelated event (seen
+    live: 11 minutes). It now runs on the cleanup beat itself.
+  - Tests: x100-orch `router` `with_subagents_fixed_every_agent_runs_on_the_picked_model_and_without_it_the_router_chooses`
+    and `a_turn_held_to_a_picked_model_no_allowed_harness_offers_waits_and_says_why`; x100-router `choice`
+    `a_lead_fixed_to_the_chat_picks_model_runs_on_it_at_its_own_effort`; x100-app `chat_activity`
+    `the_picker_fixes_subagents_to_a_picked_model_and_not_on_auto`; x100-mcp `builder`
+    `send_fixes_subagents_to_the_chat_pick_and_settings_says_so`; x100-core `events`
+    `a_chat_pick_without_the_flag_reads_as_subagents_free`; x100-client wording; x100-orch `capacity`
+    `a_turn_queued_on_the_disk_floor_starts_on_the_next_recheck_once_the_disk_frees`, which fails on the old
+    loop (the turn had not started 1 s after the disk freed) and starts 26 to 36 ms after it with the fix, on a
+    50 ms recheck. Tokio's timers are real time in these tests; the project's clock is the fake one.
+  - Workspace run (Linux/WSL2, no `X100_SKIP`, none SKIPPED): 1,777 passed, 2 failed, 19 ignored. Both failures
+    are x100d `terminal` Codex tests ("no chunk arrived during a turn"), intermittent on this branch and on main
+    af7cf177 alike (1 of 3 runs failed there). Screenshots from the real app: `fix-subagents-auto.png`,
+    `-on.png`, `-sent.png` beside `capture-fix-subagents.sh`. Not verified on macOS.
 - **The builder can ask how many tasks were opened, done and discarded per day or hour (2026-12-02, PRD-119,
   ADD-38 proposed).** The throughput query, which the builder wanted to track throughput where the Tasks view's
   chart counts statuses.
