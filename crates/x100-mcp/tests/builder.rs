@@ -1791,7 +1791,7 @@ fn throughput_script() -> String {
     let team = "  { call = { form_team = ";
     assert_eq!(REVIEW.matches(team).count(), 1);
     let spare = r#"  { call = { raise_task = { title = "Spare page", ask = "A page nobody needs.", attachments = [], parent = "{{input:Task for the builder}}" } }, save = "spare" },
-  { call = { discard_task = { task = "{{spare.task}}", reason = "One page is enough." } } },
+  { call = { cancel_task = { task = "{{spare.task}}", reason = "One page is enough." } } },
 "#;
     let script = REVIEW.replacen(team, &format!("{spare}{team}"), 1);
     let first = script.find("[[turn]]").expect("a turn");
@@ -2089,7 +2089,7 @@ async fn task_throughput_counts_first_merges_and_reflections_apart_over_mcp_and_
     assert_eq!(json, by_hour);
     // The filters are the Tasks view's: only the discarded spare page passes.
     assert_eq!(
-        cli(&["--status", "discarded"]),
+        cli(&["--status", "cancelled"]),
         format!("{d0}\t1\t0\t1\t0\t0\n{d1}\t0\t0\t0\t0\t0\ntotal\t1\t0\t1\t0\t0\t0\n")
     );
 

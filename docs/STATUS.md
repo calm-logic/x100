@@ -22,7 +22,8 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     its data directory (`python3 scripts/migrate-inbox-waits.py ~/.local/share/x100`): it takes `on` out of
     `wait_opened` events and `wait` calls and turns `satisfied`/`cannot_happen` into `arrived`, copying each store
     to `store.sqlite.pre-inbox-waits` first. Tested on stores written by main's build
-    (`x100-store/tests/inbox_waits_migration.rs`); not yet run on the builder's data. The stored-log fixtures
+    (`x100-store/tests/inbox_waits_migration.rs`); since run on the builder's data, and the script, its test and
+    its fixtures deleted in the change after (feat/issue-statuses, 2026-12-02). The stored-log fixtures
     are replaced by this build's (`faaf0923/`, `a99332f0/refused`).
   - Checked on Linux/WSL2 after merging main 0e06b00e, nothing skipped: `cargo build`, `clippy -D warnings`
     and `fmt --check` clean; `cargo test --workspace --no-fail-fast` 1,762 passed, 2 failed, 19 ignored. One

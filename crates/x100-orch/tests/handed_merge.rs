@@ -89,6 +89,10 @@ steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Coder's first try." } } },
 ]
 
+# Anything else, such as word that a landing is on main, is read and nothing more.
+[[turn]]
+repeat = true
+steps = [{ text = "Noted." }]
 "#;
 
 fn set(w: &World, change: SettingChange) {
