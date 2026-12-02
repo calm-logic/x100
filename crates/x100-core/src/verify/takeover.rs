@@ -139,7 +139,7 @@ fn driver_id(i: usize) -> DriverId {
 
 impl State {
     fn task_open(&self) -> bool {
-        self.task.worked_by().is_some() && !self.gave_up
+        matches!(self.task, TaskState::InProgress(_)) && !self.gave_up
     }
 
     fn has_work(&self) -> bool {
@@ -491,7 +491,10 @@ impl Model for Takeover {
             ),
             Property::always(
                 "every delegated task ends in a report to its delegator",
-                |m, s: &State| !is_terminal(m, s) || (s.reported && s.task.worked_by().is_none()),
+                |m, s: &State| {
+                    !is_terminal(m, s)
+                        || (s.reported && !matches!(s.task, TaskState::InProgress(_)))
+                },
             ),
             Property::always("every inbox item is handled in the end", |m, s: &State| {
                 !is_terminal(m, s) || s.inbox.is_empty()
@@ -523,7 +526,7 @@ impl Model for Takeover {
                 |_, s: &State| !(s.discarded && matches!(s.task, TaskState::Done(..))),
             ),
             Property::sometimes("the task is discarded at review", |_, s: &State| {
-                s.discarded && matches!(s.task, TaskState::Cancelled(Some(_), Some(_)))
+                s.discarded && matches!(s.task, TaskState::Discarded(Some(_)))
             }),
             Property::sometimes(
                 "the task is done after its wait for a driver passed its deadline",
@@ -555,7 +558,7 @@ fn rejects_failure_reports(s: &TaskState, e: &TaskEvent) -> Result<TaskState, Re
 /// Bug: a discarded report ends the task Done, as if its work had been merged.
 fn discard_ends_done(s: &TaskState, e: &TaskEvent) -> Result<TaskState, Rejected> {
     match (s, e) {
-        (TaskState::InReview(a, r, _), TaskEvent::Reviewed(Verdict::Discard { .. })) => {
+        (TaskState::InReview(a, r), TaskEvent::Reviewed(Verdict::Discard { .. })) => {
             Ok(TaskState::Done(a.clone(), r.clone()))
         }
         _ => task::next(s, e),

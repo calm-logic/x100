@@ -23,11 +23,14 @@ use crate::choose::{Warm, unfit};
 use crate::rules::{Ask, Candidate, pick_for};
 use crate::world::World;
 
-/// Whether the project has any active (in progress or in review) task.
+/// Whether the project has any active (in progress, in review, or promoting) task.
 pub fn has_active_tasks(project: &ProjectState) -> bool {
-    project
-        .tasks()
-        .any(|t| matches!(t.state, TaskState::InProgress(_) | TaskState::InReview(..)))
+    project.tasks().any(|t| {
+        matches!(
+            t.state,
+            TaskState::InProgress(_) | TaskState::InReview(..) | TaskState::Promoting(..)
+        )
+    })
 }
 
 /// How long a driver stays warm when its harness no longer lists its model.

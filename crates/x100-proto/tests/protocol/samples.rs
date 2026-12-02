@@ -671,16 +671,6 @@ pub fn samples() -> Vec<Sample> {
             Done {},
         ),
         s(
-            ReviewReport {
-                project: prj,
-                task: tsk,
-                verdict: ReportVerdict::Cancel {
-                    reason: "Superseded by the new brief.".into(),
-                },
-            },
-            Done {},
-        ),
-        s(
             ReadTaskSeries {
                 project: prj,
                 range: x100_core::task_history::Range::Day,
@@ -699,7 +689,7 @@ pub fn samples() -> Vec<Sample> {
                         start: Timestamp::from_millis(1_764_460_800_000),
                         end: Timestamp::from_millis(1_764_504_000_000),
                         counts: vec![x100_core::task_history::Count {
-                            status: x100_core::task_search::TaskStatus::Open,
+                            status: x100_core::task_search::TaskStatus::NewIdea,
                             tasks: 3,
                         }],
                     },
@@ -708,7 +698,7 @@ pub fn samples() -> Vec<Sample> {
                         end: Timestamp::from_millis(1_764_547_200_000),
                         counts: vec![
                             x100_core::task_history::Count {
-                                status: x100_core::task_search::TaskStatus::Open,
+                                status: x100_core::task_search::TaskStatus::NewIdea,
                                 tasks: 1,
                             },
                             x100_core::task_history::Count {
@@ -762,7 +752,7 @@ pub fn samples() -> Vec<Sample> {
                             start: day(0),
                             opened: 4,
                             done: 1,
-                            cancelled: 1,
+                            discarded: 1,
                             reflections_closed: 1,
                             open_at_end: 1,
                         },
@@ -770,7 +760,7 @@ pub fn samples() -> Vec<Sample> {
                             start: day(1),
                             opened: 2,
                             done: 2,
-                            cancelled: 2,
+                            discarded: 2,
                             reflections_closed: 0,
                             open_at_end: 0,
                         },
@@ -778,7 +768,7 @@ pub fn samples() -> Vec<Sample> {
                     totals: Totals {
                         opened: 6,
                         done: 3,
-                        cancelled: 3,
+                        discarded: 3,
                         reflections_closed: 1,
                         open_at_start: 0,
                         open_at_end: 0,

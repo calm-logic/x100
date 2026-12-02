@@ -161,7 +161,7 @@ impl ProjectState {
         };
         for c in &rec.children {
             let own = self.tasks.get(c).map(|t| &t.state);
-            if matches!(own, Some(TaskState::Cancelled(..))) {
+            if matches!(own, Some(TaskState::Discarded(_))) {
                 continue;
             }
             let Some(child) = self.rollup(*c) else {
@@ -210,10 +210,7 @@ impl ProjectState {
             .flat_map(|p| self.ancestry(p))
             .find_map(|t| {
                 let state = &self.tasks.get(&t)?.state;
-                // Its assignee holds a task Pending as much as one under way: it hands out the
-                // work under it.
-                (state.phase() == Phase::Active || matches!(state, TaskState::Pending(_)))
-                    .then(|| state.assignment().map(|a| a.assignee))?
+                (state.phase() == Phase::Active).then(|| state.assignment().map(|a| a.assignee))?
             });
         Some(holder.unwrap_or(chief))
     }
@@ -281,14 +278,11 @@ impl ProjectState {
         }
     }
 
-    /// Whether `agent` holds `task` or a task above it, with the turn to work on it or Pending
-    /// for it to start: the branch it may organise.
+    /// Whether `agent` holds `task` or a task above it, in progress: the branch it may organise.
     pub fn holds_branch(&self, agent: AgentId, task: TaskId) -> bool {
         self.ancestry(task).into_iter().any(|t| {
-            self.tasks.get(&t).is_some_and(|r| match &r.state {
-                TaskState::Pending(a) => a.assignee == agent,
-                s => s.worked_by() == Some(agent),
-            })
+            matches!(self.tasks.get(&t).map(|r| &r.state),
+                Some(TaskState::InProgress(a)) if a.assignee == agent)
         })
     }
 
@@ -307,9 +301,9 @@ impl ProjectState {
                     "task {task} is Done: its size is the estimate it was worked to"
                 ));
             }
-            TaskState::Cancelled(..) => {
+            TaskState::Discarded(_) => {
                 return Err(format!(
-                    "task {task} is Cancelled: it has no size to change"
+                    "task {task} is Discarded: it has no size to change"
                 ));
             }
             _ => {}

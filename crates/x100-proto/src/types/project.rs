@@ -470,22 +470,6 @@ pub struct SendBackMerge {
     pub note: String,
 }
 
-/// The builder approves or cancels a report that waits on its review.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ReviewReport {
-    pub project: ProjectId,
-    pub task: TaskId,
-    pub verdict: ReportVerdict,
-}
-
-/// What the builder decides on a report it reviews.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ReportVerdict {
-    Approve,
-    Cancel { reason: String },
-}
-
 /// The builder sets or changes a task's size.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChangeTaskSize {

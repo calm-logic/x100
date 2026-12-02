@@ -144,8 +144,7 @@ pub(crate) fn commit_task(
 
 /// Makes sure the agent's worktree for a task ([`Git::task_worktree_path`]) exists on its
 /// branch [`task_branch`], and emits `BranchCreated` when the branch is new. A new branch starts
-/// from main, or, for a task reassigned to the agent, from the branch of the agent it was
-/// reassigned from (`taken_over`), so the work goes on where it was left. When `refresh`, as when the task reaches the agent again, what the worktree has is
+/// from main. When `refresh`, as when the task reaches the agent again, what the worktree has is
 /// committed and main is merged in, so the work goes on from main as it is. A worktree removed
 /// while its branch stays is made again on that branch.
 pub(crate) fn ready_task(
@@ -154,7 +153,6 @@ pub(crate) fn ready_task(
     agent: AgentId,
     task: TaskId,
     refresh: Option<Option<BranchId>>,
-    taken_over: Option<AgentId>,
     clock: &dyn Clock,
 ) -> Result<Ready, String> {
     let Some(git) = git else {
@@ -178,13 +176,10 @@ pub(crate) fn ready_task(
             .map_err(|e| format!("could not make the task worktree again: {e}"))?;
         tell_socket_room(&path);
     } else {
-        let base = match taken_over.map(|from| task_branch(from, task)) {
-            Some(theirs) if git.resolve(&theirs).is_ok() => theirs,
-            _ => main_branch(git)?,
-        };
+        let main = main_branch(git)?;
         ready
             .events
-            .push(new_task_branch(git, agent, task, &base, clock)?);
+            .push(new_task_branch(git, agent, task, &main, clock)?);
         tell_socket_room(&path);
         return Ok(ready);
     }
@@ -395,7 +390,7 @@ pub(crate) fn adopt(git: &Git, state: &ProjectState, clock: &dyn Clock) -> Vec<P
             .filter(|t| {
                 matches!(
                     t.state,
-                    TaskState::Pending(_) | TaskState::InProgress(_) | TaskState::InReview(..)
+                    TaskState::InProgress(_) | TaskState::InReview(..) | TaskState::Promoting(..)
                 ) && t
                     .state
                     .assignment()
@@ -561,7 +556,7 @@ pub(crate) fn pages(
         .collect())
 }
 
-/// Whether `items` deliver `task` to `agent` again, its turn to work on it: a delegation, a
+/// Whether `items` deliver `task` to `agent` again, in progress with it: a delegation, a
 /// send-back, a landing that failed or a reopening, after which its branch takes main in.
 pub(crate) fn delivered(
     state: &ProjectState,
@@ -574,10 +569,10 @@ pub(crate) fn delivered(
     };
     items.iter().any(|item| {
         matches!(a.items.get(item), Some(InboxItem::Task { task: t }) if *t == task)
-            && state.task(task).is_some_and(|t| match &t.state {
-                TaskState::Pending(asg) => asg.assignee == agent,
-                s => s.worked_by() == Some(agent),
-            })
+            && matches!(
+                state.task(task).map(|t| &t.state),
+                Some(TaskState::InProgress(asg)) if asg.assignee == agent
+            )
     })
 }
 
@@ -623,7 +618,7 @@ mod tests {
         let (dir, git) = project();
         let clock = x100_core::time::FakeClock::default();
         let (a, t) = (AgentId::from_u128(1), TaskId::from_u128(2));
-        let made = ready_task(Some(&git), dir.path(), a, t, None, None, &clock).unwrap();
+        let made = ready_task(Some(&git), dir.path(), a, t, None, &clock).unwrap();
         assert!(
             matches!(made.events.as_slice(), [ProjectEvent::BranchCreated(b)] if b.base == git.resolve("main").unwrap()),
             "the branch starts from main: {:?}",
@@ -633,7 +628,7 @@ mod tests {
         std::fs::write(work.join("w.txt"), "work\n").unwrap();
         // Main moves on while the task is out, as another task lands.
         sh(dir.path(), &["merge", "-q", "--no-edit", "side"]);
-        let again = ready_task(Some(&git), dir.path(), a, t, Some(None), None, &clock).unwrap();
+        let again = ready_task(Some(&git), dir.path(), a, t, Some(None), &clock).unwrap();
         assert!(again.notes.is_empty(), "{:?}", again.notes);
         assert!(
             again.events.iter().any(|e| matches!(

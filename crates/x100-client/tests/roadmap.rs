@@ -29,8 +29,7 @@ use x100_core::party::{Actor, Party};
 use x100_core::project::Settings;
 use x100_core::spec::{SpecKind, SpecPart};
 use x100_core::task::{
-    Assignment, Opening, Outcome, Phase, Report, ReviewState, Task, TaskEvent, TaskFailure,
-    TaskState, Verdict,
+    Assignment, Opening, Outcome, Phase, Report, Task, TaskEvent, TaskFailure, TaskState, Verdict,
 };
 use x100_core::task_history::TaskTimes;
 use x100_core::task_search::TaskStatus;
@@ -164,10 +163,6 @@ impl Log {
                 None => Opening::Raised,
             },
         });
-        // An agent's assignee starts what it is given; the builder's work starts at once.
-        if to.is_some() && delegator != Party::Builder {
-            self.task(id, TaskEvent::Started);
-        }
     }
 
     fn task(&mut self, task: TaskId, event: TaskEvent) {
@@ -271,7 +266,7 @@ fn failed() -> Outcome {
     })
 }
 
-/// Every status: Open, In progress, Stopped, In review with a failed report, approved, Done,
+/// Every status: New idea, In progress, Stopped, In review with a failed report, Promoting, Done,
 /// Failed and accepted, and a finished story with a follow-up open under it.
 fn every_status() -> Log {
     let mut log = Log::new();
@@ -362,27 +357,13 @@ fn the_roadmap_opens_on_work_in_progress_and_planned_with_finished_work_folded_a
         titles(&map.rows),
         [
             (0, "Site epic", Status::InProgress),
-            (
-                1,
-                "Failing story",
-                Status::InReview {
-                    review: ReviewState::Requested,
-                    failed: true
-                }
-            ),
+            (1, "Failing story", Status::InReview { failed: true }),
             (1, "Form story", Status::Done),
-            (2, "Email only", Status::Open),
+            (2, "Email only", Status::NewIdea),
             (1, "Halted story", Status::Stopped),
             (2, "Halted step", Status::Stopped),
-            (
-                1,
-                "Merging story",
-                Status::InReview {
-                    review: ReviewState::Approved,
-                    failed: false
-                }
-            ),
-            (0, "Later epic", Status::Open),
+            (1, "Merging story", Status::Promoting),
+            (0, "Later epic", Status::NewIdea),
         ],
         "a finished story with a follow-up open under it stays in sight with it"
     );
@@ -412,28 +393,14 @@ fn opening_the_finished_work_shows_it_in_place_in_the_tree() {
             (1, "Shipped story", Status::Done),
             (2, "Shipped step", Status::Done),
             (0, "Site epic", Status::InProgress),
-            (
-                1,
-                "Failing story",
-                Status::InReview {
-                    review: ReviewState::Requested,
-                    failed: true
-                }
-            ),
+            (1, "Failing story", Status::InReview { failed: true }),
             (1, "Form story", Status::Done),
-            (2, "Email only", Status::Open),
+            (2, "Email only", Status::NewIdea),
             (1, "Abandoned story", Status::Failed),
             (1, "Halted story", Status::Stopped),
             (2, "Halted step", Status::Stopped),
-            (
-                1,
-                "Merging story",
-                Status::InReview {
-                    review: ReviewState::Approved,
-                    failed: false
-                }
-            ),
-            (0, "Later epic", Status::Open),
+            (1, "Merging story", Status::Promoting),
+            (0, "Later epic", Status::NewIdea),
         ]
     );
     assert_eq!(
@@ -466,7 +433,7 @@ fn a_collapsed_branch_keeps_its_roll_up_and_says_what_under_it_needs_the_builder
         titles(&closed.rows),
         [
             (0, "Site epic", Status::InProgress),
-            (0, "Later epic", Status::Open),
+            (0, "Later epic", Status::NewIdea),
         ]
     );
     let site = row(&closed, SITE);
@@ -607,11 +574,7 @@ fn tasks_from_a_log_before_the_tree_sit_at_the_top() {
     let map = Roadmap::read(&log.state, &Folding::default());
     assert_eq!(
         titles(&map.rows),
-        [(0, "Old in progress", Status::InProgress)],
-        "it stays In progress"
-    );
-    assert!(
-        !map.rows[0].live,
+        [(0, "Old in progress", Status::Assigned)],
         "nothing reached the chief, so nobody is on it"
     );
     assert_eq!(map.finished, 1);
@@ -634,13 +597,13 @@ fn a_report_discarded_at_review_shows_discarded_and_is_not_counted_done() {
     );
     let rec = log.state.task(LOSING).unwrap();
     assert!(
-        matches!(&rec.state, TaskState::Cancelled(Some(a), Some(_)) if a.assignee == TECH),
+        matches!(&rec.state, TaskState::Discarded(Some((a, _))) if a.assignee == TECH),
         "it keeps its assignment and report: {:?}",
         rec.state
     );
     assert_eq!(
         TaskStatus::of(&log.state, rec).name(),
-        "cancelled",
+        "discarded",
         "the status agents and the MCP read"
     );
 
@@ -659,19 +622,19 @@ fn a_report_discarded_at_review_shows_discarded_and_is_not_counted_done() {
 
     let shown = Roadmap::read(&log.state, &Folding::everything());
     let losing = row(&shown, LOSING);
-    assert_eq!(losing.status, Status::Cancelled);
-    assert_eq!(losing.status.label(), "Cancelled");
+    assert_eq!(losing.status, Status::Discarded);
+    assert_eq!(losing.status.label(), "Discarded");
     let thread = Thread::read(&log.state, Target::Task(LOSING)).expect("the task");
     assert_eq!(
         thread.about,
-        "Story \u{b7} T-013 \u{b7} Cancelled \u{b7} The other strategy was faster."
+        "Story \u{b7} T-013 \u{b7} Discarded \u{b7} The other strategy was faster."
     );
     assert!(thread.finished);
 }
 
 const STEP: TaskId = TaskId::from_u128(70);
 
-/// A worker with a task and no turn on it is not on it: the task stays In progress and shows waiting. While its turn on it
+/// A worker with a task and no turn on it is not on it: Assigned, waiting. While its turn on it
 /// runs, and between turns while its driver lives, it is In progress, and so is the task above it.
 /// Once that driver fails and nothing replaces it, nobody is on it again, and once the worker goes
 /// idle with the task still open, nobody is either.
@@ -688,28 +651,19 @@ fn a_task_shows_in_progress_only_while_its_assignee_is_on_it() {
             TaskStatus::of(&log.state, rec).name(),
         )
     };
-    // In progress stays In progress: whether anyone is on it is its liveness, shown apart.
-    let waiting = (Status::InProgress, "in_progress", false);
-    let on_it = (Status::InProgress, "in_progress", true);
-    let status = |log: &Log, task| {
-        let (s, name) = status(log, task);
-        (s, name, log.state.task_on(task))
-    };
+    let assigned = (Status::Assigned, "assigned");
+    let in_progress = (Status::InProgress, "in_progress");
     for t in [SITE, FORM, STEP] {
-        assert_eq!(status(&log, t), waiting, "nothing reached anyone yet");
+        assert_eq!(status(&log, t), assigned, "nothing reached anyone yet");
     }
-    let rec = log.state.task(STEP).unwrap();
-    assert_eq!(
-        x100_core::task_search::status_words(&log.state, rec),
-        "In progress \u{b7} waiting"
-    );
+    assert_eq!(Status::Assigned.label(), "Assigned, waiting");
 
     let driver = log.turn_on(UI, STEP);
     for t in [SITE, FORM, STEP] {
         assert_eq!(
             status(&log, t),
-            on_it,
-            "the worker's turn runs, so it and the work above it are live"
+            in_progress,
+            "the worker's turn runs, so it and the work above it are in progress"
         );
     }
     assert!(log.state.task_is_live(STEP));
@@ -717,7 +671,7 @@ fn a_task_shows_in_progress_only_while_its_assignee_is_on_it() {
     log.driver(driver, DriverEvent::TurnEnded);
     assert_eq!(
         status(&log, STEP),
-        on_it,
+        in_progress,
         "between turns its driver still acts for the task"
     );
 
@@ -725,7 +679,7 @@ fn a_task_shows_in_progress_only_while_its_assignee_is_on_it() {
     for t in [SITE, FORM, STEP] {
         assert_eq!(
             status(&log, t),
-            waiting,
+            assigned,
             "its driver failed and none replaced it"
         );
     }
@@ -733,7 +687,7 @@ fn a_task_shows_in_progress_only_while_its_assignee_is_on_it() {
 
     let again = log.start_driver(UI, Some(STEP));
     log.driver(again, DriverEvent::TurnStarted { given: vec![] });
-    assert_eq!(status(&log, STEP), on_it, "a new driver took it over");
+    assert_eq!(status(&log, STEP), in_progress, "a new driver took it over");
     log.driver(again, DriverEvent::TurnEnded);
     log.driver(
         again,
@@ -745,13 +699,13 @@ fn a_task_shows_in_progress_only_while_its_assignee_is_on_it() {
     });
     assert_eq!(
         status(&log, STEP),
-        waiting,
+        assigned,
         "the worker went idle without reporting, so nobody is on it"
     );
 }
 
 /// A lead given several tasks works one at a time: the one its turn runs on shows In progress and
-/// the others waiting, though all are In progress.
+/// the others Assigned, waiting, though all are In progress in the log.
 #[test]
 fn a_lead_holding_several_tasks_is_on_only_the_one_it_works() {
     let mut log = Log::new();
@@ -770,12 +724,13 @@ fn a_lead_holding_several_tasks_is_on_only_the_one_it_works() {
             Status::of(&log.state, rec)
         })
         .collect();
-    assert_eq!(shown, [Status::InProgress; 3]);
-    let live: Vec<bool> = stories.iter().map(|t| log.state.task_on(*t)).collect();
-    assert_eq!(live, [false, true, false]);
+    assert_eq!(
+        shown,
+        [Status::Assigned, Status::InProgress, Status::Assigned]
+    );
     let map = Roadmap::read(&log.state, &Folding::default());
     assert_eq!(row(&map, MERGING).status.label(), "In progress");
-    assert!(row(&map, MERGING).live && !row(&map, FORM).live);
+    assert_eq!(row(&map, FORM).status.label(), "Assigned, waiting");
     assert_eq!(
         row(&map, SITE).status,
         Status::InProgress,
@@ -1169,7 +1124,7 @@ fn queued(log: &mut Log) {
                 spec_ids: vec![],
                 codebases: vec![],
             },
-            opening: Opening::Delegated(Assignment {
+            opening: Opening::Queued(Assignment {
                 delegator: Party::Agent(CHIEF),
                 assignee: UI,
                 effort: Effort::Medium,
@@ -1223,7 +1178,7 @@ fn the_timeline_takes_the_filter_the_log_s_times_and_folds_a_lane() {
     let log = every_status();
     let now = later_now(&log);
     let planned = TaskFilter {
-        status: vec![TaskStatus::Open],
+        status: vec![TaskStatus::NewIdea],
         ..TaskFilter::default()
     };
     let tl = timeline::lay_out(&log.state, &planned, &[], now, &[]);
@@ -1279,16 +1234,16 @@ fn a_field_s_choices_toggle_the_shared_filter_and_its_column_clears_it() {
     );
     assert!(statuses.iter().all(|c| !c.on));
     task_view::toggle(&mut filter, &Value::Status(TaskStatus::InReview), now);
-    task_view::toggle(&mut filter, &Value::Status(TaskStatus::Open), now);
+    task_view::toggle(&mut filter, &Value::Status(TaskStatus::NewIdea), now);
     assert_eq!(
         filter.status,
-        vec![TaskStatus::Open, TaskStatus::InReview],
+        vec![TaskStatus::NewIdea, TaskStatus::InReview],
         "in the core's order"
     );
     assert!(Column::Status.is_set(&filter) && !Column::Task.is_set(&filter));
     assert_eq!(
         Field::Status.summary(&log.state, &filter, now),
-        "Status: Open, In review"
+        "Status: New idea, In review"
     );
     let shown = Roadmap::read(
         &log.state,
@@ -1302,7 +1257,7 @@ fn a_field_s_choices_toggle_the_shared_filter_and_its_column_clears_it() {
             .rows
             .iter()
             .filter(|r| !r.context)
-            .all(|r| matches!(r.status, Status::Open | Status::InReview { .. })),
+            .all(|r| matches!(r.status, Status::NewIdea | Status::InReview { .. })),
         "{:?}",
         titles(&shown.rows)
     );
@@ -1313,7 +1268,7 @@ fn a_field_s_choices_toggle_the_shared_filter_and_its_column_clears_it() {
     task_view::toggle(&mut filter, &Value::Status(TaskStatus::InReview), now);
     assert_eq!(
         filter.status,
-        vec![TaskStatus::Open],
+        vec![TaskStatus::NewIdea],
         "a second click turns it off"
     );
 

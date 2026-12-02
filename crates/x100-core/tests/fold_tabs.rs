@@ -218,18 +218,12 @@ fn the_drivers_list_shows_every_live_driver() {
 fn the_tasks_tab_lists_every_task_with_its_status_and_a_live_dot() {
     let (f, s) = scenario();
     let status = |t| s.task(t).unwrap().state.name();
-    assert_eq!(status(f.bug), "Open");
+    assert_eq!(status(f.bug), "NewIdea");
     assert_eq!(status(f.brief), "InProgress");
     assert_eq!(status(f.site), "InProgress");
-    // Sent back, the API stays In review with changes requested.
-    assert_eq!(status(f.api), "InReview");
-    assert!(matches!(
-        s.task(f.api).unwrap().state.review(),
-        Some(x100_core::task::ReviewState::ChangesRequested(_))
-    ));
+    assert_eq!(status(f.api), "InProgress");
     assert_eq!(status(f.copy), "InReview");
-    assert_eq!(status(f.landing), "InReview");
-    assert!(s.task(f.landing).unwrap().state.approved());
+    assert_eq!(status(f.landing), "Promoting");
     for done in [f.prd, f.competitors, f.schema, f.smoke] {
         assert_eq!(status(done), "Done");
     }
@@ -246,8 +240,8 @@ fn the_tasks_tab_lists_every_task_with_its_status_and_a_live_dot() {
 
     // The API was sent back asking for more effort.
     let api = s.task(f.api).unwrap();
-    let TaskState::InReview(a, ..) = &api.state else {
-        panic!("in review");
+    let TaskState::InProgress(a) = &api.state else {
+        panic!("in progress");
     };
     assert_eq!(a.effort, Effort::High);
     assert_eq!(

@@ -309,15 +309,13 @@ pub(crate) fn readable(event: &ProjectEvent) -> Option<(&'static str, String)> {
             ("task", format!("{} {}: {}", task.id, task.title, task.ask))
         }
         ProjectEvent::Task { task, event } => match event {
-            TaskEvent::Cancelled { reason } => ("cancelled", format!("{task}: {reason}")),
+            TaskEvent::Discarded { reason } => ("discarded", format!("{task}: {reason}")),
             TaskEvent::Reported(r) => ("report", format!("on {task}: {}", r.summary)),
             TaskEvent::ProgressNoted(p) => ("progress", format!("on {task}: {}", p.note)),
             TaskEvent::Reviewed(x100_core::task::Verdict::SendBack { note, .. }) => {
                 ("sent back", format!("{task}: {note}"))
             }
-            TaskEvent::MergeFailed { conflict, .. } => {
-                ("merge failed", format!("{task}: {conflict}"))
-            }
+            TaskEvent::MergeFailed { conflict } => ("merge failed", format!("{task}: {conflict}")),
             _ => return None,
         },
         ProjectEvent::SpecWritten(s) => ("spec", s.body.clone()),

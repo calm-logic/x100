@@ -96,7 +96,7 @@ async fn held_merge(w: &World) -> (x100_core::id::ActionId, x100_core::id::TaskI
         .id;
     assert!(matches!(
         s.task(task).unwrap().state,
-        TaskState::InReview(_, _, x100_core::task::ReviewState::Approved)
+        TaskState::Promoting(..)
     ));
     (merge, task)
 }
@@ -160,13 +160,8 @@ async fn a_denied_landing_sends_the_task_back_and_the_lead_is_told() {
         .unwrap();
     let s = w.state();
     assert_eq!(s.action(merge).unwrap().state, ActionState::Denied);
-    // Denied, it stays In review with changes requested of its worker.
     assert!(
-        s.task(task)
-            .unwrap()
-            .state
-            .review()
-            .is_some_and(|r| r.workers_turn()),
+        matches!(s.task(task).unwrap().state, TaskState::InProgress(_)),
         "{:?}",
         s.task(task).unwrap().state
     );

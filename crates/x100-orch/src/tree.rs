@@ -55,9 +55,9 @@ pub(crate) fn parent_task(
     let task = state
         .task(parent)
         .ok_or_else(|| format!("there is no task {parent} to put it under"))?;
-    if matches!(task.state, x100_core::task::TaskState::Cancelled(..)) {
+    if matches!(task.state, x100_core::task::TaskState::Discarded(_)) {
         return Err(format!(
-            "task {parent} is cancelled. Choose another parent."
+            "task {parent} is discarded. Choose another parent."
         ));
     }
     Ok(task)

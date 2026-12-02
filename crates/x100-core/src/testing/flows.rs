@@ -231,16 +231,7 @@ impl LogBuilder {
             handed_from: None,
         });
         self.push(from.into(), ProjectEvent::TaskOpened { task, opening });
-        // Work the builder gives starts at once; anything else is Pending until x100 starts its
-        // worker on it and the worker starts it.
-        let pending = from != Party::Builder;
-        if pending {
-            self.task_event(Actor::Daemon, id, TaskEvent::Scheduled);
-        }
         self.deliver(to, InboxItem::Task { task: id });
-        if pending {
-            self.task_event(Actor::Agent(to), id, TaskEvent::Started);
-        }
         id
     }
 
@@ -279,7 +270,7 @@ impl LogBuilder {
     }
 
     /// `review` accepting a report. The merge is left to [`LogBuilder::merge`], so a task can be
-    /// left approved and merging.
+    /// left Promoting.
     pub fn accept(&mut self, driver: DriverId, task: TaskId) -> ActionId {
         let agent = self.agent_of(driver);
         let call = ToolCall::Review {
@@ -316,7 +307,6 @@ impl LogBuilder {
             Some(conflict) => {
                 let failed = TaskEvent::MergeFailed {
                     conflict: conflict.into(),
-                    by: crate::task::ChangesBy::Conflict,
                 };
                 self.task_event(Actor::Daemon, task, failed);
                 let error = ActionEvent::Failed {

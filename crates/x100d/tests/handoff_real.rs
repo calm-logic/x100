@@ -157,7 +157,7 @@ async fn kill_test(first: Program, second: Program) {
         .expect("the task is reported");
     let task = p.tasks().next().unwrap();
     let report = match &task.state {
-        TaskState::InReview(_, r, _) | TaskState::Done(_, r) => r,
+        TaskState::InReview(_, r) | TaskState::Done(_, r) => r,
         _ => unreachable!(),
     };
     assert_eq!(report.outcome, Outcome::Completed, "{report:?}");

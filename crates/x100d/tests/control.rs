@@ -38,7 +38,9 @@ fn holder(p: &ProjectState, title: &str) -> Option<(AgentId, TaskId)> {
 
 fn reported_summary(p: &ProjectState, task: TaskId) -> Option<String> {
     match &p.task(task)?.state {
-        TaskState::InReview(_, r, _) | TaskState::Done(_, r) => Some(r.summary.clone()),
+        TaskState::InReview(_, r) | TaskState::Promoting(_, r) | TaskState::Done(_, r) => {
+            Some(r.summary.clone())
+        }
         _ => None,
     }
 }

@@ -151,7 +151,12 @@ fn done(s: &ProjectState, title: &str) -> bool {
 fn reported(s: &ProjectState, title: &str) -> bool {
     task_titled(s, title)
         .and_then(|t| s.task(t))
-        .is_some_and(|t| matches!(t.state, TaskState::InReview(..) | TaskState::Done(..)))
+        .is_some_and(|t| {
+            matches!(
+                t.state,
+                TaskState::InReview(..) | TaskState::Promoting(..) | TaskState::Done(..)
+            )
+        })
 }
 
 /// The merges of Coder's work into Tech's, in the order they landed.
@@ -312,7 +317,7 @@ async fn an_urgent_task_waits_for_a_busy_one_slot_worker_and_each_accept_still_m
             &e.event,
             x100_core::event::ProjectEvent::TaskOpened {
                 task,
-                opening: x100_core::task::Opening::Delegated(_),
+                opening: x100_core::task::Opening::Queued(_),
             } if task.id == b
         )),
         "B was queued"

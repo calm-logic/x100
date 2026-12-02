@@ -81,8 +81,8 @@ impl ProjectState {
     /// review, or is landing.
     pub fn merging_into(&self, agent: AgentId) -> Option<crate::id::TaskId> {
         self.tasks.values().find_map(|t| match &t.state {
-            crate::task::TaskState::InReview(a, ..)
-                if t.state.approved() && a.delegator == crate::party::Party::Agent(agent) =>
+            crate::task::TaskState::Promoting(a, _)
+                if a.delegator == crate::party::Party::Agent(agent) =>
             {
                 Some(t.task.id)
             }

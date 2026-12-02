@@ -205,16 +205,10 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
             None => "Search the tasks".to_owned(),
         },
         T::ReadTask { task } => format!("Read the task {}", shorten(task, 120)),
-        T::CancelTask { task, reason } => {
-            format!("Cancel {}: {}", title(state, *task), shorten(reason, 120))
+        T::DiscardTask { task, reason } => {
+            format!("Discard {}: {}", title(state, *task), shorten(reason, 120))
         }
-        T::ReassignTask { task, to } => {
-            let to = state
-                .agent(*to)
-                .map_or_else(|| to.to_string(), |a| a.role.clone());
-            format!("Give {} to {to}", title(state, *task))
-        }
-        T::StartTask { task } => format!("Start {}", title(state, *task)),
+        T::StartTask { task } => format!("Take up {} for the builder", title(state, *task)),
         T::Comment { on, body, .. } => {
             let on = match on {
                 x100_core::comment::Target::Task(t) => title(state, *t),

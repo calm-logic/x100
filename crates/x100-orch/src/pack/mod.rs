@@ -915,9 +915,10 @@ fn recent_tasks(state: &ProjectState, agent: AgentId) -> String {
         .tasks()
         .filter_map(|t| {
             let (asg, report) = match &t.state {
-                TaskState::InReview(a, r, _)
+                TaskState::InReview(a, r)
+                | TaskState::Promoting(a, r)
                 | TaskState::Done(a, r)
-                | TaskState::Cancelled(Some(a), Some(r)) => (a, r),
+                | TaskState::Discarded(Some((a, r))) => (a, r),
                 _ => return None,
             };
             (asg.assignee == agent).then_some((t, report))
@@ -945,7 +946,7 @@ fn recent_tasks(state: &ProjectState, agent: AgentId) -> String {
         }
         if matches!(
             &t.state,
-            TaskState::InReview(a, r, x100_core::task::ReviewState::Requested)
+            TaskState::InReview(a, r)
                 if a.delegator == Party::Builder
                     && state.reflection_of(t.task.id).is_none()
                     && matches!(r.outcome, x100_core::task::Outcome::Failed(_))
@@ -967,13 +968,13 @@ fn epics(state: &ProjectState) -> String {
     let roots: Vec<_> = state
         .roots()
         .into_iter()
-        .filter(|t| !matches!(t.state, TaskState::Cancelled(_, None)))
+        .filter(|t| !matches!(t.state, TaskState::Discarded(None)))
         .collect();
     let skip = roots.len().saturating_sub(EPICS);
     let mut out = String::new();
     for t in &roots[skip..] {
         let phase = match state.rollup(t.task.id).map(|r| r.phase) {
-            _ if matches!(t.state, TaskState::Cancelled(..)) => "cancelled",
+            _ if matches!(t.state, TaskState::Discarded(_)) => "discarded",
             Some(Phase::Active) => "in progress",
             Some(Phase::Planned) => "planned",
             _ => "done",
@@ -1052,8 +1053,7 @@ fn member_detail(state: &ProjectState, agent: AgentId) -> String {
     let mut out = member(state, agent);
     if let Some(a) = state.agent(agent) {
         let mut line = format!("  status: {:?}", a.state);
-        // Only a worker that manages no one keeps to its room; a manager is started on all of it.
-        if !state.manages(agent)
+        if state.queues_work(agent)
             && let Some(slots) = state.slots(agent)
         {
             let _ = write!(line, "; tasks: {}", slots.words());
@@ -1132,7 +1132,7 @@ fn open_business(state: &ProjectState, agent: AgentId) -> String {
             let _ = writeln!(b, "  Your note on it: {}", note.note);
         }
         // A failed report waits for its delegator as any report does, and says so each time.
-        if let TaskState::InReview(a, r, x100_core::task::ReviewState::Requested) = &t.state
+        if let TaskState::InReview(a, r) = &t.state
             && a.delegator == me
             && let x100_core::task::Outcome::Failed(f) = &r.outcome
         {

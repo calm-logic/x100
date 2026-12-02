@@ -20,7 +20,9 @@ use x100_core::task::{Report, TaskState};
 
 fn reported(p: &ProjectState, task: TaskId) -> Option<Report> {
     match &p.task(task)?.state {
-        TaskState::InReview(_, r, _) | TaskState::Done(_, r) => Some(r.clone()),
+        TaskState::InReview(_, r) | TaskState::Promoting(_, r) | TaskState::Done(_, r) => {
+            Some(r.clone())
+        }
         _ => None,
     }
 }
@@ -103,7 +105,7 @@ async fn three_failures_in_a_row_hold_the_agent_with_its_task_and_list_it() {
         s.task(task).unwrap().state
     );
     assert!(
-        matches!(&s.task(task).unwrap().state, TaskState::Pending(a) | TaskState::InProgress(a)
+        matches!(&s.task(task).unwrap().state, TaskState::InProgress(a)
         if a.assignee == crasher && a.delegator == Party::Agent(ceo))
     );
     let log = rig.log().await;

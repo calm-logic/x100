@@ -398,12 +398,13 @@ fn project_facts(s: &ProjectState) -> Map<String, Value> {
         })))),
         "tasks": keyed(s.tasks().map(|t| {
             let (assignment, report) = match &t.state {
-                x100_core::task::TaskState::Open => (None, None),
-                x100_core::task::TaskState::Cancelled(a, r) => (a.as_ref(), r.as_ref()),
-                x100_core::task::TaskState::Pending(a)
+                x100_core::task::TaskState::NewIdea | x100_core::task::TaskState::Discarded(None) => (None, None),
+                x100_core::task::TaskState::Queued(a)
                 | x100_core::task::TaskState::InProgress(a) => (Some(a), None),
-                x100_core::task::TaskState::InReview(a, r, _)
-                | x100_core::task::TaskState::Done(a, r) => (Some(a), Some(r)),
+                x100_core::task::TaskState::InReview(a, r)
+                | x100_core::task::TaskState::Promoting(a, r)
+                | x100_core::task::TaskState::Done(a, r)
+                | x100_core::task::TaskState::Discarded(Some((a, r))) => (Some(a), Some(r)),
             };
             (t.task.id.to_string(), json!({
                 "title": t.task.title,

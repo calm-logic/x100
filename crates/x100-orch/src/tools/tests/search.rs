@@ -23,7 +23,7 @@ fn search_tasks_lists_the_matches_with_the_roadmap_numbers_and_their_total() {
     let s = scene();
     let call = ToolCall::SearchTasks {
         filter: TaskFilter {
-            status: vec![TaskStatus::Open],
+            status: vec![TaskStatus::NewIdea],
             ..Default::default()
         },
     };
@@ -35,7 +35,7 @@ fn search_tasks_lists_the_matches_with_the_roadmap_numbers_and_their_total() {
         .state
         .opened_tasks()
         .into_iter()
-        .filter(|t| matches!(t.state, TaskState::Open))
+        .filter(|t| matches!(t.state, TaskState::NewIdea))
         .map(|t| t.task.id)
         .collect();
     assert_eq!(found["total"], planned.len(), "{found}");
@@ -51,7 +51,7 @@ fn search_tasks_lists_the_matches_with_the_roadmap_numbers_and_their_total() {
         expected.iter().map(String::as_str).collect::<Vec<_>>()
     );
     for m in found["matches"].as_array().unwrap() {
-        assert_eq!(m["status"], "open");
+        assert_eq!(m["status"], "new_idea");
         let task: TaskId = m["task"].as_str().unwrap().parse().unwrap();
         assert_eq!(
             m["number"],
@@ -155,7 +155,7 @@ fn a_planned_task_is_found_under_new_idea_with_the_id_a_discard_needs() {
         .state
         .opened_tasks()
         .into_iter()
-        .find(|t| matches!(t.state, TaskState::Open))
+        .find(|t| matches!(t.state, TaskState::NewIdea))
         .map(|t| t.task.id)
         .expect("the scene has a planned task to find");
     let found = reply(
@@ -163,7 +163,7 @@ fn a_planned_task_is_found_under_new_idea_with_the_id_a_discard_needs() {
             s.f.ceo,
             &ToolCall::SearchTasks {
                 filter: TaskFilter {
-                    status: vec![TaskStatus::Open],
+                    status: vec![TaskStatus::NewIdea],
                     ..Default::default()
                 },
             },
@@ -179,11 +179,11 @@ fn a_planned_task_is_found_under_new_idea_with_the_id_a_discard_needs() {
     assert!(ids.contains(&planned.to_string().as_str()));
 }
 
-/// `search_tasks` filters by the status every interface shows: a task just assigned is
-/// `pending`, one sent back is `in_review` with its review state, and one In progress is
-/// `in_progress` whether or not anyone is on it now.
+/// `search_tasks` filters by the status every interface shows. In progress in the log, a task its
+/// assignee is on now is `in_progress`, and one nobody is on is `assigned`, so a manager can tell
+/// which of its delegated tasks nobody works.
 #[test]
-fn search_tasks_shows_each_status_with_its_review_state() {
+fn search_tasks_tells_a_task_nobody_is_on_from_one_in_progress() {
     let mut s = scene();
     // Tech gives a new worker a task: it reaches the worker, and no driver of its has started for
     // it yet.
@@ -239,32 +239,32 @@ fn search_tasks_shows_each_status_with_its_review_state() {
             })
             .collect()
     };
-    // Just assigned, the footer is Pending until its worker starts it.
-    let pending = ids(&search(TaskStatus::Pending), "pending");
-    assert!(pending.contains(&footer), "{pending:?}");
-    // Sent back, the API is In review with changes requested, whoever is on it.
-    let found = search(TaskStatus::InReview);
-    assert!(ids(&found, "in_review").contains(&s.f.api));
-    let api = found["matches"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|m| m["task"] == serde_json::json!(s.f.api))
-        .unwrap();
-    assert_eq!(api["review"], "changes requested", "{api}");
-    // Every task In progress in the log is In progress, whether or not anyone is on it now.
     let in_progress = ids(&search(TaskStatus::InProgress), "in_progress");
-    let mut held: Vec<TaskId> = s
+    let assigned = ids(&search(TaskStatus::Assigned), "assigned");
+    assert!(
+        in_progress.contains(&s.f.api),
+        "the backend's turn on the API runs: {in_progress:?}"
+    );
+    assert!(!assigned.contains(&s.f.api));
+    let held: Vec<TaskId> = s
         .state
         .opened_tasks()
         .into_iter()
         .filter(|t| matches!(t.state, TaskState::InProgress(_)))
         .map(|t| t.task.id)
         .collect();
-    held.sort();
-    let mut listed = in_progress.clone();
-    listed.sort();
-    assert_eq!(listed, held);
+    let mut both = [in_progress.clone(), assigned.clone()].concat();
+    both.sort();
+    let mut held_sorted = held.clone();
+    held_sorted.sort();
+    assert_eq!(
+        both, held_sorted,
+        "every task In progress in the log is one or the other"
+    );
+    assert!(
+        assigned.contains(&footer),
+        "nobody is on the footer yet: {assigned:?}"
+    );
 }
 
 /// An agent's call as the model writes it: the Tasks view's fields, one value given alone where

@@ -211,14 +211,13 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
             Stuck::GaveUp {
                 task,
                 failure: TaskFailure::Assignee { reason },
-                ..
             } => format!(
                 "{} reported {} failed: {}",
                 n.agent(*agent),
                 n.task(*task),
                 wording::snippet(reason)
             ),
-            Stuck::GaveUp { task, failure, .. } => {
+            Stuck::GaveUp { task, failure } => {
                 format!(
                     "{} gave up {}: {}",
                     n.agent(*agent),
@@ -370,7 +369,6 @@ pub fn act(a: Act) -> &'static str {
         Act::Resume => "Resume",
         Act::TryAgain => "Try it again",
         Act::RunAfterMerge => "Run it again",
-        Act::Cancel => "Cancel",
     }
 }
 

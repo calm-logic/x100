@@ -18,8 +18,7 @@ pub(crate) enum Tool {
     RaiseTask,
     SearchTasks,
     ReadTask,
-    CancelTask,
-    ReassignTask,
+    DiscardTask,
     StartTask,
     Comment,
     UpdateTask,
@@ -105,7 +104,7 @@ pub(crate) const ON_MAIN: &str = "Your work is on the project's main branch now.
      inbox.";
 
 impl Tool {
-    pub const ALL: [Tool; 63] = [
+    pub const ALL: [Tool; 62] = [
         Tool::Delegate,
         Tool::Review,
         Tool::Report,
@@ -116,8 +115,7 @@ impl Tool {
         Tool::RaiseTask,
         Tool::SearchTasks,
         Tool::ReadTask,
-        Tool::CancelTask,
-        Tool::ReassignTask,
+        Tool::DiscardTask,
         Tool::StartTask,
         Tool::Comment,
         Tool::UpdateTask,
@@ -183,8 +181,7 @@ impl Tool {
             ToolCall::RaiseTask { .. } => Tool::RaiseTask,
             ToolCall::SearchTasks { .. } => Tool::SearchTasks,
             ToolCall::ReadTask { .. } => Tool::ReadTask,
-            ToolCall::CancelTask { .. } => Tool::CancelTask,
-            ToolCall::ReassignTask { .. } => Tool::ReassignTask,
+            ToolCall::DiscardTask { .. } => Tool::DiscardTask,
             ToolCall::StartTask { .. } => Tool::StartTask,
             ToolCall::Comment { .. } => Tool::Comment,
             ToolCall::UpdateTask { .. } => Tool::UpdateTask,
@@ -256,8 +253,7 @@ impl Tool {
             Tool::RaiseTask => "raise_task",
             Tool::SearchTasks => "search_tasks",
             Tool::ReadTask => "read_task",
-            Tool::CancelTask => "cancel_task",
-            Tool::ReassignTask => "reassign_task",
+            Tool::DiscardTask => "discard_task",
             Tool::StartTask => "start_task",
             Tool::Comment => "comment",
             Tool::UpdateTask => "update_task",
@@ -318,6 +314,7 @@ impl Tool {
             self,
             Tool::Message
                 | Tool::FormTeam
+                | Tool::StartTask
                 | Tool::WriteSpec
                 | Tool::WriteSpecDoc
                 | Tool::DeleteSpecDoc
@@ -343,8 +340,7 @@ impl Tool {
         matches!(
             self,
             Tool::RaiseTask
-                | Tool::CancelTask
-                | Tool::ReassignTask
+                | Tool::DiscardTask
                 | Tool::SetTaskSize
                 | Tool::Delegate
                 | Tool::Review
@@ -553,30 +549,19 @@ impl Tool {
                  reports, and its files and evidence. Use it to coordinate on a task another \
                  agent holds."
             }
-            Tool::CancelTask => {
-                "Managers only. Cancel a task from any status before Done, with a reason: \
-                 declined, a duplicate (name the survivor: \"duplicate of T-270\"), superseded. \
-                 The Open and Pending tasks under it are cancelled with it; cancel any under it \
-                 In progress or In review first. Its worker is told if it had started it, and \
-                 nobody if it was Pending. The chief can cancel anywhere, the task's reviewer \
-                 (whoever assigned it) its own, and other managers in a branch they hold. Use \
-                 `search_tasks` for the id. The tasks keep their numbers and history."
-            }
-            Tool::ReassignTask => {
-                "Managers only. Give a task to another agent: one of your own workers, or for the \
-                 chief anyone. Its status stays as it is, In progress or In review included, and \
-                 the new assignee takes over its branch where the old one left it. x100 starts \
-                 the new assignee on it. Use it when its assignee is gone (stopped, held, \
-                 retired) or better placed elsewhere. The task's reviewer or the chief only."
+            Tool::DiscardTask => {
+                "Managers only. Close a planned task and its planned descendants, or a task you \
+                 delegated that still waits in its worker's queue. The chief can \
+                 discard anywhere, and other managers in a branch they hold or where they hand \
+                 out the task. Use `search_tasks` for the id. Give a reason for the Log. \
+                 The tasks leave the roadmap and keep their numbers and history."
             }
             Tool::StartTask => {
-                "Start a task: Pending → In progress. A task assigned to you is Pending until you \
-                 start it; call this first when you are given one, before any other work on it. \
-                 The chief also takes up a planned task as the builder's work with it: one at \
-                 the top of the tree that you raised, a follow-up you raised under finished \
-                 work, or a failed builder task left In review that you want to resume. You hold \
-                 it from then on, delegate its parts to your leads, whose work lands on main as \
-                 you accept it, and its report goes to the builder. Returns the task's id."
+                "Chief only. Take up a planned task as the builder's work: one at the top of the \
+                 tree that you raised, a follow-up you raised under finished work, or a failed \
+                 builder task left in `InReview` that you want to resume. You hold it from then \
+                 on, delegate its parts to your leads, whose work lands on main as you accept \
+                 it, and its report goes to the builder. Returns the task's id."
             }
             Tool::Comment => {
                 "Say something in the thread of a task (evidence shares its task's thread) or a \

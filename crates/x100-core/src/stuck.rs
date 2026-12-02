@@ -35,20 +35,6 @@ pub enum StuckWork {
         held: bool,
         since: Timestamp,
     },
-    /// For the chief: tasks Open, with nobody assigned, past the daemon's threshold, in one
-    /// batched triage nudge. `since` is when the one waiting longest was opened.
-    Open {
-        tasks: Vec<TaskId>,
-        since: Timestamp,
-    },
-    /// For a task's reviewer: its assignee is gone, retired or stopped by the builder, so the
-    /// task waits on nobody. Its status does not change: the reviewer, or the chief, reassigns it.
-    Gone {
-        task: TaskId,
-        agent: AgentId,
-        retired: bool,
-        since: Timestamp,
-    },
 }
 
 /// What a piece of stuck work is about, whatever its details now.
@@ -58,8 +44,6 @@ pub enum StuckKey {
     Review(TaskId),
     Queue(AgentId),
     Driver(AgentId),
-    Open,
-    Gone(TaskId),
 }
 
 impl StuckWork {
@@ -68,8 +52,6 @@ impl StuckWork {
             StuckWork::Review { task, .. } => StuckKey::Review(*task),
             StuckWork::Queue { worker, .. } => StuckKey::Queue(*worker),
             StuckWork::Driver { agent, .. } => StuckKey::Driver(*agent),
-            StuckWork::Open { .. } => StuckKey::Open,
-            StuckWork::Gone { task, .. } => StuckKey::Gone(*task),
         }
     }
 
@@ -77,9 +59,7 @@ impl StuckWork {
         match self {
             StuckWork::Review { since, .. }
             | StuckWork::Queue { since, .. }
-            | StuckWork::Driver { since, .. }
-            | StuckWork::Open { since, .. }
-            | StuckWork::Gone { since, .. } => *since,
+            | StuckWork::Driver { since, .. } => *since,
         }
     }
 }

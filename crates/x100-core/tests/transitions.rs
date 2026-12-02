@@ -22,10 +22,7 @@ use x100_core::inbox::InboxItem;
 use x100_core::job::{self, Interval, JobEvent, JobState};
 use x100_core::money::Money;
 use x100_core::party::{Actor, Party};
-use x100_core::task::{
-    self, Assignment, ChangesBy, Outcome, Progress, Report, ReviewState, TaskEvent, TaskState,
-    Verdict,
-};
+use x100_core::task::{self, Assignment, Outcome, Progress, Report, TaskEvent, TaskState, Verdict};
 use x100_core::time::Timestamp;
 use x100_core::trial::{self, Arm, RunScore, TrialEvent, TrialState, Verdict as TrialVerdict};
 use x100_core::wait::{Wait, WaitEnd};
@@ -365,7 +362,7 @@ fn task_transitions() {
     use TaskEvent as E;
     use TaskState as S;
     let a = Assignment {
-        delegator: Party::Agent(AgentId::from_u128(9)),
+        delegator: Party::Builder,
         assignee: AgentId::from_u128(1),
         effort: Effort::Medium,
         models: vec![],
@@ -376,29 +373,20 @@ fn task_transitions() {
         effort: Effort::High,
         ..a.clone()
     };
-    let other = Assignment {
-        assignee: AgentId::from_u128(2),
-        ..a.clone()
-    };
     let done = Report {
         outcome: Outcome::Completed,
         summary: "done".into(),
         shown: x100_core::evidence::Shown::Nothing,
     };
-    let requested = ReviewState::Requested;
-    let changes = ReviewState::ChangesRequested(ChangesBy::Reviewer);
-    let approved = ReviewState::Approved;
-    let review = |r: ReviewState| S::InReview(a.clone(), done.clone(), r);
     let states = [
-        S::Open,
-        S::Pending(a.clone()),
+        S::NewIdea,
+        S::Queued(a.clone()),
         S::InProgress(a.clone()),
-        review(requested),
-        review(changes),
-        review(approved),
+        S::InReview(a.clone(), done.clone()),
+        S::Promoting(a.clone(), done.clone()),
         S::Done(a.clone(), done.clone()),
-        S::Cancelled(None, None),
-        S::Cancelled(Some(a.clone()), Some(done.clone())),
+        S::Discarded(None),
+        S::Discarded(Some((a.clone(), done.clone()))),
     ];
     let progress = E::ProgressNoted(Progress {
         note: "half".into(),
@@ -413,27 +401,19 @@ fn task_transitions() {
     };
     let conflict = E::MergeFailed {
         conflict: "src/lib.rs".into(),
-        by: ChangesBy::Conflict,
     };
     let links = E::SpecLinksSet(vec![]);
-    let cancelled = E::Cancelled {
+    let discarded = E::Discarded {
         reason: "not needed".into(),
     };
     let discard = E::Reviewed(Verdict::Discard {
         reason: "the other way was faster".into(),
     });
-    let reassigned = E::Reassigned {
-        assignee: AgentId::from_u128(2),
-    };
-    let reopened = E::Reopened {
-        note: "the builder's comments".into(),
-    };
     let events = [
         E::Delegated(a.clone()),
-        E::Started,
-        E::Scheduled,
-        reassigned.clone(),
-        cancelled.clone(),
+        E::Queued(a.clone()),
+        E::Promoted,
+        discarded.clone(),
         progress.clone(),
         E::EffortChanged(Effort::High),
         links.clone(),
@@ -443,141 +423,58 @@ fn task_transitions() {
         discard.clone(),
         merged.clone(),
         conflict.clone(),
-        E::Closed,
-        reopened.clone(),
     ];
-    let gone = S::Cancelled(Some(a.clone()), None);
-    let gone_at_review = S::Cancelled(Some(a.clone()), Some(done.clone()));
     let accepted = [
-        // Open: assigned, which makes it Pending, or cancelled.
-        (S::Open, E::Delegated(a.clone()), S::Pending(a.clone())),
-        (S::Open, links.clone(), S::Open),
-        (S::Open, cancelled.clone(), S::Cancelled(None, None)),
-        // Pending: its assignee starts it, by `start_task` or the first work it records.
-        (S::Pending(a.clone()), E::Started, S::InProgress(a.clone())),
         (
-            S::Pending(a.clone()),
-            progress.clone(),
+            S::NewIdea,
+            E::Delegated(a.clone()),
             S::InProgress(a.clone()),
         ),
+        (S::NewIdea, links.clone(), S::NewIdea),
+        (S::NewIdea, discarded.clone(), S::Discarded(None)),
+        (S::NewIdea, E::Queued(a.clone()), S::Queued(a.clone())),
+        (S::Queued(a.clone()), E::Promoted, S::InProgress(a.clone())),
+        (S::Queued(a.clone()), discarded, S::Discarded(None)),
+        (S::Queued(a.clone()), links.clone(), S::Queued(a.clone())),
         (
-            S::Pending(a.clone()),
-            E::Reported(done.clone()),
-            review(requested),
-        ),
-        (S::Pending(a.clone()), E::Scheduled, S::Pending(a.clone())),
-        (
-            S::Pending(a.clone()),
-            reassigned.clone(),
-            S::Pending(other.clone()),
-        ),
-        (S::Pending(a.clone()), cancelled.clone(), gone.clone()),
-        (S::Pending(a.clone()), links.clone(), S::Pending(a.clone())),
-        (
-            S::Pending(a.clone()),
+            S::Queued(a.clone()),
             E::EffortChanged(Effort::High),
-            S::Pending(higher.clone()),
+            S::Queued(higher.clone()),
         ),
-        // In progress.
-        (
-            S::InProgress(a.clone()),
-            progress.clone(),
-            S::InProgress(a.clone()),
-        ),
-        (
-            S::InProgress(a.clone()),
-            E::Scheduled,
-            S::InProgress(a.clone()),
-        ),
-        (
-            S::InProgress(a.clone()),
-            links.clone(),
-            S::InProgress(a.clone()),
-        ),
+        (S::InProgress(a.clone()), progress, S::InProgress(a.clone())),
         (
             S::InProgress(a.clone()),
             E::EffortChanged(Effort::High),
-            S::InProgress(higher.clone()),
+            S::InProgress(higher),
         ),
-        (
-            S::InProgress(a.clone()),
-            reassigned.clone(),
-            S::InProgress(other.clone()),
-        ),
+        (S::InProgress(a.clone()), links, S::InProgress(a.clone())),
         (
             S::InProgress(a.clone()),
             E::Reported(done.clone()),
-            review(requested),
+            S::InReview(a.clone(), done.clone()),
         ),
-        (S::InProgress(a.clone()), cancelled.clone(), gone.clone()),
-        // In review, review requested: the reviewer's turn.
-        (review(requested), links.clone(), review(requested)),
-        (review(requested), E::Scheduled, review(requested)),
         (
-            review(requested),
-            reassigned.clone(),
-            S::InReview(other.clone(), done.clone(), requested),
-        ),
-        (review(requested), cancelled.clone(), gone_at_review.clone()),
-        (review(requested), discard.clone(), gone_at_review.clone()),
-        (
-            review(requested),
+            S::InReview(a.clone(), done.clone()),
             E::Reviewed(Verdict::Accept),
-            review(approved),
-        ),
-        (review(requested), send_back, review(changes)),
-        (
-            review(requested),
-            E::Closed,
-            S::Done(a.clone(), done.clone()),
-        ),
-        // In review, changes requested: the worker's turn, and its report asks again.
-        (review(changes), links.clone(), review(changes)),
-        (review(changes), E::Scheduled, review(changes)),
-        (
-            review(changes),
-            reassigned.clone(),
-            S::InReview(other.clone(), done.clone(), changes),
-        ),
-        (review(changes), cancelled.clone(), gone_at_review.clone()),
-        (review(changes), discard, gone_at_review),
-        (review(changes), progress, review(changes)),
-        (
-            review(changes),
-            E::EffortChanged(Effort::High),
-            S::InReview(higher, done.clone(), changes),
+            S::Promoting(a.clone(), done.clone()),
         ),
         (
-            review(changes),
-            E::Reported(done.clone()),
-            review(requested),
-        ),
-        // Approved: x100 merges it, or changes are requested again when the merge fails.
-        (review(approved), links, review(approved)),
-        (review(approved), E::Scheduled, review(approved)),
-        (
-            review(approved),
-            reassigned,
-            S::InReview(other, done.clone(), approved),
-        ),
-        (review(approved), merged, S::Done(a.clone(), done.clone())),
-        (
-            review(approved),
-            conflict,
-            review(ReviewState::ChangesRequested(ChangesBy::Conflict)),
-        ),
-        // The builder's one way back, for work done and for work cancelled at review, which an
-        // earlier build ended Done.
-        (
-            S::Done(a.clone(), done.clone()),
-            reopened.clone(),
+            S::InReview(a.clone(), done.clone()),
+            send_back,
             S::InProgress(a.clone()),
         ),
+        // Discarded at review, the task ends Discarded with its assignment and report, not Done.
         (
-            S::Cancelled(Some(a.clone()), Some(done.clone())),
-            reopened,
-            S::InProgress(a.clone()),
+            S::InReview(a.clone(), done.clone()),
+            discard,
+            S::Discarded(Some((a.clone(), done.clone()))),
         ),
+        (
+            S::Promoting(a.clone(), done.clone()),
+            merged,
+            S::Done(a.clone(), done.clone()),
+        ),
+        (S::Promoting(a.clone(), done), conflict, S::InProgress(a)),
     ];
     check_table(
         MachineKind::Task,
@@ -589,31 +486,8 @@ fn task_transitions() {
     );
 }
 
-/// Work the builder gives the chief is In progress at once: there is no Pending for it.
-#[test]
-fn the_builders_work_starts_at_once_and_an_agents_is_pending() {
-    use TaskEvent as E;
-    use TaskState as S;
-    let chief = AgentId::from_u128(1);
-    let builders = Assignment::new(Party::Builder, chief, Effort::High);
-    assert_eq!(
-        TaskState::initial(&x100_core::task::Opening::Delegated(builders.clone())),
-        S::InProgress(builders.clone())
-    );
-    assert_eq!(
-        task::next(&S::Open, &E::Delegated(builders.clone())),
-        Ok(S::InProgress(builders))
-    );
-    let leads = Assignment::new(Party::Agent(chief), AgentId::from_u128(2), Effort::Low);
-    assert_eq!(
-        TaskState::initial(&x100_core::task::Opening::Delegated(leads.clone())),
-        S::Pending(leads)
-    );
-}
-
-/// A task its assignee hands on goes to the new assignee Pending, with the old assignment kept.
-/// Its merge makes it Done, reviewed once by the agent that handed it on; cancelled, it is back
-/// with that agent to do itself.
+/// A task its assignee hands on goes to the new assignee with the old assignment kept, and the
+/// work coming back, merged or discarded, puts it back with the agent that handed it, not Done.
 #[test]
 fn a_task_handed_on_comes_back_to_whoever_handed_it() {
     use TaskEvent as E;
@@ -634,8 +508,8 @@ fn a_task_handed_on_comes_back_to_whoever_handed_it() {
         ..Assignment::new(Party::Agent(lead), worker, Effort::Low)
     };
     assert_eq!(
-        task::next(&S::Open, &E::Delegated(given.clone())),
-        Ok(S::Pending(given.clone()))
+        task::next(&S::NewIdea, &E::Delegated(given.clone())),
+        Ok(S::InProgress(given.clone()))
     );
     let handed = Assignment {
         handed_from: Some(Box::new(held.clone())),
@@ -649,49 +523,57 @@ fn a_task_handed_on_comes_back_to_whoever_handed_it() {
     let in_progress = S::InProgress(held.clone());
     assert_eq!(
         task::next(&in_progress, &E::Delegated(given.clone())),
-        Ok(S::Pending(handed.clone()))
-    );
-    // Handing on a task still Pending is the lead's work on it too.
-    assert_eq!(
-        task::next(&S::Pending(held.clone()), &E::Delegated(given.clone())),
-        Ok(S::Pending(handed.clone()))
+        Ok(S::InProgress(handed.clone()))
     );
     // Only its assignee hands a task on: a delegation by anyone else is no event of this task.
     let by_other = Assignment::new(Party::Agent(chief), worker, Effort::Low);
     assert!(task::next(&in_progress, &E::Delegated(by_other)).is_err());
-    // The worker starts it, and its report goes to the lead.
-    let started = task::next(&S::Pending(handed.clone()), &E::Started).unwrap();
-    let reported = task::next(&started, &E::Reported(done.clone())).unwrap();
-    assert_eq!(
-        reported,
-        S::InReview(handed.clone(), done.clone(), ReviewState::Requested)
-    );
-    let approved = task::next(&reported, &E::Reviewed(Verdict::Accept)).unwrap();
+    // The worker's report goes to the lead, and its merge puts the task back with the lead.
+    let reported = task::next(&S::InProgress(handed.clone()), &E::Reported(done.clone())).unwrap();
+    assert_eq!(reported, S::InReview(handed.clone(), done.clone()));
+    let promoting = task::next(&reported, &E::Reviewed(Verdict::Accept)).unwrap();
     let merged = E::Merged {
         commit: CommitId("abc".into()),
     };
-    // Merged, it is Done: the lead that handed it on reviewed it, and the chief does not.
-    assert_eq!(
-        task::next(&approved, &merged),
-        Ok(S::Done(handed.clone(), done.clone()))
-    );
+    assert_eq!(task::next(&promoting, &merged), Ok(in_progress.clone()));
     let discard = E::Reviewed(Verdict::Discard {
         reason: "Not this way.".into(),
     });
     assert_eq!(task::next(&reported, &discard), Ok(in_progress.clone()));
-    // Cancelled while it waits Pending, it is back with the lead too.
-    let cancelled = E::Cancelled {
+    // Back with the lead, its own report goes to the chief, and its merge ends the task.
+    let reported = task::next(&in_progress, &E::Reported(done.clone())).unwrap();
+    let promoting = task::next(&reported, &E::Reviewed(Verdict::Accept)).unwrap();
+    assert_eq!(task::next(&promoting, &merged), Ok(S::Done(held, done)));
+}
+
+/// A task handed on to a worker with no slot free waits in its queue under the new assignment,
+/// is promoted from there, and when it is discarded while it waits it is back with the agent
+/// that handed it.
+#[test]
+fn a_task_handed_on_to_a_full_worker_is_queued_and_comes_back_if_discarded() {
+    use TaskEvent as E;
+    use TaskState as S;
+    let (chief, lead, worker) = (
+        AgentId::from_u128(1),
+        AgentId::from_u128(2),
+        AgentId::from_u128(3),
+    );
+    let held = Assignment::new(Party::Agent(chief), lead, Effort::Medium);
+    let given = Assignment::new(Party::Agent(lead), worker, Effort::Low);
+    let handed = Assignment {
+        handed_from: Some(Box::new(held.clone())),
+        ..given.clone()
+    };
+    let in_progress = S::InProgress(held.clone());
+    let queued = task::next(&in_progress, &E::Queued(given.clone())).unwrap();
+    assert_eq!(queued, S::Queued(handed.clone()));
+    let by_other = Assignment::new(Party::Agent(chief), worker, Effort::Low);
+    assert!(task::next(&in_progress, &E::Queued(by_other)).is_err());
+    assert_eq!(task::next(&queued, &E::Promoted), Ok(S::InProgress(handed)));
+    let discarded = E::Discarded {
         reason: "Doing it myself.".into(),
     };
-    assert_eq!(
-        task::next(&S::Pending(handed), &cancelled),
-        Ok(in_progress.clone())
-    );
-    // Back with the lead after a cancel at review, its own report goes to the chief, and its
-    // merge ends the task.
-    let reported = task::next(&in_progress, &E::Reported(done.clone())).unwrap();
-    let approved = task::next(&reported, &E::Reviewed(Verdict::Accept)).unwrap();
-    assert_eq!(task::next(&approved, &merged), Ok(S::Done(held, done)));
+    assert_eq!(task::next(&queued, &discarded), Ok(in_progress));
 }
 
 #[test]

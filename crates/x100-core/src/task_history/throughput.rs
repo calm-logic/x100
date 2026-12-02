@@ -1,4 +1,4 @@
-//! Task throughput over time (PRD-119, ADD-38): how many tasks were opened, done and cancelled in
+//! Task throughput over time (PRD-119, ADD-38): how many tasks were opened, done and discarded in
 //! each hour or day, how many reflections closed, and how many tasks were open at its end. It is
 //! the project's own fold, replayed over its log as [`super::series`] is, and it counts the tasks
 //! the Tasks view's one filter passes, so nothing is stored for it. The daemon answers
@@ -7,15 +7,15 @@
 //!
 //! The rules, as the PRD and the ADD put them:
 //!
-//! - **Opened** counts every task at its opening, raised or assigned, reflections too.
-//! - **Done** counts a task once, at the first merge that finishes it, a task handed on included:
-//!   the agent that handed it on reviewed it. A task reopened and merged again is not counted
-//!   again.
+//! - **Opened** counts every task at its opening, raised, delegated or queued, reflections too.
+//! - **Done** counts a task once, at the first merge that finishes it. A merge of work handed on
+//!   inside the task finishes only that hand-off, and a task reopened and merged again is not
+//!   counted again.
 //! - **Reflections closed** counts a task closed with no merge, which only a reflection is. It is
 //!   never in done.
-//! - **Cancelled** counts each cancel that ends a task, from any status, a report cancelled at
-//!   review included. A cancel of work handed on inside a task ends only the hand-off.
-//! - **Open at end** counts the tasks opened by the end of the bucket and neither done, cancelled
+//! - **Discarded** counts each discard that ends a task: a planned or queued task discarded, or a
+//!   report discarded at review. A discard of work handed on inside a task ends only the hand-off.
+//! - **Open at end** counts the tasks opened by the end of the bucket and neither done, discarded
 //!   nor closed then. A reopen makes a done task open again from its time.
 //! - **The filter** is read at each bucket's end, as the chart's is: a bucket counts what happened
 //!   in it to the tasks the filter passes at its end, and `open_at_start` the tasks open and
@@ -113,7 +113,7 @@ pub struct Row {
     pub start: Timestamp,
     pub opened: u32,
     pub done: u32,
-    pub cancelled: u32,
+    pub discarded: u32,
     pub reflections_closed: u32,
     /// The tasks open at the bucket's end.
     pub open_at_end: u32,
@@ -124,7 +124,7 @@ pub struct Row {
 pub struct Totals {
     pub opened: u32,
     pub done: u32,
-    pub cancelled: u32,
+    pub discarded: u32,
     pub reflections_closed: u32,
     pub open_at_start: u32,
     pub open_at_end: u32,
@@ -158,7 +158,7 @@ pub enum RangeError {
 enum Step {
     Opened,
     Done,
-    Cancelled,
+    Discarded,
     ReflectionClosed,
 }
 
@@ -248,7 +248,7 @@ pub fn throughput(
             start: Timestamp::from_millis(start.as_millis() + i * size),
             opened: 0,
             done: 0,
-            cancelled: 0,
+            discarded: 0,
             reflections_closed: 0,
             open_at_end: 0,
         })
@@ -275,7 +275,7 @@ pub fn throughput(
             match step {
                 Step::Opened => row.opened += 1,
                 Step::Done => row.done += 1,
-                Step::Cancelled => row.cancelled += 1,
+                Step::Discarded => row.discarded += 1,
                 Step::ReflectionClosed => row.reflections_closed += 1,
             }
         }
@@ -324,7 +324,7 @@ pub fn throughput(
                         TaskState::Done(..) if ends => {
                             (!std::mem::replace(&mut t.done, true)).then_some(Step::Done)
                         }
-                        TaskState::Cancelled(..) if ends => Some(Step::Cancelled),
+                        TaskState::Discarded(_) if ends => Some(Step::Discarded),
                         _ => None,
                     }
                 }
@@ -349,7 +349,7 @@ pub fn throughput(
     for row in &rows {
         totals.opened += row.opened;
         totals.done += row.done;
-        totals.cancelled += row.cancelled;
+        totals.discarded += row.discarded;
         totals.reflections_closed += row.reflections_closed;
     }
     Ok(Throughput {

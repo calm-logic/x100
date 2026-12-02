@@ -71,7 +71,7 @@ pub(crate) fn history(store: &ProjectStore, agent: AgentId, task: TaskId) -> His
                 ProjectEvent::TaskOpened { task: t, .. } => t.id == task,
                 ProjectEvent::Task {
                     task: t,
-                    event: TaskEvent::Delegated(_),
+                    event: TaskEvent::Delegated(_) | TaskEvent::Queued(_),
                 } => *t == task,
                 _ => false,
             };

@@ -222,7 +222,7 @@ impl ProjectState {
                     &t.task.title,
                 )
             }
-            TaskEvent::MergeFailed { conflict, .. } => {
+            TaskEvent::MergeFailed { conflict } => {
                 signal(SignalKind::Redone, Strength::Medium, conflict)
             }
             TaskEvent::Reported(report) => match (&report.outcome, &report.shown) {

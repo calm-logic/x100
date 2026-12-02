@@ -100,10 +100,8 @@ fn queued(s: &ProjectState) -> bool {
 
 fn all_handled(s: &ProjectState) -> bool {
     TITLES.iter().all(|title| {
-        s.tasks().any(|t| {
-            t.task.title == *title
-                && matches!(t.state, TaskState::InReview(..) | TaskState::Done(..))
-        })
+        s.tasks()
+            .any(|t| t.task.title == *title && !matches!(t.state, TaskState::InProgress(_)))
     })
 }
 

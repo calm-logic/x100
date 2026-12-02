@@ -776,7 +776,7 @@ steps = [
     assert!(
         matches!(
             w.state().task(first).unwrap().state,
-            TaskState::InReview(_, _, x100_core::task::ReviewState::Approved) | TaskState::Done(..)
+            TaskState::Promoting(..) | TaskState::Done(..)
         ),
         "the task that arrived first is the one taken up\n{}",
         w.summary()

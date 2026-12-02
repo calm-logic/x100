@@ -135,9 +135,7 @@ fn listed_held(w: &World, failures: u32, last: Failure) {
             x100_core::event::ProjectEvent::Task { task: t, event: TaskEvent::Reported(_) } if *t == task)),
         "a driver failing reports nothing"
     );
-    // Its driver never got through a turn: the task stays with Dev, started or not.
-    assert!(matches!(&s.task(task).unwrap().state,
-        TaskState::Pending(a) | TaskState::InProgress(a) if a.assignee == dev));
+    assert!(matches!(&s.task(task).unwrap().state, TaskState::InProgress(a) if a.assignee == dev));
     let listed: Vec<_> = s
         .waiting()
         .into_iter()
@@ -188,7 +186,7 @@ async fn a_prompt_too_long_holds_nothing_and_the_next_driver_has_a_wider_window(
     w.until("Dev reports its task completed", |s| {
         s.tasks().any(|t| {
             t.task.title == "big-prompt"
-                && matches!(&t.state, TaskState::InReview(_, r, _) if r.outcome == Outcome::Completed)
+                && matches!(&t.state, TaskState::InReview(_, r) if r.outcome == Outcome::Completed)
         })
     })
     .await;
@@ -428,7 +426,7 @@ async fn an_item_that_does_not_fit_in_a_turn_waits_for_the_next_and_is_not_lost(
     w.until("Dev reports the task and reads the comment", |s| {
         s.tasks().any(|t| {
             t.task.title == "first"
-                && matches!(&t.state, TaskState::InReview(_, r, _) if r.outcome == Outcome::Completed)
+                && matches!(&t.state, TaskState::InReview(_, r) if r.outcome == Outcome::Completed)
         }) && dev_said(s, "The comment came on my next turn.")
     })
     .await;

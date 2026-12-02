@@ -244,7 +244,7 @@ async fn queued(priorities: [&str; 3]) -> (World, AgentId, AgentId, [TaskId; 3])
     let abc = ["Feature A", "Feature B", "Feature C"].map(|t| task_titled(&s, t));
     assert_eq!(
         abc.map(|t| s.task(t).unwrap().state.name()),
-        ["InProgress", "Pending", "Pending"]
+        ["InProgress", "Queued", "Queued"]
     );
     (w, agent(&s, "Tech"), agent(&s, "Coder"), abc)
 }
@@ -457,14 +457,12 @@ async fn a_restart_tells_nobody_again_and_promotes_what_a_slot_freed_meanwhile()
             .expect("the stop is written");
     })
     .await;
-    w.until("Coder is started on C", |s| {
-        s.task(c).is_some_and(|t| t.scheduled == Some(coder))
+    w.until("C is promoted", |s| {
+        s.task(c)
+            .is_some_and(|t| matches!(t.state, TaskState::InProgress(_)))
     })
     .await;
-    // B still waits; C, which Coder was started on, is Pending until Coder starts it.
-    let s = w.state();
-    assert!(s.queue(coder).contains(&b));
-    assert_eq!(s.task(b).unwrap().scheduled, None);
+    assert_eq!(w.state().queue(coder), [b]);
     assert_eq!(told(&w.log(), tech).len(), 1, "B alone is no new set");
     w.finish().await;
 }

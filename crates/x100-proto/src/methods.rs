@@ -395,19 +395,11 @@ methods! {
     /// `set_task_size` tool, and only a task's delegator may.
     ChangeTaskSize, "tasks.set_size", ChangeTaskSize => Done, [NotFound, WrongState, Rejected];
 
-    /// The builder approves or cancels a report that waits on its review: the chief's report on
-    /// the builder's own task, which stays In review when it reports the work failed. Approving
-    /// lands what the task holds, if anything, and the task is Done once it has landed;
-    /// cancelling closes it Cancelled with the reason. A task whose report waits on anyone else's
-    /// review, or that is not In review with review requested, is `wrong_state`; a cancel with
-    /// no reason is `rejected`.
-    ReviewReport, "tasks.review", ReviewReport => Done, [NotFound, WrongState, Rejected];
-
     /// How many of the project's tasks stood in each status at the end of each bucket of a
     /// range back from now (`24h`, `7d`, `30d` or `all`, from the project's first event), oldest
     /// bucket first: what the Tasks view's chart draws. Worked out by replaying the log, so
-    /// nothing of it is stored; a status is the one every interface shows: Open,
-    /// Pending, In progress, In review, Done or Cancelled at the bucket's end. Only the tasks `filter`
+    /// nothing of it is stored; a status is the one every interface shows, In progress split
+    /// from Assigned by whether anyone was on the task at the bucket's end. Only the tasks `filter`
     /// passes then are counted: the Tasks view's filter, as `search_tasks` reads it, so a status
     /// filter keeps the tasks in those statuses at each bucket's end. The bucket follows
     /// the range when `bucket_ms` is left out: an hour for a day, six hours for a week, a day for
@@ -424,7 +416,7 @@ methods! {
 
     /// The project's tasks over time, read from the task events in its log: for each hour or day
     /// (UTC) of the range, how many tasks were opened, done (at a task's first merge, once) and
-    /// cancelled, how many reflections closed (never in done), and how many tasks were open at
+    /// discarded, how many reflections closed (never in done), and how many tasks were open at
     /// the bucket's end, with totals. It counts the tasks the Tasks view's filter passes at each
     /// bucket's end, as `tasks.series` does. The range is widened to whole buckets and defaults
     /// to the project's whole life in days. A range that ends before it starts, or of more than

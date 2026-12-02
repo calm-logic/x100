@@ -297,22 +297,6 @@ impl Client {
         Ok(())
     }
 
-    /// Approves or cancels a report that waits on the builder's review.
-    pub async fn review_report(
-        &self,
-        project: ProjectId,
-        task: TaskId,
-        verdict: x100_proto::ReportVerdict,
-    ) -> Result<(), ClientError> {
-        self.request(x100_proto::ReviewReport {
-            project,
-            task,
-            verdict,
-        })
-        .await?;
-        Ok(())
-    }
-
     /// Sets or changes a task's size, with the reason its timeline shows.
     pub async fn set_task_size(
         &self,

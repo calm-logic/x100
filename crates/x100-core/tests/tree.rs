@@ -118,15 +118,10 @@ impl Log {
             section: Some("Waitlist".into()),
             item: None,
         });
-        let started = matches!(&opening, Opening::Delegated(a) if !a.starts_at_once());
         self.push(ProjectEvent::TaskOpened {
             task: task(id, parent, serves),
             opening,
         });
-        // An agent's assignee starts what it is given.
-        if started {
-            self.task(id, TaskEvent::Started);
-        }
     }
 
     fn task(&mut self, task: TaskId, event: TaskEvent) {
@@ -278,12 +273,6 @@ fn status_rolls_up_from_the_most_live_task_in_a_branch() {
         STORY,
         TaskEvent::Delegated(assignment(Party::Agent(CHIEF), TECH)),
     );
-    assert_eq!(
-        log.phase(STORY),
-        Phase::Planned,
-        "Pending until Tech starts it"
-    );
-    log.task(STORY, TaskEvent::Started);
     log.open(IDEA, Some(EPIC), Opening::Raised);
     assert_eq!(log.phase(STORY), Phase::Active);
     assert_eq!(log.phase(IDEA), Phase::Planned);

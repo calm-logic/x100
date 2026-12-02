@@ -1,9 +1,9 @@
-//! Finding and reading tasks, cancelling and reassigning them. Numbers are the roadmap's: opening order.
+//! Finding and reading tasks, and discarding planned ones. Numbers are the roadmap's: opening order.
 
 use serde_json::json;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::TaskRecord;
-use x100_core::id::{AgentId, TaskId};
+use x100_core::id::TaskId;
 use x100_core::party::{Actor, Party};
 use x100_core::task::{TaskEvent, TaskState, task_code};
 use x100_core::task_search::{self, TaskFilter, TaskStatus};
@@ -23,7 +23,6 @@ pub(super) fn search(at: &At, filter: &TaskFilter) -> Result<Plan, Refusal> {
                 "task": m.task.task.id,
                 "title": m.task.task.title,
                 "status": TaskStatus::of(at.state, m.task).name(),
-                "review": m.task.state.review().map(|r| r.words()),
                 "priority": m.task.priority,
                 "size": m.task.size,
                 "parent": m.task.task.parent,
@@ -63,13 +62,10 @@ pub(super) fn read(at: &At, reference: &str) -> Result<Plan, Refusal> {
         "title": task.task.title,
         "ask": task.task.ask,
         "status": TaskStatus::of(at.state, task).name(),
-        "review": task.state.review().map(|r| r.words()),
-        "shown_as": task_search::status_words(at.state, task),
         "priority": task.priority,
         "size": task.size,
         "requestor": who(at.state, task.task.raised_by),
         "assignee": assignee(at, task),
-        "reviewer": task.state.assignment().map(|a| who(at.state, a.reviewer())),
         "progress": task.progress,
         "parent": parent.map(|(n, p)| json!({ "number": task_code(n), "task": p.task.id })),
         "subtasks": subtasks,
@@ -92,33 +88,31 @@ fn assignee(at: &At, task: &TaskRecord) -> Option<serde_json::Value> {
     Some(json!({ "agent": agent, "role": role }))
 }
 
-pub(super) fn cancel(at: &At, task: TaskId, reason: &str) -> Result<Plan, Refusal> {
+pub(super) fn discard(at: &At, task: TaskId, reason: &str) -> Result<Plan, Refusal> {
     let reason = reason.trim();
     if reason.is_empty() {
-        return Err("say why the task is cancelled in `reason`: the log keeps it".into());
+        return Err("say why the task is discarded in `reason`: the log keeps it".into());
     }
     let rec = at
         .state
         .task(task)
         .ok_or_else(|| format!("there is no task {task}"))?;
-    if rec.state.is_finished() {
-        return Err(format!(
-            "task {task} is {}: only a task before Done is cancelled",
-            rec.state.name()
-        ));
-    }
-    if rec.state.approved() {
-        return Err(format!(
-            "task {task} is approved and x100 is merging it: it cannot be cancelled now"
-        ));
-    }
+    // A queued task was given out, but nothing of it was delivered or begun.
+    let queued = match &rec.state {
+        TaskState::NewIdea => None,
+        TaskState::Queued(a) => Some(a),
+        other => {
+            return Err(format!(
+                "task {task} is {}: only a planned or a queued task can be discarded with \
+                 `discard_task`",
+                other.name()
+            ));
+        }
+    };
     let me = at.id();
     let owner = at.state.hands_out(rec.task.parent);
-    let reviewer = rec
-        .state
-        .assignment()
-        .is_some_and(|a| a.delegated_by(Party::Agent(me)));
-    if !at.is_ceo() && !reviewer && !at.state.holds_branch(me, task) && owner != Some(me) {
+    let delegated = queued.is_some_and(|a| a.delegator == Party::Agent(me));
+    if !at.is_ceo() && !delegated && !at.state.holds_branch(me, task) && owner != Some(me) {
         let owner = owner.map_or_else(
             || "the chief".to_owned(),
             |a| who(at.state, Party::Agent(a)),
@@ -128,19 +122,19 @@ pub(super) fn cancel(at: &At, task: TaskId, reason: &str) -> Result<Plan, Refusa
         ));
     }
 
-    // Everything under it that nobody started goes with it; work under way is cancelled first.
-    let mut cancelled = vec![task];
+    // The whole branch leaves the roadmap. Preserve any work that was taken up.
+    let mut planned = vec![task];
     let mut stack = rec.children.clone();
     while let Some(id) = stack.pop() {
         let Some(child) = at.state.task(id) else {
             continue;
         };
         match child.state {
-            TaskState::Open | TaskState::Pending(_) => cancelled.push(id),
-            ref s if s.is_finished() => {}
+            TaskState::NewIdea => planned.push(id),
+            TaskState::Discarded(None) => {}
             _ => {
                 return Err(format!(
-                    "task {id} under {task} is {}: cancel it first, or wait for it",
+                    "task {id} under {task} is {}. Only a branch of planned work can be discarded.",
                     child.state.name()
                 ));
             }
@@ -148,103 +142,30 @@ pub(super) fn cancel(at: &At, task: TaskId, reason: &str) -> Result<Plan, Refusa
         stack.extend(child.children.iter().copied());
     }
 
-    let mut events: crate::ctx::Events = Vec::new();
-    for t in cancelled {
-        let Some(r) = at.state.task(t) else { continue };
-        events.push((
-            Actor::Agent(me),
-            ProjectEvent::Task {
-                task: t,
-                event: TaskEvent::Cancelled {
-                    reason: reason.to_owned(),
-                },
-            },
-        ));
-        let Some(a) = r.state.assignment() else {
-            continue;
-        };
-        // A worker that started it is told; one that had not is not disturbed.
-        let started = matches!(r.state, TaskState::InProgress(_) | TaskState::InReview(..));
-        if started && a.assignee != me {
-            events.push(crate::settle::deliver(
-                at.ctx.clock,
-                a.assignee,
-                x100_core::inbox::InboxItem::Task { task: t },
-            ));
-        }
-        // A task handed on is back with the agent that handed it, to do itself.
-        if let Some(from) = a.handed_from.as_deref() {
-            events.push(crate::settle::deliver(
-                at.ctx.clock,
-                from.assignee,
-                x100_core::inbox::InboxItem::Task { task: t },
-            ));
-        } else {
-            for b in at.state.task_branches(t).filter(|b| b.worker == a.assignee) {
-                events.push((
-                    Actor::Daemon,
-                    ProjectEvent::BranchUpdated {
-                        branch: b.id,
-                        head: b.head.clone(),
-                        status: Some(x100_core::codebase::BranchStatus::Discarded),
+    let mut events: crate::ctx::Events = planned
+        .into_iter()
+        .map(|task| {
+            (
+                Actor::Agent(me),
+                ProjectEvent::Task {
+                    task,
+                    event: TaskEvent::Discarded {
+                        reason: reason.to_owned(),
                     },
-                ));
-            }
-        }
+                },
+            )
+        })
+        .collect();
+    // A task handed on and still queued is back with the agent that handed it, to do itself.
+    if let Some(from) = queued.and_then(|a| a.handed_from.as_deref()) {
+        events.push(crate::settle::deliver(
+            at.ctx.clock,
+            from.assignee,
+            x100_core::inbox::InboxItem::Task { task },
+        ));
     }
     Ok(Plan {
         events,
-        ..Plan::default()
-    })
-}
-
-/// `reassign_task`: the task goes to `to` with its status kept, and `to` takes over its branch.
-/// x100 starts `to` on it ([`x100_core::fold::ProjectState::promotions`]).
-pub(super) fn reassign(at: &At, task: TaskId, to: AgentId) -> Result<Plan, Refusal> {
-    let rec = at
-        .state
-        .task(task)
-        .ok_or_else(|| format!("there is no task {task}"))?;
-    let Some(a) = rec.state.assignment().filter(|_| !rec.state.is_finished()) else {
-        return Err(format!(
-            "task {task} is {}: only an assigned task before Done is reassigned. Assign an \
-             Open one with `delegate`",
-            rec.state.name()
-        ));
-    };
-    let me = at.id();
-    if a.reviewer() != Party::Agent(me) && !at.is_ceo() {
-        return Err(format!(
-            "you do not review task {task}: its reviewer, {}, or the chief reassigns it",
-            who(at.state, a.reviewer())
-        ));
-    }
-    if a.assignee == to {
-        return Err(format!(
-            "task {task} is already {}'s",
-            who(at.state, Party::Agent(to))
-        ));
-    }
-    at.live_agent(to)?;
-    if !at.is_ceo() && !at.is_my_child(to) {
-        return Err(format!(
-            "{} is not one of your workers: give it to one of your own",
-            who(at.state, Party::Agent(to))
-        ));
-    }
-    if rec.state.approved() {
-        return Err(format!(
-            "task {task} is approved and x100 is merging it: there is no work left to give"
-        ));
-    }
-    Ok(Plan {
-        events: vec![(
-            Actor::Agent(me),
-            ProjectEvent::Task {
-                task,
-                event: TaskEvent::Reassigned { assignee: to },
-            },
-        )],
         ..Plan::default()
     })
 }

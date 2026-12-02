@@ -187,9 +187,9 @@ pub(crate) fn words(state: &ProjectState, task: TaskId, losses: &[Loss]) -> Stri
 fn statement(state: &ProjectState, task: TaskId, losses: &[Loss]) -> Option<String> {
     let rec = state.task(task)?;
     let report = match &rec.state {
-        x100_core::task::TaskState::InReview(_, r, _) | x100_core::task::TaskState::Done(_, r) => {
-            Some(r.summary.as_str())
-        }
+        x100_core::task::TaskState::InReview(_, r)
+        | x100_core::task::TaskState::Promoting(_, r)
+        | x100_core::task::TaskState::Done(_, r) => Some(r.summary.as_str()),
         _ => None,
     };
     let names: Vec<String> = losses

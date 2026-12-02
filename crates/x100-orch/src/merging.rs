@@ -28,7 +28,7 @@ use x100_core::party::{Actor, Party};
 use x100_core::review::{
     Approval, Carries, CheckCommand, CheckOutcome, CheckRun, Remade, TOLD_LINES, tail,
 };
-use x100_core::task::{ChangesBy, TaskEvent};
+use x100_core::task::TaskEvent;
 use x100_core::time::Clock;
 use x100_store::Git;
 use x100_store::git::{Landed, Prepared};
@@ -143,7 +143,6 @@ fn step(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> Step {
                 action.as_ref(),
                 "the project has no code directory to merge into".into(),
                 tell,
-                ChangesBy::Conflict,
             )
         }));
     };
@@ -182,17 +181,7 @@ fn step(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> Step {
                         gate::finished(action.id, Some(why.into())),
                     ])
                 }
-                Err(why) => Step::Last(w.read(|s| {
-                    back(
-                        s,
-                        clock,
-                        &plan,
-                        Some(&action),
-                        why,
-                        tell,
-                        ChangesBy::Conflict,
-                    )
-                })),
+                Err(why) => Step::Last(w.read(|s| back(s, clock, &plan, Some(&action), why, tell))),
             }
         }
         MergeStage::Checking => {
@@ -203,34 +192,18 @@ fn step(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> Step {
                 Ok(true) => {}
                 Ok(false) => return prepare(ctx, w, &git, &plan, action.as_ref(), tell),
                 Err(why) => {
-                    return Step::Last(w.read(|s| {
-                        back(
-                            s,
-                            clock,
-                            &plan,
-                            action.as_ref(),
-                            why,
-                            tell,
-                            ChangesBy::Conflict,
-                        )
-                    }));
+                    return Step::Last(
+                        w.read(|s| back(s, clock, &plan, action.as_ref(), why, tell)),
+                    );
                 }
             }
             let tree = match git.tree_of(&commit) {
                 Ok(t) => t,
                 Err(e) => {
                     let why = format!("could not read the merge made ready: {e}");
-                    return Step::Last(w.read(|s| {
-                        back(
-                            s,
-                            clock,
-                            &plan,
-                            action.as_ref(),
-                            why,
-                            tell,
-                            ChangesBy::Conflict,
-                        )
-                    }));
+                    return Step::Last(
+                        w.read(|s| back(s, clock, &plan, action.as_ref(), why, tell)),
+                    );
                 }
             };
             // The same files passed before, under the same command: the pass counts again.
@@ -259,11 +232,7 @@ fn step(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> Step {
             match fresh(&commit) {
                 Ok(true) => {}
                 Ok(false) => return prepare(ctx, w, &git, &plan, None, tell),
-                Err(why) => {
-                    return Step::Last(
-                        w.read(|s| back(s, clock, &plan, None, why, tell, ChangesBy::Conflict)),
-                    );
-                }
+                Err(why) => return Step::Last(w.read(|s| back(s, clock, &plan, None, why, tell))),
             }
             let merge = Action {
                 id: new_id(clock, ActionId::new),
@@ -273,11 +242,7 @@ fn step(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> Step {
             let ruling = w.read(|s| gate::rule(s, &merge));
             let ruling = match guarded(&git, w, task, &commit, ruling) {
                 Ok(r) => r,
-                Err(why) => {
-                    return Step::Last(
-                        w.read(|s| back(s, clock, &plan, None, why, tell, ChangesBy::Conflict)),
-                    );
-                }
+                Err(why) => return Step::Last(w.read(|s| back(s, clock, &plan, None, why, tell))),
             };
             Step::Append(gate::proposed(&merge, &ruling))
         }
@@ -314,17 +279,7 @@ fn step(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> Step {
                 }
                 // Made again on the target as it is now; its check runs again on the new files.
                 Ok(Landed::Moved { .. }) => prepare(ctx, w, &git, &plan, Some(&action), tell),
-                Err(why) => Step::Last(w.read(|s| {
-                    back(
-                        s,
-                        clock,
-                        &plan,
-                        Some(&action),
-                        why,
-                        tell,
-                        ChangesBy::Conflict,
-                    )
-                })),
+                Err(why) => Step::Last(w.read(|s| back(s, clock, &plan, Some(&action), why, tell))),
             }
         }
     }
@@ -473,25 +428,15 @@ fn prepare(
             }
             Step::Last(events)
         }
-        // A merge that was ready before and conflicts now was overtaken by main: it needs a
-        // rebase. One that never was conflicts with main as the branch stands.
-        Ok(Prepared::Conflict { detail, .. }) => Step::Last(w.read(|s| {
-            let ready_before = s.task(plan.task).is_some_and(|t| t.candidate.is_some());
-            let by = if ready_before {
-                ChangesBy::Rebase
-            } else {
-                ChangesBy::Conflict
-            };
-            back(s, clock, plan, action, detail, tell, by)
-        })),
-        Err(why) => {
-            Step::Last(w.read(|s| back(s, clock, plan, action, why, tell, ChangesBy::Conflict)))
+        Ok(Prepared::Conflict { detail, .. }) => {
+            Step::Last(w.read(|s| back(s, clock, plan, action, detail, tell)))
         }
+        Err(why) => Step::Last(w.read(|s| back(s, clock, plan, action, why, tell))),
     }
 }
 
-/// The merge failed for `why`: changes are requested of the task's assignee, for `by`, its merge
-/// action fails, and whoever it was told to hears of it.
+/// The merge failed for `why`: the task goes back to its assignee, its merge action fails, and
+/// whoever it was told to hears of it.
 fn back(
     state: &ProjectState,
     clock: &dyn Clock,
@@ -499,7 +444,6 @@ fn back(
     action: Option<&Action>,
     why: String,
     tell: Tell,
-    by: ChangesBy,
 ) -> Events {
     let Some(action) = action else {
         let assignee = state
@@ -513,7 +457,6 @@ fn back(
                     task: plan.task,
                     event: TaskEvent::MergeFailed {
                         conflict: why.clone(),
-                        by,
                     },
                 },
             ),
@@ -538,7 +481,7 @@ fn back(
         "{with}'s work did not land on main ({why}). It is back with {with} to resolve: its next \
          report comes to you."
     );
-    let mut events = tools::merged(state, clock, plan, action.id, Err((by, why)));
+    let mut events = tools::merged(state, clock, plan, action.id, Err(why));
     events.extend(told_on(state, clock, action, &result, tell));
     events
 }
@@ -621,15 +564,7 @@ pub(crate) fn checked(
     }
     events.push((Actor::Daemon, ProjectEvent::Checked(Box::new(run))));
     if let Some(why) = why {
-        events.extend(back(
-            state,
-            clock,
-            &plan,
-            action.as_ref(),
-            why,
-            Tell::Inbox,
-            ChangesBy::Check,
-        ));
+        events.extend(back(state, clock, &plan, action.as_ref(), why, Tell::Inbox));
     }
     Some(events)
 }
@@ -658,9 +593,9 @@ pub(crate) fn landing_message(state: &ProjectState, plan: &MergePlan) -> String 
     let code = x100_core::task_search::number_of(state, plan.task)
         .map_or_else(|| plan.task.to_string(), x100_core::task::task_code);
     let summary = match &rec.state {
-        x100_core::task::TaskState::InReview(_, r, _) | x100_core::task::TaskState::Done(_, r) => {
-            r.summary.trim()
-        }
+        x100_core::task::TaskState::InReview(_, r)
+        | x100_core::task::TaskState::Promoting(_, r)
+        | x100_core::task::TaskState::Done(_, r) => r.summary.trim(),
         _ => "",
     };
     let role = state.agent(plan.from).map_or("agent", |a| a.role.as_str());
@@ -902,7 +837,6 @@ pub(crate) fn send_back(
             task,
             event: TaskEvent::MergeFailed {
                 conflict: why.clone(),
-                by: ChangesBy::Builder,
             },
         },
     ));

@@ -53,20 +53,6 @@ pub async fn check_again(hub: &Hub, p: CheckAgain) -> Result<Done, RpcError> {
     Ok(Done {})
 }
 
-pub async fn review_report(hub: &Hub, p: x100_proto::ReviewReport) -> Result<Done, RpcError> {
-    let verdict = match p.verdict {
-        x100_proto::ReportVerdict::Approve => x100_orch::BuilderVerdict::Approve,
-        x100_proto::ReportVerdict::Cancel { reason } => {
-            x100_orch::BuilderVerdict::Cancel { reason }
-        }
-    };
-    hub.orch
-        .review(p.project, p.task, verdict)
-        .await
-        .map_err(refused)?;
-    Ok(Done {})
-}
-
 pub async fn set_task_size(hub: &Hub, p: ChangeTaskSize) -> Result<Done, RpcError> {
     hub.orch
         .set_task_size(p.project, p.task, p.size, p.why)
