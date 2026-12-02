@@ -12,7 +12,7 @@ use crate::event::{Envelope, ProjectEvent};
 use crate::fold::{ProjectState, Record};
 use crate::id::TaskId;
 use crate::task::TaskState;
-use crate::task_search::{ALL, TaskStatus};
+use crate::task_search::{ALL, Matcher, Numbered, TaskFilter, TaskStatus};
 use crate::time::Timestamp;
 
 const HOUR: u64 = 3_600_000;
@@ -70,13 +70,14 @@ impl Range {
     }
 }
 
-/// What a series asks for: the range back from `until`, and the bucket size, which follows the
-/// range when left out.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What a series asks for: the range back from `until`, the bucket size, which follows the range
+/// when left out, and the tasks counted: those the filter passes at each bucket's end.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ask {
     pub range: Range,
     pub bucket: Option<Duration>,
     pub until: Timestamp,
+    pub filter: TaskFilter,
 }
 
 /// How many tasks stood in one status at a bucket's end.
@@ -164,7 +165,7 @@ pub fn series(
     let take = |state: &ProjectState, end: Timestamp| Bucket {
         start: Timestamp::from_millis(end.as_millis().saturating_sub(bucket)),
         end,
-        counts: counts(state),
+        counts: counts(state, &ask.filter),
     };
     for e in events {
         while let Some(end) = ends.get(buckets.len())
@@ -187,10 +188,21 @@ pub fn series(
     })
 }
 
-/// The tasks in each status, as every interface shows the status now.
-fn counts(state: &ProjectState) -> Vec<Count> {
+/// The tasks `filter` passes in each status, as every interface shows the status then. A filter
+/// naming a task not opened yet passes none.
+fn counts(state: &ProjectState, filter: &TaskFilter) -> Vec<Count> {
     let mut tally = [0u32; ALL.len()];
-    for task in state.tasks() {
+    let Ok(matcher) = Matcher::new(state, filter) else {
+        return Vec::new();
+    };
+    for (i, task) in state.opened_tasks().into_iter().enumerate() {
+        let numbered = Numbered {
+            number: i + 1,
+            task,
+        };
+        if !matcher.matches(state, numbered) {
+            continue;
+        }
         let status = TaskStatus::of(state, task);
         if let Some(i) = ALL.iter().position(|s| *s == status) {
             tally[i] += 1;

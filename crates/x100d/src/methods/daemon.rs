@@ -65,6 +65,7 @@ pub async fn task_series(hub: &Hub, p: ReadTaskSeries) -> Result<Series, RpcErro
         range: p.range,
         bucket: p.bucket_ms.map(Duration::from_millis),
         until: hub.clock.now(),
+        filter: p.filter,
     };
     blocking(move || {
         let mut events = Events::new(log);
@@ -79,12 +80,13 @@ pub async fn task_series(hub: &Hub, p: ReadTaskSeries) -> Result<Series, RpcErro
 /// `tasks.times`: each task's times, by replaying the project's log on a blocking thread.
 pub async fn task_times(hub: &Hub, p: ReadTaskTimes) -> Result<TaskTimesList, RpcError> {
     let log = project(hub, p.project)?.log;
+    let now = hub.clock.now();
     blocking(move || {
         let mut events = Events::new(log);
         let tasks = x100_core::task_history::times(&mut events)
             .map_err(|m| RpcError::new(ErrorCode::Internal, m));
         events.done()?;
-        Ok(TaskTimesList { tasks: tasks? })
+        Ok(TaskTimesList { tasks: tasks?, now })
     })
     .await
 }

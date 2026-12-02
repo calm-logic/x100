@@ -19,7 +19,7 @@ use x100_core::party::{Actor, Party};
 use x100_core::project::Settings;
 use x100_core::task::{Assignment, Opening, Outcome, Report, Task, TaskEvent, Verdict};
 use x100_core::task_history::{self, Ask, Range, Series, TaskTimes};
-use x100_core::task_search::TaskStatus;
+use x100_core::task_search::{TaskFilter, TaskStatus};
 use x100_core::testing::{MACHINE, opus};
 use x100_core::time::Timestamp;
 
@@ -204,6 +204,7 @@ fn series(range: Range, bucket_hours: Option<u64>, until_hours: f64) -> Series {
             range,
             bucket: bucket_hours.map(|h| Duration::from_millis(h * HOUR)),
             until: Timestamp::from_millis(T0 + (until_hours * HOUR as f64) as u64),
+            filter: TaskFilter::default(),
         },
     )
     .expect("the series is worked out")
@@ -311,6 +312,7 @@ fn too_many_buckets_are_refused() {
             range: Range::Month,
             bucket: Some(Duration::from_secs(60)),
             until: Timestamp::from_millis(T0),
+            filter: TaskFilter::default(),
         },
     )
     .unwrap_err();
@@ -347,6 +349,45 @@ fn each_task_s_times_are_when_its_state_changed() {
                 reported: Some(h(6.0)),
                 finished: Some(h(7.0)),
             },
+        ]
+    );
+}
+
+/// The chart counts the tasks the view's filter passes at each bucket's end: a status filter
+/// keeps a task only while it is in that status, and free text keeps only the tasks it finds.
+#[test]
+fn a_series_counts_only_the_tasks_the_filter_passes_at_each_end() {
+    use TaskStatus::*;
+    let ask = |filter: TaskFilter| {
+        task_history::series(
+            project().events,
+            Ask {
+                range: Range::Day,
+                bucket: Some(Duration::from_millis(2 * HOUR)),
+                until: Timestamp::from_millis(T0 + 10 * HOUR),
+                filter,
+            },
+        )
+        .unwrap()
+    };
+    let in_review = ask(TaskFilter {
+        status: vec![InReview],
+        ..TaskFilter::default()
+    });
+    let totals: Vec<u32> = in_review.buckets.iter().map(|b| b.total()).collect();
+    assert_eq!(totals, vec![0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0]);
+    let form = ask(TaskFilter {
+        query: Some("email".into()),
+        ..TaskFilter::default()
+    });
+    assert_eq!(
+        bars(&form)[7..],
+        [
+            (2, vec![]),
+            (4, vec![(Assigned, 1)]),
+            (6, vec![(InReview, 1)]),
+            (8, vec![(Done, 1)]),
+            (10, vec![(Done, 1)]),
         ]
     );
 }

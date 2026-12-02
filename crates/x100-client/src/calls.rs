@@ -315,29 +315,30 @@ impl Client {
         Ok(())
     }
 
-    /// Tasks over time for the chart: `range` back from now, buckets following the range.
+    /// Tasks over time for the chart: `range` back from now, buckets following the range, the
+    /// tasks `filter` passes.
     pub async fn task_series(
         &self,
         project: ProjectId,
         range: x100_core::task_history::Range,
+        filter: x100_core::task_search::TaskFilter,
     ) -> Result<x100_core::task_history::Series, ClientError> {
         self.request(x100_proto::ReadTaskSeries {
             project,
             range,
             bucket_ms: None,
+            filter,
         })
         .await
     }
 
-    /// When each task was opened, started, reported and finished, for the timeline.
+    /// When each task was opened, started, reported and finished, for the timeline, and the
+    /// daemon's time.
     pub async fn task_times(
         &self,
         project: ProjectId,
-    ) -> Result<Vec<x100_core::task_history::TaskTimes>, ClientError> {
-        Ok(self
-            .request(x100_proto::ReadTaskTimes { project })
-            .await?
-            .tasks)
+    ) -> Result<x100_proto::TaskTimesList, ClientError> {
+        self.request(x100_proto::ReadTaskTimes { project }).await
     }
 
     /// Runs a check that could not run once more.

@@ -676,6 +676,11 @@ pub fn samples() -> Vec<Sample> {
                 project: prj,
                 range: x100_core::task_history::Range::Day,
                 bucket_ms: Some(12 * 3_600_000),
+                filter: x100_core::task_search::TaskFilter {
+                    assignee: vec!["Tech".into()],
+                    level: vec![x100_core::task::Level::Story],
+                    ..Default::default()
+                },
             },
             x100_core::task_history::Series {
                 range: x100_core::task_history::Range::Day,
@@ -720,6 +725,7 @@ pub fn samples() -> Vec<Sample> {
                     reported: Some(Timestamp::from_millis(1_764_468_000_000)),
                     finished: None,
                 }],
+                now: Timestamp::from_millis(1_764_547_200_000),
             },
         ),
         s(

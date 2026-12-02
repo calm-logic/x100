@@ -1900,7 +1900,7 @@ Errors: not_found, wrong_state, rejected
 
 ### `tasks.series`
 
-How many of the project's tasks stood in each status at the end of each bucket of a range back from now (`24h`, `7d`, `30d` or `all`, from the project's first event), oldest bucket first: what the Tasks view's chart draws. Worked out by replaying the log, so nothing of it is stored; a status is the one every interface shows, In progress split from Assigned by whether anyone was on the task at the bucket's end. The bucket follows the range when `bucket_ms` is left out: an hour for a day, six hours for a week, a day for a month, and for all of it the smallest of an hour, six hours, a day, a week or thirty days that keeps it to sixty buckets. More than 400 buckets is `rejected`.
+How many of the project's tasks stood in each status at the end of each bucket of a range back from now (`24h`, `7d`, `30d` or `all`, from the project's first event), oldest bucket first: what the Tasks view's chart draws. Worked out by replaying the log, so nothing of it is stored; a status is the one every interface shows, In progress split from Assigned by whether anyone was on the task at the bucket's end. Only the tasks `filter` passes then are counted: the Tasks view's filter, as `search_tasks` reads it, so a status filter keeps the tasks in those statuses at each bucket's end. The bucket follows the range when `bucket_ms` is left out: an hour for a day, six hours for a week, a day for a month, and for all of it the smallest of an hour, six hours, a day, a week or thirty days that keeps it to sixty buckets. More than 400 buckets is `rejected`.
 
 Params type `ReadTaskSeries`, result type `x100_core::task_history::Series`.
 
@@ -1909,6 +1909,14 @@ Errors: not_found, rejected
 ```json params
 {
   "bucket_ms": 43200000,
+  "filter": {
+    "assignee": [
+      "Tech"
+    ],
+    "level": [
+      "story"
+    ]
+  },
   "project": "prj_01M74XBRM00000000000000001",
   "range": "24h"
 }
@@ -1953,7 +1961,7 @@ Errors: not_found, rejected
 
 ### `tasks.times`
 
-When each of the project's tasks was opened, first started, last reported and finished, in opening order, worked out by replaying the log: what the Tasks view's timeline lays out. A time the task has not reached is null, and `finished` is null again once a finished task is reopened.
+When each of the project's tasks was opened, first started, last reported and finished, in opening order, worked out by replaying the log: what the Tasks view's timeline lays out, and the daemon's time as it answered. A time the task has not reached is null, and `finished` is null again once a finished task is reopened.
 
 Params type `ReadTaskTimes`, result type `TaskTimesList`.
 
@@ -1967,6 +1975,7 @@ Errors: not_found
 
 ```json result
 {
+  "now": 1764547200000,
   "tasks": [
     {
       "finished": null,

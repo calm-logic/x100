@@ -148,6 +148,7 @@ pub async fn call(
                     project,
                     range,
                     bucket_ms: a.number("bucket_minutes").map(|m| m.saturating_mul(60_000)),
+                    filter: TaskFilter::default(),
                 })
                 .await
                 .map_err(failed)?;
