@@ -4,7 +4,7 @@
     "credentials": {},
     "events": 4,
     "harnesses": {
-      "hns_01M8MDCY2Z3JMWZNJTSP7F0X32": {
+      "hns_01M8VQK7JVWE0E7SPSJC12MS3D": {
         "kind": {
           "custom": {
             "name": "fake-mcp-three"
@@ -20,22 +20,24 @@
     },
     "jobs": {},
     "machines": {
-      "mch_01M8MDCY2ZG5K2D1TBQXPGKXKQ": {
+      "mch_01M8VQK7JVBFFHFZ3MZQZZ3SHN": {
         "cap": 16,
         "harnesses": 1,
         "name": "local"
       }
     },
     "projects": [
-      "prj_01M8MDCY69A19YX92XE86NC081"
+      "prj_01M8VQK7PZ3EFRX777WY23NKGH"
     ],
     "settings": {
       "accounts": [],
+      "build_cleanup_margin": 21474836480,
       "build_memory_floor": 8589934592,
+      "build_output_cap": 32212254720,
       "build_slots": 2,
       "build_slots_dir": null,
       "chief_and_leads_below": 97,
-      "compact_at_context": 50,
+      "compact_at_context": 40,
       "cool_off": {
         "nanos": 0,
         "secs": 600
@@ -70,7 +72,7 @@
         "secs": 14400
       },
       "retire_after_tasks": 10,
-      "retire_at_context": 70,
+      "retire_at_context": 50,
       "run_without_sandbox": false,
       "sandbox_programs": [],
       "stall_timeout": {
@@ -78,82 +80,102 @@
         "secs": 300
       },
       "start_pack_share": 50,
+      "stuck_driver_after": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "stuck_queue_after": {
+        "nanos": 0,
+        "secs": 7200
+      },
+      "stuck_renudge_after": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "stuck_review_after": {
+        "nanos": 0,
+        "secs": 3600
+      },
       "terminal_drivers_per_login": 4,
-      "turns_without_progress": 1
+      "turns_without_progress": 1,
+      "upgrade_wait": {
+        "nanos": 0,
+        "secs": 1200
+      }
     }
   },
   "projects": {
-    "prj_01M8MDCY69A19YX92XE86NC081": {
+    "prj_01M8VQK7PZ3EFRX777WY23NKGH": {
       "actions": {
-        "act_01M8MDCYCWM7MF21YPXKA6V225": {
-          "agent": "agt_01M8MDCY7WSB8BMP8KQP34NFYZ",
+        "act_01M8VQK87A3T4YD2RNX1GNDQM4": {
+          "agent": "agt_01M8VQK7R2HFVJJBYACY477MS1",
           "error": null,
           "request": "tool",
           "state": "CarriedOut"
         },
-        "act_01M8MDCYD09WDR1NWWEY0BWV3R": {
-          "agent": "agt_01M8MDCY7WSB8BMP8KQP34NFYZ",
+        "act_01M8VQK87GQQ6JJW9SNN0FNRJZ": {
+          "agent": "agt_01M8VQK7R2HFVJJBYACY477MS1",
           "error": null,
           "request": "tool",
           "state": "CarriedOut"
         },
-        "act_01M8MDCYJZVJP70P07WVWW4YCV": {
-          "agent": "agt_01M8MDCY7WSB8BMP8KQP34NFYZ",
+        "act_01M8VQK8N07JZW10ZX7YBPHGQJ": {
+          "agent": "agt_01M8VQK7R2HFVJJBYACY477MS1",
           "error": null,
           "request": "tool",
           "state": "CarriedOut"
         },
-        "act_01M8MDCYK4KKBSSCYT16DPZKZR": {
-          "agent": "agt_01M8MDCY7WSB8BMP8KQP34NFYZ",
+        "act_01M8VQK8N4MHWHCPV32AMR1EYR": {
+          "agent": "agt_01M8VQK7R2HFVJJBYACY477MS1",
           "error": null,
           "request": "tool",
           "state": "CarriedOut"
         },
-        "act_01M8MDCYKCTAH8ZNKZ2MMKBFC4": {
-          "agent": "agt_01M8MDCY7WSB8BMP8KQP34NFYZ",
+        "act_01M8VQK8N7KAEPBKXMCMWB584P": {
+          "agent": "agt_01M8VQK7R2HFVJJBYACY477MS1",
           "error": null,
           "request": "tool",
           "state": "CarriedOut"
         },
-        "act_01M8MDCYKGY5HJWQYKEZJH65CT": {
-          "agent": "agt_01M8MDCY7WSB8BMP8KQP34NFYZ",
+        "act_01M8VQK8NB7XW4WNT0WB522W9X": {
+          "agent": "agt_01M8VQK7R2HFVJJBYACY477MS1",
           "error": null,
           "request": "tool",
           "state": "CarriedOut"
         },
-        "act_01M8MDCYKTZ1KFJ1SRRQ7VT59K": {
-          "agent": "agt_01M8MDCY7WSB8BMP8KQP34NFYZ",
+        "act_01M8VQK8NGTEE80MNX9JS7VHTS": {
+          "agent": "agt_01M8VQK7R2HFVJJBYACY477MS1",
           "error": null,
           "request": "tool",
           "state": "CarriedOut"
         },
-        "act_01M8MDCYKZN7RCX53ZTE99TRQX": {
-          "agent": "agt_01M8MDCY7WSB8BMP8KQP34NFYZ",
+        "act_01M8VQK8NM8ZXXZV28ZN3APYE7": {
+          "agent": "agt_01M8VQK7R2HFVJJBYACY477MS1",
           "error": null,
           "request": "tool",
           "state": "CarriedOut"
         },
-        "act_01M8MDCYY42N7K2EZT0415RXYN": {
-          "agent": "agt_01M8MDCY7WSB8BMP8KQP34NFYZ",
+        "act_01M8VQK98Q54S01XGQM4JN6AQD": {
+          "agent": "agt_01M8VQK7R2HFVJJBYACY477MS1",
           "error": null,
           "request": "tool",
           "state": "CarriedOut"
         },
-        "act_01M8MDCYY8VT56JNC4Z80040AM": {
-          "agent": "agt_01M8MDCY7WSB8BMP8KQP34NFYZ",
+        "act_01M8VQK98VKM8MP5YRM68E4R8Q": {
+          "agent": "agt_01M8VQK7R2HFVJJBYACY477MS1",
           "error": null,
           "request": "tool",
           "state": "CarriedOut"
         },
-        "act_01M8MDCYYE6WKW54J4AHX93BJQ": {
-          "agent": "agt_01M8MDCY7WSB8BMP8KQP34NFYZ",
+        "act_01M8VQK990DD3K7EYCCFDBRPRW": {
+          "agent": "agt_01M8VQK7R2HFVJJBYACY477MS1",
           "error": null,
           "request": "tool",
           "state": "CarriedOut"
         }
       },
       "agents": {
-        "agt_01M8MDCY7WSB8BMP8KQP34NFYZ": {
+        "agt_01M8VQK7R2HFVJJBYACY477MS1": {
           "cost": 0,
           "drivers": 3,
           "memories": [],
@@ -163,9 +185,10 @@
           "processes": [],
           "retired": false,
           "role": null,
+          "scratchpad": [],
           "skills": 0,
           "state": "Waiting(OnWaits)",
-          "waits": 2
+          "waits": 1
         }
       },
       "chat": [
@@ -179,42 +202,42 @@
         "message",
         "message"
       ],
-      "chief": "agt_01M8MDCY7WSB8BMP8KQP34NFYZ",
+      "chief": "agt_01M8VQK7R2HFVJJBYACY477MS1",
       "chief_rating": {
         "effort": null,
-        "message": "msg_01M8MDCY8328HP2EBT05YRXG76",
+        "message": "msg_01M8VQK7R9MRP5GBQXQY4R9MDM",
         "rated": "not_connected",
         "tier": "mid"
       },
       "code_dir": "/work/test/cards",
       "drivers": {
-        "drv_01M8MDCY8A5GS9DEK0BH892QPT": {
-          "agent": "agt_01M8MDCY7WSB8BMP8KQP34NFYZ",
+        "drv_01M8VQK7RH1MR13GKHY0Y3RDK0": {
+          "agent": "agt_01M8VQK7R2HFVJJBYACY477MS1",
           "cost": 0,
           "ended": true,
-          "harness": "hns_01M8MDCY2Z3JMWZNJTSP7F0X32",
+          "harness": "hns_01M8VQK7JVWE0E7SPSJC12MS3D",
           "model": "fake-one",
           "purpose": "work",
           "state": "Ended",
           "turns": 1,
           "why": "wake"
         },
-        "drv_01M8MDCYE36MPZ6RDPF8PWY5PA": {
-          "agent": "agt_01M8MDCY7WSB8BMP8KQP34NFYZ",
+        "drv_01M8VQK88EMH1M54J2PZQVTJC4": {
+          "agent": "agt_01M8VQK7R2HFVJJBYACY477MS1",
           "cost": 0,
           "ended": true,
-          "harness": "hns_01M8MDCY2Z3JMWZNJTSP7F0X32",
+          "harness": "hns_01M8VQK7JVWE0E7SPSJC12MS3D",
           "model": "fake-one",
           "purpose": "work",
           "state": "Ended",
           "turns": 1,
           "why": "new_task"
         },
-        "drv_01M8MDCYSYTQZGAMTGAC3GZDZD": {
-          "agent": "agt_01M8MDCY7WSB8BMP8KQP34NFYZ",
+        "drv_01M8VQK8VADRZ34DXW21TVKZ6W": {
+          "agent": "agt_01M8VQK7R2HFVJJBYACY477MS1",
           "cost": 0,
           "ended": true,
-          "harness": "hns_01M8MDCY2Z3JMWZNJTSP7F0X32",
+          "harness": "hns_01M8VQK7JVWE0E7SPSJC12MS3D",
           "model": "fake-one",
           "purpose": "work",
           "state": "Failed",
@@ -222,107 +245,98 @@
           "why": "wake"
         }
       },
-      "events": 91,
+      "events": 92,
       "files": {},
       "grants": [],
       "homebox": false,
       "intent": "Three questions.",
       "jobs": {
-        "job_01M8MDCYDXF3Z1PGTFKMAW7Y24": {
+        "job_01M8VQK889K6SA67P5G3XCY8CS": {
           "does": "routine",
           "fired": 0,
           "state": "Cancelled"
         },
-        "job_01M8MDCYKZK86XVN9860NKQ4J7": {
-          "does": "routine",
-          "fired": 0,
-          "state": "Scheduled"
-        },
-        "job_01M8MDCYN48RFCQDZA9C7WM3JY": {
+        "job_01M8VQK8NMGADNQYZN5ZRQP116": {
           "does": "routine",
           "fired": 0,
           "state": "Cancelled"
         },
-        "job_01M8MDCYY8BB8BNYR3Q4612C8A": {
+        "job_01M8VQK8PMDXF1M35D0X0J5GGE": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8VQK98VFKMYXWVEXEJY07DV": {
           "does": "wake",
           "fired": 0,
           "state": "Scheduled"
         },
-        "job_01M8MDCYYET9MY3AQVT19YR93K": {
+        "job_01M8VQK9902PQTW6RERJWADXVY": {
           "does": "routine",
           "fired": 0,
           "state": "Scheduled"
         }
       },
       "messages": {
-        "msg_01M8MDCY8328HP2EBT05YRXG76": {
+        "msg_01M8VQK7R9MRP5GBQXQY4R9MDM": {
           "attachments": 0,
-          "awaited": false,
           "body": "Ask me three things",
           "in_reply_to": null,
-          "reply": "msg_01M8MDCYCWAW2ER58S2M2S0DJ2",
+          "reply": "msg_01M8VQK87A9BPB1ZSCY45PWWMX",
           "route": "builder_to_ceo"
         },
-        "msg_01M8MDCYCWAW2ER58S2M2S0DJ2": {
+        "msg_01M8VQK87A9BPB1ZSCY45PWWMX": {
           "attachments": 0,
-          "awaited": false,
           "body": "Setting it up.",
-          "in_reply_to": "msg_01M8MDCY8328HP2EBT05YRXG76",
+          "in_reply_to": "msg_01M8VQK7R9MRP5GBQXQY4R9MDM",
           "reply": null,
           "route": "ceo_to_builder"
         },
-        "msg_01M8MDCYJZDZZ61ZK7W2H5F3QJ": {
+        "msg_01M8VQK8N0MKKZK1M7EEZNB39A": {
           "attachments": 0,
-          "awaited": false,
           "body": "Which revoke case comes first?",
           "in_reply_to": null,
-          "reply": "msg_01M8MDCYSQ5EEG8JYNGVRBVK0G",
+          "reply": "msg_01M8VQK8V5KNEE96ECYVSRPRMD",
           "route": "ceo_to_builder"
         },
-        "msg_01M8MDCYK473JE1A7HJXG7R914": {
+        "msg_01M8VQK8N42WN017XB7HJ2MNCF": {
           "attachments": 0,
-          "awaited": false,
           "body": "The header is in.",
           "in_reply_to": null,
           "reply": null,
           "route": "ceo_to_builder"
         },
-        "msg_01M8MDCYKCNMFKV2RDSPK9J0HV": {
+        "msg_01M8VQK8N72R7HEQ7R00SH1EAS": {
           "attachments": 0,
-          "awaited": false,
           "body": "Is the disk alert still on?",
           "in_reply_to": null,
           "reply": null,
           "route": "ceo_to_builder"
         },
-        "msg_01M8MDCYKGA8RC76YWM0509V36": {
+        "msg_01M8VQK8NBZE6QW3HQRDYP03CG": {
           "attachments": 0,
-          "awaited": false,
           "body": "Shall I add a footer too? No reply needed: I will unless you say.",
           "in_reply_to": null,
           "reply": null,
           "route": "ceo_to_builder"
         },
-        "msg_01M8MDCYKTVCMNH5E9XV4Q6YHC": {
+        "msg_01M8VQK8NGKMQM2AXF1AKA930K": {
           "attachments": 0,
-          "awaited": true,
           "body": "Restart on current main?",
           "in_reply_to": null,
           "reply": null,
           "route": "ceo_to_builder"
         },
-        "msg_01M8MDCYSQ5EEG8JYNGVRBVK0G": {
+        "msg_01M8VQK8V5KNEE96ECYVSRPRMD": {
           "attachments": 0,
-          "awaited": false,
           "body": "Later",
-          "in_reply_to": "msg_01M8MDCYJZDZZ61ZK7W2H5F3QJ",
+          "in_reply_to": "msg_01M8VQK8N0MKKZK1M7EEZNB39A",
           "reply": null,
           "route": "builder_to_ceo"
         },
-        "msg_01M8MDCYY49PGD2S8KZGJKWT68": {
+        "msg_01M8VQK98QEFMNZCGPZGX1WDF1": {
           "attachments": 0,
-          "awaited": false,
-          "body": "Received A message from the builder.\nMessage: msg_01M8MDCYSQ5EEG8JYNGVRBVK0G\nFrom: builder\nIn reply to: msg_01M8MDCYJZDZZ61ZK7W2H5F3QJ\nTask for the builder: tsk_01M8MDCYD0CJC6854G8AJ3CS0J\nLater\n\n---\n\nCurrent task: tsk_01M8MDCYD0CJC6854G8AJ3CS0J No reply needed",
+          "body": "Received A message from the builder.\nMessage: msg_01M8VQK8V5KNEE96ECYVSRPRMD\nFrom: builder\nIn reply to: msg_01M8VQK8N0MKKZK1M7EEZNB39A\nTask for the builder: tsk_01M8VQK87G4FM35K84Q6CVBXAP\nLater\n\n---\n\nCurrent task: tsk_01M8VQK87G4FM35K84Q6CVBXAP No reply needed",
           "in_reply_to": null,
           "reply": null,
           "route": "ceo_to_builder"
@@ -335,7 +349,7 @@
       "repository": null,
       "settings": {
         "allowed": [
-          "hns_01M8MDCY2Z3JMWZNJTSP7F0X32"
+          "hns_01M8VQK7JVWE0E7SPSJC12MS3D"
         ],
         "ask_me_about": "high_risk_only",
         "budget": 100000000,
@@ -368,9 +382,9 @@
       ],
       "specs": {},
       "tasks": {
-        "tsk_01M8MDCYD0CJC6854G8AJ3CS0J": {
+        "tsk_01M8VQK87G4FM35K84Q6CVBXAP": {
           "ask": "Ask me three things.",
-          "assignee": "agt_01M8MDCY7WSB8BMP8KQP34NFYZ",
+          "assignee": "agt_01M8VQK7R2HFVJJBYACY477MS1",
           "delegator": "builder",
           "merged": false,
           "outcome": null,
@@ -386,11 +400,11 @@
       },
       "terminals": {},
       "transcripts": {
-        "agt_01M8MDCY7WSB8BMP8KQP34NFYZ": {
+        "agt_01M8VQK7R2HFVJJBYACY477MS1": {
           "driver_changed": 3,
           "start_pack": 3,
-          "tool_call": 11,
-          "tool_result": 10,
+          "tool_call": 10,
+          "tool_result": 9,
           "turn_ended": 3,
           "turn_started": 3
         }
