@@ -141,6 +141,8 @@ fn an_event_a_machine_rejects_is_an_error_naming_the_record() {
         outcome: Outcome::Completed,
         summary: "again".into(),
         shown: x100_core::evidence::Shown::Nothing,
+        change: None,
+        coverage: Vec::new(),
     });
     let event = ProjectEvent::Task {
         task: f.smoke,

@@ -389,10 +389,16 @@ impl Git {
     }
 
     /// Page `page` (from 0) of what `commit` changes on `base`, renames found, with each file's
-    /// counts in the list and the page's files with their lines. A binary file, a generated one
-    /// and one with more than [`FILE_LINES_MAX`] changed lines are named with their counts and
-    /// not shown.
-    pub fn diff_page(&self, base: &CommitId, commit: &CommitId, page: usize) -> Result<DiffPage> {
+    /// counts in the list and the page's files with their lines, about `per_page` changed lines
+    /// to a page. A binary file, a generated one and one with more than [`FILE_LINES_MAX`] changed
+    /// lines are named with their counts and not shown.
+    pub fn diff_page(
+        &self,
+        base: &CommitId,
+        commit: &CommitId,
+        page: usize,
+        per_page: u32,
+    ) -> Result<DiffPage> {
         name_ok(&base.0)?;
         name_ok(&commit.0)?;
         let marked = self.marked_generated(commit);
@@ -401,7 +407,7 @@ impl Git {
             .iter()
             .map(|c| c.added.unwrap_or(0) + c.removed.unwrap_or(0))
             .collect();
-        let (on, pages) = paginate(&sizes);
+        let (on, pages) = paginate(&sizes, per_page);
         let changed: Vec<Changed> = changed
             .into_iter()
             .zip(on)
@@ -447,7 +453,9 @@ impl Git {
     }
 
     /// Every file `commit` changes on `base`, with its counts, in git's order.
-    fn changed(&self, base: &CommitId, commit: &CommitId) -> Result<Vec<Changed>> {
+    pub fn changed(&self, base: &CommitId, commit: &CommitId) -> Result<Vec<Changed>> {
+        name_ok(&base.0)?;
+        name_ok(&commit.0)?;
         let args = |what: &'static str| {
             [
                 "diff",

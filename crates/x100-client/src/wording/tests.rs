@@ -132,6 +132,8 @@ fn a_reflection_reads_with_its_trigger_and_what_it_changed() {
         outcome: Outcome::Completed,
         summary: "Corrected Tech's note.".into(),
         shown: Default::default(),
+        change: None,
+        coverage: Vec::new(),
     };
     let events = vec![
         (

@@ -415,7 +415,71 @@ pub struct Changed {
     pub page: usize,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// A task's merge request as its report carries it: the reported commit, what it changes on the
+/// commit it shares with main, and the first [`SUMMARY_FILES`] files with their counts. Small on
+/// purpose, since every review reads it: the whole diff is `read_merge_request`'s.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ChangeSummary {
+    /// The task's branch, such as `x100/agt_...-tsk_...`.
+    pub branch: String,
+    /// Where it leaves main: the newest commit both have.
+    pub base: CommitId,
+    /// The commit the report was made at.
+    pub commit: CommitId,
+    pub files: Vec<ChangedFile>,
+    /// Every file it changes, those not in `files` too.
+    pub total_files: u32,
+    pub added: u32,
+    pub removed: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ChangedFile {
+    pub path: String,
+    pub status: FileStatus,
+    /// `None` for a binary file.
+    pub added: Option<u32>,
+    pub removed: Option<u32>,
+}
+
+impl ChangeSummary {
+    pub fn of(branch: String, base: CommitId, commit: CommitId, changed: &[Changed]) -> Self {
+        let count = |n: Option<u32>| n.unwrap_or(0);
+        ChangeSummary {
+            branch,
+            base,
+            commit,
+            files: changed
+                .iter()
+                .take(SUMMARY_FILES)
+                .map(|c| ChangedFile {
+                    path: c.path.clone(),
+                    status: c.status,
+                    added: c.added,
+                    removed: c.removed,
+                })
+                .collect(),
+            total_files: u32::try_from(changed.len()).unwrap_or(u32::MAX),
+            added: changed.iter().map(|c| count(c.added)).sum(),
+            removed: changed.iter().map(|c| count(c.removed)).sum(),
+        }
+    }
+
+    /// The files it changes that `files` leaves out, with their lines.
+    pub fn left_out(&self) -> (u32, u32, u32) {
+        let shown = |f: fn(&ChangedFile) -> Option<u32>| -> u32 {
+            self.files.iter().map(|c| f(c).unwrap_or(0)).sum()
+        };
+        (
+            self.total_files
+                .saturating_sub(u32::try_from(self.files.len()).unwrap_or(u32::MAX)),
+            self.added.saturating_sub(shown(|c| c.added)),
+            self.removed.saturating_sub(shown(|c| c.removed)),
+        )
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FileStatus {
     Added,
@@ -481,8 +545,14 @@ pub enum LineKind {
 
 /// A file with more changed lines than this is named with its count, not shown.
 pub const FILE_LINES_MAX: u32 = 2_000;
-/// About how many changed lines a page holds; a file is never split, so a page may hold more.
+/// About how many changed lines a page of the builder's holds; a file is never split, so a page
+/// may hold more.
 pub const PAGE_LINES: u32 = 3_000;
+/// About how many changed lines a page an agent reads holds: smaller than the builder's, since a
+/// page is one tool result in the agent's context.
+pub const AGENT_PAGE_LINES: u32 = 600;
+/// The most files a report's [`ChangeSummary`] names; the rest are counted.
+pub const SUMMARY_FILES: usize = 12;
 
 /// Whether `path` is a file a tool writes rather than a person, by its name: lockfiles and
 /// minified bundles. A file `.gitattributes` marks `linguist-generated` or `-diff` is generated
@@ -511,14 +581,14 @@ pub fn generated(path: &str) -> bool {
 }
 
 /// The pages `changed` files fall on, in order: files are added to a page until it holds
-/// [`PAGE_LINES`] changed lines, and a file counts no more than [`FILE_LINES_MAX`] since a larger
+/// `per_page` changed lines, and a file counts no more than [`FILE_LINES_MAX`] since a larger
 /// one is not shown. Returns each file's page and how many pages there are.
-pub fn paginate(lines: &[u32]) -> (Vec<usize>, usize) {
+pub fn paginate(lines: &[u32], per_page: u32) -> (Vec<usize>, usize) {
     let mut pages = Vec::with_capacity(lines.len());
     let (mut page, mut on_page) = (0usize, 0u32);
     for n in lines {
         let n = (*n).min(FILE_LINES_MAX);
-        if on_page > 0 && on_page + n > PAGE_LINES {
+        if on_page > 0 && on_page + n > per_page {
             page += 1;
             on_page = 0;
         }
@@ -589,10 +659,10 @@ mod tests {
 
     #[test]
     fn a_page_holds_whole_files() {
-        let (pages, count) = paginate(&[2_500, 400, 100, 9_000, 1, 2_000]);
+        let (pages, count) = paginate(&[2_500, 400, 100, 9_000, 1, 2_000], PAGE_LINES);
         assert_eq!(pages, vec![0, 0, 0, 1, 1, 2]);
         assert_eq!(count, 3);
-        assert_eq!(paginate(&[]), (vec![], 0));
+        assert_eq!(paginate(&[], PAGE_LINES), (vec![], 0));
     }
 
     #[test]

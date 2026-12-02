@@ -15,8 +15,8 @@ use x100_core::party::{Actor, Party};
 use x100_core::size::Size;
 use x100_core::spec::SpecPart;
 use x100_core::task::{
-    Assignment, ChangesBy, Opening, Outcome, Progress, Report, ReviewState, Task, TaskEvent,
-    TaskFailure, TaskState, Verdict,
+    Assignment, ChangesBy, Covered, Opening, Outcome, Progress, Report, ReviewState, Task,
+    TaskEvent, TaskFailure, TaskState, Verdict,
 };
 use x100_core::time::Clock;
 use x100_core::tool::{AgentOutcome, Delegated, Delegatee};
@@ -402,6 +402,7 @@ pub(super) fn report(
     summary: &str,
     no_evidence: Option<&str>,
     evidence: &[EvidenceDraft],
+    coverage: &[Covered],
 ) -> Result<Plan, Refusal> {
     let mut pre_events = Vec::new();
     let extra_files = recording_files(evidence);
@@ -444,6 +445,7 @@ pub(super) fn report(
         summary,
         no_evidence,
         &extra_files,
+        coverage,
         pre_events,
     )
 }
@@ -496,6 +498,7 @@ pub(super) fn comment_and_request_review(
         body.trim(),
         no_evidence,
         &extra_files,
+        &[],
         comment_events,
     )
 }
@@ -517,6 +520,7 @@ fn report_with_prefix(
     summary: &str,
     no_evidence: Option<&str>,
     extra_recordings: &[FileId],
+    coverage: &[Covered],
     mut events: Events,
 ) -> Result<Plan, Refusal> {
     let me = at.id();
@@ -554,10 +558,16 @@ fn report_with_prefix(
         no_evidence,
         extra_recordings,
     )?;
+    if completed && at.state.reflection_of(task).is_none() {
+        super::coverage::check(at.state, task, coverage)?;
+    }
     let report = Report {
         outcome,
         summary: summary.to_owned(),
         shown,
+        coverage: coverage.to_vec(),
+        // The daemon reads it from the repository once the report's commit is made.
+        change: None,
     };
     if resumed {
         events.push(task_event(
@@ -1212,6 +1222,8 @@ pub(crate) fn report_failed(
         outcome: Outcome::Failed(failure),
         summary,
         shown: Shown::Nothing,
+        coverage: Vec::new(),
+        change: None,
     };
     let mut events = vec![task_event(Actor::Daemon, task, TaskEvent::Reported(report))];
     if state.reflection_of(task).is_some() {

@@ -253,11 +253,14 @@ impl LogBuilder {
             summary: summary.into(),
             no_evidence: None,
             evidence: Vec::new(),
+            coverage: Vec::new(),
         };
         let report = Report {
             outcome: Outcome::Completed,
             summary: summary.into(),
             shown: crate::evidence::Shown::Nothing,
+            change: None,
+            coverage: Vec::new(),
         };
         self.tool(driver, call, |b| {
             b.task_event(Actor::Agent(agent), task, TaskEvent::Reported(report));

@@ -778,6 +778,7 @@ fn review_discard_closes_task_without_merge_and_update_project_settings_is_tier1
             summary: "Strategy A result: 120ms".into(),
             no_evidence: None,
             evidence: vec![],
+            coverage: Vec::new(),
         },
     );
     let discard_call = ToolCall::Review {
@@ -908,6 +909,7 @@ fn a_lead_hands_a_task_it_holds_with_nothing_under_it_to_its_own_worker() {
         summary: "Footer polished.".into(),
         no_evidence: None,
         evidence: vec![],
+        coverage: Vec::new(),
     };
     s.state = s.folds(s.f.frontend, &report);
     let accept = ToolCall::Review {

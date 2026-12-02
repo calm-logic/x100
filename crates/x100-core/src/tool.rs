@@ -22,7 +22,7 @@ use crate::process::ProcessName;
 use crate::scratchpad::ScratchId;
 use crate::size::Size;
 use crate::spec::{SpecKind, SpecPart, SpecStatus};
-use crate::task::{Progress, Verdict};
+use crate::task::{Covered, Progress, Verdict};
 use crate::team::{LeadSpec, TeamChange};
 use crate::time::Timestamp;
 use crate::trial::{EvalSet, TrialChange};
@@ -69,6 +69,20 @@ pub enum ToolCall {
         /// Optional evidence items attached atomically with this report.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         evidence: Vec<EvidenceDraft>,
+        /// Each requirement of the ask, met or not, how it was checked and what shows it. Every
+        /// spec item the task links must be in it.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        coverage: Vec<Covered>,
+    },
+    /// Read the merge request of a task the caller delegated, or one under it: the diff of the
+    /// reported commit against main, a page at a time, or one `file` as that commit has it. The
+    /// daemon reads it from the repository.
+    ReadMergeRequest {
+        task: TaskId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        page: Option<usize>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        file: Option<String>,
     },
     /// Record a short GIF of the task's work running: the daemon opens `target` in a headless
     /// browser on the builder's machine, plays `steps`, and keeps the recording in the project's

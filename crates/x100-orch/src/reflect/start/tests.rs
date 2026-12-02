@@ -122,6 +122,8 @@ impl Scene {
             outcome: x100_core::task::Outcome::Completed,
             summary: "Nothing to change.".into(),
             shown: Default::default(),
+            change: None,
+            coverage: Vec::new(),
         };
         for event in [TaskEvent::Reported(report), TaskEvent::Closed] {
             self.b

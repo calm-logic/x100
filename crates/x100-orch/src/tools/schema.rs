@@ -90,6 +90,28 @@ pub(crate) fn schema(tool: Tool) -> Value {
                          atomically with the report.",
                     ),
                 ),
+                (
+                    "coverage",
+                    array(
+                        covered(),
+                        "For completed work: each requirement of the ask as you break it down, \
+                         and every spec item the task links, with whether it is met, how you \
+                         checked it and what shows it.",
+                    ),
+                ),
+            ],
+        ),
+        Tool::ReadMergeRequest => object(
+            &[(
+                "task",
+                id(TaskId::PREFIX, "A task you delegated, or one under it."),
+            )],
+            &[
+                ("page", count("The page to read, from 0.")),
+                (
+                    "file",
+                    text("A path in the repository, to read that file at the commit instead."),
+                ),
             ],
         ),
         Tool::Message => object(
@@ -1586,6 +1608,55 @@ fn skill_ref() -> Value {
             ("name", text("The skill's name.")),
         ],
         &[],
+    )
+}
+
+/// One requirement of a report's coverage.
+fn covered() -> Value {
+    object(
+        &[
+            (
+                "requirement",
+                text("The requirement in a sentence: an item of the ask, or the spec item's text."),
+            ),
+            (
+                "met",
+                json!({ "type": "boolean", "description": "Whether the work meets it." }),
+            ),
+            (
+                "how",
+                text(
+                    "How you checked it, with which inputs, the hard ones the ask names among them.",
+                ),
+            ),
+        ],
+        &[
+            (
+                "spec",
+                text(
+                    "The spec item it is, as the task names it (such as PRD-3, or \
+                     PRD: Export > Tables), or its `spc_` id. Every one the task links must be \
+                     given.",
+                ),
+            ),
+            (
+                "evidence",
+                array(
+                    id("evi", "Evidence that shows it."),
+                    "Evidence items from `add_evidence` or `record_evidence`.",
+                ),
+            ),
+            (
+                "ran",
+                object(
+                    &[
+                        ("command", text("The command you ran.")),
+                        ("result", text("What it gave, in short.")),
+                    ],
+                    &[],
+                ),
+            ),
+        ],
     )
 }
 

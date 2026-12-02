@@ -73,6 +73,7 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
                 summary: "s".into(),
                 no_evidence: None,
                 evidence: vec![],
+                coverage: Vec::new(),
             },
             "tool.routine",
         ),
@@ -420,6 +421,14 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
             "tool.recall",
         ),
         (
+            ToolCall::ReadMergeRequest {
+                task: f.api,
+                page: Some(1),
+                file: None,
+            },
+            "tool.recall",
+        ),
+        (
             ToolCall::ReassignTask {
                 task: x100_core::id::TaskId::from_u128(1),
                 to: x100_core::id::AgentId::from_u128(2),
@@ -611,6 +620,7 @@ fn variant_index(call: &ToolCall) -> usize {
         ToolCall::SetTaskSize { .. } => 63,
         ToolCall::ReadTranscript { .. } => 64,
         ToolCall::ReassignTask { .. } => 65,
+        ToolCall::ReadMergeRequest { .. } => 66,
     }
 }
 
@@ -622,7 +632,7 @@ fn every_tool_variant_has_a_rule() {
     seen.sort_unstable();
     assert_eq!(
         seen,
-        (0..66).collect::<Vec<_>>(),
+        (0..67).collect::<Vec<_>>(),
         "a case per variant and kind of proposal"
     );
     for (call, expected) in calls {

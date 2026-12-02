@@ -188,6 +188,8 @@ fn reported(p: &mut P, dw: DriverId, task: TaskId, outcome: Outcome, shown: Show
                     outcome,
                     summary: "Here it is.".into(),
                     shown,
+                    change: None,
+                    coverage: Vec::new(),
                 }),
             },
         );
@@ -575,6 +577,8 @@ fn failed_tasks_do_not_move_the_usual_cost() {
                         outcome: failed,
                         summary: "Failed.".into(),
                         shown: Shown::default(),
+                        change: None,
+                        coverage: Vec::new(),
                     }),
                 },
             );
@@ -727,6 +731,8 @@ fn a_reflection_makes_no_signals_of_its_own_and_covers_those_since_the_last() {
                 outcome: failed,
                 summary: "Stuck.".into(),
                 shown: Shown::Nothing,
+                change: None,
+                coverage: Vec::new(),
             }),
         },
     );

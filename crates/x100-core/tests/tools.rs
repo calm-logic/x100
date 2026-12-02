@@ -80,6 +80,7 @@ fn every_tool_call_round_trips_inside_an_action() {
             summary: "s".into(),
             no_evidence: None,
             evidence: vec![],
+            coverage: Vec::new(),
         },
         ToolCall::Message {
             to: Recipient::Builder,

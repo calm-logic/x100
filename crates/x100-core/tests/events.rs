@@ -467,6 +467,8 @@ fn project_events() -> Vec<ProjectEvent> {
                 ])),
                 summary: "Three drivers failed.".into(),
                 shown: Shown::Nothing,
+                change: None,
+                coverage: Vec::new(),
             }),
         },
         P::MessageSent(Message {
@@ -606,6 +608,8 @@ fn project_events() -> Vec<ProjectEvent> {
                 outcome: Outcome::Completed,
                 summary: "Built.".into(),
                 shown: Shown::Recorded(vec![FileId::from_u128(2)]),
+                change: None,
+                coverage: Vec::new(),
             }),
         },
         P::Task {
@@ -617,6 +621,8 @@ fn project_events() -> Vec<ProjectEvent> {
                     pages: vec!["index.html".into()],
                     why: "No browser.".into(),
                 },
+                change: None,
+                coverage: Vec::new(),
             }),
         },
         P::FileRemoved {

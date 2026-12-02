@@ -74,6 +74,8 @@ fn a_task_discarded_at_review_and_later_reopened_folds_in_progress() {
             outcome: Outcome::Completed,
             summary: "Slow, but it works.".into(),
             shown: Shown::Nothing,
+            change: None,
+            coverage: Vec::new(),
         })),
     );
     push(

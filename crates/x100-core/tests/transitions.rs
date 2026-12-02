@@ -384,6 +384,8 @@ fn task_transitions() {
         outcome: Outcome::Completed,
         summary: "done".into(),
         shown: x100_core::evidence::Shown::Nothing,
+        change: None,
+        coverage: Vec::new(),
     };
     let requested = ReviewState::Requested;
     let changes = ReviewState::ChangesRequested(ChangesBy::Reviewer);
@@ -645,6 +647,8 @@ fn a_task_handed_on_comes_back_to_whoever_handed_it() {
         outcome: Outcome::Completed,
         summary: "done".into(),
         shown: x100_core::evidence::Shown::Nothing,
+        change: None,
+        coverage: Vec::new(),
     };
     let in_progress = S::InProgress(held.clone());
     assert_eq!(

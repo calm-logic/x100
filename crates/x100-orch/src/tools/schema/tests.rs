@@ -168,6 +168,35 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 summary: "Done.".into(),
                 no_evidence: None,
                 evidence: vec![],
+                coverage: Vec::new(),
+            },
+            ToolCall::Report {
+                task,
+                outcome: AgentOutcome::Completed,
+                summary: "Done.".into(),
+                no_evidence: None,
+                evidence: vec![],
+                coverage: vec![
+                    x100_core::task::Covered {
+                        requirement: "Japanese text converts.".into(),
+                        spec: Some("PRD-3".into()),
+                        met: true,
+                        how: "Converted a file of my own.".into(),
+                        evidence: vec![x100_core::id::EvidenceId::from_u128(7)],
+                        ran: Some(x100_core::task::Ran {
+                            command: "./convert ja.md".into(),
+                            result: "exit 0, text intact".into(),
+                        }),
+                    },
+                    x100_core::task::Covered {
+                        requirement: "Tables kept.".into(),
+                        spec: None,
+                        met: false,
+                        how: "Converted a PDF with a table.".into(),
+                        evidence: vec![],
+                        ran: None,
+                    },
+                ],
             },
             ToolCall::Report {
                 task,
@@ -177,6 +206,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 summary: "Stuck.".into(),
                 no_evidence: Some("No browser here.".into()),
                 evidence: vec![],
+                coverage: Vec::new(),
             },
         ],
         Tool::Message => vec![
@@ -257,6 +287,18 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
         Tool::ReadTask => vec![ToolCall::ReadTask {
             task: "T-004".into(),
         }],
+        Tool::ReadMergeRequest => vec![
+            ToolCall::ReadMergeRequest {
+                task,
+                page: None,
+                file: None,
+            },
+            ToolCall::ReadMergeRequest {
+                task,
+                page: Some(2),
+                file: Some("src/lib.rs".into()),
+            },
+        ],
         Tool::SetTaskSize => vec![ToolCall::SetTaskSize {
             task,
             size: x100_core::size::Size::new(5).unwrap(),

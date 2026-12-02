@@ -395,6 +395,8 @@ fn no_work_is_delegated_under_a_reflection() {
         outcome: x100_core::task::Outcome::Completed,
         summary: "Done.".into(),
         shown: x100_core::evidence::Shown::Nothing,
+        change: None,
+        coverage: Vec::new(),
     };
     apply(
         &mut s,

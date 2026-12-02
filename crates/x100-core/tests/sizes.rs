@@ -223,6 +223,8 @@ fn report(summary: &str) -> Report {
         outcome: Outcome::Completed,
         summary: summary.into(),
         shown: Shown::Nothing,
+        change: None,
+        coverage: Vec::new(),
     }
 }
 

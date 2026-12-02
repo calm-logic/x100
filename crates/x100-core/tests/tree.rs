@@ -182,6 +182,8 @@ fn report(summary: &str) -> Report {
         outcome: Outcome::Completed,
         summary: summary.into(),
         shown: Shown::Nothing,
+        change: None,
+        coverage: Vec::new(),
     }
 }
 
@@ -325,6 +327,8 @@ fn a_failed_report_sent_back_stays_in_the_thread_and_the_branch_counts_the_task_
         }),
         summary: "Blocked.".into(),
         shown: Shown::Nothing,
+        change: None,
+        coverage: Vec::new(),
     };
     log.task(STEP, TaskEvent::Reported(failed));
     log.task(
@@ -369,6 +373,8 @@ fn a_failed_report_accepted_finishes_the_task_and_the_branch_counts_it_as_failed
             }),
             summary: "Cannot be done.".into(),
             shown: Shown::Nothing,
+            change: None,
+            coverage: Vec::new(),
         }),
     );
     let story = log.state.rollup(STORY).unwrap();
@@ -415,6 +421,8 @@ fn a_failed_report_sent_back_is_one_thread_entry_and_its_signals_stay_on_its_tas
         }),
         summary: "Blocked.".into(),
         shown: Shown::Nothing,
+        change: None,
+        coverage: Vec::new(),
     };
     log.task(STEP, TaskEvent::Reported(failed));
     let reported = Seq(log.seq);

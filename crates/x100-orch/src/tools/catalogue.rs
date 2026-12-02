@@ -10,6 +10,7 @@ use x100_core::tool::ToolCall;
 pub(crate) enum Tool {
     Delegate,
     Review,
+    ReadMergeRequest,
     Report,
     Message,
     Wait,
@@ -92,6 +93,14 @@ pub(crate) const SET_UP_READY: &str = "The project is set up with its name and i
      initialized, and no task was opened yet. You are already in its working directory: form your \
      initial team if appropriate, and answer the builder with `message`.";
 
+/// What whoever writes a task's ask or a spec's requirement is told to name, in the tools that
+/// write them and in the managers' guide: a file converter once passed two reviews while it turned
+/// non-Latin text into "?" and dropped images and tables, which neither its ask nor its PRD named.
+pub(crate) const HARD_INPUTS: &str = "Name the inputs that make the work hard, in the ask or the \
+     requirement itself: for text, non-Latin scripts, emoji and right-to-left; for documents, \
+     embedded images, tables, links and nested structure; empty, very large and corrupt inputs; \
+     and whatever else fits the feature. The reviewer holds the work to them.";
+
 /// What the model is told after a call that ends its part in the turn.
 pub(crate) const END_THE_TURN: &str = "Your part in this turn is done: end the turn now, with at \
      most a short closing line and no further tool calls. You get a new turn when something \
@@ -105,9 +114,10 @@ pub(crate) const ON_MAIN: &str = "Your work is on the project's main branch now.
      inbox.";
 
 impl Tool {
-    pub const ALL: [Tool; 63] = [
+    pub const ALL: [Tool; 64] = [
         Tool::Delegate,
         Tool::Review,
+        Tool::ReadMergeRequest,
         Tool::Report,
         Tool::Message,
         Tool::Wait,
@@ -175,6 +185,7 @@ impl Tool {
         match call {
             ToolCall::Delegate { .. } => Tool::Delegate,
             ToolCall::Review { .. } => Tool::Review,
+            ToolCall::ReadMergeRequest { .. } => Tool::ReadMergeRequest,
             ToolCall::Report { .. } => Tool::Report,
             ToolCall::Message { .. } => Tool::Message,
             ToolCall::Wait { .. } => Tool::Wait,
@@ -248,6 +259,7 @@ impl Tool {
         match self {
             Tool::Delegate => "delegate",
             Tool::Review => "review",
+            Tool::ReadMergeRequest => "read_merge_request",
             Tool::Report => "report",
             Tool::Message => "message",
             Tool::Wait => "wait",
@@ -348,6 +360,7 @@ impl Tool {
                 | Tool::SetTaskSize
                 | Tool::Delegate
                 | Tool::Review
+                | Tool::ReadMergeRequest
                 | Tool::CreateWorker
                 | Tool::UpdateProjectSettings
                 | Tool::AddCodebase
@@ -374,6 +387,7 @@ impl Tool {
                 | Tool::ListSpecDocs
                 | Tool::SearchTasks
                 | Tool::ReadTask
+                | Tool::ReadMergeRequest
                 | Tool::ClassifyBatch
                 | Tool::ReadSpecDoc
                 | Tool::ListCodebases
@@ -410,19 +424,27 @@ impl Tool {
         Ok(call)
     }
 
-    /// What the tool does, as the model reads it. The three tools that take a size end with the
-    /// scale, which [`x100_core::size`] holds, so the wording is the same in each and in the
-    /// agents' instructions.
+    /// What the tool does, as the model reads it. The tools that write an ask or a requirement
+    /// add [`HARD_INPUTS`], and the three that take a size end with the scale, which
+    /// [`x100_core::size`] holds, so the wording is the same in each and in the agents'
+    /// instructions.
     pub fn description(self) -> std::borrow::Cow<'static, str> {
         use std::borrow::Cow;
-        match self {
-            Tool::Delegate | Tool::RaiseTask | Tool::SetTaskSize => Cow::Owned(format!(
-                "{} {}",
-                self.base_description(),
-                x100_core::size::guidance()
-            )),
-            _ => Cow::Borrowed(self.base_description()),
+        let mut text = Cow::Borrowed(self.base_description());
+        if matches!(
+            self,
+            Tool::Delegate
+                | Tool::RaiseTask
+                | Tool::WriteSpec
+                | Tool::UpsertSpec
+                | Tool::WriteSpecDoc
+        ) {
+            text = Cow::Owned(format!("{text} {HARD_INPUTS}"));
         }
+        if matches!(self, Tool::Delegate | Tool::RaiseTask | Tool::SetTaskSize) {
+            text = Cow::Owned(format!("{text} {}", x100_core::size::guidance()));
+        }
+        text
     }
 
     fn base_description(self) -> &'static str {
@@ -471,9 +493,24 @@ impl Tool {
                  test fixes onto the builder when a lead should resolve them. The report is the \
                  task's merge request: accepting approves it and lands the assignee's branch on \
                  main as one commit for the task (a task with tasks under it has nothing more to \
-                 land: they landed as you accepted them). Returns the task's id, and the landing \
-                 commit or the conflict that stopped it, in which case the task goes back to the \
-                 assignee."
+                 land: they landed as you accepted them). Read the merge request before you \
+                 accept: the report gives its commit, its files and the worker's coverage, and \
+                 `read_merge_request` the whole diff and any file at that commit. Check the \
+                 coverage against the ask and the spec yourself, and send back any required item \
+                 not met, missing, or with no evidence. Refuse a diff that deletes work outside \
+                 the task's scope. If you cannot see the work, that is an x100 blocker to report \
+                 up to the builder, never a reason to accept on the worker's word. Returns the \
+                 task's id, and the landing commit or the conflict that stopped it, in which case \
+                 the task goes back to the assignee."
+            }
+            Tool::ReadMergeRequest => {
+                "Managers only. Read the merge request of a task you delegated, or one under it, \
+                 as the daemon reads it from the repository: with no `file`, the diff of the \
+                 reported commit against main, a `page` at a time (from 0), every file it \
+                 changes listed first; with `file`, that file as the commit has it, 400 lines a \
+                 page. Before a task is reported it reads its assignee's branch as it is. The \
+                 result names the commit, which your sandbox's git also reads: `git show`, `git \
+                 diff` and `git archive` into a scratch directory to run it."
             }
             Tool::Report => {
                 "End a task you were given, as completed or failed, with a summary for whoever \
@@ -486,7 +523,12 @@ impl Tool {
                  failed into `InReview`, the chief can also call `report` on it directly once the \
                  work is ready. A completed report opens the task's merge request: its branch's \
                  diff against main, for its delegator to accept (land on main as one commit) or \
-                 send back. A task with tasks under it reports what they landed, and a completed \
+                 send back. Completed work gives `coverage`: each requirement of the ask, and \
+                 every spec item the task links (a report that leaves one out is refused), met \
+                 or not, how you checked it with inputs of your own and not only the happy path, \
+                 and what shows it: `evi_` ids from `add_evidence` or `record_evidence`, or a \
+                 command and its result. A known limit that breaks something the ask requires is \
+                 not met, not a footnote. A task with tasks under it reports what they landed, and a completed \
                  report is refused while a task delegated under it is in progress, waits for \
                  your review or is still landing (a failed one always goes). Report failed only for a real blocker, \
                  never to put work off: tasks past what you may run at once wait in your queue \

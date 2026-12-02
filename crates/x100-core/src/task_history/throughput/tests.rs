@@ -34,6 +34,8 @@ fn report() -> Report {
         outcome: Outcome::Completed,
         summary: "done".into(),
         shown: Default::default(),
+        change: None,
+        coverage: Vec::new(),
     }
 }
 

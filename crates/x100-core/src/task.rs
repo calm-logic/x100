@@ -7,10 +7,11 @@ use crate::driver::Failure;
 use crate::effort::Effort;
 use crate::evidence::Shown;
 use crate::git::CommitId;
-use crate::id::{AgentId, CodebaseId, FileId, SpecId, TaskId};
+use crate::id::{AgentId, CodebaseId, EvidenceId, FileId, SpecId, TaskId};
 use crate::machine::{MachineKind, Rejected};
 use crate::money::Percent;
 use crate::party::Party;
+use crate::review::ChangeSummary;
 use crate::size::Size;
 use crate::spec::SpecPart;
 
@@ -228,6 +229,47 @@ pub struct Report {
     /// recordings existed says nothing of them, and reads as having none.
     #[serde(default)]
     pub shown: Shown,
+    /// What the worker says each requirement of the ask came to. A report stored before coverage
+    /// existed reads as giving none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub coverage: Vec<Covered>,
+    /// The merge request as the daemon read it from the repository once the report's commit was
+    /// made: none for a failed report, a report the daemon made, or one stored before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub change: Option<ChangeSummary>,
+}
+
+/// One requirement of a task's ask as its worker checked it: an item of the ask in the worker's
+/// words, or a spec item the task links, named in `spec`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Covered {
+    pub requirement: String,
+    /// The spec item it is, as the task names it (`PRD-3`, `PRD: Export > Tables`) or a `spc_`
+    /// id: every one the task links must be in the list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spec: Option<String>,
+    pub met: bool,
+    /// How it was checked, with what inputs.
+    pub how: String,
+    /// Evidence items (`evi_...`) that show it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub evidence: Vec<EvidenceId>,
+    /// A command run to check it and what it gave, where no evidence item holds it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ran: Option<Ran>,
+}
+
+impl Covered {
+    /// Whether anything shows it, beyond the worker's word.
+    pub fn shown(&self) -> bool {
+        !self.evidence.is_empty() || self.ran.is_some()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Ran {
+    pub command: String,
+    pub result: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

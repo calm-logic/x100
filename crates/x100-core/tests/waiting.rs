@@ -273,6 +273,8 @@ fn a_stuck_agent_waits_until_a_driver_is_found_or_its_report_is_reviewed() {
         outcome: Outcome::Failed(TaskFailure::NoProgress { turns: 5 }),
         summary: "It took 5 turns in a row without reporting or waiting.".into(),
         shown: Default::default(),
+        change: None,
+        coverage: Vec::new(),
     };
     b.push(
         Actor::Daemon,
@@ -969,6 +971,8 @@ fn the_builders_own_task_given_up_waits_until_the_builder_writes_to_the_chief() 
         outcome: Outcome::Failed(TaskFailure::NoProgress { turns: 5 }),
         summary: "It took 5 turns in a row without reporting or waiting.".into(),
         shown: Default::default(),
+        change: None,
+        coverage: Vec::new(),
     };
     b.push(
         Actor::Daemon,
@@ -1117,6 +1121,8 @@ fn a_failed_report_waits_until_its_delegator_reviews_it() {
         outcome: Outcome::Failed(failure.clone()),
         summary: "Stopped at the schema.".into(),
         shown: Default::default(),
+        change: None,
+        coverage: Vec::new(),
     };
     b.push(
         Actor::Agent(f.backend),

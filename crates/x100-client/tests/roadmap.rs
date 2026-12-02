@@ -181,6 +181,8 @@ impl Log {
                 outcome,
                 summary: format!("{task} reported."),
                 shown: Shown::Nothing,
+                change: None,
+                coverage: Vec::new(),
             }),
         );
     }

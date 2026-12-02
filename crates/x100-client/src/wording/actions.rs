@@ -49,6 +49,9 @@ fn tool(n: &Names, call: &ToolCall) -> String {
         ToolCall::RaiseTask { title, .. } => format!("raise the task {}", quote(title)),
         ToolCall::SearchTasks { .. } => "search the tasks".into(),
         ToolCall::ReadTask { task } => format!("read the task {task}"),
+        ToolCall::ReadMergeRequest { task, .. } => {
+            format!("read the merge request of {}", n.task(*task))
+        }
         ToolCall::CancelTask { task, .. } => format!("cancel {}", n.task(*task)),
         ToolCall::ReassignTask { task, to } => {
             format!("give {} to {}", n.task(*task), n.agent(*to))
