@@ -91,6 +91,19 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     list) and `one_slot_tasks` `an_urgent_task_waits…` (a worktree-removal timing assertion), passed on rerun
     (3 of 3 and 5 of 5). Clippy and fmt clean.
 
+- **Questions to the builder are decision cards (PRD-94, 2026-12-02, task tsk_01M8M1BPH792JPTRQJDN9R7WN3).** A
+  question may carry a header, a question and 2 to 4 options (label and one-line description, "(Recommended)"
+  first). The field is optional on the stored message, so old logs read as before and no migration is needed; the
+  new fixtures are in `crates/x100-store/tests/stored_logs/93ef6cef`. `Message::is_builder_question()` is the one
+  predicate for "the builder is asked". The app shows the oldest open card above the composer ("1 of 3", numbered
+  rows, click or number key, free text answers free-form, chevron folds); the terminal lists the options and takes a
+  number or text; the builder MCP lists each card in `inbox`, `send` takes `in_reply_to` with `choice` or a message,
+  and `wait until=inbox` returns on a new card. An answer is the option's label or "free-form: <text>". Every open
+  card counts in the needs-you list and the notification. The chief's and leads' instructions ask decisions as
+  cards. `questions.toml` lives in `crates/x100-orch/tests/scripts-single/`, because in the shared scripts dir it
+  added a second harness to the window, terminal and control tests. Checked on Linux/WSL2, not verified on macOS or
+  Windows; the recording is from a private Xvfb, not WSLg. Counts are in the task's report.
+
 - **A test's socket under an agent's worktree fits (2026-12-01, branch `fix/short-worktree-paths` from main at
   f36639e4).** Worktrees were named by whole ids: a worker's task worktree was 61 characters, and a socket at
   `<worktree>/target/tmp/.tmpXXXXXX/data/x100d.sock` in a project at `/home/ant/code/x100` was 135 bytes, over the
@@ -4081,6 +4094,14 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
 
 Each failed under heavy load and passed alone.
 
+- `x100-mcp/tests/builder.rs`, `a_daemon_gone_or_of_another_build_is_never_answered_from_the_last_snapshot`:
+  panics at line 1445 with the "daemon now runs another build" message, after the restarted daemon is resumed by
+  another client. Not a stale binary: the test's own build check passes first. On main 0e06b00e (a `git archive`
+  built apart) it failed 10 of 24 runs of `cargo test -p x100-client -p x100-app -p x100-tui -p x100-mcp -p x100-store
+  -p x100-core a_daemon_gone`, 9 at line 1445 and 1 with no result read; on the cards branch bd2fba16 it failed
+  4 of 24 of the same runs. Passes in the whole-workspace run more often than not. Not traced; a guess, not shown:
+  the loop at line 1444 tolerates "connection lost" and "paused" only, while the client's retry after a refused
+  build waits up to 2 s, so a call before the next retry still says "another build".
 - `x100d/tests/capacity.rs`, `twenty_agents_run_a_scripted_project_to_the_end_within_the_caps`: "the project
   did not finish" at line 564, also when run alone. Found on 2026-12-01 while building T-210, and present before
   it: on d76fda8d it failed 3 runs in 8 alone, and on T-210's build 7 in 18 (a

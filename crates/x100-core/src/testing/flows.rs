@@ -58,6 +58,7 @@ impl LogBuilder {
             body: body.into(),
             attachments: vec![],
             in_reply_to,
+            question: None,
         };
         let id = self.id(MessageId::new);
         let route = match to {
@@ -71,6 +72,7 @@ impl LogBuilder {
                 body: body.into(),
                 attachments: vec![],
                 in_reply_to,
+                question: None,
             };
             b.push(Actor::Agent(from), ProjectEvent::MessageSent(m));
         });
@@ -89,6 +91,7 @@ impl LogBuilder {
             body: body.into(),
             attachments: vec![],
             in_reply_to,
+            question: None,
         };
         self.push(Actor::Builder, ProjectEvent::MessageSent(m));
         let ceo = self.state.project().expect("created").ceo;

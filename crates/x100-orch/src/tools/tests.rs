@@ -456,6 +456,7 @@ fn only_the_ceo_messages_the_builder_and_worker_dms_are_disallowed() {
         body: "Hello".into(),
         attachments: vec![],
         in_reply_to: None,
+        question: None,
     };
     assert!(
         s.refused(s.f.tech, &to_builder)
@@ -472,6 +473,7 @@ fn only_the_ceo_messages_the_builder_and_worker_dms_are_disallowed() {
         body: "Which framework?".into(),
         attachments: vec![],
         in_reply_to: None,
+        question: None,
     };
     assert!(
         s.refused(s.f.ceo, &chief_to_lead)
@@ -482,6 +484,7 @@ fn only_the_ceo_messages_the_builder_and_worker_dms_are_disallowed() {
         body: "Which framework?".into(),
         attachments: vec![],
         in_reply_to: None,
+        question: None,
     };
     assert!(
         s.refused(s.f.tech, &lead_to_lead)

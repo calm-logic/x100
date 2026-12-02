@@ -261,13 +261,18 @@ pub const TOOLS: &[Spec] = &[
         tool: Tool::Send,
         name: "send",
         about: "Send a message to the project's chief, the only agent the builder talks to. It \
-                answers the chief's newest open question unless \
+                answers the chief's oldest open question unless \
                 `in_reply_to` names another or `new_thread` is set. A path written with @ \
                 (@/a/path) is given to the project's agents to read and write. Returns the \
                 message's id; follow the answer with `wait`.",
         params: &[
             PROJECT,
-            req("message", Kind::Text, "What to say."),
+            opt("message", Kind::Text, "A free-form answer or message."),
+            opt(
+                "choice",
+                Kind::Number,
+                "The option number, starting at 1, instead of message.",
+            ),
             opt(
                 "in_reply_to",
                 Kind::Text,
@@ -979,9 +984,14 @@ mod tests {
             _ => unreachable!(),
         };
         assert!(args(json!({ "message": "hi" })).is_ok());
+        // A send answers a card with `choice` or says something in `message`: neither is required
+        // by the table, and the call refuses a send with neither (the message is empty).
+        assert!(args(json!({ "choice": 1 })).is_ok());
+        assert!(args(json!({})).is_ok());
+        let change = Tool::named("change_setting").unwrap();
         assert_eq!(
-            args(json!({})).err().as_deref(),
-            Some("`send` needs `message`")
+            Args::check(change, serde_json::Map::new()).err().as_deref(),
+            Some("`change_setting` needs `change`")
         );
         assert_eq!(
             args(json!({ "message": "hi", "to": "x" })).err().as_deref(),

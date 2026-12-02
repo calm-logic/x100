@@ -100,6 +100,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
             body: brief_text.into(),
             attachments: vec![sketch],
             in_reply_to: None,
+            question: None,
         }),
     );
     b.deliver(

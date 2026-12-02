@@ -4469,3 +4469,18 @@ Raw follow output keeps one event per line in sequence order. A loaded page cont
 hidden housekeeping automatically reads an older page, so Compact can reach meaningful outcomes.
 Numeric cursors carry no log-generation identity: a rewritten store that reuses a valid sequence
 range cannot be distinguished by the cursor alone.
+
+### Decision cards (PRD-94)
+
+`Message.question` and the message tool's `question` field carry an optional header and two to four
+`Choice` records (label, description, recommended). They default to absent and omit absent values on write,
+so existing logs still read. A recommendation is allowed only on the first option. A structured question
+counts as open even without punctuation or an explicit reply wait. `x100_client::questions` projects cards
+in chat order, formats numbered history and converts replies to the chosen label or `free-form: <text>`.
+The app, terminal and MCP use that projection; explicit reply ids select their question and an ordinary
+send selects the oldest. MCP accepts either message or choice, refusing both together and invalid numbers.
+
+Terminal sends resolve the target id and option label from one immutable project snapshot through
+`questions::terminal_answer`. `questions::prepare` rejects a choice when its card has closed, before
+an app send takes the draft or its attachments. A plain question still accepts an attachment alone;
+a decision with options needs a choice or nonempty text. Numeric shortcuts require unmodified keys.
