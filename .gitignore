@@ -10,3 +10,6 @@
 
 # Agent worktrees made by Claude Code sessions in this checkout.
 /.claude/worktrees/
+
+# Python bytecode, written when a test imports the migration script.
+__pycache__/
