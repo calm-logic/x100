@@ -368,25 +368,6 @@ fn inside(root: &Path, path: &Path) -> bool {
     true
 }
 
-/// The worktrees of `agent` under a project's `.x100/worktrees`: its own, and one for each task
-/// it ran several of at once.
-pub(crate) fn worktrees(project_dir: &Path, agent: AgentId) -> Vec<PathBuf> {
-    let base = project_dir.join(".x100").join("worktrees");
-    let own = agent.to_string();
-    let mut out = Vec::new();
-    for entry in fs::read_dir(&base).into_iter().flatten().flatten() {
-        let name = entry.file_name();
-        let Some(name) = name.to_str() else { continue };
-        if (name == own || name.strip_prefix(&own).is_some_and(|r| r.starts_with('-')))
-            && entry.file_type().is_ok_and(|t| t.is_dir())
-        {
-            out.push(entry.path());
-        }
-    }
-    out.sort();
-    out
-}
-
 /// Whether `free` disk is under the daemon's start floor and the margin above it, which is when
 /// idle agents' build output goes. Exactly at it is not short.
 pub(crate) fn short_of_disk(settings: &DaemonSettings, free: ByteCount) -> bool {
@@ -738,27 +719,6 @@ mod tests {
             worktrees,
             locks,
         }
-    }
-
-    #[test]
-    fn an_agents_worktrees_are_its_own_and_its_tasks() {
-        let dir = tree();
-        let agent = AgentId::from_u128(5);
-        let other = AgentId::from_u128(6);
-        let base = dir.path().join(".x100/worktrees");
-        for name in [
-            agent.to_string(),
-            format!("{agent}-tsk_one"),
-            other.to_string(),
-            format!("{other}-{agent}"),
-        ] {
-            fs::create_dir_all(base.join(name)).unwrap();
-        }
-        let found: Vec<_> = worktrees(dir.path(), agent)
-            .into_iter()
-            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
-            .collect();
-        assert_eq!(found, vec![agent.to_string(), format!("{agent}-tsk_one")]);
     }
 
     /// The fernleaf scenario with a measure for each of `agents`.

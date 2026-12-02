@@ -1,5 +1,5 @@
-//! Agents' branches. A lead or a worker works on each task in a worktree of its own,
-//! `.x100/worktrees/<agent>-<task>/`, on the branch `x100/<agent>-<task>` ([`task_branch`]), the
+//! Agents' branches. A lead or a worker works on each task in a worktree of its own
+//! ([`Git::task_worktree_path`]), on the branch `x100/<agent>-<task>` ([`task_branch`]), the
 //! task's feature branch. It starts from main and takes main in with an ordinary merge whenever
 //! the task reaches the agent again: a send-back, a landing that failed, a reopening. The
 //! delegator's accept squashes it onto main as one commit for the task (`merging`): there is no
@@ -142,7 +142,7 @@ pub(crate) fn commit_task(
     }))
 }
 
-/// Makes sure the agent's worktree for a task, `.x100/worktrees/<agent>-<task>/`, exists on its
+/// Makes sure the agent's worktree for a task ([`Git::task_worktree_path`]) exists on its
 /// branch [`task_branch`], and emits `BranchCreated` when the branch is new. A new branch starts
 /// from main. When `refresh`, as when the task reaches the agent again, what the worktree has is
 /// committed and main is merged in, so the work goes on from main as it is. A worktree removed
@@ -174,11 +174,13 @@ pub(crate) fn ready_task(
     } else if git.resolve(&name).is_ok() {
         git.create_task_worktree(agent, task, &name, &name)
             .map_err(|e| format!("could not make the task worktree again: {e}"))?;
+        tell_socket_room(&path);
     } else {
         let main = main_branch(git)?;
         ready
             .events
             .push(new_task_branch(git, agent, task, &main, clock)?);
+        tell_socket_room(&path);
         return Ok(ready);
     }
     if let Some(branch_id) = refresh {
@@ -234,6 +236,16 @@ fn take_main(
             .push(format!("Your branch could not take {main}'s latest work: {e}")),
     }
     Ok(())
+}
+
+/// Tells the builder, in the daemon's output, when `worktree`, just made, is too deep for a
+/// test's socket under it: binding one fails with an error that does not say why. Said once,
+/// when the worktree is made, and nothing is refused. Not put in the agent's turn, whose input
+/// stays what its delegator and the builder said.
+fn tell_socket_room(worktree: &Path) {
+    if let Some(why) = x100_store::git::socket_room(worktree) {
+        eprintln!("x100: {why}");
+    }
 }
 
 /// Makes the agent's branch and worktree for `task` from `base`, and says so.
@@ -468,6 +480,7 @@ pub(crate) fn ready(
         let main = main_branch(git)?;
         git.create_worktree(agent, &name, &main)
             .map_err(|e| format!("could not create the worktree: {e}"))?;
+        tell_socket_room(&path);
         return Ok(ready);
     }
     if let Some(note) = git

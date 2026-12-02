@@ -41,6 +41,42 @@ pub struct Git {
     project: PathBuf,
 }
 
+/// The last ten characters of an id, lowercase: what x100 names a worktree, a sandbox and its
+/// other directories by. An id ends in 50 random bits, so ten characters are unique among the
+/// ids of a daemon, and short, since socket paths are made under these directories.
+pub fn short_id(id: impl std::fmt::Display) -> String {
+    let s = id.to_string().to_ascii_lowercase();
+    s[s.len().saturating_sub(10)..].to_owned()
+}
+
+/// The longest path a Unix socket may have: `sun_path` holds 108 bytes on Linux and 104 on macOS,
+/// a closing NUL among them.
+pub const SOCKET_PATH_MAX: usize = if cfg!(target_os = "macos") { 103 } else { 107 };
+
+/// What a test's socket adds to its worktree's path when the test makes it under cargo's
+/// temporary directory, as x100's own tests do: a typical socket an agent's test run makes.
+pub const TEST_SOCKET: &str = "target/tmp/.tmpXXXXXX/data/x100d.sock";
+
+/// Says why sockets may not fit under `worktree`, if a test's socket ([`TEST_SOCKET`]) there
+/// would be longer than [`SOCKET_PATH_MAX`]: the project's folder is too deep for one. Binding
+/// such a socket fails with an error that does not name the length, so the cause is told up
+/// front.
+pub fn socket_room(worktree: &Path) -> Option<String> {
+    let socket = worktree.join(TEST_SOCKET);
+    let len = socket.as_os_str().len();
+    (len > SOCKET_PATH_MAX).then(|| {
+        format!(
+            "The worktree {} is {} bytes deep, so a Unix socket a test makes under it, such as \
+             {} ({len} bytes), is longer than the {SOCKET_PATH_MAX} bytes a socket's path may \
+             have and cannot be bound. Make sockets under a shorter directory such as /tmp, or \
+             move the project to a shorter folder.",
+            worktree.display(),
+            worktree.as_os_str().len(),
+            socket.display(),
+        )
+    })
+}
+
 impl Git {
     pub fn new(project: impl Into<PathBuf>) -> Self {
         Self {
@@ -52,22 +88,45 @@ impl Git {
         &self.project
     }
 
-    /// Where an agent's worktree is.
+    /// Where the agents' worktrees are.
+    pub fn worktrees_dir(&self) -> PathBuf {
+        self.project.join(".x100").join("worktrees")
+    }
+
+    /// Where an agent's worktree is: named by [`short_id`], since a Unix socket's path is short
+    /// and an agent's tests make sockets under its worktree.
     pub fn worktree_path(&self, agent: AgentId) -> PathBuf {
-        self.project
-            .join(".x100")
-            .join("worktrees")
-            .join(agent.to_string())
+        self.worktrees_dir().join(short_id(agent))
     }
 
     /// Where an agent's worktree for one task is, used when it runs several tasks at once. Named
     /// for the agent as well as the task: a task handed on between two such agents has a worktree
     /// for each, so neither works on the other's checkout.
     pub fn task_worktree_path(&self, agent: AgentId, task: TaskId) -> PathBuf {
-        self.project
-            .join(".x100")
-            .join("worktrees")
-            .join(format!("{agent}-{task}"))
+        self.worktrees_dir()
+            .join(format!("{}-{}", short_id(agent), short_id(task)))
+    }
+
+    /// Every worktree of `agent` there is: its own, and one for each task it ran several of at
+    /// once.
+    pub fn worktrees_of(&self, agent: AgentId) -> Vec<PathBuf> {
+        let own = short_id(agent);
+        let mut out = Vec::new();
+        for entry in fs::read_dir(self.worktrees_dir())
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else { continue };
+            if (name == own || name.strip_prefix(&own).is_some_and(|r| r.starts_with('-')))
+                && entry.file_type().is_ok_and(|t| t.is_dir())
+            {
+                out.push(entry.path());
+            }
+        }
+        out.sort();
+        out
     }
 
     /// Makes the directory ready for x100: starts a repository if there is none, keeps `.x100/`

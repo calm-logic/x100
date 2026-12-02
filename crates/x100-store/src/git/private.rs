@@ -397,11 +397,11 @@ impl Git {
     }
 
     pub(super) fn require_resolved_head(&self, worktree: &Path) -> Result<()> {
+        // A worktree's name is too short to say its branch, so one no sandbox wrote yet is
+        // checked against the x100 branch it was made on, unnamed.
         let expected = self.own_branch(worktree).or_else(|| {
-            let name = worktree
-                .strip_prefix(self.project.join(".x100/worktrees"))
-                .ok()?;
-            (name.components().count() == 1).then(|| format!("x100/{}", name.display()))
+            (worktree.parent() == Some(self.worktrees_dir().as_path()))
+                .then(|| "the x100 branch it was made on".to_owned())
         });
         if let Some(expected) = expected
             && let Some(said) = self.unresolved_head(worktree, &expected)?

@@ -7,7 +7,7 @@
 mod common;
 
 use common::*;
-use x100_core::action::{ActionState, Request};
+use x100_core::action::Request;
 use x100_core::event::ProjectEvent;
 use x100_core::id::AgentId;
 use x100_core::task::TaskState;
@@ -156,24 +156,6 @@ fn refusals(w: &World, agent: AgentId, tool: &str) -> Vec<Option<String>> {
         })
         .map(|a| s.action(a.id).unwrap().error.clone())
         .collect()
-}
-
-/// Waits until the agent `role`, or the chief for `None`, has had a `tool` call carried out or
-/// refused. A run whose first report goes through never settles, so the tests look at the first
-/// ruling before they wait for the rest.
-async fn first_ruling(w: &World, role: Option<&str>, tool: &str) {
-    w.until(&format!("a first {tool} by {role:?} is ruled on"), |s| {
-        let who = match role {
-            Some(role) => s.agents().find(|a| a.role == role).map(|a| a.id),
-            None => s.project().map(|p| p.ceo),
-        };
-        s.actions().any(|a| {
-            Some(a.action.agent) == who
-                && is_call(&a.action.request, tool)
-                && matches!(a.state, ActionState::CarriedOut | ActionState::Failed)
-        })
-    })
-    .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

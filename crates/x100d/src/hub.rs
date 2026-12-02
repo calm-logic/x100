@@ -37,6 +37,15 @@ struct Projects {
 /// replaced it on disk.
 struct ExeIdentity {
     path: PathBuf,
+    stamp: Stamp,
+    /// A file found at `path` since start that holds the running program's own bytes, as an
+    /// install of the same build leaves: it is not a new program, and is not read again.
+    same: Mutex<Option<Stamp>>,
+}
+
+/// What tells one file at a path from another without reading it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Stamp {
     #[cfg(unix)]
     dev: u64,
     #[cfg(unix)]
@@ -45,43 +54,96 @@ struct ExeIdentity {
     modified: Option<SystemTime>,
 }
 
-impl ExeIdentity {
-    fn current() -> Option<Self> {
-        let path = std::env::current_exe().ok()?;
-        let meta = std::fs::metadata(&path).ok()?;
+impl Stamp {
+    fn of(meta: &std::fs::Metadata) -> Stamp {
         #[cfg(unix)]
         use std::os::unix::fs::MetadataExt;
-        Some(Self {
-            path,
+        Stamp {
             #[cfg(unix)]
             dev: meta.dev(),
             #[cfg(unix)]
             ino: meta.ino(),
             len: meta.len(),
             modified: meta.modified().ok(),
+        }
+    }
+}
+
+impl ExeIdentity {
+    fn current() -> Option<Self> {
+        let path = std::env::current_exe().ok()?;
+        let meta = std::fs::metadata(&path).ok()?;
+        Some(Self {
+            path,
+            stamp: Stamp::of(&meta),
+            same: Mutex::new(None),
         })
     }
 
+    /// Whether another program now stands at the daemon's path. A file put there with the
+    /// running program's own bytes is not one: reinstalling the same build would otherwise drain
+    /// every turn to start the very program that runs.
     fn replaced_on_disk(&self) -> bool {
-        #[cfg(target_os = "linux")]
-        if std::fs::read_link("/proc/self/exe")
-            .ok()
-            .and_then(|p| p.to_str().map(|s| s.ends_with(" (deleted)")))
-            .unwrap_or(false)
-        {
-            return true;
-        }
         let Ok(meta) = std::fs::metadata(&self.path) else {
             return false;
         };
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt;
-            if meta.dev() != self.dev || meta.ino() != self.ino {
+        let stamp = Stamp::of(&meta);
+        if stamp == self.stamp {
+            return false;
+        }
+        let mut same = self.same.lock().expect("exe lock");
+        if same.as_ref() == Some(&stamp) {
+            return false;
+        }
+        if running_program_is(&self.path) {
+            *same = Some(stamp);
+            return false;
+        }
+        true
+    }
+}
+
+/// Whether the file at `path` holds the same bytes as the running program. Linux keeps the
+/// running image readable at `/proc/self/exe` after its file was replaced or removed; elsewhere
+/// it cannot be read back, so any file counts as new.
+fn running_program_is(path: &std::path::Path) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        use std::io::Read;
+        let (Ok(a), Ok(b)) = (
+            std::fs::File::open(path),
+            std::fs::File::open("/proc/self/exe"),
+        ) else {
+            return false;
+        };
+        let (mut a, mut b) = (std::io::BufReader::new(a), std::io::BufReader::new(b));
+        let (mut x, mut y) = (vec![0u8; 1 << 16], vec![0u8; 1 << 16]);
+        loop {
+            let (Ok(n), Ok(m)) = (read_full(&mut a, &mut x), read_full(&mut b, &mut y)) else {
+                return false;
+            };
+            if n != m || x[..n] != y[..m] {
+                return false;
+            }
+            if n == 0 {
                 return true;
             }
         }
-        meta.len() != self.len || meta.modified().ok() != self.modified
+        fn read_full(r: &mut impl Read, buf: &mut [u8]) -> std::io::Result<usize> {
+            let mut filled = 0;
+            while filled < buf.len() {
+                match r.read(&mut buf[filled..])? {
+                    0 => break,
+                    n => filled += n,
+                }
+            }
+            Ok(filled)
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = path;
+        false
     }
 }
 

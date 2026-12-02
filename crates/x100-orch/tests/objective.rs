@@ -377,7 +377,7 @@ async fn a_change_to_the_working_tree_during_the_eval_does_not_change_the_score(
         .map(|e| e.path())
         .collect();
     assert!(
-        worktrees.contains(&dir.join(".x100/worktrees").join(w.ceo.to_string())),
+        worktrees.contains(&x100_store::Git::new(&dir).worktree_path(w.ceo)),
         "the chief's worktree is there"
     );
     for d in std::iter::once(dir.clone()).chain(worktrees) {
