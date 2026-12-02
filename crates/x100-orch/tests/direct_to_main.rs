@@ -239,7 +239,12 @@ async fn children_land_on_main_as_accepted_and_a_parent_sent_back_closes_after_i
         at_x.apply(e).unwrap();
     }
     assert_eq!(
-        at_x.project().unwrap().after_merge.merged.as_ref().map(|(c, _)| c.clone()),
+        at_x.project()
+            .unwrap()
+            .after_merge
+            .merged
+            .as_ref()
+            .map(|(c, _)| c.clone()),
         s.task(parts[0]).unwrap().merged.clone(),
         "a lead's accept that lands on main is the merge the after-merge command follows"
     );

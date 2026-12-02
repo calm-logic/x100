@@ -403,26 +403,39 @@ async fn merges_during_a_run_are_run_once_after_it_on_the_newest() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_merge_into_a_leads_branch_runs_nothing() {
+async fn a_workers_task_its_lead_accepts_lands_on_main_and_runs_the_command() {
     let w = world(LEAD).await;
     let ran = file(&w, "ran");
     set(&w, Some(on_host(recording(&ran, None))));
     w.send("Ship it").await;
-    w.until("the worker's work is merged into the lead's branch", |s| {
+    w.until("the worker's work has landed on main", |s| {
         s.tasks()
             .any(|t| t.task.title == "Write the site" && matches!(t.state, TaskState::Done(..)))
     })
     .await;
     w.settle().await;
+    // Every accepted task lands on main, so the lead's accept is a merge the command follows.
+    let site = w
+        .state()
+        .tasks()
+        .find(|t| t.task.title == "Write the site")
+        .and_then(|t| t.merged.clone())
+        .expect("the worker's task landed");
     assert!(
-        w.state().project().unwrap().after_merge.merged.is_none(),
-        "no merge into main"
+        w.state().project().unwrap().after_merge.merged.is_some(),
+        "the landing is a merge into main"
     );
     w.clock_to(w.clock.now() + QUIET * 12).await;
     w.settle().await;
-    assert!(starts(&w).is_empty());
-    assert_eq!(looks_scheduled(&w), 0);
-    assert!(!ran.exists());
+    let commits: Vec<CommitId> = starts(&w).into_iter().map(|s| s.commit).collect();
+    assert!(!commits.is_empty(), "the command ran after main was quiet");
+    written(&ran).await;
+    assert!(
+        lines(&ran)
+            .iter()
+            .any(|l| *l == site.0 || commits.iter().any(|c| c.0 == *l)),
+        "it ran on main with the landing in it"
+    );
     w.finish().await;
 }
 
