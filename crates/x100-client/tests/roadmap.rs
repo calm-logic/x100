@@ -597,7 +597,7 @@ fn a_report_discarded_at_review_shows_discarded_and_is_not_counted_done() {
     );
     let rec = log.state.task(LOSING).unwrap();
     assert!(
-        matches!(&rec.state, TaskState::Discarded(Some((a, _))) if a.assignee == TECH),
+        matches!(&rec.state, TaskState::Cancelled(Some((a, _))) if a.assignee == TECH),
         "it keeps its assignment and report: {:?}",
         rec.state
     );
@@ -1124,7 +1124,7 @@ fn queued(log: &mut Log) {
                 spec_ids: vec![],
                 codebases: vec![],
             },
-            opening: Opening::Queued(Assignment {
+            opening: Opening::Delegated(Assignment {
                 delegator: Party::Agent(CHIEF),
                 assignee: UI,
                 effort: Effort::Medium,
@@ -1178,7 +1178,7 @@ fn the_timeline_takes_the_filter_the_log_s_times_and_folds_a_lane() {
     let log = every_status();
     let now = later_now(&log);
     let planned = TaskFilter {
-        status: vec![TaskStatus::NewIdea],
+        status: vec![TaskStatus::Open],
         ..TaskFilter::default()
     };
     let tl = timeline::lay_out(&log.state, &planned, &[], now, &[]);
@@ -1234,10 +1234,10 @@ fn a_field_s_choices_toggle_the_shared_filter_and_its_column_clears_it() {
     );
     assert!(statuses.iter().all(|c| !c.on));
     task_view::toggle(&mut filter, &Value::Status(TaskStatus::InReview), now);
-    task_view::toggle(&mut filter, &Value::Status(TaskStatus::NewIdea), now);
+    task_view::toggle(&mut filter, &Value::Status(TaskStatus::Open), now);
     assert_eq!(
         filter.status,
-        vec![TaskStatus::NewIdea, TaskStatus::InReview],
+        vec![TaskStatus::Open, TaskStatus::InReview],
         "in the core's order"
     );
     assert!(Column::Status.is_set(&filter) && !Column::Task.is_set(&filter));
@@ -1268,7 +1268,7 @@ fn a_field_s_choices_toggle_the_shared_filter_and_its_column_clears_it() {
     task_view::toggle(&mut filter, &Value::Status(TaskStatus::InReview), now);
     assert_eq!(
         filter.status,
-        vec![TaskStatus::NewIdea],
+        vec![TaskStatus::Open],
         "a second click turns it off"
     );
 

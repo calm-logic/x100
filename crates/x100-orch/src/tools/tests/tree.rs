@@ -81,7 +81,7 @@ fn a_request_becomes_an_epic_tied_to_a_spec_with_stories_under_it() {
     );
     let epic = opened(&s.state, "The plant catalogue");
     let rec = s.state.task(epic).unwrap();
-    assert_eq!(rec.state, TaskState::NewIdea, "planned until taken up");
+    assert_eq!(rec.state, TaskState::Open, "planned until taken up");
     assert_eq!(
         rec.task.serves,
         brd(Some("Plant catalogue")),
@@ -790,7 +790,7 @@ fn review_discard_closes_task_without_merge_and_update_project_settings_is_tier1
     let rec = after.task(s.f.api).unwrap();
     assert!(matches!(
         rec.state,
-        x100_core::task::TaskState::Discarded(Some(_))
+        x100_core::task::TaskState::Cancelled(Some(_), Some(_))
     ));
     assert_eq!(
         rec.discarded.as_deref(),
@@ -1018,7 +1018,7 @@ fn discarding_planned_work_requires_a_manager_with_the_branch() {
     let inside = opened(&s.state, "Tech's suggestion");
     s.state = s.folds(s.f.tech, &discard(inside, "  Superseded  "));
     let rec = s.state.task(inside).unwrap();
-    assert_eq!(rec.state, TaskState::Discarded(None));
+    assert_eq!(rec.state, TaskState::Cancelled(None, None));
     assert_eq!(rec.discarded.as_deref(), Some("Superseded"));
     assert!(
         s.refused(chief, &discard(inside, "Again"))
@@ -1053,5 +1053,5 @@ fn a_planned_parent_cannot_hide_work_that_was_taken_up() {
         why.contains(&child.to_string()) && why.contains("Queued"),
         "{why}"
     );
-    assert_eq!(s.state.task(parent).unwrap().state, TaskState::NewIdea);
+    assert_eq!(s.state.task(parent).unwrap().state, TaskState::Open);
 }

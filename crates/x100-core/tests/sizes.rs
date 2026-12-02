@@ -380,21 +380,21 @@ fn only_the_delegator_or_the_builder_may_change_a_size() {
     assert_eq!(s.size_authority(LOOSE, agent(TECH)), Err(refusal(LOOSE)));
 }
 
-/// Once the work is merged or discarded a size is no longer an estimate to change.
+/// Once the work is merged or cancelled a size is no longer an estimate to change.
 #[test]
-fn a_size_is_not_changed_once_the_work_is_done_or_discarded() {
+fn a_size_is_not_changed_once_the_work_is_done_or_cancelled() {
     let mut log = project();
     log.task_by(
         Actor::Agent(TECH),
         IDEA,
-        TaskEvent::Discarded {
+        TaskEvent::Cancelled {
             reason: "No need.".into(),
         },
     );
     assert_eq!(
         log.state.size_authority(IDEA, Actor::Builder),
         Err(format!(
-            "task {IDEA} is Discarded: it has no size to change"
+            "task {IDEA} is Cancelled: it has no size to change"
         ))
     );
     log.task_by(

@@ -23,7 +23,7 @@ fn search_tasks_lists_the_matches_with_the_roadmap_numbers_and_their_total() {
     let s = scene();
     let call = ToolCall::SearchTasks {
         filter: TaskFilter {
-            status: vec![TaskStatus::NewIdea],
+            status: vec![TaskStatus::Open],
             ..Default::default()
         },
     };
@@ -35,7 +35,7 @@ fn search_tasks_lists_the_matches_with_the_roadmap_numbers_and_their_total() {
         .state
         .opened_tasks()
         .into_iter()
-        .filter(|t| matches!(t.state, TaskState::NewIdea))
+        .filter(|t| matches!(t.state, TaskState::Open))
         .map(|t| t.task.id)
         .collect();
     assert_eq!(found["total"], planned.len(), "{found}");
@@ -155,7 +155,7 @@ fn a_planned_task_is_found_under_new_idea_with_the_id_a_discard_needs() {
         .state
         .opened_tasks()
         .into_iter()
-        .find(|t| matches!(t.state, TaskState::NewIdea))
+        .find(|t| matches!(t.state, TaskState::Open))
         .map(|t| t.task.id)
         .expect("the scene has a planned task to find");
     let found = reply(
@@ -163,7 +163,7 @@ fn a_planned_task_is_found_under_new_idea_with_the_id_a_discard_needs() {
             s.f.ceo,
             &ToolCall::SearchTasks {
                 filter: TaskFilter {
-                    status: vec![TaskStatus::NewIdea],
+                    status: vec![TaskStatus::Open],
                     ..Default::default()
                 },
             },
@@ -240,7 +240,7 @@ fn search_tasks_tells_a_task_nobody_is_on_from_one_in_progress() {
             .collect()
     };
     let in_progress = ids(&search(TaskStatus::InProgress), "in_progress");
-    let assigned = ids(&search(TaskStatus::Assigned), "assigned");
+    let assigned = ids(&search(TaskStatus::InProgress), "assigned");
     assert!(
         in_progress.contains(&s.f.api),
         "the backend's turn on the API runs: {in_progress:?}"

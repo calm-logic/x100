@@ -690,7 +690,7 @@ pub fn samples() -> Vec<Sample> {
                         start: Timestamp::from_millis(1_764_460_800_000),
                         end: Timestamp::from_millis(1_764_504_000_000),
                         counts: vec![x100_core::task_history::Count {
-                            status: x100_core::task_search::TaskStatus::NewIdea,
+                            status: x100_core::task_search::TaskStatus::Open,
                             tasks: 3,
                         }],
                     },
@@ -699,7 +699,7 @@ pub fn samples() -> Vec<Sample> {
                         end: Timestamp::from_millis(1_764_547_200_000),
                         counts: vec![
                             x100_core::task_history::Count {
-                                status: x100_core::task_search::TaskStatus::NewIdea,
+                                status: x100_core::task_search::TaskStatus::Open,
                                 tasks: 1,
                             },
                             x100_core::task_history::Count {

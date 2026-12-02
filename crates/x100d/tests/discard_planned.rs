@@ -66,7 +66,7 @@ async fn the_chief_discards_a_planned_branch_and_keeps_its_history() {
     assert_eq!(after["matches"], json!([tasks[2]]));
     for task in [obsolete, follow_up] {
         let rec = state.task(task).unwrap();
-        assert_eq!(rec.state, TaskState::Discarded(None));
+        assert_eq!(rec.state, TaskState::Cancelled(None, None));
         assert_eq!(
             rec.discarded.as_deref(),
             Some("The owner already answered.")

@@ -73,7 +73,7 @@ fn reported(p: &x100_core::fold::ProjectState, title: &str) -> Option<TaskId> {
         .filter(|t| {
             matches!(
                 t.state,
-                TaskState::InReview(..) | TaskState::Promoting(..) | TaskState::Done(..)
+                TaskState::InReview(..) | TaskState::Done(..)
             )
         })
         .map(|t| t.task.id)

@@ -171,7 +171,7 @@ fn reported(s: &ProjectState, title: &str) -> bool {
         .is_some_and(|t| {
             matches!(
                 t.state,
-                TaskState::InReview(..) | TaskState::Promoting(..) | TaskState::Done(..)
+                TaskState::InReview(..) | TaskState::Done(..)
             )
         })
 }
@@ -334,7 +334,7 @@ async fn an_urgent_task_waits_for_a_busy_one_slot_worker_and_each_accept_still_m
             &e.event,
             x100_core::event::ProjectEvent::TaskOpened {
                 task,
-                opening: x100_core::task::Opening::Queued(_),
+                opening: x100_core::task::Opening::Delegated(_),
             } if task.id == b
         )),
         "B was queued"

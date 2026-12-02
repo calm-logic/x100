@@ -201,7 +201,7 @@ async fn a_failed_merge_of_a_handed_on_task_tells_each_agent_what_is_its_to_do()
     w.until("the chief accepted Tech's report", |s| {
         matches!(
             s.task(marker).unwrap().state,
-            TaskState::Promoting(..) | TaskState::Done(..)
+            TaskState::InReview(_, _, x100_core::task::ReviewState::Approved) | TaskState::Done(..)
         )
     })
     .await;

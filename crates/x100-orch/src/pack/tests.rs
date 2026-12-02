@@ -1148,7 +1148,7 @@ fn a_queued_task_is_in_its_workers_queue_and_its_managers_list_of_workers() {
                 spec_ids: vec![],
                 codebases: vec![],
             },
-            opening: Opening::Queued(x100_core::task::Assignment::new(
+            opening: Opening::Delegated(x100_core::task::Assignment::new(
                 Party::Agent(tech),
                 f.backend,
                 x100_core::effort::Effort::Low,

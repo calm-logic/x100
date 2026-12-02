@@ -874,7 +874,7 @@ fn specs_files_and_previews_follow_their_rules() {
     assert!(
         after
             .tasks()
-            .any(|t| t.task.title == "Dark mode" && t.state == TaskState::NewIdea)
+            .any(|t| t.task.title == "Dark mode" && t.state == TaskState::Open)
     );
     let preview = ToolCall::SetPreview {
         url: "http://localhost:4321".into(),
@@ -1178,7 +1178,7 @@ fn a_wait_on_what_has_happened_already_is_over_at_once_saying_what() {
         .state
         .tasks()
         .find_map(|t| match &t.state {
-            TaskState::InReview(a, _) => match a.delegator {
+            TaskState::InReview(a, _, _) => match a.delegator {
                 Party::Agent(d) => Some((t.task.id, d)),
                 Party::Builder => None,
             },
@@ -1297,7 +1297,7 @@ fn all_in_below(s: &mut Scene, task: TaskId) {
         let rec = s.state.task(t).unwrap();
         below.extend(rec.children.iter().copied());
         let (assignee, delegator) = match &rec.state {
-            TaskState::InProgress(a) | TaskState::InReview(a, _) | TaskState::Promoting(a, _) => {
+            TaskState::InProgress(a) | TaskState::InReview(a, _, _) => {
                 (a.assignee, a.delegator)
             }
             _ => continue,
@@ -1404,7 +1404,7 @@ fn a_completed_report_waits_for_the_work_delegated_under_it() {
     assert!(
         s.state
             .tasks()
-            .any(|t| t.task.title == "Dark mode" && matches!(t.state, TaskState::NewIdea))
+            .any(|t| t.task.title == "Dark mode" && matches!(t.state, TaskState::Open))
     );
     s.call(ceo, &report(AgentOutcome::Completed))
         .expect("with the work under it in, the report goes");
@@ -1441,7 +1441,7 @@ fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
         .expect("failed report folds");
     assert!(matches!(
         s.state.task(epic).unwrap().state,
-        TaskState::InReview(_, _)
+        TaskState::InReview(_, _, _)
     ));
     assert!(!s.state.agent(ceo).unwrap().open_tasks.contains(&epic));
 
@@ -1526,7 +1526,7 @@ fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
         .find(|t| {
             matches!(
                 &t.state,
-                TaskState::InReview(a, _) if a.delegator != x100_core::party::Party::Builder
+                TaskState::InReview(a, _, _) if a.delegator != x100_core::party::Party::Builder
             )
         })
         .expect("a child task in review");
@@ -1602,7 +1602,7 @@ fn delegate_takes_an_ordered_list_of_models_checked_against_what_is_allowed() {
     // Backend has the API in progress, so the task waits in its queue, with its models.
     let opened = plan.events.iter().find_map(|(_, e)| match e {
         x100_core::event::ProjectEvent::TaskOpened {
-            opening: x100_core::task::Opening::Queued(a),
+            opening: x100_core::task::Opening::Delegated(a),
             ..
         } => Some(a.models.clone()),
         _ => None,
@@ -2061,7 +2061,7 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
     let merging: Vec<TaskId> = s
         .state
         .tasks()
-        .filter(|t| matches!(t.state, TaskState::Promoting(..)))
+        .filter(|t| matches!(t.state, TaskState::InReview(_, _, x100_core::task::ReviewState::Approved)))
         .map(|t| t.task.id)
         .collect();
     for task in merging {

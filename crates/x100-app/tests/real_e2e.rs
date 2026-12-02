@@ -591,7 +591,7 @@ fn watch(
         }
         let p = client.project(project).expect("the project");
         let state = p.task(task).map(|t| t.state.clone());
-        if let Some(TaskState::InReview(_, r)) = &state
+        if let Some(TaskState::InReview(_, r, _)) = &state
             && matches!(r.outcome, Outcome::Failed(_))
         {
             panic!("the CEO reported the brief failed: {}", r.summary);

@@ -215,7 +215,7 @@ async fn two_drivers_reach_their_own_tools_over_http_at_once() {
             "a lead is offered {name}"
         );
     }
-    for name in ["search_tasks", "read_task", "discard_task"] {
+    for name in ["search_tasks", "read_task", "cancel_task"] {
         assert!(ceo_names.contains(&name), "the CEO is offered {name}");
     }
 

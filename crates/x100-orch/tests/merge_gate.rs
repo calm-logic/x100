@@ -96,7 +96,7 @@ async fn held_merge(w: &World) -> (x100_core::id::ActionId, x100_core::id::TaskI
         .id;
     assert!(matches!(
         s.task(task).unwrap().state,
-        TaskState::Promoting(..)
+        TaskState::InReview(_, _, x100_core::task::ReviewState::Approved)
     ));
     (merge, task)
 }

@@ -1146,7 +1146,7 @@ Errors: none
 
 ### `projects.get`
 
-One project's state as a one-off read. A task's `state` is `new_idea`, `discarded` with `null` for a planned task closed or with its assignment and report for one discarded at review, or one of `queued`, `in_progress`, `in_review`, `promoting` and `done` with its assignment: `queued` is delegated to a worker that manages no one and has no slot free, which is given it when one frees. Such a task has `queued` (`seq`, `at`) for when it went into the queue, and its assignee's record lists it under `queued`; both are left out when empty.
+One project's state as a one-off read. A task's `state` is `open`, `cancelled` with the assignment it had (or `null`) and the report it was cancelled at review with (or `null`), or one of `pending`, `in_progress`, `in_review` and `done` with its assignment; `in_review` also carries its report and its review state, `requested`, `approved` or `changes_requested` with why (`reviewer`, `builder`, `check`, `conflict` or `rebase`). Statuses only move forward. `pending` is assigned and not started by its assignee; such a task has `queued` (`seq`, `at`) for when it was assigned, `scheduled` once x100 started its assignee on it, and its assignee's record lists it under `queued`; each is left out when empty. A task reassigned has `reassigned_from`.
 
 Params type `GetProject`, result type `x100_core::fold::ProjectState`.
 
@@ -1642,7 +1642,7 @@ Errors: not_found, wrong_state
 
 ### `projects.stop`
 
-The builder stops a task with its whole branch of the tree, or an agent with every task it holds. Every driver working under it ends at once, its work stays on its branch and in its worktree, and the task's delegator is told. Answered once those drivers have ended. A stopped task holds no slot of its worker's, so the worker's next queued task is promoted; a stopped agent is promoted nothing until it is started again. A queued task is not in progress, so it cannot be stopped itself.
+The builder stops a task with its whole branch of the tree, or an agent with every task it holds. Every driver working under it ends at once, its work stays on its branch and in its worktree, and the task's delegator is told. Answered once those drivers have ended. A stopped task holds no room of its worker's, so x100 starts the worker on its next Pending task; a stopped agent is started on nothing until it is started again. A Pending task is not started, so it cannot be stopped itself.
 
 Params type `StopWork`, result type `Done`.
 
@@ -1879,7 +1879,7 @@ Errors: not_found, wrong_state, rejected
 
 ### `tasks.set_size`
 
-The builder sets or changes a task's size, 1 to 5, and says why: the change is an event by the builder and shows in the task's timeline. A size outside 1 to 5 is `invalid_params`; an empty reason, or the size the task already has, is `rejected`; a task that is Done or Discarded is `wrong_state`. The agents change a size with their `set_task_size` tool, and only a task's delegator may.
+The builder sets or changes a task's size, 1 to 5, and says why: the change is an event by the builder and shows in the task's timeline. A size outside 1 to 5 is `invalid_params`; an empty reason, or the size the task already has, is `rejected`; a task that is Done or Cancelled is `wrong_state`. The agents change a size with their `set_task_size` tool, and only a task's delegator may.
 
 Params type `ChangeTaskSize`, result type `Done`.
 
@@ -1929,7 +1929,7 @@ Errors: not_found, rejected
     {
       "counts": [
         {
-          "status": "new_idea",
+          "status": "open",
           "tasks": 3
         }
       ],
@@ -1939,7 +1939,7 @@ Errors: not_found, rejected
     {
       "counts": [
         {
-          "status": "new_idea",
+          "status": "open",
           "tasks": 1
         },
         {

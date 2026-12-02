@@ -246,62 +246,123 @@ turn and Warm between turns.
   agent queued behind it waited until its own deadline. A warm driver of another project is not retired for
   this one: a queue behind it waits for its warm period to end.
 
-**Task.** New idea → (Queued →) In progress → In review → Promoting → Done, or In review → Discarded.
+**Task.** Open → Pending → In progress → In review → Done, and Cancelled from any of them. **Decided by the
+owner, 2026-12-01:** tasks behave like issues, and statuses only move forward. In the owner's words, "Tasks,
+Commits, Merge Requests mirror how a tech org usually works with GitHub (Issues ~ Tasks)".
 
-- A task delegated new starts In progress. `report` moves it to In review.
-- **decided (owner, 2026-12-01)** In review → Discarded when its delegator discards the report
-  (`Verdict::Discard`): nothing is merged, and the task is over. `TaskState::Discarded` carries
-  `Option<(Assignment, Report)>`: `None` for a planned task a manager closed, and the assignment and report for one
-  discarded at review, so its history, evidence and thread still show who did what. Everything that treats a task
-  as finished (`TaskState::is_finished`) treats Discarded as Done, so a discarded child never keeps its parent's
-  report back; nothing that counts done work (`done_at`, time to done, roll-ups, the chat's work summary)
-  counts it. The event is unchanged (`Reviewed(Discard)`), so the fold derives the new state from old logs. A
-  handed task's discard still ends only the hand-over, as below.
-- **built (2026-12-01, T-209/T-212, PRD-111 part A)** A task delegated or handed on to a worker that manages no
-  one and has no slot free starts Queued (`Opening::Queued`, or `TaskEvent::Queued` for a raised or held task),
-  and `TaskEvent::Promoted` moves it In progress. Queued → Discarded when it is discarded with `discard_task`;
-  a queued hand-on goes back In progress with the agent that handed it. See "Worker concurrency and the queue"
-  under [Agents and drivers](#agents-and-drivers).
-- Accepting it moves it to Promoting while the assignee's branch is merged, then to Done.
-- In review → In progress when the delegator sends it back, a failed task included.
-- Promoting → In progress when the merge fails. **proposed (2026-11-28, T-064)** The task is back with its
-  assignee to resolve: the assignee is told why, and the agent that accepted it is told that it is back with
-  the assignee to resolve and that its next report comes to it. Only once that report is accepted and merged is a
-  task handed on back with the agent that handed it, to report in turn. Inbox items are worded when they are
-  read, so `pack::items::describe` takes its reader: a task item read after the task has moved on says who has it
-  now, and tells the reader nothing of it is its to do.
-- In progress → In progress when its assignee hands it on whole to one of its own agents (`delegate` with
+| Status | Means | Moved there by |
+|---|---|---|
+| Open | Created, nobody assigned. | `raise_task`. |
+| Pending | Refined, sized, assigned; its worker has not started it. | `delegate` (`TaskEvent::Delegated`). |
+| In progress | Its worker started it. | The worker: `start_task` (`TaskEvent::Started`), or the first work it records on the task. |
+| In review | Its worker opened the merge request. | The worker's `report`. |
+| Done | The reviewer merged it into main. | x100 landing the reviewer's accept (`Merged`). |
+| Cancelled | Closed with a reason: declined, duplicate of T-x, superseded, rejected at review. | `cancel_task`, or `review` with `discard`. |
+
+- **Creator, assignee and reviewer are separate.** The creator is `Task::raised_by`. The assignee does the
+  work. The reviewer is whoever assigned it (`Assignment::reviewer`, the delegator). The chief creates tasks
+  Open and assigns them to a lead when sequencing makes sense, which is one of its core responsibilities.
+  Work the builder gives the chief, its tasks, reflections and rounds, is In progress at once
+  (`Assignment::starts_at_once`): the chief is on it as it is given.
+- **The worker starts its task.** Assigning delivers nothing. The scheduler (below) starts the worker on a
+  Pending task with an inbox item that says "It is Pending: call `start_task` on it first"; a worker whose task
+  is already In progress is told nothing of the kind. The first work the worker records on a Pending task (a
+  progress note, a report, handing it on, giving out work under it) starts it as `start_task` does, so a worker
+  that skips the call still moves the task forward, and the log says who started it.
+- **In review never goes back.** The task stays In review for every round, and its merge request carries a
+  review state beside the status (`TaskState::InReview(Assignment, Report, ReviewState)`), as a GitHub pull
+  request does:
+  - **Review requested** (`ReviewState::Requested`): the worker asked for review. Its first report opens the
+    merge request; each later one asks again. The reviewer's turn.
+  - **Changes requested** (`ReviewState::ChangesRequested(ChangesBy)`): the reviewer sent it back
+    (`Reviewer`), the builder sent back the held merge (`Builder`), or x100 did because the check failed
+    (`Check`), the branch conflicts with main (`Conflict`), or main moved under a merge that was ready and it no
+    longer goes on (`Rebase`). The worker's turn.
+  - **Approved** (`ReviewState::Approved`): the reviewer accepted. x100 squash-merges it once the check passes,
+    and it is Done; the merge failing is changes requested again.
+  Whose turn it is follows from the review state (`TaskState::worked_by`) and drives the scheduler and
+  liveness. Boards show "In review · changes requested", "In review · needs rebase" and so on. Stored: the
+  report is review requested, `Reviewed(SendBack)` is changes requested with its note, `Reviewed(Accept)` is
+  approved, and `MergeFailed { by }` names why x100 requested changes. A send back no longer moves the task to
+  In progress.
+- **Cancelled from any status.** `cancel_task` cancels a task before Done, with the Open and Pending tasks under
+  it; one under it In progress or In review is cancelled first. `TaskState::Cancelled` keeps the assignment and
+  the report the task had, so its history, evidence and thread still show who did what. Everything that treats a
+  task as finished (`TaskState::is_finished`) treats Cancelled as Done, and nothing that counts done work counts
+  it. A handed task's cancel ends only the hand-over, as below.
+- **Reassigning keeps the status.** `reassign_task` (its reviewer or the chief) gives a task to another agent
+  (`TaskEvent::Reassigned`). The new assignee takes over the old one's branch: its branch for the task starts
+  from `x100/<old>-<task>` (`TaskRecord::reassigned_from`), and the scheduler starts it on the task.
+- **Blocked** is a link ("blocked by T-x") shown on Open and Pending tasks, not a status. **Proposed by the
+  builder, 2026-12-01:** not built in this change.
+- In progress → Pending when its assignee hands it on whole to one of its own agents (`delegate` with
   `task: { held }`). The new assignment keeps the one it was handed on from. Once the agent that handed it
-  accepts the work and it is merged, or discards it, the task is In progress again under that earlier
+  accepts the work and it is merged, or cancels it, the task is In progress again under that earlier
   assignment, so the agent that handed it on reports it to whoever gave it the task. Only that last merge
   ends the task.
-- **decided (owner, 2026-12-01)** In progress is stored once and shown two ways, derived in the fold
-  (`ProjectState::task_on`, `TaskStatus::of`) and used by every interface, the agents' task tools and start
-  packs, and the builder's MCP: **In progress** when someone is on the task now, and **Assigned, waiting**
-  (`assigned`) when nobody is. The assignee is on a task In progress (`ProjectState::assignee_on`) when no stop of
-  the builder's holds it and it is Working with a live work driver acting for the task (`driver::acts_for`:
-  started for the task, or for none while it runs one driver at a time and the task is the one it took up last),
-  or Waiting on its own waits with the task the one it took up last or a live driver acting for it, or Waiting for
-  a driver with the task the one it took up last, while that wait clears by itself (capacity, a round's end) and
-  has not passed its deadline. A task with a task under it shown In progress is In progress too, so a lead's task
-  whose work is out with its workers is In progress. Anything else is Assigned, waiting: the assignee idle,
-  planned or retired, its driver failed with none replacing it, held after its drivers kept failing, waiting for
-  a driver only a setting can give or past the wait's deadline, or at work on another of its tasks, as a lead
-  that holds many tasks and works one. An agent with several drivers (`max_concurrency` above 1) can be on
-  several tasks at once. Nothing new is stored: the status follows the agents and drivers in the fold.
-  - **built (2026-11-29)** Handing a task on, at any depth, takes no wait from anyone above. Every delegator
-    in the chain may `wait` on its report (`Assignment::delegated_by`), and an agent that handed it on waits in
-    it (`Assignment::handed_on_by`). A report goes to the delegator of the assignment it was made under. So a
-    `wait` on it ends only with the report that reaches the waiter: the worker's ends its hander's wait, and the
-    chief's ends only with the report of the lead it gave the task to, made once the work below is accepted
-    (`settle::reaches`). A send-back ends no wait; a wait opened after a report below is not over until the
-    report that comes to it. The whole-task wait refusal was checked against this hand-on chain and is not
-    reproduced by the current `handed_on_by` path.
-  - **proposed (2026-11-28)** The task's progress note is its current assignee's, the account a driver that
-    takes the work over resumes from. A note from an agent above, such as the one a delegator's `wait` in the
-    task carries, is kept as that agent's own (`TaskRecord::handed_notes`). Handing the task on keeps the
-    hander's note there, and the note is the task's again when the task comes back to that agent. The start
-    pack lists the task among the agent's open business with its own note.
+- Done → In progress only when the builder sends back a merge above it with comments on lines it wrote
+  (`Reopened`). It is the one way back, and the builder's.
+
+**Who is woken by what. Decided by the owner, 2026-12-01** (the builder proposed the table; the owner agreed to
+the model). Every wake is an inbox item, which is what an agent's `wait` waits on.
+
+| What happens | Who is woken |
+|---|---|
+| Assigned (Open → Pending) | Nobody directly. The scheduler starts the worker when it has room, oldest first. |
+| `start_task`, commits, a priority change | Nobody. |
+| Review requested (first report, or a later one) | The reviewer (`InboxItem::Report`). |
+| Changes requested, by the reviewer or by x100 (check, conflict, rebase) | The worker (`InboxItem::Task`). |
+| A worker's comments while it reworks | Nobody: they reach the reviewer with its next review. |
+| Merged (Done) | Nobody gets a turn: the worker sees it next turn. The reviewer hears only when the builder approved a held landing. |
+| The last open child of a parent Done | The parent's assignee, to request the parent's review. |
+| Cancelled | The worker, only if the task was In progress or In review. A Pending one wakes nobody. |
+| Reassigned | The new assignee, through the scheduler. |
+| Open past a threshold | The chief, in one batched triage nudge (`StuckWork::Open`). |
+
+A woken agent reads only what is new since its last turn: the item for a task with changes requested, and the
+report item for a review asked again, list the comments of others and the failed checks on the task's thread
+since the last report (`pack::items::since_review`). One wake carries everything waiting.
+
+**Scheduling is x100's job, not the managers'. Decided by the owner, 2026-12-01.** After every append, and at
+each watchdog tick, the sweep (`ProjectState::promotions`, `tools::promoted`) finds the Pending tasks not yet
+started on and starts each worker with room on the oldest, urgent before normal before later: it writes
+`TaskEvent::Scheduled` and delivers the task in one append, so a restart neither loses a delivery nor makes one
+twice. A task reassigned while In progress or In review goes to its new assignee the same way, whatever its
+room. Chiefs and leads delegate and review.
+
+- **Capacity per worker: 1 In progress + 3 In review. Decided by the owner, 2026-12-01** (review rework costs
+  context). `Slots { max, active, stopped, queued, reviewing }` from `ProjectState::slots`: `active` counts its
+  tasks In progress, and the Pending ones x100 started it on, up to `max_concurrency` (1 by default);
+  `reviewing` counts its own tasks In review, up to `IN_REVIEW_LIMIT` (3). `words()` reads "1 of 1 in progress,
+  2 of 3 in review, 1 pending".
+- **Proposed by the builder, 2026-12-01, built, not yet answered by the owner:**
+  - A parent In progress while its children are worked does not count against its 1 In progress, and its own
+    review does not count against the 3: the children's work is the children's. A lead's own coding tasks, with
+    nothing under them, count as a worker's (1 + 3).
+  - A manager is started on no new work of its own while `REVIEWS_WAITING_LIMIT` (3) reports wait on its
+    review: reviews are woken before new work.
+  - The 3 In review cap only stops starting new work. Asking for review is always allowed.
+  - The sweep starts a Pending task as soon as there is room (the owner's "Pending for X minutes" with X = 0); a
+    worker given work is woken by the sweep in the append after the assignment.
+
+**Progress is commits on the worker's branch.** Workers commit at each stopping point; the landing squashes
+them into one commit on main (GitHub standard). x100's own checkpoint commits stay only for uncommitted edits
+left when a driver ends (**proposed by the builder, 2026-12-01**, unchanged by this change).
+
+**Liveness is apart from the status. Decided by the owner, 2026-12-01.** A task stays In progress while its
+worker is not live. The derived "Assigned, waiting" status is gone: its rule (`ProjectState::task_on`,
+`assignee_on`) is the liveness of a task whose worker has the turn, shown as a flag ("In progress · waiting"),
+not a status. A worker that misses its heartbeat gets a new driver automatically (the handoff and takeover
+below). An agent that is gone, retired or stopped by the builder, is raised to the task's reviewer by the
+watchdog (`StuckWork::Gone`), who, or the chief over MCP, reassigns it; the status does not change. An agent
+held after its drivers kept failing is told to its manager as before (`StuckWork::Driver { held }`).
+
+**The migration (2026-12-01).** `scripts/migrate-issue-statuses.py`, run once by the builder on the data
+directory with the daemon stopped, rewrites the rows whose shape changed: `queued` is `delegated`, `promoted`
+is `started`, `discarded` is `cancelled`, `merge_failed` names its cause, `discard_task` calls are
+`cancel_task`, and `search_tasks` statuses take the new names. The fold maps every other task to its nearest
+new state: an old send back or failed merge is In review with changes requested; a task assigned and never
+worked on is Pending; one its worker recorded work on is In progress.
 
 **Job.** Scheduled → Done when a one-off job fires, or back to Scheduled with its next time when a repeating job
 fires. Scheduled → Cancelled.
@@ -392,33 +453,24 @@ When competing strategies report back, the manager accepts the winner (`Verdict:
 and discards losing strategies (`Verdict::Discard { reason }`, closing them without merging and marking their
 branches `BranchStatus::Discarded`).
 
-**Worker concurrency and the queue. built (2026-12-01, T-209/T-212, PRD-111 part A, ADD-33 items 1, 2 and
-5)** A worker given more tasks than it
-could run took them all In progress and filed `report(failed)` on some to put them off. Now a worker that
-manages no one (`Position::Worker { manager: false }`) is given no more tasks than its `max_concurrency`. A
-delegation to it (`delegate`, or a scheduled `ProjectJob::Delegate`) when it has no slot free, has tasks queued
-already, or is stopped by the builder opens the task Queued: no inbox item, so no turn, and no worktree or branch,
-which a driver makes when it starts. The delegate result says `queued` and the task's place in the queue. Leads
-and manager workers are never queued: they hold a task while they wait on the reports of the work they gave out.
+**Worker concurrency and the scheduler. Decided by the owner, 2026-12-01** (replacing the queue of
+T-209/T-212). Every assignment is Pending, for workers and leads alike, and the scheduler starts each agent on
+its Pending work as it has room: see "Task" under [State machines](#state-machines-to-make-explicit-and-verify)
+for the sweep and the capacity of 1 In progress and 3 In review.
 
-- One projection, `x100_core::fold::Slots { max, active, stopped, queued }`, from `ProjectState::slots`, says
-  where an agent stands: `active` counts its tasks in progress that no stop covers, `stopped` those a stop
-  covers, which hold no slot, and `words()` reads "1 of 2 active, 1 stopped, 2 queued", or "2 of 1 active" when a
-  send-back has taken it past its limit. The start pack (a worker's own queue, its manager's YOUR WORKERS lines),
-  the builder's `team` and `tasks`, and `TeamRow.slots` read it.
-- The queue is derived from the fold: `AgentRecord.queued` holds the tasks, `TaskRecord.queued` when each went in,
-  and `ProjectState::queue` orders them urgent, normal, later, then the one queued first.
-  `ProjectState::promotions` takes, for each agent, as many from the head of its queue as it has slots free, none
-  for an agent a stop of the builder's names, and none while it is at or over its limit.
-- `ctx::Writer::append` promotes after every append it makes, in an append of its own: `TaskEvent::Promoted`
-  with the `InboxItem::Task` delivery, so a restart never loses a delivery or makes one twice. The loop also
-  promotes when a project attaches, for a daemon that stopped between an append that freed a slot and the
-  promotion after it. A slot frees when a task is reported, handed on, discarded, or stopped by the builder.
-- A send-back, a merge that failed and the builder's reopening are never held back, though they may take a
-  worker past its limit; promotion waits until it is under again.
-- A queued task counts as open work: its parent's completed report is refused, a wait on its report waits, and
-  its worker holds work, so it is not retired. A stop of a task covers only work in progress; a queued one is
-  not stopped, and a stop of the worker holds its whole queue.
+- One projection, `x100_core::fold::Slots`, from `ProjectState::slots`, says where an agent stands. The start
+  pack (its manager's YOUR WORKERS lines), the builder's `team` and `tasks`, and `TeamRow.slots` read it.
+- An agent's Pending tasks are `AgentRecord.queued`, `TaskRecord.queued` when each was assigned, and
+  `ProjectState::queue` orders them urgent, normal, later, then the one assigned first. `TaskRecord.scheduled`
+  is the assignee x100 started on it; a Pending task x100 started an agent on is among its `open_tasks`, as its
+  tasks In progress and In review with changes requested are.
+- `ctx::Writer::append` runs the sweep after every append it makes, in an append of its own. The loop also runs
+  it when a project attaches, for a daemon that stopped between an append that freed room and the sweep after
+  it. Room frees when a task is reported, handed on, cancelled, or stopped by the builder.
+- Changes requested, a merge that failed and the builder's reopening are never held back.
+- A Pending task counts as open work: its parent's completed report is refused, a wait on its report waits, and
+  its worker holds work, so it is not retired. A stop of a task covers only work its worker has the turn on; a
+  stop of the worker holds its Pending work too.
 
 **The watchdog. built (2026-12-01, T-211, PRD-111 part D, ADD-33 item 6)** Nothing sits stuck silently. Each
 project has at most one `ProjectRoutine::Watchdog` job (`x100-orch` `watchdog.rs`). A sweep finds work stuck past
@@ -431,8 +483,12 @@ piece of stuck work under it, urgent before normal before later, then the oldest
 - `StuckWork::Queue { worker, tasks, since }`: tasks in a worker's queue for `stuck_queue_after` (default 2h),
   behind a worker that is full, stopped by the builder or not finishing. `tasks` is the queue in the order it is
   promoted, so the item carries its depth, `since` how long the oldest has waited. A queued task a free slot
-  could take is not told: the tick promotes it (`tools::promoted`), catching anything the promotion after each
+  could take is not told: the tick starts it (`tools::promoted`), catching anything the sweep after each
   append missed. Told to the worker's manager.
+- `StuckWork::Open { tasks, since }`: tasks Open, with nobody assigned, for `OPEN_TOO_LONG` (1 day, **proposed
+  by the builder, 2026-12-01**), all of them in one batched triage nudge. Told to the chief.
+- `StuckWork::Gone { task, agent, retired, since }`: a task whose assignee is retired or stopped by the builder.
+  Its status does not change. Told to the task's reviewer at once, who reassigns it or cancels it.
 - `StuckWork::Driver { agent, held, since }`: an agent waiting for a driver for `stuck_driver_after` (default 1h)
   past when it was expected to start (a usage window's reset, so a known weekly wait is not stuck while it runs),
   or held that long after its drivers kept failing. A wait on the round's end is the daemon's own and never

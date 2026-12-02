@@ -49,8 +49,11 @@ fn tool(n: &Names, call: &ToolCall) -> String {
         ToolCall::RaiseTask { title, .. } => format!("raise the task {}", quote(title)),
         ToolCall::SearchTasks { .. } => "search the tasks".into(),
         ToolCall::ReadTask { task } => format!("read the task {task}"),
-        ToolCall::DiscardTask { task, .. } => format!("discard {}", n.task(*task)),
-        ToolCall::StartTask { task } => format!("take up {} for the builder", n.task(*task)),
+        ToolCall::CancelTask { task, .. } => format!("cancel {}", n.task(*task)),
+        ToolCall::ReassignTask { task, to } => {
+            format!("give {} to {}", n.task(*task), n.agent(*to))
+        }
+        ToolCall::StartTask { task } => format!("start {}", n.task(*task)),
         ToolCall::Comment { on, .. } => match on {
             x100_core::comment::Target::Task(t) => format!("comment on {}", n.task(*t)),
             x100_core::comment::Target::File(f) => format!("comment on {}", n.file(*f)),

@@ -662,7 +662,7 @@ async fn a_failing_check_on_a_workers_merge_tells_the_worker_why() {
     let sent_back = log.iter().find_map(|e| match &e.event {
         ProjectEvent::Task {
             task: t,
-            event: x100_core::task::TaskEvent::MergeFailed { conflict },
+            event: x100_core::task::TaskEvent::MergeFailed { conflict, .. },
         } if *t == written => Some(conflict.clone()),
         _ => None,
     });

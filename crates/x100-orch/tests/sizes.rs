@@ -155,7 +155,7 @@ async fn a_size_is_set_at_raise_and_delegate_and_changed_only_by_the_delegator_o
 
     // Set with `raise_task` by the lead, which then changed it as the task's raiser.
     let fields = find(&s, "Field list");
-    assert!(matches!(fields.state, TaskState::NewIdea));
+    assert!(matches!(fields.state, TaskState::Open));
     assert_eq!(fields.size, Some(size(2)));
     assert_eq!(
         changes(&fields.sizes),

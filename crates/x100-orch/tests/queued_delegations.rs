@@ -1,10 +1,11 @@
-//! A worker that manages no one is given no more tasks than it may run at once. Tech gives Coder,
-//! with one slot, three features: the first is delivered, the others wait in Coder's queue with
-//! nothing delivered and no branch made, and each is promoted, urgent first and then the one
-//! queued first, as a report frees the slot. A restart loses no queued task and delivers none
-//! twice, a discarded one frees and delivers nothing, a lead is given everything it is
-//! delegated, a send-back is never held back, and the builder's stop of a task frees its slot
-//! while a stop of the worker holds its queue. Every assertion reads the log.
+//! The scheduler (owner, 2026-12-01): every assignment is Pending, and x100 starts each agent on
+//! its Pending work as it has room. Tech gives Coder, with one In progress, three features: x100
+//! starts Coder on the first, the others wait Pending with nothing delivered and no branch made,
+//! and Coder is started on each, urgent first and then the one assigned first, as a report frees
+//! its room. A restart loses no Pending task and delivers none twice, a cancelled one is never
+//! started, a lead's own task with nothing under it takes its one In progress, changes requested
+//! are never held back, and the builder's stop of a task frees its room while a stop of the
+//! worker holds its Pending work. Every assertion reads the log.
 
 mod common;
 
@@ -16,7 +17,7 @@ use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::party::Actor;
-use x100_core::task::{Opening, TaskEvent, TaskState};
+use x100_core::task::{TaskEvent, TaskState};
 
 const HEAD: &str = r#"
 [harness]
@@ -126,7 +127,7 @@ fn reported(s: &ProjectState, title: &str) -> bool {
         .is_some_and(|t| {
             matches!(
                 t.state,
-                TaskState::InReview(..) | TaskState::Promoting(..) | TaskState::Done(..)
+                TaskState::InReview(..) | TaskState::Done(..)
             )
         })
 }
@@ -170,22 +171,17 @@ fn task_events(
         .collect()
 }
 
+/// Where x100 started an agent on `task`.
 fn promotions(log: &[Envelope<ProjectEvent>], task: TaskId) -> Vec<u64> {
-    task_events(log, task, |e| matches!(e, TaskEvent::Promoted))
+    task_events(log, task, |e| matches!(e, TaskEvent::Scheduled))
 }
 
 fn reports(log: &[Envelope<ProjectEvent>], task: TaskId) -> Vec<u64> {
     task_events(log, task, |e| matches!(e, TaskEvent::Reported(_)))
 }
 
-fn opened_queued(log: &[Envelope<ProjectEvent>], task: TaskId) -> bool {
-    log.iter().any(|e| {
-        matches!(&e.event, ProjectEvent::TaskOpened { task: t, opening: Opening::Queued(_) }
-            if t.id == task)
-    })
-}
-
-/// Each promotion is appended with the delivery it makes, the one right after the other.
+/// x100 starting an agent on a task is appended with the delivery it makes, the one right after
+/// the other.
 fn promoted_with_its_delivery(log: &[Envelope<ProjectEvent>], agent: AgentId, task: TaskId) {
     let promoted = promotions(log, task);
     assert_eq!(promoted.len(), 1, "{task} is promoted once: {promoted:?}");
@@ -225,14 +221,9 @@ async fn a_one_slot_worker_given_three_tasks_is_given_one_and_the_rest_in_turn_a
         [a, b, c],
         "one at a time, in order"
     );
-    assert!(!opened_queued(&log, a), "A had the free slot");
-    assert!(
-        opened_queued(&log, b) && opened_queued(&log, c),
-        "B and C waited"
-    );
+    promoted_with_its_delivery(&log, coder, a);
     promoted_with_its_delivery(&log, coder, b);
     promoted_with_its_delivery(&log, coder, c);
-    assert!(promotions(&log, a).is_empty(), "A was never queued");
     assert!(
         promotions(&log, b)[0] > reports(&log, a)[0],
         "B waits for A's report"
@@ -241,15 +232,15 @@ async fn a_one_slot_worker_given_three_tasks_is_given_one_and_the_rest_in_turn_a
         promotions(&log, c)[0] > reports(&log, b)[0],
         "C waits for B's report"
     );
-    // A queued task has no branch until it is promoted: Coder's driver for it makes it.
+    // A Pending task has no branch until its worker is started on it: Coder's driver makes it.
     let s = w.state();
     assert!(s.task_branches(c).all(|br| br.worker == coder));
     w.finish().await;
 }
 
-/// C, urgent and queued last, goes before B, queued first but marked later.
+/// C, urgent and assigned last, goes before B, assigned first but marked later.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_queued_task_of_a_higher_priority_is_promoted_before_one_queued_earlier() {
+async fn a_pending_task_of_a_higher_priority_is_started_before_one_assigned_earlier() {
     let (w, coder, [a, b, c]) = three_in_turn(["normal", "later", "urgent"]).await;
     let log = w.log();
     assert_eq!(delivered_tasks(&log, coder), [a, c, b], "urgent C before B");
@@ -294,7 +285,7 @@ async fn a_restart_mid_queue_loses_no_queued_task_and_delivers_none_twice() {
     let (coder, [a, b, c]) = coder_begun_on_a(&w).await;
     assert_eq!(
         [state_of(&w.state(), b), state_of(&w.state(), c)],
-        ["Queued", "Queued"]
+        ["Pending", "Pending"]
     );
     w.restart().await;
     w.until("Coder reported all three", |s| {
@@ -330,7 +321,7 @@ async fn a_slot_freed_just_before_a_daemon_stopped_is_filled_when_it_starts_agai
     let s = w.state();
     let coder = agent(&s, "Coder");
     let [a, b, c] = features(&s);
-    assert_eq!([state_of(&s, b), state_of(&s, c)], ["Queued", "Queued"]);
+    assert_eq!([state_of(&s, b), state_of(&s, c)], ["Pending", "Pending"]);
     w.restart_with(|store| {
         let stop = Stop {
             target: StopTarget::Task(a),
@@ -343,23 +334,22 @@ async fn a_slot_freed_just_before_a_daemon_stopped_is_filled_when_it_starts_agai
             .expect("the stop is written");
     })
     .await;
-    w.until("B is promoted", |s| {
-        s.task(b)
-            .is_some_and(|t| matches!(t.state, TaskState::InProgress(_)))
+    w.until("Coder is started on B", |s| {
+        s.task(b).is_some_and(|t| t.scheduled == Some(coder))
     })
     .await;
     let log = w.log();
     promoted_with_its_delivery(&log, coder, b);
     let s = w.state();
-    assert_eq!(state_of(&s, c), "Queued", "B has the slot A's stop freed");
-    assert_eq!(s.queue(coder), [c]);
+    assert_eq!(state_of(&s, c), "Pending", "B has the room A's stop freed");
+    assert_eq!(s.task(c).unwrap().scheduled, None);
     w.finish().await;
 }
 
-/// Tech discards B while it waits: nothing is delivered for it, and the slot A holds stays A's.
+/// Tech cancels B while it waits: nothing is delivered for it, and the room A holds stays A's.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_queued_task_discarded_frees_nothing_and_is_never_delivered() {
-    let discard = r#"{ call = { discard_task = { task = "{{b.task}}", reason = "Not needed after all." } } },"#;
+async fn a_pending_task_cancelled_frees_nothing_and_is_never_delivered() {
+    let discard = r#"{ call = { cancel_task = { task = "{{b.task}}", reason = "Not needed after all." } } },"#;
     let w = World::new(Setup::new(&script(
         ["normal", "normal", "normal"],
         discard,
@@ -374,23 +364,24 @@ async fn a_queued_task_discarded_frees_nothing_and_is_never_delivered() {
     let s = w.state();
     let coder = agent(&s, "Coder");
     let [a, b, c] = features(&s);
-    assert_eq!(state_of(&s, b), "Discarded");
+    assert_eq!(state_of(&s, b), "Cancelled");
     let log = w.log();
     assert_eq!(
         delivered_tasks(&log, coder),
         [a, c],
         "B never reached Coder"
     );
-    let discarded = task_events(&log, b, |e| matches!(e, TaskEvent::Discarded { .. }))[0];
+    let discarded = task_events(&log, b, |e| matches!(e, TaskEvent::Cancelled { .. }))[0];
     assert!(promotions(&log, b).is_empty());
     assert!(
         promotions(&log, c)[0] > reports(&log, a)[0],
-        "C waits for A's report, not for B's discard at {discarded}"
+        "C waits for A's report, not for B's cancel at {discarded}"
     );
     w.finish().await;
 }
 
-/// A lead holds its task while it waits on the work it gave out, so it is never queued.
+/// A lead's own task with nothing under it takes its one In progress, as a worker's does: its
+/// second task waits Pending. **Proposed by the builder, 2026-12-01.**
 const LEAD: &str = r#"
 [harness]
 name = "fake-queue"
@@ -421,17 +412,16 @@ steps = [
 "#;
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_lead_given_a_second_task_while_it_holds_one_is_given_it() {
+async fn a_leads_own_task_with_nothing_under_it_takes_its_one_in_progress() {
     let w = World::new(Setup::new(LEAD)).await;
     w.send("Two for Tech").await;
-    w.until("Tech holds both", |s| {
-        ["First for Tech", "Second for Tech"].iter().all(|t| {
-            task_titled(s, t)
-                .and_then(|t| s.task(t))
-                .is_some_and(|t| matches!(t.state, TaskState::InProgress(_)))
-        })
+    w.until("Tech holds the first", |s| {
+        task_titled(s, "First for Tech")
+            .and_then(|t| s.task(t))
+            .is_some_and(|t| matches!(t.state, TaskState::InProgress(_)))
     })
     .await;
+    w.settle().await;
     let s = w.state();
     let tech = agent(&s, "Tech");
     let (one, two) = (
@@ -439,15 +429,16 @@ async fn a_lead_given_a_second_task_while_it_holds_one_is_given_it() {
         task_titled(&s, "Second for Tech").unwrap(),
     );
     let log = w.log();
-    assert!(!opened_queued(&log, one) && !opened_queued(&log, two));
-    let given = delivered_tasks(&log, tech);
-    assert!(given.contains(&one) && given.contains(&two), "{given:?}");
-    assert_eq!(s.slots(tech).map(|x| x.active), Some(2));
+    assert_eq!(delivered_tasks(&log, tech), [one], "{:?}", delivered_tasks(&log, tech));
+    assert!(matches!(s.task(two).unwrap().state, TaskState::Pending(_)));
+    assert!(promotions(&log, two).is_empty());
+    assert_eq!(s.slots(tech).map(|x| (x.active, x.queued)), Some((1, 1)));
     w.finish().await;
 }
 
-/// Tech sends A back once B has the slot, so Coder holds two with one slot. C waits until both
-/// are reported: one report leaves Coder at its limit, not under it.
+/// Tech sends A back once Coder has B In progress: changes requested go to Coder at once, past
+/// its one In progress, and A counts among its In review, not its In progress. So C starts as
+/// soon as B's report leaves Coder with room, whether or not A was reported again.
 const SEND_BACK: &str = r#"
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A report on Feature A: completed" }
@@ -459,7 +450,7 @@ steps = [
 "#;
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_send_back_past_the_limit_is_given_and_holds_the_queue_until_the_worker_is_under_it() {
+async fn changes_requested_are_given_past_the_limit_and_count_as_in_review() {
     let script = format!(
         "{HEAD}{}{SEND_BACK}{TECH_WAITS}{CODER}",
         DELEGATE
@@ -492,15 +483,18 @@ async fn a_send_back_past_the_limit_is_given_and_holds_the_queue_until_the_worke
         sent_back > promotions(&log, b)[0],
         "A went back after B had the slot"
     );
-    let a_reports = reports(&log, a);
-    assert_eq!(a_reports.len(), 2);
-    let last_of_two = a_reports[1].max(reports(&log, b)[0]);
-    let first_of_two = a_reports[1].min(reports(&log, b)[0]);
+    assert_eq!(reports(&log, a).len(), 2);
+    // Changes requested are given at once, though B held Coder's one In progress.
+    let given_back = deliveries(&log, coder)
+        .into_iter()
+        .find(|(seq, t)| *t == a && *seq > sent_back)
+        .map(|(seq, _)| seq)
+        .expect("A went back to Coder");
+    assert!(given_back < reports(&log, b)[0], "not held back behind B");
     let c_promoted = promotions(&log, c)[0];
     assert!(
-        c_promoted > last_of_two,
-        "C waits for both: reported at {first_of_two} and {last_of_two}, C promoted at \
-         {c_promoted}"
+        c_promoted > reports(&log, b)[0],
+        "C waits for B's report, which frees the one In progress"
     );
     promoted_with_its_delivery(&log, coder, c);
     w.finish().await;
@@ -517,9 +511,8 @@ async fn the_builders_stop_of_a_task_frees_its_slot_for_the_next_queued_task() {
         .stop(w.project, StopTarget::Task(a))
         .await
         .expect("A is stopped");
-    w.until("B is promoted", |s| {
-        s.task(b)
-            .is_some_and(|t| matches!(t.state, TaskState::InProgress(_)))
+    w.until("Coder is started on B", |s| {
+        s.task(b).is_some_and(|t| t.scheduled == Some(coder))
     })
     .await;
     let log = w.log();
@@ -531,10 +524,10 @@ async fn the_builders_stop_of_a_task_frees_its_slot_for_the_next_queued_task() {
     promoted_with_its_delivery(&log, coder, b);
     assert!(promotions(&log, b)[0] > stopped);
     let s = w.state();
-    assert_eq!(state_of(&s, c), "Queued");
+    assert_eq!(state_of(&s, c), "Pending");
     let slots = s.slots(coder).unwrap();
     assert_eq!((slots.active, slots.stopped, slots.queued), (1, 1, 1));
-    assert_eq!(slots.words(), "1 of 1 active, 1 stopped, 1 queued");
+    assert_eq!(slots.words(), "1 of 1 in progress, 1 stopped, 1 pending");
     w.finish().await;
 }
 
@@ -553,7 +546,7 @@ async fn a_stop_of_the_worker_holds_its_queue() {
     let s = w.state();
     assert_eq!(
         state_of(&s, b),
-        "Queued",
+        "Pending",
         "a stopped worker is given nothing"
     );
     assert!(promotions(&w.log(), b).is_empty());

@@ -67,12 +67,13 @@ class Refused(Exception):
 
 
 def locked(path):
-    """Takes the lock the daemon takes on `path` (an exclusive `flock`, as Rust's
-    `File::try_lock`), and keeps it until this process ends. Refuses if the daemon holds it."""
+    """Takes the lock the daemon takes on `path` (an exclusive POSIX record lock, `F_SETLK`, as
+    `x100_store`'s `Lock::take`), and keeps it until this process ends. Refuses if the daemon
+    holds it. A `flock` would not see the daemon's lock: on Linux the two kinds are apart."""
     f = open(path, "a")
     try:
-        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
+        fcntl.lockf(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except (BlockingIOError, PermissionError):
         f.close()
         raise Refused(
             f"{path} is held: a daemon has it open. Stop the daemon, and run this again once it "

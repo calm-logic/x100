@@ -911,7 +911,7 @@ steps = [
     .await;
     let s = w.state();
     let report = match &s.task(task).unwrap().state {
-        TaskState::InReview(_, r) | TaskState::Promoting(_, r) | TaskState::Done(_, r) => r,
+        TaskState::InReview(_, r, _) | TaskState::Done(_, r) => r,
         other => panic!("{other:?}"),
     };
     assert_eq!(report.outcome, x100_core::task::Outcome::Completed);

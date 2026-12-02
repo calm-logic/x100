@@ -20,7 +20,7 @@ use x100_core::task::{Report, TaskState};
 
 fn reported(p: &ProjectState, task: TaskId) -> Option<Report> {
     match &p.task(task)?.state {
-        TaskState::InReview(_, r) | TaskState::Promoting(_, r) | TaskState::Done(_, r) => {
+        TaskState::InReview(_, r, _) | TaskState::Done(_, r) => {
             Some(r.clone())
         }
         _ => None,

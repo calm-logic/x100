@@ -190,7 +190,7 @@ fn project() -> Log {
         );
     log.at(8.0).task(
         DROPPED,
-        TaskEvent::Discarded {
+        TaskEvent::Cancelled {
             reason: "Not wanted.".into(),
         },
     );

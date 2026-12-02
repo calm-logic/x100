@@ -178,7 +178,7 @@ async fn a_failed_report_goes_through_with_work_still_out() {
         [None],
         "the failed report is carried out"
     );
-    let TaskState::InReview(_, report) = &s.task(brief).unwrap().state else {
+    let TaskState::InReview(_, report, _) = &s.task(brief).unwrap().state else {
         panic!(
             "the builder's task is in review: {:?}",
             s.task(brief).unwrap().state

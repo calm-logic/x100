@@ -27,7 +27,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Discard the obsolete plan" }
 steps = [
-  { call = { discard_task = { task = "{{obsolete.task}}", reason = "The owner already answered." } } },
+  { call = { cancel_task = { task = "{{obsolete.task}}", reason = "The owner already answered." } } },
   { call = { search_tasks = { status = ["new_idea"] } }, save = "after" },
   { call = { search_log = { query = "owner already answered" } }, save = "history" },
   { call = { message = { to = "builder", body = "After discard: {{after}}", attachments = [] } } },

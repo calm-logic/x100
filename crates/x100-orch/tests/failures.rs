@@ -138,7 +138,7 @@ fn worker_task(s: &ProjectState) -> (AgentId, TaskId) {
 
 fn report(s: &ProjectState, task: TaskId) -> Report {
     match &s.task(task).unwrap().state {
-        TaskState::InReview(_, r) | TaskState::Promoting(_, r) | TaskState::Done(_, r) => r.clone(),
+        TaskState::InReview(_, r, _) | TaskState::Done(_, r) => r.clone(),
         other => panic!("not reported: {}", other.name()),
     }
 }
