@@ -77,19 +77,14 @@ pub(crate) fn fired(
                     parent_tier: *parent_tier,
                     handed_from: None,
                 };
-                let queues = state.delegation_queues(*to);
-                let opening = if queues {
-                    Opening::Queued(assignment)
-                } else {
-                    Opening::Delegated(assignment)
-                };
+                // Pending, as any assignment: the scheduler starts the worker on it.
                 out.push((
                     Actor::Agent(*scheduled_by),
-                    ProjectEvent::TaskOpened { task, opening },
+                    ProjectEvent::TaskOpened {
+                        task,
+                        opening: Opening::Delegated(assignment),
+                    },
                 ));
-                if !queues {
-                    out.push(deliver(clock, *to, InboxItem::Task { task: id }));
-                }
             }
         }
         ProjectJob::Routine(ProjectRoutine::DriverWaitDeadline { agent }) => {

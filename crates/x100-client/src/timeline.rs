@@ -75,12 +75,10 @@ fn run_order(t: &TaskRecord, times: Option<&TaskTimes>) -> (u8, u8, u64, usize) 
     };
     let started = times.and_then(|t| t.started).map_or(0, |s| s.as_millis());
     match &t.state {
-        TaskState::Done(..) | TaskState::Discarded(_) => (0, 0, started, t.seq),
-        TaskState::InProgress(_) | TaskState::InReview(..) | TaskState::Promoting(..) => {
-            (1, 0, started, t.seq)
-        }
-        TaskState::Queued(_) => (2, urgency, t.queued.map_or(0, |q| q.at.as_millis()), t.seq),
-        TaskState::NewIdea => (3, urgency, 0, t.seq),
+        TaskState::Done(..) | TaskState::Cancelled(..) => (0, 0, started, t.seq),
+        TaskState::InProgress(_) | TaskState::InReview(..) => (1, 0, started, t.seq),
+        TaskState::Pending(_) => (2, urgency, t.queued.map_or(0, |q| q.at.as_millis()), t.seq),
+        TaskState::Open => (3, urgency, 0, t.seq),
     }
 }
 
@@ -104,7 +102,7 @@ pub fn lay_out(
     if let Ok(matcher) = Matcher::new(p, filter) {
         for (i, task) in p.opened_tasks().into_iter().enumerate() {
             // A planned task closed holds no work to lay out.
-            if matches!(task.state, TaskState::Discarded(None)) {
+            if matches!(task.state, TaskState::Cancelled(_, None)) {
                 continue;
             }
             if matcher.matches(
@@ -147,7 +145,7 @@ pub fn lay_out(
         let mut next = now;
         for t in &tasks {
             let when = times.get(&t.task.id);
-            let planned = matches!(t.state, TaskState::NewIdea | TaskState::Queued(_));
+            let planned = matches!(t.state, TaskState::Open | TaskState::Pending(_));
             let bar = if planned {
                 let from = next;
                 next = from + Duration::from_millis(slot);

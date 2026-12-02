@@ -220,10 +220,20 @@ pub(crate) fn schema(tool: Tool) -> Value {
             ],
             &[],
         ),
-        Tool::DiscardTask => object(
+        Tool::CancelTask => object(
             &[
-                ("task", id(TaskId::PREFIX, "The planned task id.")),
-                ("reason", text("Why the task is discarded.")),
+                ("task", id(TaskId::PREFIX, "The task id.")),
+                (
+                    "reason",
+                    text("Why it is cancelled: declined, duplicate of T-x, superseded."),
+                ),
+            ],
+            &[],
+        ),
+        Tool::ReassignTask => object(
+            &[
+                ("task", id(TaskId::PREFIX, "The task id.")),
+                ("to", id(AgentId::PREFIX, "The agent to give it to.")),
             ],
             &[],
         ),
@@ -278,7 +288,8 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 "task",
                 id(
                     TaskId::PREFIX,
-                    "A planned task at the top of the tree, or one under finished work.",
+                    "A Pending task assigned to you; for the chief, also a planned task at the \
+                     top of the tree, or one under finished work.",
                 ),
             )],
             &[],

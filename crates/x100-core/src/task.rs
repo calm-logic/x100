@@ -122,12 +122,10 @@ impl TaskState {
     /// This task's own phase, before its subtasks are counted.
     pub fn phase(&self) -> Phase {
         match self {
-            // Queued work is given out but nobody works on it yet.
-            TaskState::NewIdea | TaskState::Queued(_) => Phase::Planned,
-            TaskState::InProgress(_) | TaskState::InReview(..) | TaskState::Promoting(..) => {
-                Phase::Active
-            }
-            TaskState::Done(..) | TaskState::Discarded(_) => Phase::Done,
+            // Pending work is given out but nobody works on it yet.
+            TaskState::Open | TaskState::Pending(_) => Phase::Planned,
+            TaskState::InProgress(_) | TaskState::InReview(..) => Phase::Active,
+            TaskState::Done(..) | TaskState::Cancelled(..) => Phase::Done,
         }
     }
 }
@@ -137,18 +135,19 @@ pub fn task_code(number: usize) -> String {
     format!("T-{number:03}")
 }
 
-/// How a task is opened: raised as a new idea, or delegated straight away, which starts it In
-/// progress, or queued for an assignee whose slots are all taken.
+/// How a task is opened: raised Open with nobody on it, or assigned, which makes it Pending until
+/// its assignee starts it. Work the builder gives the chief is In progress at once
+/// ([`Assignment::starts_at_once`]).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Opening {
     Raised,
     Delegated(Assignment),
-    Queued(Assignment),
 }
 
-/// Who gave the task to whom, at what effort. The assignee owns the task until it reports, and the
-/// report goes back to the delegator.
+/// Who gave the task to whom, at what effort. The assignee does the work; its delegator, who
+/// assigned it, is its reviewer: the report goes back to it, and it merges or sends back. Who
+/// created the task is [`Task::raised_by`], which may be neither.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Assignment {
     pub delegator: Party,
@@ -192,6 +191,17 @@ impl Assignment {
     /// handing it on again: the task comes back to it once the work below is accepted.
     pub fn handed_on_by(&self, agent: AgentId) -> bool {
         self.chain().skip(1).any(|a| a.assignee == agent)
+    }
+
+    /// Whether the assignee is on it from the first, with no Pending: the builder's work, which
+    /// the chief takes up as it is given (its tasks, reflections and rounds).
+    pub fn starts_at_once(&self) -> bool {
+        self.delegator == Party::Builder
+    }
+
+    /// Who reviews the task's merge request: whoever assigned it.
+    pub fn reviewer(&self) -> Party {
+        self.delegator
     }
 
     /// Whether `party` delegated the task, now or before it was handed on below it. Its report
@@ -244,68 +254,128 @@ pub enum TaskFailure {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Verdict {
+    /// Approve: x100 squash-merges the branch once the check passes, and the task is Done.
     Accept,
-    /// `effort` is set when the delegator asks for more. The daemon clamps it into the assignee's
-    /// range and records it as [`TaskEvent::EffortChanged`].
+    /// Request changes. The task stays In review, the worker's turn. `effort` is set when the
+    /// delegator asks for more. The daemon clamps it into the assignee's range and records it as
+    /// [`TaskEvent::EffortChanged`].
     SendBack {
         note: String,
         effort: Option<Effort>,
     },
-    /// Close the task without merging its branch (for example, a losing strategy in a parallel
-    /// swarm run).
+    /// Close the task without merging its branch: it is Cancelled (for example, a losing
+    /// strategy in a parallel swarm run, or a duplicate).
     Discard {
         reason: String,
     },
 }
 
+/// Why changes were requested on a task In review: the worker's turn either way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChangesBy {
+    /// Its reviewer sent it back with a note.
+    Reviewer,
+    /// The builder sent back the held merge.
+    Builder,
+    /// x100: the check failed on the merge.
+    Check,
+    /// x100: the branch conflicts with main.
+    Conflict,
+    /// x100: main moved under a merge that was ready, and it no longer goes on.
+    Rebase,
+}
+
+impl ChangesBy {
+    pub fn words(self) -> &'static str {
+        match self {
+            ChangesBy::Reviewer => "changes requested",
+            ChangesBy::Builder => "changes requested by the builder",
+            ChangesBy::Check => "check failed",
+            ChangesBy::Conflict => "conflict",
+            ChangesBy::Rebase => "needs rebase",
+        }
+    }
+}
+
+/// Where a merge request stands, beside the In review status, as a GitHub pull request's review
+/// state does. Whose turn it is follows from it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewState {
+    /// The worker asked for review: its report opened the merge request, or a later one asked
+    /// again. The reviewer's turn.
+    Requested,
+    /// The reviewer, the builder or x100 sent it back. The worker's turn.
+    ChangesRequested(ChangesBy),
+    /// The reviewer accepted: x100 squash-merges it once the check passes, then it is Done.
+    Approved,
+}
+
+impl ReviewState {
+    pub fn words(self) -> &'static str {
+        match self {
+            ReviewState::Requested => "review requested",
+            ReviewState::ChangesRequested(by) => by.words(),
+            ReviewState::Approved => "approved",
+        }
+    }
+
+    /// Whether the worker has the next move.
+    pub fn workers_turn(self) -> bool {
+        matches!(self, ReviewState::ChangesRequested(_))
+    }
+}
+
+/// A task's status. Statuses only move forward: Open → Pending → In progress → In review → Done,
+/// and Cancelled from any of them. Review rounds stay In review, told apart by [`ReviewState`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TaskState {
-    /// Closed without its work being taken. A manager closed it while it was planned, and it holds
-    /// nothing; or its delegator discarded its report at review, and it keeps the assignment and
-    /// the report, so its history, evidence and thread still show who did what. The reason stays
-    /// in the log either way. It is finished, as Done is, and never counted as done.
-    Discarded(Option<(Assignment, Report)>),
-    NewIdea,
-    /// Delegated to a worker that runs as many tasks as it may at once. Nothing is delivered and
-    /// no branch is made until it is promoted, when a slot of the worker's frees.
-    Queued(Assignment),
+    /// Closed without its work being taken, for the reason in the log. It keeps the assignment
+    /// it had and the report it was cancelled at review with, so its history, evidence and
+    /// thread still show who did what. It is finished, as Done is, and never counted as done.
+    Cancelled(Option<Assignment>, Option<Report>),
+    /// Created, and nobody is assigned.
+    Open,
+    /// Assigned, and its assignee has not started it. x100 starts the worker when it has room;
+    /// the worker starts it with `start`. Nothing is delivered and no branch is made until then.
+    Pending(Assignment),
+    /// Its assignee started it.
     InProgress(Assignment),
-    InReview(Assignment, Report),
-    /// The assignee's branch is being merged into the delegator's, or the CEO's into main.
-    Promoting(Assignment, Report),
+    /// Its assignee asked for review: its merge request is open.
+    InReview(Assignment, Report, ReviewState),
+    /// Merged into main, or closed with nothing to merge.
     Done(Assignment, Report),
 }
 
 impl TaskState {
     pub fn initial(opening: &Opening) -> TaskState {
         match opening {
-            Opening::Raised => TaskState::NewIdea,
-            Opening::Delegated(a) => TaskState::InProgress(a.clone()),
-            Opening::Queued(a) => TaskState::Queued(a.clone()),
+            Opening::Raised => TaskState::Open,
+            Opening::Delegated(a) if a.starts_at_once() => TaskState::InProgress(a.clone()),
+            Opening::Delegated(a) => TaskState::Pending(a.clone()),
         }
     }
 
     pub fn name(&self) -> &'static str {
         match self {
-            TaskState::NewIdea => "NewIdea",
-            TaskState::Discarded(_) => "Discarded",
-            TaskState::Queued(_) => "Queued",
+            TaskState::Open => "Open",
+            TaskState::Cancelled(..) => "Cancelled",
+            TaskState::Pending(_) => "Pending",
             TaskState::InProgress(_) => "InProgress",
             TaskState::InReview(..) => "InReview",
-            TaskState::Promoting(..) => "Promoting",
             TaskState::Done(..) => "Done",
         }
     }
 
     pub fn assignment(&self) -> Option<&Assignment> {
         match self {
-            TaskState::NewIdea | TaskState::Discarded(None) => None,
-            TaskState::Discarded(Some((a, _)))
-            | TaskState::Queued(a)
+            TaskState::Open | TaskState::Cancelled(None, _) => None,
+            TaskState::Cancelled(Some(a), _)
+            | TaskState::Pending(a)
             | TaskState::InProgress(a)
-            | TaskState::InReview(a, _)
-            | TaskState::Promoting(a, _)
+            | TaskState::InReview(a, ..)
             | TaskState::Done(a, _) => Some(a),
         }
     }
@@ -313,35 +383,61 @@ impl TaskState {
     /// The report it ended with or waits on review with, once it has one.
     pub fn report(&self) -> Option<&Report> {
         match self {
-            TaskState::InReview(_, r)
-            | TaskState::Promoting(_, r)
-            | TaskState::Done(_, r)
-            | TaskState::Discarded(Some((_, r))) => Some(r),
-            TaskState::NewIdea
-            | TaskState::Discarded(None)
-            | TaskState::Queued(_)
-            | TaskState::InProgress(_) => None,
+            TaskState::InReview(_, r, _) | TaskState::Done(_, r) => Some(r),
+            TaskState::Cancelled(_, r) => r.as_ref(),
+            TaskState::Open | TaskState::Pending(_) | TaskState::InProgress(_) => None,
         }
     }
 
-    /// Whether it is over: Done or Discarded. Nothing more happens to it but a reopening.
+    /// Where its merge request stands, while it is In review.
+    pub fn review(&self) -> Option<ReviewState> {
+        match self {
+            TaskState::InReview(_, _, r) => Some(*r),
+            _ => None,
+        }
+    }
+
+    /// Whether its reviewer approved it and x100 is merging it.
+    pub fn approved(&self) -> bool {
+        self.review() == Some(ReviewState::Approved)
+    }
+
+    /// The agent whose turn it is to work on it: its assignee while it is In progress, or In
+    /// review with changes requested. `None` while it waits on anyone else, or is over.
+    pub fn worked_by(&self) -> Option<AgentId> {
+        match self {
+            TaskState::InProgress(a) => Some(a.assignee),
+            TaskState::InReview(a, _, r) if r.workers_turn() => Some(a.assignee),
+            _ => None,
+        }
+    }
+
+    /// Whether it is over: Done or Cancelled. Nothing more happens to it but a reopening.
     pub fn is_finished(&self) -> bool {
-        matches!(self, TaskState::Done(..) | TaskState::Discarded(_))
+        matches!(self, TaskState::Done(..) | TaskState::Cancelled(..))
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TaskEvent {
-    /// A planned task was closed before anyone took it up.
-    Discarded {
+    /// Closed for the reason given, from any status before Done: declined, a duplicate (naming
+    /// the survivor), superseded. A cancel at review is [`Verdict::Discard`].
+    Cancelled {
         reason: String,
     },
+    /// Assigned, or handed on by its assignee to one of its own agents: it is Pending.
     Delegated(Assignment),
-    /// Delegated, or handed on, to a worker with no slot free: it waits in that worker's queue.
-    Queued(Assignment),
-    /// A slot of its assignee's freed and it was the next in the queue: it is In progress now.
-    Promoted,
+    /// Its assignee started it: Pending → In progress.
+    Started,
+    /// x100 started its assignee on it: it had room, and this was the oldest Pending task, or the
+    /// task was given to a new assignee. The status does not change.
+    Scheduled,
+    /// Given to another agent, by its reviewer or the chief. The status does not change, and the
+    /// new assignee takes over its branch.
+    Reassigned {
+        assignee: AgentId,
+    },
     ProgressNoted(Progress),
     EffortChanged(Effort),
     /// Its delegator marked its place in the queue when capacity is short.
@@ -357,14 +453,16 @@ pub enum TaskEvent {
     SpecLinksSet(Vec<SpecPart>),
     /// First-class specification ids this task serves were updated.
     SpecIdsSet(Vec<SpecId>),
+    /// The worker asked for review: the first opens its merge request, each later one asks again.
     Reported(Report),
     Reviewed(Verdict),
     Merged {
         commit: CommitId,
     },
-    /// The merge conflicted. The task goes back to the assignee with the conflict stated.
+    /// The approved merge did not land: changes are requested of the worker, for `by`.
     MergeFailed {
         conflict: String,
+        by: ChangesBy,
     },
     /// A reflection's report ends it: it changed memory, skills or nothing, never the project's
     /// code, so there is nothing to review or merge.
@@ -380,9 +478,10 @@ impl TaskEvent {
     pub fn name(&self) -> &'static str {
         match self {
             TaskEvent::Delegated(_) => "Delegated",
-            TaskEvent::Queued(_) => "Queued",
-            TaskEvent::Promoted => "Promoted",
-            TaskEvent::Discarded { .. } => "Discarded",
+            TaskEvent::Started => "Started",
+            TaskEvent::Scheduled => "Scheduled",
+            TaskEvent::Reassigned { .. } => "Reassigned",
+            TaskEvent::Cancelled { .. } => "Cancelled",
             TaskEvent::ProgressNoted(_) => "ProgressNoted",
             TaskEvent::EffortChanged(_) => "EffortChanged",
             TaskEvent::PrioritySet(_) => "PrioritySet",
@@ -401,99 +500,129 @@ impl TaskEvent {
     }
 }
 
-/// The task machine. New idea → In progress → In review → Promoting → Done. A report moves it to In
-/// review, a failed one included. Accepting moves it to Promoting while the branch is merged, then
-/// to Done. In review → In progress when sent back. Promoting → In progress when the merge fails.
-/// In review → Done when it is closed, for a reflection, which has nothing to merge. Done → In
-/// progress when the builder sends back a merge above it with comments on lines it wrote.
+/// The task machine. Statuses only move forward: Open → Pending → In progress → In review → Done,
+/// and Cancelled from any status before Done.
 ///
-/// New idea → Discarded when a manager closes the planned task with a reason. In review →
-/// Discarded when its delegator discards the report: nothing is merged, and the task keeps its
-/// assignment and report.
+/// Open → Pending when it is assigned (`Delegated`), or In progress at once when the builder gives
+/// it to the chief. Pending → In progress when its assignee
+/// starts it: `Started`, or the first work it records on it, a progress note, a report or a hand
+/// on, which is the assignee starting it just the same. In progress → In review when the worker
+/// reports, a failed report included: review requested.
 ///
-/// New idea → Queued instead of In progress when it is delegated to a worker with no slot free,
-/// and Queued → In progress when it is promoted. A queued task is discarded as a planned one is;
-/// one that was handed on goes back to the agent that handed it.
+/// In review stays In review through every round. The reviewer's send back is changes
+/// requested; the worker's next report asks for review again; the reviewer's accept is approved,
+/// and x100 merges it: Merged makes it Done, and a merge that failed (the check, a conflict, main
+/// moving, the builder) is changes requested again. In review → Done when it is closed, for a
+/// reflection, which has nothing to merge. Done → In progress only when the builder sends back a
+/// merge above it with comments on lines it wrote (`Reopened`).
 ///
-/// In progress → In progress when its assignee hands it on to one of its own agents, delegating it
+/// Cancelled from Open, Pending, In progress or In review. A task cancelled keeps its assignment,
+/// and its report when it had one. `Reassigned` gives it to another agent with its status kept.
+///
+/// In progress → Pending when its assignee hands it on to one of its own agents, delegating it
 /// again: the new assignment keeps the old one in [`Assignment::handed_from`]. A handed task's
-/// merge, or its discard, ends that assignment and not the task: it is In progress again under the
+/// merge, or its cancel, ends that assignment and not the task: it is In progress again under the
 /// one it was handed on from, with the agent that handed it.
 pub fn next(state: &TaskState, event: &TaskEvent) -> Result<TaskState, Rejected> {
     use TaskEvent as E;
     use TaskState as S;
-    // What the delegator having the work ends: the task, as `closed` says, or the assignment it was
-    // handed on under.
-    let ended = |a: &Assignment, r: &Report, closed: fn(Assignment, Report) -> TaskState| match &a
-        .handed_from
-    {
+    // What ending an assignment does: ends the task, as `closed` says, or the hand-over it was
+    // handed on under, which puts the task back In progress with the agent that handed it.
+    let ended = |a: &Assignment, closed: &dyn Fn(Assignment) -> TaskState| match &a.handed_from {
         Some(from) => S::InProgress((**from).clone()),
-        None => closed(a.clone(), r.clone()),
+        None => closed(a.clone()),
     };
+    let handed = |a: &Assignment, b: &Assignment| Assignment {
+        handed_from: Some(Box::new(a.clone())),
+        ..b.clone()
+    };
+    let fresh = |a: &Assignment| Assignment {
+        handed_from: None,
+        ..a.clone()
+    };
+    let to = |a: &Assignment, assignee: AgentId| Assignment {
+        assignee,
+        ..a.clone()
+    };
+    let effort = |a: &Assignment, effort: Effort| Assignment {
+        effort,
+        ..a.clone()
+    };
+    let unchanged = matches!(
+        event,
+        E::PrioritySet(_) | E::SizeSet { .. } | E::SpecLinksSet(_) | E::SpecIdsSet(_)
+    );
     let next = match (state, event) {
-        (S::NewIdea, E::Discarded { .. }) => Some(S::Discarded(None)),
-        (S::NewIdea, E::Delegated(a)) => Some(S::InProgress(Assignment {
-            handed_from: None,
-            ..a.clone()
-        })),
-        (S::InProgress(a), E::Delegated(b)) if b.delegator == Party::Agent(a.assignee) => {
-            Some(S::InProgress(Assignment {
-                handed_from: Some(Box::new(a.clone())),
-                ..b.clone()
-            }))
+        (S::Open, E::Cancelled { .. }) => Some(S::Cancelled(None, None)),
+        (S::Open, E::Delegated(a)) if a.starts_at_once() => Some(S::InProgress(fresh(a))),
+        (S::Open, E::Delegated(a)) => Some(S::Pending(fresh(a))),
+        (S::Open, E::SpecLinksSet(_) | E::SpecIdsSet(_) | E::SizeSet { .. }) => Some(S::Open),
+        // Handing on is work of the assignee's on the task, so it starts a Pending one too.
+        (S::Pending(a) | S::InProgress(a), E::Delegated(b))
+            if b.delegator == Party::Agent(a.assignee) =>
+        {
+            Some(S::Pending(handed(a, b)))
         }
-        (S::NewIdea, E::Queued(a)) => Some(S::Queued(Assignment {
-            handed_from: None,
-            ..a.clone()
-        })),
-        (S::InProgress(a), E::Queued(b)) if b.delegator == Party::Agent(a.assignee) => {
-            Some(S::Queued(Assignment {
-                handed_from: Some(Box::new(a.clone())),
-                ..b.clone()
-            }))
+        (S::Pending(a), E::Started | E::ProgressNoted(_)) => Some(S::InProgress(a.clone())),
+        (S::Pending(a), E::Reported(r)) => {
+            Some(S::InReview(a.clone(), r.clone(), ReviewState::Requested))
         }
-        (S::Queued(a), E::Promoted) => Some(S::InProgress(a.clone())),
-        (S::Queued(a), E::Discarded { .. }) => Some(match &a.handed_from {
-            Some(from) => S::InProgress((**from).clone()),
-            None => S::Discarded(None),
-        }),
-        (
-            S::Queued(a),
-            E::PrioritySet(_) | E::SizeSet { .. } | E::SpecLinksSet(_) | E::SpecIdsSet(_),
-        ) => Some(S::Queued(a.clone())),
-        (S::Queued(a), E::EffortChanged(effort)) => Some(S::Queued(Assignment {
-            effort: *effort,
-            ..a.clone()
-        })),
-        (S::NewIdea, E::SpecLinksSet(_) | E::SpecIdsSet(_) | E::SizeSet { .. }) => Some(S::NewIdea),
-        // A size is an estimate of work still to do, so it changes until the work is merged.
-        (S::InReview(a, r), E::SizeSet { .. }) => Some(S::InReview(a.clone(), r.clone())),
-        (S::Promoting(a, r), E::SizeSet { .. }) => Some(S::Promoting(a.clone(), r.clone())),
-        (
-            S::InProgress(a),
-            E::ProgressNoted(_)
-            | E::PrioritySet(_)
-            | E::SizeSet { .. }
-            | E::SpecLinksSet(_)
-            | E::SpecIdsSet(_),
-        ) => Some(S::InProgress(a.clone())),
-        (S::InProgress(a), E::EffortChanged(effort)) => Some(S::InProgress(Assignment {
-            effort: *effort,
-            ..a.clone()
-        })),
-        (S::InProgress(a), E::Reported(r)) => Some(S::InReview(a.clone(), r.clone())),
-        (S::InReview(a, r), E::Reviewed(Verdict::Accept)) => {
-            Some(S::Promoting(a.clone(), r.clone()))
+        (S::Pending(a), E::Scheduled) => Some(S::Pending(a.clone())),
+        (S::Pending(a), E::Reassigned { assignee }) => Some(S::Pending(to(a, *assignee))),
+        (S::Pending(a), E::Cancelled { .. }) => Some(ended(a, &|a| S::Cancelled(Some(a), None))),
+        (S::Pending(a), _) if unchanged => Some(S::Pending(a.clone())),
+        (S::Pending(a), E::EffortChanged(e)) => Some(S::Pending(effort(a, *e))),
+        (S::InProgress(a), E::ProgressNoted(_) | E::Scheduled) => Some(S::InProgress(a.clone())),
+        (S::InProgress(a), _) if unchanged => Some(S::InProgress(a.clone())),
+        (S::InProgress(a), E::EffortChanged(e)) => Some(S::InProgress(effort(a, *e))),
+        (S::InProgress(a), E::Reassigned { assignee }) => Some(S::InProgress(to(a, *assignee))),
+        (S::InProgress(a), E::Reported(r)) => {
+            Some(S::InReview(a.clone(), r.clone(), ReviewState::Requested))
         }
-        (S::InReview(a, _), E::Reviewed(Verdict::SendBack { .. })) => {
-            Some(S::InProgress(a.clone()))
+        (S::InProgress(a), E::Cancelled { .. }) => {
+            Some(ended(a, &|a| S::Cancelled(Some(a), None)))
         }
-        (S::InReview(a, r), E::Reviewed(Verdict::Discard { .. })) => {
-            Some(ended(a, r, |a, r| S::Discarded(Some((a, r)))))
+        (S::InReview(a, r, rs), _) if unchanged => Some(S::InReview(a.clone(), r.clone(), *rs)),
+        (S::InReview(a, r, rs), E::Reassigned { assignee }) => {
+            Some(S::InReview(to(a, *assignee), r.clone(), *rs))
         }
-        (S::Promoting(a, r), E::Merged { .. }) => Some(ended(a, r, S::Done)),
-        (S::Promoting(a, _), E::MergeFailed { .. }) => Some(S::InProgress(a.clone())),
-        (S::InReview(a, r), E::Closed) => Some(S::Done(a.clone(), r.clone())),
+        (S::InReview(a, r, rs), E::Cancelled { .. } | E::Reviewed(Verdict::Discard { .. }))
+            if *rs != ReviewState::Approved =>
+        {
+            let r = r.clone();
+            Some(ended(a, &move |a| S::Cancelled(Some(a), Some(r.clone()))))
+        }
+        (S::InReview(a, r, ReviewState::Requested), E::Reviewed(Verdict::Accept)) => {
+            Some(S::InReview(a.clone(), r.clone(), ReviewState::Approved))
+        }
+        (S::InReview(a, r, ReviewState::Requested), E::Reviewed(Verdict::SendBack { .. })) => {
+            Some(S::InReview(
+                a.clone(),
+                r.clone(),
+                ReviewState::ChangesRequested(ChangesBy::Reviewer),
+            ))
+        }
+        (S::InReview(a, r, ReviewState::Requested), E::Closed) => {
+            Some(S::Done(a.clone(), r.clone()))
+        }
+        // The worker's turn: it works on, and its next report asks for review again.
+        (S::InReview(a, r, rs @ ReviewState::ChangesRequested(_)), E::ProgressNoted(_)) => {
+            Some(S::InReview(a.clone(), r.clone(), *rs))
+        }
+        (S::InReview(a, r, rs @ ReviewState::ChangesRequested(_)), E::EffortChanged(e)) => {
+            Some(S::InReview(effort(a, *e), r.clone(), *rs))
+        }
+        (S::InReview(a, r, rs), E::Scheduled) => Some(S::InReview(a.clone(), r.clone(), *rs)),
+        (S::InReview(a, _, ReviewState::ChangesRequested(_)), E::Reported(r)) => {
+            Some(S::InReview(a.clone(), r.clone(), ReviewState::Requested))
+        }
+        (S::InReview(a, r, ReviewState::Approved), E::Merged { .. }) => {
+            let r = r.clone();
+            Some(ended(a, &move |a| S::Done(a, r.clone())))
+        }
+        (S::InReview(a, r, ReviewState::Approved), E::MergeFailed { by, .. }) => Some(
+            S::InReview(a.clone(), r.clone(), ReviewState::ChangesRequested(*by)),
+        ),
         (S::Done(a, _), E::Reopened { .. }) => Some(S::InProgress(a.clone())),
         _ => None,
     };

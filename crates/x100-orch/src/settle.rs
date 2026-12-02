@@ -122,10 +122,12 @@ pub(crate) fn already_over(state: &ProjectState, agent: AgentId, wait: &Wait) ->
             Some(JobState::Scheduled { .. }) => None,
         },
         WaitOn::Report(task) => match state.task(task).map(|t| &t.state) {
-            None | Some(TaskState::Discarded(None)) => Some(WaitEnd::CannotHappen),
-            Some(TaskState::Queued(_) | TaskState::InProgress(_) | TaskState::NewIdea) => None,
+            None | Some(TaskState::Cancelled(_, None)) => Some(WaitEnd::CannotHappen),
+            Some(TaskState::Pending(_) | TaskState::InProgress(_) | TaskState::Open) => None,
+            // Changes requested: the report it waits on is the next.
+            Some(TaskState::InReview(_, _, r)) if r.workers_turn() => None,
             // Reported below a hand-on, to an agent under the waiter: its own report is to come.
-            Some(TaskState::InReview(a, _) | TaskState::Promoting(a, _)) if above(a, agent) => None,
+            Some(TaskState::InReview(a, ..)) if above(a, agent) => None,
             Some(_) => Some(WaitEnd::Satisfied),
         },
         WaitOn::Reply { message, from } => match state.message(message) {
@@ -147,7 +149,7 @@ pub(crate) fn already_over(state: &ProjectState, agent: AgentId, wait: &Wait) ->
         },
         WaitOn::Merge(task) => match state.task(task).map(|t| &t.state) {
             None => Some(WaitEnd::CannotHappen),
-            Some(TaskState::Promoting(..)) => None,
+            Some(t) if t.approved() => None,
             Some(_) => Some(WaitEnd::Satisfied),
         },
     }

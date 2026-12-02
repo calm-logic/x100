@@ -19,7 +19,8 @@ use crate::memory::SkillScope;
 use crate::message::Route;
 use crate::money::{Money, Percent, Usage};
 use crate::spec::SpecKind;
-use crate::task::TaskState;
+use crate::party::Party;
+use crate::task::{ReviewState, TaskState};
 use crate::trial::TrialChange;
 
 /// One row of the Team tab: an agent, what it is on, and what drives it.
@@ -40,32 +41,53 @@ pub struct TeamRow<'a> {
 /// stopped by the builder, which hold no slot, and waiting in its queue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Slots {
+    /// How many tasks it may have In progress at once: its `max_concurrency`.
     pub max: u32,
-    /// Its tasks in progress that no stop covers. More than `max` after a send-back, which is
-    /// never held back, until reports bring it under.
+    /// Its tasks In progress that no stop covers and no open task under it, counting a Pending
+    /// one x100 started it on and it has not started yet. A parent whose children are being
+    /// worked is the children's work, not its own.
     pub active: u32,
     pub stopped: u32,
+    /// Its Pending tasks x100 has not started it on yet.
     pub queued: u32,
+    /// Its own tasks In review, every review state counted: review rework costs context.
+    pub reviewing: u32,
 }
 
 impl Slots {
+    /// How many more tasks x100 may start it on: none while it has [`IN_REVIEW_LIMIT`] In review.
+    /// Asking for review is never held back by this.
     pub fn free(&self) -> u32 {
+        if self.reviewing >= IN_REVIEW_LIMIT {
+            return 0;
+        }
         self.max.saturating_sub(self.active)
     }
 
-    /// As the team list and the start pack say it: "1 of 2 active, 1 stopped, 2 queued", or
-    /// "2 of 1 active" for an agent over its limit.
+    /// As the team list and the start pack say it: "1 of 2 in progress, 1 of 3 in review, 1
+    /// stopped, 2 pending", or "2 of 1 in progress" for an agent over its limit.
     pub fn words(&self) -> String {
-        let mut words = format!("{} of {} active", self.active, self.max);
+        let mut words = format!("{} of {} in progress", self.active, self.max);
+        if self.reviewing > 0 {
+            words.push_str(&format!(", {} of {IN_REVIEW_LIMIT} in review", self.reviewing));
+        }
         if self.stopped > 0 {
             words.push_str(&format!(", {} stopped", self.stopped));
         }
         if self.queued > 0 {
-            words.push_str(&format!(", {} queued", self.queued));
+            words.push_str(&format!(", {} pending", self.queued));
         }
         words
     }
 }
+
+/// How many of its own tasks an agent may have In review before x100 starts it on nothing new.
+/// Review rework costs context. **Proposed by the builder, 2026-12-01.**
+pub const IN_REVIEW_LIMIT: u32 = 3;
+
+/// How many reports may wait on a manager's review before x100 starts it on nothing new of its
+/// own: reviews are woken before new work. **Proposed by the builder, 2026-12-01.**
+pub const REVIEWS_WAITING_LIMIT: u32 = 3;
 
 /// Spend against a budget, and whether that budget now stops new turns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -331,48 +353,56 @@ impl ProjectState {
     /// `agent`'s slots: its `max_concurrency`, and its tasks in progress, stopped and queued.
     pub fn slots(&self, agent: AgentId) -> Option<Slots> {
         let a = self.agents.get(&agent)?;
-        let stopped = a
-            .open_tasks
-            .iter()
-            .filter(|t| self.stop_covering(**t).is_some())
-            .count();
-        Some(Slots {
+        let mut slots = Slots {
             max: a.max_concurrency.max(1),
-            active: (a.open_tasks.len() - stopped) as u32,
-            stopped: stopped as u32,
-            queued: a.queued.len() as u32,
-        })
+            active: 0,
+            stopped: 0,
+            queued: 0,
+            reviewing: 0,
+        };
+        let open_below = |t: &TaskRecord| {
+            t.children
+                .iter()
+                .any(|c| self.tasks.get(c).is_some_and(|c| !c.state.is_finished()))
+        };
+        for t in self.tasks.values() {
+            if t.state.assignment().is_none_or(|x| x.assignee != agent) {
+                continue;
+            }
+            match &t.state {
+                TaskState::Pending(_) if t.scheduled == Some(agent) => slots.active += 1,
+                TaskState::Pending(_) => slots.queued += 1,
+                TaskState::InProgress(_) if self.stop_covering(t.task.id).is_some() => {
+                    slots.stopped += 1
+                }
+                TaskState::InProgress(_) if !open_below(t) => slots.active += 1,
+                TaskState::InReview(..) if !open_below(t) => slots.reviewing += 1,
+                _ => {}
+            }
+        }
+        Some(slots)
     }
 
-    /// Whether work delegated to `agent` past its slots waits in its queue: only a worker that
-    /// manages no one. A lead or a manager holds a task while it waits on the work it gave out,
-    /// so it is given every task it is delegated.
-    pub fn queues_work(&self, agent: AgentId) -> bool {
-        matches!(
-            self.project.as_ref().and_then(|p| p.team.position(agent)),
-            Some(Position::Worker { manager: false, .. })
-        )
+    /// How many reports wait on `agent`'s review now.
+    pub fn reviews_waiting(&self, agent: AgentId) -> u32 {
+        self.tasks
+            .values()
+            .filter(|t| {
+                matches!(&t.state, TaskState::InReview(a, _, ReviewState::Requested)
+                    if a.reviewer() == Party::Agent(agent))
+            })
+            .count() as u32
     }
 
-    /// Whether a task delegated to `agent` now waits in its queue: it queues work, and it has
-    /// no slot free, or tasks queued already, which go first, or the builder stopped it.
-    pub fn delegation_queues(&self, agent: AgentId) -> bool {
-        self.queues_work(agent)
-            && (self.promotion_held(agent)
-                || self
-                    .slots(agent)
-                    .is_some_and(|s| s.free() == 0 || s.queued > 0))
-    }
-
-    /// Whether nothing is promoted to `agent` while the builder has it stopped. A stop of one
+    /// Whether nothing is started on `agent` while the builder has it stopped. A stop of one
     /// of its tasks frees that task's slot and holds nothing back.
     fn promotion_held(&self, agent: AgentId) -> bool {
         self.stops()
             .contains_key(&crate::control::StopTarget::Agent(agent))
     }
 
-    /// `agent`'s queued tasks in the order they are promoted: urgent, then normal, then later,
-    /// and within a priority the one queued first.
+    /// `agent`'s Pending tasks in the order x100 starts it on them: urgent, then normal, then
+    /// later, and within a priority the one assigned first.
     pub fn queue(&self, agent: AgentId) -> Vec<TaskId> {
         let Some(a) = self.agents.get(&agent) else {
             return Vec::new();
@@ -406,23 +436,42 @@ impl ProjectState {
             .collect()
     }
 
-    /// The queued tasks to promote now, each with its assignee, the next in each queue first: as
-    /// many from the head of an agent's queue as it has slots free. Nothing goes to an agent the
-    /// builder stopped, and an agent over its limit gets nothing until reports bring it under.
-    /// An agent that no longer queues work, made a manager, has its whole queue promoted.
+    /// The scheduler's sweep: the tasks x100 starts their assignees on now, each with its
+    /// assignee. For each agent, as many of its Pending tasks, from the head of its queue, as it
+    /// has room for: fewer In progress than its `max_concurrency`, fewer than [`IN_REVIEW_LIMIT`]
+    /// of its own In review, and fewer than [`REVIEWS_WAITING_LIMIT`] reports waiting on its
+    /// review. Nothing goes to an agent the builder stopped. A task given to another agent, In
+    /// progress or In review, goes to its new assignee whatever its room, since the work is
+    /// already under way.
     pub fn promotions(&self) -> Vec<(TaskId, AgentId)> {
-        self.agents
-            .values()
-            .filter(|a| !a.queued.is_empty() && !self.promotion_held(a.id))
-            .flat_map(|a| {
-                let room = if self.queues_work(a.id) {
-                    self.slots(a.id).map_or(0, |s| s.free() as usize)
-                } else {
-                    usize::MAX
-                };
-                self.queue(a.id).into_iter().take(room).map(|t| (t, a.id))
-            })
-            .collect()
+        let mut out = Vec::new();
+        for a in self.agents.values() {
+            if self.promotion_held(a.id) {
+                continue;
+            }
+            for t in self.tasks.values() {
+                if let Some(x) = t.state.assignment()
+                    && x.assignee == a.id
+                    && !matches!(t.state, TaskState::Pending(_))
+                    && !t.state.is_finished()
+                    && t.scheduled.is_some_and(|s| s != a.id)
+                {
+                    out.push((t.task.id, a.id));
+                }
+            }
+            if a.queued.is_empty() || self.reviews_waiting(a.id) >= REVIEWS_WAITING_LIMIT {
+                continue;
+            }
+            let room = self.slots(a.id).map_or(0, |s| s.free() as usize);
+            out.extend(
+                self.queue(a.id)
+                    .into_iter()
+                    .filter(|t| self.tasks.get(t).is_some_and(|r| r.scheduled != Some(a.id)))
+                    .take(room)
+                    .map(|t| (t, a.id)),
+            );
+        }
+        out
     }
 
     /// The agents `agent` runs, retired ones left out.
@@ -489,24 +538,25 @@ impl ProjectState {
     /// Whether the Tasks tab puts a live dot on a task: its assignee is on it, by
     /// [`Self::assignee_on`], and at work.
     pub fn task_is_live(&self, task: TaskId) -> bool {
-        match self.tasks.get(&task).map(|t| &t.state) {
-            Some(TaskState::InProgress(a)) => self.assignee_on(task) && self.at_work(a.assignee),
-            _ => false,
+        match self.tasks.get(&task).and_then(|t| t.state.worked_by()) {
+            Some(agent) => self.assignee_on(task) && self.at_work(agent),
+            None => false,
         }
     }
 
-    /// Whether `task` shows In progress rather than Assigned, waiting: it is In progress, and its
-    /// assignee is on it by [`Self::assignee_on`], or a task under it shows In progress, so the
-    /// work it holds is being done below it.
+    /// The liveness of a task whose worker has the turn (In progress, or In review with changes
+    /// requested): whether its assignee is on it by [`Self::assignee_on`], or a task under it is,
+    /// so the work it holds is being done below it. Liveness is apart from the status: a task
+    /// stays In progress while nobody is on it, and the interfaces flag it as waiting.
     pub fn task_on(&self, task: TaskId) -> bool {
         let Some(rec) = self.tasks.get(&task) else {
             return false;
         };
-        matches!(rec.state, TaskState::InProgress(_))
+        rec.state.worked_by().is_some()
             && (self.assignee_on(task) || rec.children.iter().any(|c| self.task_on(*c)))
     }
 
-    /// Whether the assignee of `task`, which is In progress, is on it now. It is when no stop of
+    /// Whether the assignee of `task`, whose turn it is, is on it now. It is when no stop of
     /// the builder's holds it and:
     ///
     /// - it is Working, and one of its live work drivers acts for the task by
@@ -522,10 +572,10 @@ impl ProjectState {
     pub fn assignee_on(&self, task: TaskId) -> bool {
         use crate::agent::Waiting;
         use crate::driver::{DriverWait, acts_for};
-        let Some(TaskState::InProgress(a)) = self.tasks.get(&task).map(|t| &t.state) else {
+        let Some(assignee) = self.tasks.get(&task).and_then(|t| t.state.worked_by()) else {
             return false;
         };
-        let Some(agent) = self.agents.get(&a.assignee) else {
+        let Some(agent) = self.agents.get(&assignee) else {
             return false;
         };
         if self.stop_holding(agent.id).is_some() {

@@ -268,8 +268,8 @@ pub fn times(
                     t.reported = Some(e.at);
                     t.finished = None;
                 }
-                TaskState::Done(..) | TaskState::Discarded(_) => t.finished = Some(e.at),
-                TaskState::Promoting(..) | TaskState::NewIdea | TaskState::Queued(_) => {
+                TaskState::Done(..) | TaskState::Cancelled(..) => t.finished = Some(e.at),
+                TaskState::Open | TaskState::Pending(_) => {
                     t.finished = None;
                 }
             }

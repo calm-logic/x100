@@ -161,7 +161,7 @@ impl ProjectState {
         };
         for c in &rec.children {
             let own = self.tasks.get(c).map(|t| &t.state);
-            if matches!(own, Some(TaskState::Discarded(_))) {
+            if matches!(own, Some(TaskState::Cancelled(..))) {
                 continue;
             }
             let Some(child) = self.rollup(*c) else {
@@ -278,11 +278,14 @@ impl ProjectState {
         }
     }
 
-    /// Whether `agent` holds `task` or a task above it, in progress: the branch it may organise.
+    /// Whether `agent` holds `task` or a task above it, with the turn to work on it or Pending
+    /// for it to start: the branch it may organise.
     pub fn holds_branch(&self, agent: AgentId, task: TaskId) -> bool {
         self.ancestry(task).into_iter().any(|t| {
-            matches!(self.tasks.get(&t).map(|r| &r.state),
-                Some(TaskState::InProgress(a)) if a.assignee == agent)
+            self.tasks.get(&t).is_some_and(|r| match &r.state {
+                TaskState::Pending(a) => a.assignee == agent,
+                s => s.worked_by() == Some(agent),
+            })
         })
     }
 
@@ -301,9 +304,9 @@ impl ProjectState {
                     "task {task} is Done: its size is the estimate it was worked to"
                 ));
             }
-            TaskState::Discarded(_) => {
+            TaskState::Cancelled(..) => {
                 return Err(format!(
-                    "task {task} is Discarded: it has no size to change"
+                    "task {task} is Cancelled: it has no size to change"
                 ));
             }
             _ => {}

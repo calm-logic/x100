@@ -137,7 +137,8 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
     let task = need.task_in(world.project);
     let assignment = task
         .and_then(|task| match &task.state {
-            x100_core::task::TaskState::InProgress(assignment) => Some(assignment),
+            x100_core::task::TaskState::Pending(assignment) => Some(assignment),
+            s if s.worked_by().is_some() => s.assignment(),
             _ => None,
         })
         .filter(|a| a.assignee == need.agent);

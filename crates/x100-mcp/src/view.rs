@@ -795,12 +795,7 @@ pub fn team(p: &ProjectState, d: &DaemonState) -> String {
         )
         .map(|b| format!(" · {b}"))
         .unwrap_or_default();
-        // Only a worker that manages no one keeps to its slots: work past them waits in a queue.
-        let slots = if p.queues_work(a) {
-            format!(" · tasks {}", row.slots.words())
-        } else {
-            String::new()
-        };
+        let slots = format!(" · tasks {}", row.slots.words());
         let _ = writeln!(
             out,
             "{}{} {} · {} · effort {}-{}{slots}{task}{driver}{builds}",

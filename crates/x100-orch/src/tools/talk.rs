@@ -8,7 +8,7 @@ use x100_core::inbox::InboxItem;
 use x100_core::job::{Job, JobEvent, JobState, ProjectJob, ProjectRoutine, Schedule};
 use x100_core::message::{Message, Route};
 use x100_core::party::{Actor, Party};
-use x100_core::task::{Outcome, Progress, TaskEvent, TaskState};
+use x100_core::task::{Outcome, Progress, ReviewState, TaskEvent, TaskState};
 use x100_core::time::Timestamp;
 use x100_core::tool::{JobRequest, Recipient};
 use x100_core::wait::{Wait, WaitEnd, WaitOn};
@@ -86,11 +86,11 @@ pub(super) fn wait(
     if !handed {
         at.held_task(task)?;
     }
-    // The note goes on the task while it is in progress; one handed on and reported is in review.
-    let in_progress = at
-        .state
-        .task(task)
-        .is_some_and(|t| matches!(t.state, TaskState::InProgress(_)));
+    // The note goes on the task while its worker has the turn, and starts one still Pending; one
+    // handed on and reported waits on its reviewer.
+    let in_progress = at.state.task(task).is_some_and(|t| {
+        matches!(t.state, TaskState::Pending(_)) || t.state.worked_by().is_some()
+    });
     let noted = |progress: &Progress| {
         in_progress.then(|| {
             (
@@ -182,10 +182,9 @@ pub(super) fn wait(
 /// its own agents, or further down by that agent handing it on again.
 fn handed_on_by(at: &At, task: TaskId) -> bool {
     at.state.task(task).is_some_and(|t| match &t.state {
-        TaskState::Queued(a)
-        | TaskState::InProgress(a)
-        | TaskState::InReview(a, _)
-        | TaskState::Promoting(a, _) => a.handed_on_by(at.id()),
+        TaskState::Pending(a) | TaskState::InProgress(a) | TaskState::InReview(a, ..) => {
+            a.handed_on_by(at.id())
+        }
         _ => false,
     })
 }
@@ -393,6 +392,7 @@ fn check_waitable(at: &At, on: WaitOn) -> Result<Option<MergeEnded>, Refusal> {
             // lands, under the assignment it holds it by: that merge is over.
             let back_with_me = matches!(&t.state, TaskState::InProgress(a) if a.assignee == me)
                 && t.conflict.is_none();
+            let review = t.state.review();
             if t.state.assignment().map(|a| a.delegator) != Some(Party::Agent(me)) {
                 return match (&t.merged, back_with_me) {
                     (Some(commit), true) => Ok(Some(MergeEnded::Landed(commit.clone()))),
@@ -402,12 +402,22 @@ fn check_waitable(at: &At, on: WaitOn) -> Result<Option<MergeEnded>, Refusal> {
                 };
             }
             match (&t.state, &t.merged, &t.conflict) {
-                (TaskState::Promoting(..), _, _) => Ok(None),
+                _ if review == Some(ReviewState::Approved) => Ok(None),
                 (TaskState::Done(..), Some(commit), _) => {
                     Ok(Some(MergeEnded::Landed(commit.clone())))
                 }
-                (TaskState::InProgress(_), _, Some(why)) => {
+                (TaskState::InReview(..), _, Some(why))
+                    if review.is_some_and(ReviewState::workers_turn) =>
+                {
                     Ok(Some(MergeEnded::WentBack(why.clone())))
+                }
+                (TaskState::InReview(..), _, _)
+                    if review.is_some_and(ReviewState::workers_turn) =>
+                {
+                    Err(format!(
+                        "task {task} has changes requested of its assignee and has no merge: its \
+                         merge starts when you accept its next report with `review`"
+                    ))
                 }
                 (TaskState::InReview(..), _, _) => Err(format!(
                     "task {task}'s report waits for your review, so nothing is being merged: its \
@@ -416,8 +426,8 @@ fn check_waitable(at: &At, on: WaitOn) -> Result<Option<MergeEnded>, Refusal> {
                 (TaskState::Done(..), None, _) => Err(format!(
                     "task {task} was closed without a merge, so there is none to wait for"
                 )),
-                (TaskState::Discarded(_), _, _) => Err(format!(
-                    "task {task} was discarded at review, so there is no merge to wait for"
+                (TaskState::Cancelled(..), _, _) => Err(format!(
+                    "task {task} was cancelled, so there is no merge to wait for"
                 )),
                 _ => Err(format!(
                     "task {task} is with its assignee and has no merge: its merge starts when \

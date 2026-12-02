@@ -16,12 +16,11 @@ const STATUS_W: usize = 18;
 
 fn style(status: Status) -> ratatui::style::Style {
     match status {
-        Status::InProgress | Status::Promoting => WARN,
-        Status::Stopped => WARN,
-        Status::InReview { failed: true } | Status::Failed => BAD,
-        Status::InReview { failed: false } => ACCENT,
+        Status::InProgress | Status::Stopped => WARN,
+        Status::InReview { failed: true, .. } | Status::Failed => BAD,
+        Status::InReview { .. } => ACCENT,
         Status::Done => GOOD,
-        Status::NewIdea | Status::Queued | Status::Assigned | Status::Discarded => DIM,
+        Status::Open | Status::Pending | Status::Cancelled => DIM,
     }
 }
 

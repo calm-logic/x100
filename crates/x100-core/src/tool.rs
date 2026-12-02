@@ -141,14 +141,22 @@ pub enum ToolCall {
     ReadTask {
         task: String,
     },
-    /// Close a planned task and any planned tasks under it, retaining the reason in history.
-    DiscardTask {
+    /// Cancel a task, from any status before Done, and the Open or Pending tasks under it,
+    /// with the reason kept in history: declined, a duplicate (naming the survivor), superseded.
+    CancelTask {
         task: TaskId,
         reason: String,
     },
-    /// The chief only. Take up a planned task as the builder's work: a task at the top of the
-    /// tree, or a follow-up under finished work. The chief holds it, its parts land on main as
-    /// they are accepted, and its report goes to the builder.
+    /// Give a task to another agent. Its status is kept, and the new assignee takes over its
+    /// branch. Its reviewer or the chief only.
+    ReassignTask {
+        task: TaskId,
+        to: AgentId,
+    },
+    /// Start a Pending task assigned to you: Pending → In progress. The chief also takes up a
+    /// planned task as the builder's work with it: a task at the top of the tree, or a follow-up
+    /// under finished work. The chief holds it, its parts land on main as they are accepted, and
+    /// its report goes to the builder.
     StartTask {
         task: TaskId,
     },

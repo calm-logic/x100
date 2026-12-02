@@ -32,7 +32,7 @@ use x100_core::fold::{AgentRecord, DaemonState, Project, ProjectState};
 use x100_core::id::{ActionId, AgentId, FileId, TaskId};
 use x100_core::party::Party;
 use x100_core::settings::DaemonSettings;
-use x100_core::task::{TaskEvent, TaskState};
+use x100_core::task::{ReviewState, TaskEvent, TaskState};
 use x100_core::time::{Clock, Timestamp};
 use x100_core::tool::ToolCall;
 
@@ -324,7 +324,8 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
         }
         ToolCall::SearchTasks { filter } => curate::search(&at, filter),
         ToolCall::ReadTask { task } => curate::read(&at, task),
-        ToolCall::DiscardTask { task, reason } => curate::discard(&at, *task, reason),
+        ToolCall::CancelTask { task, reason } => curate::cancel(&at, *task, reason),
+        ToolCall::ReassignTask { task, to } => curate::reassign(&at, *task, *to),
         ToolCall::StartTask { task } => work::start(&at, *task),
         ToolCall::Comment {
             on,
@@ -698,23 +699,34 @@ impl At<'_> {
         }
     }
 
-    /// A task the caller holds: assigned to it and in progress.
+    /// A task the caller holds: assigned to it, and Pending, In progress, or In review with
+    /// changes requested.
     pub fn held_task(&self, task: TaskId) -> Result<x100_core::task::Assignment, Refusal> {
         let rec = self
             .state
             .task(task)
             .ok_or_else(|| format!("there is no task {task}"))?;
-        match &rec.state {
-            TaskState::InProgress(a) if a.assignee == self.id() => Ok(a.clone()),
-            TaskState::InProgress(_) => Err(format!(
+        // A Pending task is its assignee's to start: work it records on the task starts it.
+        let mine = match &rec.state {
+            TaskState::Pending(a) => Some(a),
+            s if s.worked_by().is_some() => s.assignment(),
+            _ => None,
+        };
+        match (mine, &rec.state) {
+            (Some(a), _) if a.assignee == self.id() => Ok(a.clone()),
+            (Some(_), _) => Err(format!(
                 "task {task} is not yours: only the agent it was delegated to can do that"
             )),
-            other if work::failed_builder_task(self, task).is_some() => Err(format!(
+            (_, other) if work::failed_builder_task(self, task).is_some() => Err(format!(
                 "task {task} is {} (failed), not in progress: call `start_task` to resume it, or \
                  `report` to submit a new report directly",
                 other.name()
             )),
-            other => Err(format!("task {task} is {}, not in progress", other.name())),
+            (_, TaskState::InReview(_, _, ReviewState::Requested)) => Err(format!(
+                "task {task} is In review, waiting on its reviewer: it is yours to work on again \
+                 only if changes are requested"
+            )),
+            (_, other) => Err(format!("task {task} is {}, not in progress", other.name())),
         }
     }
 }
@@ -736,7 +748,7 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
                 ..
             } => Some(json!({ "merged": commit.0 })),
             ProjectEvent::Task {
-                event: TaskEvent::MergeFailed { conflict },
+                event: TaskEvent::MergeFailed { conflict, .. },
                 ..
             } => Some(json!({ "merge_failed": conflict })),
             _ => None,
@@ -745,27 +757,17 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
     let mut out = match call {
         ToolCall::Delegate { .. } => {
             let agent = events.iter().find_map(|e| match e {
-                ProjectEvent::Agent {
-                    agent,
-                    event: AgentEvent::Delivered { .. },
-                } => Some(*agent),
-                _ => None,
-            });
-            let queued_for = events.iter().find_map(|e| match e {
                 ProjectEvent::TaskOpened {
-                    opening: x100_core::task::Opening::Queued(a),
+                    opening: x100_core::task::Opening::Delegated(a),
                     ..
                 }
                 | ProjectEvent::Task {
-                    event: TaskEvent::Queued(a),
+                    event: TaskEvent::Delegated(a),
                     ..
                 } => Some(a.assignee),
                 _ => None,
             });
-            match queued_for {
-                Some(agent) => json!({ "task": task(), "agent": agent, "queued": true }),
-                None => json!({ "task": task(), "agent": agent }),
-            }
+            json!({ "task": task(), "agent": agent, "pending": true })
         }
         ToolCall::Review { task, .. } => json!({ "task": task }),
         ToolCall::Report { task, .. } => {
@@ -791,19 +793,20 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
             Value::Object(m)
         }
         ToolCall::RaiseTask { .. } => json!({ "task": task() }),
-        ToolCall::DiscardTask { .. } => {
-            let discarded: Vec<_> = events
+        ToolCall::CancelTask { .. } => {
+            let cancelled: Vec<_> = events
                 .iter()
                 .filter_map(|e| match e {
                     ProjectEvent::Task {
                         task,
-                        event: TaskEvent::Discarded { .. },
+                        event: TaskEvent::Cancelled { .. },
                     } => Some(task),
                     _ => None,
                 })
                 .collect();
-            json!({ "discarded": discarded })
+            json!({ "cancelled": cancelled })
         }
+        ToolCall::ReassignTask { task, to } => json!({ "task": task, "agent": to }),
         ToolCall::StartTask { task } => json!({ "task": task }),
         ToolCall::Comment { request_review, .. } => {
             let comment = events.iter().find_map(|e| match e {

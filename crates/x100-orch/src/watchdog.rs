@@ -37,13 +37,17 @@ use x100_core::job::{Job, JobEvent, JobState, ProjectJob, ProjectRoutine, Schedu
 use x100_core::party::{Actor, Party};
 use x100_core::settings::DaemonSettings;
 use x100_core::stuck::StuckWork;
-use x100_core::task::{Outcome, TaskState};
+use x100_core::task::{Outcome, ReviewState, TaskState};
 use x100_core::time::{Clock, Timestamp};
 
 use crate::ctx::Events;
 use crate::ids::new_id;
 use crate::settle::deliver;
 use crate::tools::promoted;
+
+/// How long a task may stay Open, with nobody assigned, before the chief is nudged to triage it.
+/// **Proposed by the builder, 2026-12-01.**
+pub(crate) const OPEN_TOO_LONG: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// How long after a nudge new stuck work waits to be told, so work found stuck one piece at a time
 /// reaches its manager as one nudge rather than one each.
@@ -149,7 +153,7 @@ fn candidates(state: &ProjectState, limits: Limits) -> Vec<Candidate> {
     };
     let mut out = Vec::new();
     for t in state.tasks() {
-        let TaskState::InReview(a, report) = &t.state else {
+        let TaskState::InReview(a, report, ReviewState::Requested) = &t.state else {
             continue;
         };
         let Party::Agent(delegator) = a.delegator else {
@@ -184,6 +188,56 @@ fn candidates(state: &ProjectState, limits: Limits) -> Vec<Candidate> {
             priority: t.priority,
             seq: t.seq,
         });
+    }
+    // Open work nobody was given, for the chief to triage, as one batch.
+    let ceo = state.project().map(|p| p.ceo);
+    let open: Vec<_> = state
+        .tasks()
+        .filter(|t| matches!(t.state, TaskState::Open))
+        .filter(|t| state.reflection_of(t.task.id).is_none())
+        .collect();
+    if let (Some(ceo), Some(oldest)) = (ceo, open.iter().min_by_key(|t| (t.opened, t.seq))) {
+        out.push(Candidate {
+            manager: ceo,
+            work: StuckWork::Open {
+                tasks: open.iter().map(|t| t.task.id).collect(),
+                since: oldest.opened,
+            },
+            due: oldest.opened + OPEN_TOO_LONG,
+            priority: open.iter().map(|t| t.priority).max().unwrap_or(Priority::Normal),
+            seq: oldest.seq,
+        });
+    }
+    // An assignee gone from its work is raised to the task's reviewer, who reassigns it.
+    for t in state.tasks() {
+        let Some(a) = t.state.assignment().filter(|_| !t.state.is_finished()) else {
+            continue;
+        };
+        let Party::Agent(reviewer) = a.reviewer() else {
+            continue;
+        };
+        if team.is_retired(reviewer) || t.state.approved() {
+            continue;
+        }
+        let gone = if team.is_retired(a.assignee) {
+            Some((true, t.queued.map_or(t.opened, |q| q.at)))
+        } else {
+            state.stop_holding(a.assignee).map(|s| (false, s.at))
+        };
+        if let Some((retired, since)) = gone {
+            out.push(Candidate {
+                manager: reviewer,
+                work: StuckWork::Gone {
+                    task: t.task.id,
+                    agent: a.assignee,
+                    retired,
+                    since,
+                },
+                due: since,
+                priority: t.priority,
+                seq: t.seq,
+            });
+        }
     }
     // What a free slot takes now is promoted at the tick, not told.
     let promoting: BTreeSet<TaskId> = state.promotions().into_iter().map(|(t, _)| t).collect();
@@ -270,7 +324,7 @@ fn going_under(state: &ProjectState, task: TaskId) -> bool {
         };
         if matches!(
             r.state,
-            TaskState::Queued(_) | TaskState::InProgress(_) | TaskState::InReview(..)
+            TaskState::Pending(_) | TaskState::InProgress(_) | TaskState::InReview(..)
         ) {
             return true;
         }

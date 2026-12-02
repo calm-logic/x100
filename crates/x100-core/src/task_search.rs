@@ -21,34 +21,29 @@ pub const DEFAULT_LIMIT: usize = 20;
 pub const MAX_LIMIT: usize = 100;
 
 /// A task's status as every interface shows it and every filter reads it: its state, without what
-/// it is assigned to or reported with, and with In progress split by whether anyone is on it.
+/// it is assigned to or reported with. Statuses only move forward, Open → Pending → In progress →
+/// In review → Done, and Cancelled from any. Whether anyone is on the task now is its liveness,
+/// shown beside it ([`ProjectState::task_on`]), and where its review stands is its review state
+/// ([`crate::task::ReviewState`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TaskStatus {
-    Discarded,
-    NewIdea,
-    Queued,
-    /// In progress, and its assignee is on it now, or a task under it shows In progress: see
-    /// [`ProjectState::task_on`].
+    Cancelled,
+    Open,
+    Pending,
     InProgress,
-    /// In progress, and nobody is on it now: its assignee is idle, stopped, held after failures,
-    /// without a driver, or at work on another task.
-    Assigned,
     InReview,
-    Promoting,
     Done,
 }
 
 impl TaskStatus {
-    pub fn of(state: &ProjectState, task: &TaskRecord) -> TaskStatus {
+    pub fn of(_state: &ProjectState, task: &TaskRecord) -> TaskStatus {
         match &task.state {
-            TaskState::Discarded(_) => TaskStatus::Discarded,
-            TaskState::NewIdea => TaskStatus::NewIdea,
-            TaskState::Queued(_) => TaskStatus::Queued,
-            TaskState::InProgress(_) if state.task_on(task.task.id) => TaskStatus::InProgress,
-            TaskState::InProgress(_) => TaskStatus::Assigned,
+            TaskState::Cancelled(..) => TaskStatus::Cancelled,
+            TaskState::Open => TaskStatus::Open,
+            TaskState::Pending(_) => TaskStatus::Pending,
+            TaskState::InProgress(_) => TaskStatus::InProgress,
             TaskState::InReview(..) => TaskStatus::InReview,
-            TaskState::Promoting(..) => TaskStatus::Promoting,
             TaskState::Done(..) => TaskStatus::Done,
         }
     }
@@ -56,13 +51,11 @@ impl TaskStatus {
     /// The name it has in tool results and filters.
     pub fn name(self) -> &'static str {
         match self {
-            TaskStatus::Discarded => "discarded",
-            TaskStatus::NewIdea => "new_idea",
-            TaskStatus::Queued => "queued",
+            TaskStatus::Cancelled => "cancelled",
+            TaskStatus::Open => "open",
+            TaskStatus::Pending => "pending",
             TaskStatus::InProgress => "in_progress",
-            TaskStatus::Assigned => "assigned",
             TaskStatus::InReview => "in_review",
-            TaskStatus::Promoting => "promoting",
             TaskStatus::Done => "done",
         }
     }
@@ -70,15 +63,34 @@ impl TaskStatus {
     /// What an interface calls it.
     pub fn label(self) -> &'static str {
         match self {
-            TaskStatus::Discarded => "Discarded",
-            TaskStatus::NewIdea => "New idea",
-            TaskStatus::Queued => "Queued",
+            TaskStatus::Cancelled => "Cancelled",
+            TaskStatus::Open => "Open",
+            TaskStatus::Pending => "Pending",
             TaskStatus::InProgress => "In progress",
-            TaskStatus::Assigned => "Assigned, waiting",
             TaskStatus::InReview => "In review",
-            TaskStatus::Promoting => "Promoting",
             TaskStatus::Done => "Done",
         }
+    }
+}
+
+/// A task's status as a board shows it: the status, with its review state beside In review ("In
+/// review · changes requested"), and "waiting" beside one whose worker has the turn and is not on
+/// it now.
+pub fn status_words(state: &ProjectState, task: &TaskRecord) -> String {
+    let status = TaskStatus::of(state, task).label();
+    match task.state.review() {
+        Some(r) => {
+            let waiting = if task.state.worked_by().is_some() && !state.task_on(task.task.id) {
+                ", waiting"
+            } else {
+                ""
+            };
+            format!("{status} · {}{waiting}", r.words())
+        }
+        None if task.state.worked_by().is_some() && !state.task_on(task.task.id) => {
+            format!("{status} · waiting")
+        }
+        None => status.to_owned(),
     }
 }
 
@@ -146,25 +158,21 @@ pub struct TaskFilter {
 }
 
 /// The states of work not yet finished: what the Tasks view opens on.
-pub const OPEN: [TaskStatus; 6] = [
-    TaskStatus::NewIdea,
-    TaskStatus::Queued,
+pub const OPEN: [TaskStatus; 4] = [
+    TaskStatus::Open,
+    TaskStatus::Pending,
     TaskStatus::InProgress,
-    TaskStatus::Assigned,
     TaskStatus::InReview,
-    TaskStatus::Promoting,
 ];
 
 /// Every state, in the order a list of them reads: planned, under way, finished.
-pub const ALL: [TaskStatus; 8] = [
-    TaskStatus::NewIdea,
-    TaskStatus::Queued,
+pub const ALL: [TaskStatus; 6] = [
+    TaskStatus::Open,
+    TaskStatus::Pending,
     TaskStatus::InProgress,
-    TaskStatus::Assigned,
     TaskStatus::InReview,
-    TaskStatus::Promoting,
     TaskStatus::Done,
-    TaskStatus::Discarded,
+    TaskStatus::Cancelled,
 ];
 
 impl TaskFilter {

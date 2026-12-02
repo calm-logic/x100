@@ -79,12 +79,12 @@ impl Wait {
                     event: TaskEvent::Reported(_),
                 },
             ) if on == *task => Some(WaitEnd::Satisfied),
-            // Only a planned or a queued task is discarded this way, and neither reports after.
+            // A task cancelled before it reported never reports after.
             (
                 WaitOn::Report(on),
                 P::Task {
                     task,
-                    event: TaskEvent::Discarded { .. },
+                    event: TaskEvent::Cancelled { .. },
                 },
             ) if on == *task => Some(WaitEnd::CannotHappen),
             (WaitOn::Reply { message, .. }, P::MessageSent(m))

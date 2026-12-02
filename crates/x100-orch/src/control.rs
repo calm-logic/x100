@@ -58,10 +58,10 @@ pub(crate) fn stop(
     let tops: Vec<TaskId> = match target {
         StopTarget::Task(task) => match state.task(task).map(|t| &t.state) {
             None => return Err(Refused::NotFound(format!("no task {task}"))),
-            Some(TaskState::InProgress(_)) => vec![task],
+            Some(s) if s.worked_by().is_some() => vec![task],
             Some(other) => {
                 return Err(Refused::WrongState(format!(
-                    "task {task} is {}: only work in progress can be stopped",
+                    "task {task} is {}: only work its worker has the turn on can be stopped",
                     other.name()
                 )));
             }
@@ -80,10 +80,10 @@ pub(crate) fn stop(
         agents.push(agent);
     }
     for task in &tasks {
-        if let Some(TaskState::InProgress(a)) = state.task(*task).map(|t| &t.state)
-            && !agents.contains(&a.assignee)
+        if let Some(a) = state.task(*task).and_then(|t| t.state.worked_by())
+            && !agents.contains(&a)
         {
-            agents.push(a.assignee);
+            agents.push(a);
         }
     }
     let stop = Stop {
@@ -93,7 +93,7 @@ pub(crate) fn stop(
     };
     let mut events = vec![(Actor::Builder, ProjectEvent::Stopped(stop.clone()))];
     for task in &tops {
-        if let Some(TaskState::InProgress(a)) = state.task(*task).map(|t| &t.state)
+        if let Some(a) = state.task(*task).map(|t| &t.state).and_then(TaskState::assignment)
             && let Party::Agent(delegator) = a.delegator
             && !stop.agents.contains(&delegator)
         {
@@ -142,7 +142,7 @@ fn in_progress_under(state: &ProjectState, tops: &[TaskId]) -> Vec<TaskId> {
         let Some(record) = state.task(task) else {
             continue;
         };
-        if matches!(record.state, TaskState::InProgress(_)) {
+        if record.state.worked_by().is_some() {
             out.push(task);
         }
         next.extend(record.children.iter().rev().copied());

@@ -10,7 +10,6 @@ use crate::fold::{Corrupt, Fail, Record, unknown};
 use crate::git::CommitId;
 use crate::id::TaskId;
 use crate::review::{Approval, Carries, CheckCommand, CheckRun, Remade};
-use crate::task::TaskState;
 use crate::time::Timestamp;
 
 /// Where an accepted task's merge stands, from the log alone.
@@ -104,7 +103,7 @@ impl ProjectState {
     ) -> Result<(), Fail> {
         let record = Record::Task(task);
         let rec = self.tasks.get_mut(&task).ok_or(unknown(record))?;
-        if !matches!(rec.state, TaskState::Promoting(..)) {
+        if !rec.state.approved() {
             return Err((Some(record), Corrupt::Unknown));
         }
         rec.candidate = Some(Candidate {
@@ -124,7 +123,7 @@ impl ProjectState {
     ) -> Result<(), Fail> {
         let record = Record::Task(task);
         let rec = self.tasks.get_mut(&task).ok_or(unknown(record))?;
-        if !matches!(rec.state, TaskState::Promoting(..)) {
+        if !rec.state.approved() {
             return Err((Some(record), Corrupt::Unknown));
         }
         rec.approved = Some(Approved {
@@ -138,7 +137,7 @@ impl ProjectState {
     pub(super) fn merge_remade(&mut self, s: Stamp, r: &Remade, ch: &mut Ch) -> Result<(), Fail> {
         let record = Record::Task(r.task);
         let rec = self.tasks.get_mut(&r.task).ok_or(unknown(record))?;
-        if !matches!(rec.state, TaskState::Promoting(..)) {
+        if !rec.state.approved() {
             return Err((Some(record), Corrupt::Unknown));
         }
         match r.carries {
@@ -174,12 +173,12 @@ impl ProjectState {
         Ok(())
     }
 
-    /// Where `task`'s merge stands, while it is Promoting.
+    /// Where `task`'s merge stands, while it is approved and x100 merges it.
     pub fn merge_of(&self, task: TaskId) -> Option<MergeView<'_>> {
         let rec = self.tasks.get(&task)?;
-        let TaskState::Promoting(..) = &rec.state else {
+        if !rec.state.approved() {
             return None;
-        };
+        }
         let action = rec.merge.and_then(|id| self.actions.get(&id)).filter(|a| {
             matches!(
                 a.state,
@@ -234,13 +233,13 @@ impl ProjectState {
             })
     }
 
-    /// Tasks that are Promoting, in the order they were opened: the merges the daemon carries on
+    /// Tasks approved and merging, in the order they were opened: the merges the daemon carries on
     /// when a project is attached or resumed.
     pub fn promoting(&self) -> Vec<TaskId> {
         let mut out: Vec<_> = self
             .tasks
             .values()
-            .filter(|t| matches!(t.state, TaskState::Promoting(..)))
+            .filter(|t| t.state.approved())
             .collect();
         out.sort_by_key(|t| t.seq);
         out.into_iter().map(|t| t.task.id).collect()

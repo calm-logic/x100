@@ -52,12 +52,15 @@ const STATUS_W: f32 = 130.;
 
 pub(crate) fn status_colour(status: Status) -> Rgba {
     match status {
-        Status::NewIdea | Status::Queued | Status::Assigned | Status::Discarded => theme::muted(),
+        Status::Open | Status::Pending | Status::Cancelled => theme::muted(),
         Status::InProgress => theme::ask(),
         Status::Stopped => theme::ask(),
-        Status::InReview { failed: false } => gpui::rgb(0xb79df5),
-        Status::InReview { failed: true } | Status::Failed => theme::error(),
-        Status::Promoting => theme::link(),
+        Status::InReview { failed: true, .. } | Status::Failed => theme::error(),
+        Status::InReview {
+            review: x100_core::task::ReviewState::Approved,
+            ..
+        } => theme::link(),
+        Status::InReview { .. } => gpui::rgb(0xb79df5),
         Status::Done => theme::live(),
     }
 }
@@ -764,14 +767,12 @@ fn notice_words(outcome: &notice::Outcome) -> String {
 /// A status's own colour, the same in the popover, the timeline and the chart.
 pub(crate) fn status_hue(status: TaskStatus) -> Rgba {
     match status {
-        TaskStatus::NewIdea => theme::dim(),
-        TaskStatus::Queued => gpui::rgb(0x7d8fa8),
-        TaskStatus::Assigned => gpui::rgb(0x9a8a5a),
+        TaskStatus::Open => theme::dim(),
+        TaskStatus::Pending => gpui::rgb(0x7d8fa8),
         TaskStatus::InProgress => theme::ask(),
         TaskStatus::InReview => gpui::rgb(0xb79df5),
-        TaskStatus::Promoting => theme::link(),
         TaskStatus::Done => theme::live(),
-        TaskStatus::Discarded => gpui::rgb(0x45454b),
+        TaskStatus::Cancelled => gpui::rgb(0x45454b),
     }
 }
 

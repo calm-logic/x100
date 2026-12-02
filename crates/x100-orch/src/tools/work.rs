@@ -15,8 +15,8 @@ use x100_core::party::{Actor, Party};
 use x100_core::size::Size;
 use x100_core::spec::SpecPart;
 use x100_core::task::{
-    Assignment, Opening, Outcome, Progress, Report, Task, TaskEvent, TaskFailure, TaskState,
-    Verdict,
+    Assignment, ChangesBy, Opening, Outcome, Progress, Report, ReviewState, Task, TaskEvent,
+    TaskFailure, TaskState, Verdict,
 };
 use x100_core::time::Clock;
 use x100_core::tool::{AgentOutcome, Delegated, Delegatee};
@@ -106,15 +106,9 @@ pub(super) fn delegate(
     let mut assignment = Assignment::new(Party::Agent(me), assignee, range.clamp(effort));
     assignment.models = super::team::validate_models(at, models, range)?;
     assignment.parent_tier = at.driver_tier();
-    // A worker given more than it may run at once would only put it off: it waits in a queue.
-    let queues = at.state.delegation_queues(assignee);
-    let given = |a: Assignment| {
-        if queues {
-            TaskEvent::Queued(a)
-        } else {
-            TaskEvent::Delegated(a)
-        }
-    };
+    // Every assignment is Pending: x100 starts the worker on it when it has room, oldest first,
+    // and the worker starts it.
+    let given = TaskEvent::Delegated;
     let id = match task {
         Delegated::New {
             title,
@@ -136,6 +130,7 @@ pub(super) fn delegate(
                 }
             }
             let parent = delegated_parent(at, *parent)?;
+            events.extend(started_by(at, parent));
             let links = crate::tree::spec_parts(at.state, spec_links)?;
             let (serves, also_serves) = Task::split_links(links);
             let id = new_id(at.ctx.clock, TaskId::new);
@@ -156,11 +151,7 @@ pub(super) fn delegate(
                 Actor::Agent(me),
                 ProjectEvent::TaskOpened {
                     task,
-                    opening: if queues {
-                        Opening::Queued(assignment)
-                    } else {
-                        Opening::Delegated(assignment)
-                    },
+                    opening: Opening::Delegated(assignment),
                 },
             ));
             id
@@ -170,7 +161,7 @@ pub(super) fn delegate(
                 .state
                 .task(*id)
                 .ok_or_else(|| format!("there is no task {id}"))?;
-            if !matches!(raised.state, TaskState::NewIdea) {
+            if !matches!(raised.state, TaskState::Open) {
                 return Err(format!(
                     "task {id} is {}: only a raised task that nobody holds can be delegated",
                     raised.state.name()
@@ -183,7 +174,7 @@ pub(super) fn delegate(
                          it up yourself with `start_task`, then delegate its parts to your leads"
                     ));
                 }
-                Some(p) if at.state.holds_branch(me, p) => {}
+                Some(p) if at.state.holds_branch(me, p) => events.extend(started_by(at, p)),
                 _ => {
                     return Err(format!(
                         "task {id} is not part of a task you hold: you delegate only parts of \
@@ -228,33 +219,30 @@ pub(super) fn delegate(
             },
         ));
     }
-    if queues {
-        let priority = match at.state.task(id) {
-            Some(t) if priority.is_normal() => t.priority,
-            _ => priority,
-        };
-        return Ok(Plan {
-            commit: vec![me],
-            events,
-            reply: Some(queued_reply(at.state, id, assignee, priority)),
-            ..Plan::default()
-        });
-    }
-    events.push(deliver(
-        at.ctx.clock,
-        assignee,
-        InboxItem::Task { task: id },
-    ));
+    let priority = match at.state.task(id) {
+        Some(t) if priority.is_normal() => t.priority,
+        _ => priority,
+    };
     Ok(Plan {
         commit: vec![me],
         events,
+        reply: Some(pending_reply(at.state, id, assignee, priority)),
         ..Plan::default()
     })
 }
 
-/// What a delegator is told of a task that went into its worker's queue: its place in the queue,
-/// counting the tasks of its priority or above already there, and how the worker's slots stand.
-fn queued_reply(state: &ProjectState, task: TaskId, agent: AgentId, priority: Priority) -> String {
+/// Giving out work under a task the caller holds Pending is its start of that task: `Started`,
+/// before the work it gives out.
+fn started_by(at: &At, task: TaskId) -> Option<(Actor, ProjectEvent)> {
+    let rec = at.state.task(task)?;
+    matches!(&rec.state, TaskState::Pending(a) if a.assignee == at.id())
+        .then(|| task_event(Actor::Agent(at.id()), task, TaskEvent::Started))
+}
+
+/// What a delegator is told of a task it assigned: it is Pending, its place among the worker's
+/// Pending tasks, counting those of its priority or above already there, and how the worker's
+/// room stands.
+fn pending_reply(state: &ProjectState, task: TaskId, agent: AgentId, priority: Priority) -> String {
     let place = 1 + state
         .queue(agent)
         .iter()
@@ -265,13 +253,12 @@ fn queued_reply(state: &ProjectState, task: TaskId, agent: AgentId, priority: Pr
     serde_json::json!({
         "task": task,
         "agent": agent,
-        "queued": place,
+        "pending": place,
         "note": format!(
-            "{agent} ({role}) has no slot free for it ({slots}), so this task waits in its \
-             queue, number {place}, and nothing is sent to it yet. It starts when a slot \
-             frees, urgent first, then normal, then later, and the one queued first within \
-             each. Wait on its report as for any task; discard it with `discard_task` if it is \
-             no longer needed."
+            "The task is Pending with {agent} ({role}), number {place} of its Pending tasks \
+             ({slots}). x100 starts it on the task when it has room, urgent first, then normal, \
+             then later, and the one assigned first within each; it calls `start`. Wait on its \
+             report as for any task; cancel it with `cancel_task` if it is no longer needed."
         ),
     })
     .to_string()
@@ -284,10 +271,22 @@ pub(super) fn review(at: &At, task: TaskId, verdict: &Verdict) -> Result<Plan, R
         .task(task)
         .ok_or_else(|| format!("there is no task {task}"))?;
     let assignment = match &rec.state {
-        TaskState::InReview(a, _) => a.clone(),
+        TaskState::InReview(a, _, ReviewState::Requested) => a.clone(),
+        TaskState::InReview(a, _, ReviewState::ChangesRequested(_)) => {
+            return Err(format!(
+                "task {task} is In review with changes requested: it is {}'s turn. You review it \
+                 again when it asks for review",
+                who(at.state, Party::Agent(a.assignee))
+            ));
+        }
+        TaskState::InReview(_, _, ReviewState::Approved) => {
+            return Err(format!(
+                "task {task} is approved and x100 is merging it: there is nothing to review"
+            ));
+        }
         other => {
             return Err(format!(
-                "task {task} is {}: only a reported task is reviewed",
+                "task {task} is {}: only a task In review with review requested is reviewed",
                 other.name()
             ));
         }
@@ -382,7 +381,7 @@ pub(super) fn failed_builder_task(at: &At, task: TaskId) -> Option<Assignment> {
         return None;
     }
     match &rec.state {
-        TaskState::InReview(a, r)
+        TaskState::InReview(a, r, ReviewState::Requested)
             if a.delegator == Party::Builder
                 && a.assignee == at.id()
                 && matches!(r.outcome, Outcome::Failed(_)) =>
@@ -642,7 +641,7 @@ fn open_below(state: &ProjectState, task: TaskId) -> Vec<TaskId> {
     while let Some(t) = next.pop() {
         let Some(rec) = state.task(t) else { continue };
         match rec.state {
-            TaskState::Queued(_) | TaskState::InProgress(_) | TaskState::InReview(..) => {
+            TaskState::Pending(_) | TaskState::InProgress(_) | TaskState::InReview(..) => {
                 open.push(t)
             }
             _ => next.extend(rec.children.iter().rev().copied()),
@@ -664,11 +663,20 @@ fn open_below_words(state: &ProjectState, me: AgentId, task: TaskId, open: &[Tas
         .map(|(t, r)| {
             let name = format!("T-{:03} {t} ({})", r.seq + 1, r.task.title);
             match &r.state {
-                TaskState::InReview(a, _) if a.delegator == Party::Agent(me) => format!(
-                    "- {name}, reported by {}: review it with `review`",
+                TaskState::InReview(a, _, ReviewState::Requested)
+                    if a.delegator == Party::Agent(me) =>
+                {
+                    format!(
+                        "- {name}, reported by {}: review it with `review`",
+                        who(a.assignee)
+                    )
+                }
+                TaskState::InReview(a, _, ReviewState::ChangesRequested(_)) => format!(
+                    "- {name}, changes requested of {}: wait on its report with `wait` on \
+                     `report` = {t}",
                     who(a.assignee)
                 ),
-                TaskState::InReview(a, _) => format!(
+                TaskState::InReview(a, ..) => format!(
                     "- {name}, reported by {}: {} reviews it",
                     who(a.assignee),
                     match a.delegator {
@@ -681,9 +689,9 @@ fn open_below_words(state: &ProjectState, me: AgentId, task: TaskId, open: &[Tas
                      `report` = {t}",
                     who(a.assignee)
                 ),
-                TaskState::Queued(a) => format!(
-                    "- {name}, queued for {} until a slot of its frees: wait on its report \
-                     with `wait` on `report` = {t}, or discard it with `discard_task`",
+                TaskState::Pending(a) => format!(
+                    "- {name}, Pending with {} until it starts it: wait on its report with \
+                     `wait` on `report` = {t}, or cancel it with `cancel_task`",
                     who(a.assignee)
                 ),
                 _ => format!("- {name}"),
@@ -920,12 +928,32 @@ pub(super) fn start(at: &At, task: TaskId) -> Result<Plan, Refusal> {
         .state
         .task(task)
         .ok_or_else(|| format!("there is no task {task}"))?;
-    if !matches!(rec.state, TaskState::NewIdea) {
-        return Err(format!(
-            "task {task} is {}: only a planned task nobody holds, or a failed builder task in \
-             review, can be started",
-            rec.state.name()
-        ));
+    match &rec.state {
+        TaskState::Pending(a) if a.assignee == at.id() => {
+            return Ok(Plan {
+                events: vec![task_event(Actor::Agent(at.id()), task, TaskEvent::Started)],
+                ..Plan::default()
+            });
+        }
+        TaskState::Pending(a) => {
+            return Err(format!(
+                "task {task} is Pending with {}: only its assignee starts it",
+                who(at.state, Party::Agent(a.assignee))
+            ));
+        }
+        TaskState::Open if at.is_ceo() => {}
+        TaskState::Open => {
+            return Err(format!(
+                "task {task} is Open: nobody is assigned. Its manager assigns it with `delegate`"
+            ));
+        }
+        other => {
+            return Err(format!(
+                "task {task} is {}: only a Pending task assigned to you, or for the chief a \
+                 planned task nobody holds or a failed builder task in review, is started",
+                other.name()
+            ));
+        }
     }
     let live_above = at
         .state
@@ -1055,9 +1083,9 @@ pub(crate) fn merged(
     clock: &dyn Clock,
     plan: &MergePlan,
     merge: ActionId,
-    outcome: Result<x100_core::git::CommitId, String>,
+    outcome: Result<x100_core::git::CommitId, (ChangesBy, String)>,
 ) -> Events {
-    let conflict = match outcome {
+    let (by, conflict) = match outcome {
         Ok(commit) => {
             let mut events = vec![
                 task_event(
@@ -1094,6 +1122,9 @@ pub(crate) fn merged(
                     from.assignee,
                     InboxItem::Task { task: plan.task },
                 ));
+            } else if let Some((parent, holder)) = last_child_in(state, plan.task) {
+                // Nobody else is woken by a merge: the worker sees it at its next turn.
+                events.push(deliver(clock, holder, InboxItem::Task { task: parent }));
             }
             if plan.builders {
                 let round_ended = crate::rounds::ended_by_report(state, plan.task);
@@ -1122,6 +1153,7 @@ pub(crate) fn merged(
             plan.task,
             TaskEvent::MergeFailed {
                 conflict: conflict.clone(),
+                by,
             },
         ),
         gate::finished(merge, Some(conflict)),
@@ -1129,15 +1161,29 @@ pub(crate) fn merged(
     ]
 }
 
-/// The queued tasks whose workers have a slot free, each promoted and delivered to its worker in
-/// one append, so a restart neither loses a delivery nor makes one twice.
+/// When `task`, merging now, is the last open task under its parent: the parent, and its
+/// assignee, whose turn it is to ask for the parent's review.
+fn last_child_in(state: &ProjectState, task: TaskId) -> Option<(TaskId, AgentId)> {
+    let parent = state.task(task)?.task.parent?;
+    let rec = state.task(parent)?;
+    let holder = rec.state.worked_by()?;
+    rec.children
+        .iter()
+        .filter(|c| **c != task)
+        .all(|c| state.task(*c).is_none_or(|r| r.state.is_finished()))
+        .then_some((parent, holder))
+}
+
+/// The scheduler's sweep: x100 starts each worker with room on its oldest Pending task, and a
+/// task's new assignee on it after a reassignment, each marked and delivered in one append, so a
+/// restart neither loses a delivery nor makes one twice. The worker then starts the task.
 pub(crate) fn promoted(state: &ProjectState, clock: &dyn Clock) -> Events {
     state
         .promotions()
         .into_iter()
         .flat_map(|(task, agent)| {
             [
-                task_event(Actor::Daemon, task, TaskEvent::Promoted),
+                task_event(Actor::Daemon, task, TaskEvent::Scheduled),
                 deliver(clock, agent, InboxItem::Task { task }),
             ]
         })
@@ -1153,7 +1199,11 @@ pub(crate) fn report_failed(
     failure: TaskFailure,
     summary: String,
 ) -> Events {
-    let Some(TaskState::InProgress(a)) = state.task(task).map(|t| &t.state) else {
+    let Some(a) = state
+        .task(task)
+        .filter(|t| matches!(t.state, TaskState::Pending(_)) || t.state.worked_by().is_some())
+        .and_then(|t| t.state.assignment())
+    else {
         return Vec::new();
     };
     let report = Report {
