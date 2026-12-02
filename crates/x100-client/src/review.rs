@@ -103,6 +103,8 @@ pub enum Card {
     CheckFailed,
     /// Its work is on main.
     Done,
+    /// Its report was discarded at review: nothing of it merged.
+    Discarded,
 }
 
 impl Card {
@@ -117,6 +119,7 @@ impl Card {
             Card::SentBack => "Sent back",
             Card::CheckFailed => "Sent back \u{b7} its check failed",
             Card::Done => "Done",
+            Card::Discarded => "Discarded \u{b7} not merged",
         }
     }
 
@@ -159,6 +162,7 @@ pub fn card(p: &ProjectState, task: TaskId, seq: x100_core::event::Seq, failed: 
     }
     match &rec.state {
         TaskState::Done(..) => Card::Done,
+        TaskState::Discarded(_) => Card::Discarded,
         TaskState::Promoting(..) => match p.merge_of(task).map(|v| v.stage()) {
             Some(MergeStage::Held) => match p.merge_of(task).and_then(|v| v.remade) {
                 Some(r) if r.carries == Carries::Different => Card::ReviewAgain,

@@ -99,7 +99,8 @@ These are the product's behaviour, not suggestions. Other documents cite them by
    maintains specification documents and specifications, routes, delegates and checks, and talks to the builder in
    main chat. The chief may create both manager workers (including leads) and non-manager workers directly under
    it. When a worker's report is incomplete or fails checks, its manager sends it back across as many internal
-   rounds as needed until it is finished, or discards a losing competing strategy (`Discard`) without merging. The
+   rounds as needed until it is finished, or discards a losing competing strategy (`Discard`) without merging,
+   which ends the task Discarded, never Done. The
    chief still answers the builder's questions itself, and may read the code and run it to decide. x100 enforces
    that what the chief writes itself is never merged.
 5. A lead or worker is not started until there is work for it.
@@ -398,9 +399,16 @@ Each item is tagged:
 - **v1** Status rolls up the tree: a branch is in progress while anything in it is, planned while nothing is
   and something is a new idea, and done once all of it is. A task whose failed report was accepted is
   finished but not done: the roll-up counts it as failed ("2 of 6 done, 1 failed").
-- **v1** Statuses, in order: New idea, Queued, In progress, In review, Promoting, Done. The tab also says Stopped for
-  work in progress that a stop of the builder's holds, "Failed, in review" for a report that the work could
-  not be done, and Failed once such a report is accepted.
+- **v1** Statuses, in order: New idea, Queued, In progress, Assigned, waiting, In review, Promoting, Done,
+  Discarded. The tab also says Stopped for work in progress that a stop of the builder's holds, "Failed, in
+  review" for a report that the work could not be done, and Failed once such a report is accepted.
+  **Decided (owner, 2026-12-01).** In progress means its assignee is actively on it; in the owner's words,
+  "otherwise, it should fall back to a status like 'assigned - waiting' if it was in progress but then the worker
+  crashed or otherwise went inactive without updating status to 'in review'". A task under which work is in
+  progress shows In progress too. A task whose report its delegator discarded at review is Discarded, not Done,
+  and is never counted as done. Every interface, the agents' task tools and the builder's MCP `tasks` show the
+  same status and filter by it (`assigned` for Assigned, waiting). `ARCHITECTURE.md`, "Task", says exactly
+  when an assignee is on a task.
 - **v1** The Tasks tab is a living roadmap. **Decided (owner, 2026-11-17).** In the owner's words: "old /
   fully completed tasks are out of sight while currently-working and next-planning status tasks are visible,
   collapsable, and drillable (to see the thread/leave comments)". The tab draws the tree with Task, Workers (face
@@ -423,7 +431,8 @@ Each item is tagged:
   call `discard_task` anywhere, and other managers can discard tasks in a branch they hold or
   where they hand out the task. Discard the planned task and its planned descendants with a
   reason. They leave the roadmap, and the reason remains in the Log and task details. Numbers
-  keep their original opening order, including discarded tasks.
+  keep their original opening order, including discarded tasks. A task discarded at review stays in the
+  roadmap as Discarded, with its assignee, report and evidence, folded away with finished work.
 - **v1** A task may carry a **size** from 1 to 5 (PRD-115, owner request): an estimate of the amount of work, how
   uncertain it is, the back-and-forth it will need and what it depends on. 1 is very simple (a contained change
   with one obvious way to do it), 2 simple, 3 medium, 4 complex and 5 very complex, which is split into stories

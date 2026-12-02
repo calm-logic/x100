@@ -585,12 +585,12 @@ impl ProjectState {
             }
             // A handed task's discard closes only the hand-over: the task goes on.
             TaskEvent::Reviewed(Verdict::Discard { reason })
-                if matches!(next, TaskState::Done(..)) =>
+                if matches!(next, TaskState::Discarded(_)) =>
             {
                 rec.discarded = Some(reason.clone());
             }
             // A queued task handed on goes back to its hander, and goes on.
-            TaskEvent::Discarded { reason } if next == TaskState::Discarded => {
+            TaskEvent::Discarded { reason } if matches!(next, TaskState::Discarded(_)) => {
                 rec.discarded = Some(reason.clone());
             }
             TaskEvent::MergeFailed { conflict } => {

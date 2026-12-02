@@ -1146,7 +1146,7 @@ Errors: none
 
 ### `projects.get`
 
-One project's state as a one-off read. A task's `state` is `new_idea`, `discarded`, or one of `queued`, `in_progress`, `in_review`, `promoting` and `done` with its assignment: `queued` is delegated to a worker that manages no one and has no slot free, which is given it when one frees. Such a task has `queued` (`seq`, `at`) for when it went into the queue, and its assignee's record lists it under `queued`; both are left out when empty.
+One project's state as a one-off read. A task's `state` is `new_idea`, `discarded` with `null` for a planned task closed or with its assignment and report for one discarded at review, or one of `queued`, `in_progress`, `in_review`, `promoting` and `done` with its assignment: `queued` is delegated to a worker that manages no one and has no slot free, which is given it when one frees. Such a task has `queued` (`seq`, `at`) for when it went into the queue, and its assignee's record lists it under `queued`; both are left out when empty.
 
 Params type `GetProject`, result type `x100_core::fold::ProjectState`.
 

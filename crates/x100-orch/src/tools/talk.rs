@@ -272,15 +272,15 @@ fn decided(state: ActionState) -> &'static str {
 /// What `on` waited for, which has happened already, as the wait's answer says it.
 fn happened(at: &At, on: WaitOn) -> Option<Over> {
     match on {
-        WaitOn::Report(task) => match &at.state.task(task)?.state {
-            TaskState::InReview(_, report)
-            | TaskState::Promoting(_, report)
-            | TaskState::Done(_, report) => Some(Over::Report {
+        WaitOn::Report(task) => at
+            .state
+            .task(task)?
+            .state
+            .report()
+            .map(|report| Over::Report {
                 task,
                 report: report.clone(),
             }),
-            _ => None,
-        },
         WaitOn::Reply { message, .. } => {
             let reply = at.state.message(message)?.reply?;
             let body = at.state.message(reply)?.message.body.clone();
@@ -415,6 +415,9 @@ fn check_waitable(at: &At, on: WaitOn) -> Result<Option<MergeEnded>, Refusal> {
                 )),
                 (TaskState::Done(..), None, _) => Err(format!(
                     "task {task} was closed without a merge, so there is none to wait for"
+                )),
+                (TaskState::Discarded(_), _, _) => Err(format!(
+                    "task {task} was discarded at review, so there is no merge to wait for"
                 )),
                 _ => Err(format!(
                     "task {task} is with its assignee and has no merge: its merge starts when \

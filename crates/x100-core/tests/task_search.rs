@@ -251,13 +251,22 @@ fn status_takes_any_of_the_listed_states() {
     let found = search(
         &log.state,
         TaskFilter {
-            status: vec![TaskStatus::Discarded, TaskStatus::InProgress],
+            status: vec![TaskStatus::Discarded, TaskStatus::Assigned],
             ..Default::default()
         },
     );
     assert_eq!(numbers(&found), vec![3, 5]);
+    // The delegated task never reached its worker, so nobody is on it: it is not in progress.
+    let on = search(
+        &log.state,
+        TaskFilter {
+            status: vec![TaskStatus::InProgress],
+            ..Default::default()
+        },
+    );
+    assert_eq!(numbers(&on), Vec::<usize>::new());
     assert_eq!(
-        TaskStatus::of(&log.state.task(DROPPED).unwrap().state),
+        TaskStatus::of(&log.state, log.state.task(DROPPED).unwrap()),
         TaskStatus::Discarded
     );
 }

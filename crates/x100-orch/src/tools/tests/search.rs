@@ -178,3 +178,91 @@ fn a_planned_task_is_found_under_new_idea_with_the_id_a_discard_needs() {
         .collect();
     assert!(ids.contains(&planned.to_string().as_str()));
 }
+
+/// `search_tasks` filters by the status every interface shows. In progress in the log, a task its
+/// assignee is on now is `in_progress`, and one nobody is on is `assigned`, so a manager can tell
+/// which of its delegated tasks nobody works.
+#[test]
+fn search_tasks_tells_a_task_nobody_is_on_from_one_in_progress() {
+    let mut s = scene();
+    // Tech gives a new worker a task: it reaches the worker, and no driver of its has started for
+    // it yet.
+    let polish = ToolCall::Delegate {
+        to: Delegatee::NewWorker {
+            role: "Polish".into(),
+            charter: "Polish the site.".into(),
+            effort: None,
+            manager: false,
+            max_concurrency: None,
+        },
+        task: Delegated::New {
+            title: "Polish the footer".into(),
+            ask: "Do it.".into(),
+            attachments: vec![],
+            parent: Some(s.f.site),
+            spec_links: vec![],
+            spec_ids: vec![],
+            codebases: vec![],
+        },
+        effort: x100_core::effort::Effort::Low,
+        priority: Default::default(),
+        models: vec![],
+        size: None,
+    };
+    s.state = s.folds(s.f.tech, &polish);
+    let footer = s
+        .state
+        .tasks()
+        .find(|t| t.task.title == "Polish the footer")
+        .map(|t| t.task.id)
+        .expect("opened");
+    let search = |status| {
+        let call = ToolCall::SearchTasks {
+            filter: TaskFilter {
+                status: vec![status],
+                ..Default::default()
+            },
+        };
+        reply(
+            &s.call(s.f.tech, &call)
+                .expect("a lead may search the tasks"),
+        )
+    };
+    let ids = |found: &Value, status: &str| -> Vec<TaskId> {
+        found["matches"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| {
+                assert_eq!(m["status"], status, "{m}");
+                m["task"].as_str().unwrap().parse().unwrap()
+            })
+            .collect()
+    };
+    let in_progress = ids(&search(TaskStatus::InProgress), "in_progress");
+    let assigned = ids(&search(TaskStatus::Assigned), "assigned");
+    assert!(
+        in_progress.contains(&s.f.api),
+        "the backend's turn on the API runs: {in_progress:?}"
+    );
+    assert!(!assigned.contains(&s.f.api));
+    let held: Vec<TaskId> = s
+        .state
+        .opened_tasks()
+        .into_iter()
+        .filter(|t| matches!(t.state, TaskState::InProgress(_)))
+        .map(|t| t.task.id)
+        .collect();
+    let mut both = [in_progress.clone(), assigned.clone()].concat();
+    both.sort();
+    let mut held_sorted = held.clone();
+    held_sorted.sort();
+    assert_eq!(
+        both, held_sorted,
+        "every task In progress in the log is one or the other"
+    );
+    assert!(
+        assigned.contains(&footer),
+        "nobody is on the footer yet: {assigned:?}"
+    );
+}

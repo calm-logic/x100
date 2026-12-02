@@ -174,7 +174,7 @@ Core entities (aligned with the 20-entity organisation model; stored-log wire na
 | `Sandbox` | Isolated workspace owned by `(Worker, Option<TaskId>)` running on an `Environment` (`Local` or `Homebox`). |
 | `Environment` | First-class execution/deployment target (`0..*` per project): `Local` or `Homebox` remote, with `purpose` (`Compute`, `Preview`, `Development`, `Staging`, `Production`), optional `url`, and `status`. |
 | `SpecDocument` & `Specification` | Chief-owned free-form specification documents (`0..*` per project) and individual specifications (`0..*` per doc) with `category`, optional `subcategory`, `order`, `code`, `status`, and comment thread (`Target::Spec`). Legacy BRD/PRD/ADD `SpecWritten` events fold into these seamlessly. |
-| `Task` | Work item with parent in task tree, linked `spec_ids` (and legacy `serves`/`also_serves`), touched `codebases`, delegator, assignee, effort, status (`NewIdea`, `Queued`, `InProgress`, `InReview`, `Promoting`, `Done`), progress note, report, and thread. Supports `Verdict::Discard` for closing losing swarm tasks without merging. |
+| `Task` | Work item with parent in task tree, linked `spec_ids` (and legacy `serves`/`also_serves`), touched `codebases`, delegator, assignee, effort, status (`NewIdea`, `Queued`, `InProgress`, `InReview`, `Promoting`, `Done`, `Discarded`), progress note, report, and thread. Supports `Verdict::Discard` for closing losing swarm tasks without merging: the task ends `Discarded`, keeping its assignment and report. |
 | `Comment` | Note on a `Task` or `Specification` (`Target::Task`, `Target::Spec`, `Target::SpecItem`; standalone `Target::File` comments are refused for new writes while kept foldable for stored logs), with optional `in_reply_to` and explicit `mentions` / `@Role` parsing. Alerts assignees, supervisor on assignee comment, chief on spec comment, and mentioned workers. |
 | `EvidenceItem` | First-class verification evidence (`BrowserRecording`, `Screenshot`, `CommandLog`, `Metric`, `Artifact`) linked to a `Task` and the `Environment` it was captured on (`captured_on`). |
 | `Codebase`, `Branch`, `CommitRecord` | First-class git repositories (`0..*` per project), per-`(Task, Codebase)` branches (one per agent that works on the task, `x100/<agent>-<task>`, with status `Active`/`Merged`/`Discarded`), and commit records linked to `(Codebase, Branch, Task, Worker)`. |
@@ -235,9 +235,17 @@ turn and Warm between turns.
   agent queued behind it waited until its own deadline. A warm driver of another project is not retired for
   this one: a queue behind it waits for its warm period to end.
 
-**Task.** New idea → (Queued →) In progress → In review → Promoting → Done.
+**Task.** New idea → (Queued →) In progress → In review → Promoting → Done, or In review → Discarded.
 
 - A task delegated new starts In progress. `report` moves it to In review.
+- **decided (owner, 2026-12-01)** In review → Discarded when its delegator discards the report
+  (`Verdict::Discard`): nothing is merged, and the task is over. `TaskState::Discarded` carries
+  `Option<(Assignment, Report)>`: `None` for a planned task a manager closed, and the assignment and report for one
+  discarded at review, so its history, evidence and thread still show who did what. Everything that treats a task
+  as finished (`TaskState::is_finished`) treats Discarded as Done, so a discarded child never keeps its parent's
+  report back; nothing that counts done work (`done_at`, time to done, roll-ups, the chat's work summary)
+  counts it. The event is unchanged (`Reviewed(Discard)`), so the fold derives the new state from old logs. A
+  handed task's discard still ends only the hand-over, as below.
 - **built (2026-12-01, T-209/T-212, PRD-111 part A)** A task delegated or handed on to a worker that manages no
   one and has no slot free starts Queued (`Opening::Queued`, or `TaskEvent::Queued` for a raised or held task),
   and `TaskEvent::Promoted` moves it In progress. Queued → Discarded when it is discarded with `discard_task`;
@@ -256,6 +264,20 @@ turn and Warm between turns.
   accepts the work and it is merged, or discards it, the task is In progress again under that earlier
   assignment, so the agent that handed it on reports it to whoever gave it the task. Only that last merge
   ends the task.
+- **decided (owner, 2026-12-01)** In progress is stored once and shown two ways, derived in the fold
+  (`ProjectState::task_on`, `TaskStatus::of`) and used by every interface, the agents' task tools and start
+  packs, and the builder's MCP: **In progress** when someone is on the task now, and **Assigned, waiting**
+  (`assigned`) when nobody is. The assignee is on a task In progress (`ProjectState::assignee_on`) when no stop of
+  the builder's holds it and it is Working with a live work driver acting for the task (`driver::acts_for`:
+  started for the task, or for none while it runs one driver at a time and the task is the one it took up last),
+  or Waiting on its own waits with the task the one it took up last or a live driver acting for it, or Waiting for
+  a driver with the task the one it took up last, while that wait clears by itself (capacity, a round's end) and
+  has not passed its deadline. A task with a task under it shown In progress is In progress too, so a lead's task
+  whose work is out with its workers is In progress. Anything else is Assigned, waiting: the assignee idle,
+  planned or retired, its driver failed with none replacing it, held after its drivers kept failing, waiting for
+  a driver only a setting can give or past the wait's deadline, or at work on another of its tasks, as a lead
+  that holds many tasks and works one. An agent with several drivers (`max_concurrency` above 1) can be on
+  several tasks at once. Nothing new is stored: the status follows the agents and drivers in the fold.
   - **built (2026-11-29)** Handing a task on, at any depth, takes no wait from anyone above. Every delegator
     in the chain may `wait` on its report (`Assignment::delegated_by`), and an agent that handed it on waits in
     it (`Assignment::handed_on_by`). A report goes to the delegator of the assignment it was made under. So a
@@ -1462,7 +1484,7 @@ specs or updates per their function via `message` or `report`. Who may put a tas
 | At the top | The chief alone, naming at least one section or line item of a written spec. The builder does not raise tasks directly. The first task, opened by `set_up_project` when a brief is given before any spec, names the BRD whole: the chief writes the project BRD first. Reflection's task names none: it is about the team, not the product. Nor does a round's task of the objective, which serves the builder's objective rather than a part of a spec. |
 | `delegate` | The new task goes under a task the delegator holds, or a planned one under it; left out, under the one task it holds. May attach `spec_links` to tie a story or worker task directly to specific PRD, ADD or BRD line items. A raised task is delegated only by whoever holds the task above it, and one at the top only by the chief, with `start_task`. A task the delegator holds with no tasks under it is handed on whole (`task: { held }`), opening nothing: only by the agent that holds it, only to one of its own agents, and never a task with parts or a reflection. |
 | `set_task_size` | Chief and leads (`tool.routine`). Changes the size of a task the caller delegated, or raised and has not handed out, with a nonempty `why` that the timeline shows; refused for anyone else and for a number outside 1 to 5. See "Task size". |
-| `search_tasks` | Read-only (`tool.recall`), offered to every agent. Finds tasks in any state, discarded included, by the optional filters `query` (every word, ignoring case, in the number, id, title, ask, comments or linked spec codes and text), `status` (any of `new_idea`, `in_progress`, `in_review`, `promoting`, `done`, `discarded`), `assignee` (an agent id or role), `parent` (a task id or `T-` number), `spec` (a first-class spec id or code, or a heading or line item a task links to) and `priority`, combined, with `limit` (twenty by default, at most 100). Returns the matches in opening order with their stable roadmap numbers, and the total. The numbers are the roadmap's whatever the filter. The MCP `tasks` tool takes the same filters and reuses the same matching in `x100_core::task_search`. |
+| `search_tasks` | Read-only (`tool.recall`), offered to every agent. Finds tasks in any state, discarded included, by the optional filters `query` (every word, ignoring case, in the number, id, title, ask, comments or linked spec codes and text), `status` (any of `new_idea`, `queued`, `in_progress`, `assigned`, `in_review`, `promoting`, `done`, `discarded`, the shown status of "Task" under [State machines](#state-machines-to-make-explicit-and-verify), so `in_progress` is a task someone is on now and `assigned` one nobody is), `assignee` (an agent id or role), `parent` (a task id or `T-` number), `spec` (a first-class spec id or code, or a heading or line item a task links to) and `priority`, combined, with `limit` (twenty by default, at most 100). Returns the matches in opening order with their stable roadmap numbers, and the total. The numbers are the roadmap's whatever the filter. The MCP `tasks` tool takes the same filters and reuses the same matching in `x100_core::task_search`. |
 | `read_task` | Read-only (`tool.recall`), offered to every agent. Reads one task by id or `T-` number: its ask, status, requestor and owner, progress, parent and subtasks, linked specs, attachments, merge and whole thread, as the fold holds them. The MCP `task` tool reads the same record. |
 | `discard_task` | A manager closes a planned task with a nonempty reason. The chief can discard anywhere. Other managers can discard in a branch they hold or where they hand out the task. Planned descendants are discarded in the same append. A descendant that was taken up prevents discard. Each task retains its record, comments and reason. |
 | `raise_task` | Chief and leads only (workers are not offered `raise_task` and calls from workers are refused, directing steps to `update_task` and bugs or follow-ups to their lead). Under any existing task, or at the top for the chief with spec links. May attach `spec_links` (and `serves`) at any level. Whoever holds the task above it, or the chief, gets `Raised` in its inbox. |
@@ -1533,6 +1555,8 @@ frame at once. The how below is as built in R6b (2026-11-18), **decided (owner, 
 closed by the call. The roadmap skips these tasks and excludes them from roll-ups. Their
 opening records still determine T-numbers. The Log names the reason, and task links still open
 their threads. The discard event only adds a variant. Logs from earlier builds replay directly.
+A task discarded at review (`Reviewed(Discard)`) is not skipped: its row shows Discarded, folded with finished
+work, and roll-ups leave it out of "N of M done".
 
 **What shows.** `x100-client::roadmap` works the rows out from the fold and the builder's `Folding` alone, so
 both interfaces show the same ones. A task is finished when its whole branch is (`rollup(..).phase` is Done),
@@ -1542,11 +1566,14 @@ and only then is it folded away:
 |---|---|---|
 | A new idea | New idea | shown: planned |
 | Waiting in its worker's queue | Queued | shown: planned |
-| In progress, in review or promoting | In progress, In review, Promoting | shown |
+| In progress, and its assignee is on it or work under it is in progress | In progress | shown |
+| In progress, and nobody is on it now | Assigned, waiting, in a muted colour | shown |
+| In review or promoting | In review, Promoting | shown |
 | In progress under a stop of the builder's (R8) | Stopped, with Start again where the stop is its own | shown, and it needs the builder |
 | Reported as not done, waiting for its delegator | Failed, in review | shown |
 | Done, with everything under it finished | Done | folded |
 | Closed with a failed report its delegator accepted | Failed | folded; the roll-up counts it as failed |
+| Its report discarded at review | Discarded | folded; the roll-up leaves it out |
 | Done, with a follow-up or other open work under it | Done | shown, with that work under it |
 | Waiting for the builder: a held action, a held merge, a question, a stop, a task given up | as its status, with "Needs you" | as its status says |
 | A reflection (R2) or a round's task (R1) | as its status | like any other task: at the top while it runs, folded once it is finished. Its thread is where the builder steers it |

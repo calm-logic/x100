@@ -6,10 +6,12 @@ use std::collections::BTreeSet;
 
 use x100_client::roadmap::{Folding, Roadmap, Row, Status, Thread, What, Who};
 use x100_core::action::AskMeAbout;
+use x100_core::agent::AgentEvent;
 use x100_core::agent::{Agent, Position};
 use x100_core::appearance::Appearance;
 use x100_core::comment::{Comment, Target};
 use x100_core::control::{Stop, StopTarget};
+use x100_core::driver::{Driver, DriverEvent, Failure, Purpose, StartReason, View};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::evidence::{Evidence, Shown};
@@ -17,13 +19,17 @@ use x100_core::file::{ContentHash, FileRef};
 use x100_core::fold::ProjectState;
 use x100_core::git::CommitId;
 use x100_core::id::{AgentId, CommentId, FileId, TaskId};
+use x100_core::id::{DriverId, InboxItemId};
+use x100_core::inbox::InboxItem;
 use x100_core::money::{Money, Percent};
 use x100_core::party::{Actor, Party};
 use x100_core::project::Settings;
 use x100_core::spec::{SpecKind, SpecPart};
 use x100_core::task::{
-    Assignment, Opening, Outcome, Phase, Report, Task, TaskEvent, TaskFailure, Verdict,
+    Assignment, Opening, Outcome, Phase, Report, Task, TaskEvent, TaskFailure, TaskState, Verdict,
 };
+use x100_core::task_search::TaskStatus;
+use x100_core::testing::{MACHINE, opus};
 use x100_core::time::Timestamp;
 
 const CHIEF: AgentId = AgentId::from_u128(1);
@@ -188,6 +194,52 @@ impl Log {
         self.merge(task);
     }
 
+    /// The task reaches `agent`'s inbox, which sets it Working.
+    fn deliver(&mut self, agent: AgentId, task: TaskId) -> InboxItemId {
+        let item = InboxItemId::from_u128(1_000 + u128::from(self.seq));
+        self.push(ProjectEvent::Agent {
+            agent,
+            event: AgentEvent::Delivered {
+                item,
+                what: InboxItem::Task { task },
+            },
+        });
+        item
+    }
+
+    /// A driver of `agent` starts for `task`, as a lead's or a worker's always does.
+    fn start_driver(&mut self, agent: AgentId, task: Option<TaskId>) -> DriverId {
+        let id = DriverId::from_u128(2_000 + u128::from(self.seq));
+        let on = opus();
+        self.push(ProjectEvent::DriverStarted(Driver {
+            id,
+            agent,
+            harness: on.harness,
+            model: on.model,
+            effort: Effort::Medium,
+            machine: MACHINE,
+            purpose: Purpose::Work,
+            view: View::Headless,
+            why: StartReason::Wake,
+            chosen: Default::default(),
+            task,
+        }));
+        id
+    }
+
+    fn driver(&mut self, driver: DriverId, event: DriverEvent) {
+        self.push(ProjectEvent::Driver { driver, event });
+    }
+
+    /// `agent` starts a turn on `task`: the task reaches it, and a driver started for the task is
+    /// given it.
+    fn turn_on(&mut self, agent: AgentId, task: TaskId) -> DriverId {
+        let item = self.deliver(agent, task);
+        let driver = self.start_driver(agent, Some(task));
+        self.driver(driver, DriverEvent::TurnStarted { given: vec![item] });
+        driver
+    }
+
     fn comment(&mut self, id: u128, on: Target, by: Party, reply: Option<u128>, body: &str) {
         self.push(ProjectEvent::Commented(Comment {
             id: CommentId::from_u128(id),
@@ -271,6 +323,11 @@ fn every_status() -> Log {
     log.open(FOLLOW_UP, "Email only", Some(FORM), None);
 
     log.open(LATER, "Later epic", None, None);
+    // The chief is in a turn on the site epic, on a driver started for no task, which acts for the
+    // task it took up last.
+    let item = log.deliver(CHIEF, SITE);
+    let chief = log.start_driver(CHIEF, None);
+    log.driver(chief, DriverEvent::TurnStarted { given: vec![item] });
     log
 }
 
@@ -518,9 +575,174 @@ fn tasks_from_a_log_before_the_tree_sit_at_the_top() {
     let map = Roadmap::read(&log.state, &Folding::default());
     assert_eq!(
         titles(&map.rows),
-        [(0, "Old in progress", Status::InProgress)]
+        [(0, "Old in progress", Status::Assigned)],
+        "nothing reached the chief, so nobody is on it"
     );
     assert_eq!(map.finished, 1);
+}
+
+const LOSING: TaskId = TaskId::from_u128(60);
+
+/// A report its delegator discards at review ends the task Discarded, not Done: its row says so,
+/// it folds away with finished work, and the roll-up above it does not count it as done.
+#[test]
+fn a_report_discarded_at_review_shows_discarded_and_is_not_counted_done() {
+    let mut log = every_status();
+    log.open(LOSING, "Losing strategy", Some(SITE), Some(TECH));
+    log.report(LOSING, Outcome::Completed);
+    log.task(
+        LOSING,
+        TaskEvent::Reviewed(Verdict::Discard {
+            reason: "The other strategy was faster.".into(),
+        }),
+    );
+    let rec = log.state.task(LOSING).unwrap();
+    assert!(
+        matches!(&rec.state, TaskState::Discarded(Some((a, _))) if a.assignee == TECH),
+        "it keeps its assignment and report: {:?}",
+        rec.state
+    );
+    assert_eq!(
+        TaskStatus::of(&log.state, rec).name(),
+        "discarded",
+        "the status agents and the MCP read"
+    );
+
+    let folded = Roadmap::read(&log.state, &Folding::default());
+    assert!(
+        folded.rows.iter().all(|r| r.id != LOSING),
+        "it is finished, so it folds away: {:#?}",
+        titles(&folded.rows)
+    );
+    assert_eq!(folded.finished, 5, "it counts as finished work to fold");
+    assert_eq!(
+        row(&folded, SITE).below.map(|b| b.words()),
+        Some("1 of 7 done, 1 failed \u{b7} 1 recording".to_owned()),
+        "a discarded task is not done, and not counted among the tasks to do"
+    );
+
+    let shown = Roadmap::read(
+        &log.state,
+        &Folding {
+            finished: true,
+            ..Folding::default()
+        },
+    );
+    let losing = row(&shown, LOSING);
+    assert_eq!(losing.status, Status::Discarded);
+    assert_eq!(losing.status.label(), "Discarded");
+    let thread = Thread::read(&log.state, Target::Task(LOSING)).expect("the task");
+    assert_eq!(
+        thread.about,
+        "Story \u{b7} T-013 \u{b7} Discarded \u{b7} The other strategy was faster."
+    );
+    assert!(thread.finished);
+}
+
+const STEP: TaskId = TaskId::from_u128(70);
+
+/// A worker with a task and no turn on it is not on it: Assigned, waiting. While its turn on it
+/// runs, and between turns while its driver lives, it is In progress, and so is the task above it.
+/// Once that driver fails and nothing replaces it, nobody is on it again, and once the worker goes
+/// idle with the task still open, nobody is either.
+#[test]
+fn a_task_shows_in_progress_only_while_its_assignee_is_on_it() {
+    let mut log = Log::new();
+    log.open(SITE, "Site epic", None, Some(CHIEF));
+    log.open(FORM, "Form story", Some(SITE), Some(TECH));
+    log.open(STEP, "Form step", Some(FORM), Some(UI));
+    let status = |log: &Log, task| {
+        let rec = log.state.task(task).unwrap();
+        (
+            Status::of(&log.state, rec),
+            TaskStatus::of(&log.state, rec).name(),
+        )
+    };
+    let assigned = (Status::Assigned, "assigned");
+    let in_progress = (Status::InProgress, "in_progress");
+    for t in [SITE, FORM, STEP] {
+        assert_eq!(status(&log, t), assigned, "nothing reached anyone yet");
+    }
+    assert_eq!(Status::Assigned.label(), "Assigned, waiting");
+
+    let driver = log.turn_on(UI, STEP);
+    for t in [SITE, FORM, STEP] {
+        assert_eq!(
+            status(&log, t),
+            in_progress,
+            "the worker's turn runs, so it and the work above it are in progress"
+        );
+    }
+    assert!(log.state.task_is_live(STEP));
+
+    log.driver(driver, DriverEvent::TurnEnded);
+    assert_eq!(
+        status(&log, STEP),
+        in_progress,
+        "between turns its driver still acts for the task"
+    );
+
+    log.driver(driver, DriverEvent::Failed(Failure::StreamBroke));
+    for t in [SITE, FORM, STEP] {
+        assert_eq!(
+            status(&log, t),
+            assigned,
+            "its driver failed and none replaced it"
+        );
+    }
+    assert!(!log.state.task_is_live(STEP));
+
+    let again = log.start_driver(UI, Some(STEP));
+    log.driver(again, DriverEvent::TurnStarted { given: vec![] });
+    assert_eq!(status(&log, STEP), in_progress, "a new driver took it over");
+    log.driver(again, DriverEvent::TurnEnded);
+    log.driver(
+        again,
+        DriverEvent::Retired(x100_core::driver::RetireReason::WarmTooLong),
+    );
+    log.push(ProjectEvent::Agent {
+        agent: UI,
+        event: AgentEvent::WentIdle,
+    });
+    assert_eq!(
+        status(&log, STEP),
+        assigned,
+        "the worker went idle without reporting, so nobody is on it"
+    );
+}
+
+/// A lead given several tasks works one at a time: the one its turn runs on shows In progress and
+/// the others Assigned, waiting, though all are In progress in the log.
+#[test]
+fn a_lead_holding_several_tasks_is_on_only_the_one_it_works() {
+    let mut log = Log::new();
+    log.open(SITE, "Site epic", None, Some(CHIEF));
+    let stories = [FORM, MERGING, HALTED];
+    for (t, title) in stories.into_iter().zip(["Form", "Merging", "Halted"]) {
+        log.open(t, title, Some(SITE), Some(TECH));
+        log.deliver(TECH, t);
+    }
+    log.turn_on(TECH, MERGING);
+    let shown: Vec<_> = stories
+        .iter()
+        .map(|t| {
+            let rec = log.state.task(*t).unwrap();
+            assert!(matches!(rec.state, TaskState::InProgress(_)));
+            Status::of(&log.state, rec)
+        })
+        .collect();
+    assert_eq!(
+        shown,
+        [Status::Assigned, Status::InProgress, Status::Assigned]
+    );
+    let map = Roadmap::read(&log.state, &Folding::default());
+    assert_eq!(row(&map, MERGING).status.label(), "In progress");
+    assert_eq!(row(&map, FORM).status.label(), "Assigned, waiting");
+    assert_eq!(
+        row(&map, SITE).status,
+        Status::InProgress,
+        "the epic's work is in progress below it"
+    );
 }
 
 #[test]

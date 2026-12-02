@@ -161,7 +161,7 @@ impl ProjectState {
         };
         for c in &rec.children {
             let own = self.tasks.get(c).map(|t| &t.state);
-            if matches!(own, Some(TaskState::Discarded)) {
+            if matches!(own, Some(TaskState::Discarded(_))) {
                 continue;
             }
             let Some(child) = self.rollup(*c) else {
@@ -301,7 +301,7 @@ impl ProjectState {
                     "task {task} is Done: its size is the estimate it was worked to"
                 ));
             }
-            TaskState::Discarded => {
+            TaskState::Discarded(_) => {
                 return Err(format!(
                     "task {task} is Discarded: it has no size to change"
                 ));

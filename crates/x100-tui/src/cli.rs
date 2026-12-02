@@ -9,6 +9,7 @@ use x100_core::action::Decision;
 use x100_core::fold::ChatItem;
 use x100_core::id::ProjectId;
 use x100_core::message::Route;
+use x100_core::task_search::TaskStatus;
 
 use crate::args::{Command, Follow, USAGE};
 use crate::logfeed::{self, CATCH_UP};
@@ -352,7 +353,7 @@ pub async fn run(client: Client, command: Command, remember: &Remember) -> Resul
                         format!(
                             "{}\t{}\t{}\t{}",
                             t.task.id,
-                            t.state.name(),
+                            TaskStatus::of(p, t).name(),
                             if p.stop_covering(t.task.id).is_some() {
                                 "stopped"
                             } else {

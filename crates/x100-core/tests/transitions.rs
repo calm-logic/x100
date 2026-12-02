@@ -386,6 +386,8 @@ fn task_transitions() {
         S::InReview(a.clone(), done.clone()),
         S::Promoting(a.clone(), done.clone()),
         S::Done(a.clone(), done.clone()),
+        S::Discarded(None),
+        S::Discarded(Some((a.clone(), done.clone()))),
     ];
     let progress = E::ProgressNoted(Progress {
         note: "half".into(),
@@ -405,6 +407,9 @@ fn task_transitions() {
     let discarded = E::Discarded {
         reason: "not needed".into(),
     };
+    let discard = E::Reviewed(Verdict::Discard {
+        reason: "the other way was faster".into(),
+    });
     let events = [
         E::Delegated(a.clone()),
         E::Queued(a.clone()),
@@ -416,6 +421,7 @@ fn task_transitions() {
         E::Reported(done.clone()),
         E::Reviewed(Verdict::Accept),
         send_back.clone(),
+        discard.clone(),
         merged.clone(),
         conflict.clone(),
     ];
@@ -426,10 +432,10 @@ fn task_transitions() {
             S::InProgress(a.clone()),
         ),
         (S::NewIdea, links.clone(), S::NewIdea),
-        (S::NewIdea, discarded.clone(), S::Discarded),
+        (S::NewIdea, discarded.clone(), S::Discarded(None)),
         (S::NewIdea, E::Queued(a.clone()), S::Queued(a.clone())),
         (S::Queued(a.clone()), E::Promoted, S::InProgress(a.clone())),
-        (S::Queued(a.clone()), discarded, S::Discarded),
+        (S::Queued(a.clone()), discarded, S::Discarded(None)),
         (S::Queued(a.clone()), links.clone(), S::Queued(a.clone())),
         (
             S::Queued(a.clone()),
@@ -457,6 +463,12 @@ fn task_transitions() {
             S::InReview(a.clone(), done.clone()),
             send_back,
             S::InProgress(a.clone()),
+        ),
+        // Discarded at review, the task ends Discarded with its assignment and report, not Done.
+        (
+            S::InReview(a.clone(), done.clone()),
+            discard,
+            S::Discarded(Some((a.clone(), done.clone()))),
         ),
         (
             S::Promoting(a.clone(), done.clone()),

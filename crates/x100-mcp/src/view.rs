@@ -487,7 +487,7 @@ pub fn found_tasks(p: &ProjectState, found: &task_search::Search<'_>) -> String 
             "{}  {}  {}  {}{}{assignee}",
             m.code(),
             m.task.task.id,
-            TaskStatus::of(&m.task.state).name(),
+            TaskStatus::of(p, m.task).name(),
             m.task.task.title,
             if marks.is_empty() {
                 String::new()
