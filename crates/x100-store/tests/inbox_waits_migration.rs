@@ -106,10 +106,8 @@ fn old_shapes(event: &str, out: &mut Vec<String>) {
                 out.push(format!("end {end}"));
             }
         }
-        "call" => {
-            if value.get("wait").and_then(|w| w.get("on")).is_some() {
-                out.push("call on".into());
-            }
+        "call" if value.get("wait").and_then(|w| w.get("on")).is_some() => {
+            out.push("call on".into());
         }
         _ => {}
     });
