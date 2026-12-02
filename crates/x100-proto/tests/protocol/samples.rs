@@ -31,7 +31,7 @@ use x100_core::terminal::{Chunk, ChunkKind, TermPos};
 use x100_core::testing::fernleaf;
 use x100_core::time::Timestamp;
 use x100_core::transcript::{Entry, Item, Pos};
-use x100_core::wait::{Wait, WaitOn};
+use x100_core::wait::Wait;
 use x100_proto::*;
 
 pub struct Sample {
@@ -168,7 +168,6 @@ pub fn samples() -> Vec<Sample> {
     let action = id(ActionId::new, 10);
     let wait = Wait {
         id: id(WaitId::new, 11),
-        on: WaitOn::Report(tsk),
         deadline: at(86_400),
         deadline_job: job,
     };

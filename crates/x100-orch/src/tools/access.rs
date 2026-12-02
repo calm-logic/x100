@@ -52,7 +52,7 @@ pub(super) fn request(at: &At, access: Access, asked: Option<&Found>) -> Result<
     });
     if let Some(r) = waiting {
         return Err(format!(
-            "a request for {} already waits for the builder ({}): wait on its decision",
+            "a request for {} already waits for the builder ({}): its decision reaches your inbox, so `wait` for it",
             now.path.display(),
             r.action.id
         ));

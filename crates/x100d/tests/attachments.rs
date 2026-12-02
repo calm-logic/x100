@@ -47,25 +47,14 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Reads plans.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Read the plan", ask = "Read the plan attached.", attachments = ["{{input:Attached}}"] } }, effort = "low" } }, save = "it" },
-  { call = { wait = { on = { report = "{{it.task}}" }, task = "{{input:Current task}}", progress = { note = "Tech reads it.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech reads it.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A report on Read the plan" }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { wait = { on = { merge = "{{input:Report on}}" }, task = "{{input:Current task}}", progress = { note = "Merging.", done = 80 } } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The merge is done." }
-steps = [
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Read." } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Your wait is over" }
-steps = [
+  # The merge lands in the accept, so the report goes up in the same turn.
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Read." } } },
 ]
 

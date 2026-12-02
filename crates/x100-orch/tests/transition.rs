@@ -28,7 +28,7 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Ship them" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Ship them", ask = "Ship them.", attachments = [] } }, effort = "medium" } }, save = "r" },
-  { call = { wait = { on = { report = "{{r.task}}" }, task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -37,7 +37,7 @@ steps = [
   { call = { create_worker = { role = "Coder", charter = "Writes code.", manager = false, max_concurrency = 1 } }, save = "c" },
   { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "Write alpha", ask = "Alpha.", attachments = [] } }, effort = "low" } } },
   { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "Write beta", ask = "Beta.", attachments = [] } }, effort = "low" } }, save = "b" },
-  { call = { wait = { on = { report = "{{b.task}}" }, task = "{{input:Current task}}", progress = { note = "Coder writes.", done = 20 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder writes.", done = 20 } } } },
 ]
 
 [[turn]]
@@ -46,7 +46,7 @@ repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Current task}}", progress = { note = "Landing.", done = 50 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Landing.", done = 50 } } } },
 ]
 
 [[turn]]

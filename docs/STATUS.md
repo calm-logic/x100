@@ -31,6 +31,31 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     are x100d `terminal` Codex tests ("no chunk arrived during a turn"), intermittent on this branch and on main
     af7cf177 alike (1 of 3 runs failed there). Screenshots from the real app: `fix-subagents-auto.png`,
     `-on.png`, `-sent.png` beside `capture-fix-subagents.sh`. Not verified on macOS.
+- **An agent's `wait` takes no target: it waits on its inbox (2026-12-02, branch `feat/inbox-wait`; decided by
+  the owner 2026-12-01, [ARCHITECTURE.md](ARCHITECTURE.md#delegation-the-inbox-and-waiting)).** The owner saw a
+  chief wait on one task while the builder's messages and its other tasks' news came in. `wait` now takes the
+  progress note and an optional deadline and names nothing; anything delivered to the agent ends the wait
+  (`WaitEnd::Arrived`), and the deadline ends it otherwise (`Expired`, with an `InboxItem::WaitEnded`). A `wait`
+  while the agent waits resumes that wait, and one while something waits in its inbox opens none and says
+  "over". A call that still names `on` is refused with what to do instead. Every client words a wait "Waiting on
+  inbox" with its deadline: the app's activity line (no task id any more), the Log, the MCP status, the
+  terminal and the start pack. `WaitOn`, its refusals and `MessageRecord::awaited` are gone; the signals and the
+  start pack read open questions instead. A turn woken from a wait ends with `wait` or `report` like any other
+  turn, or it is nudged (an automatic re-wait was tried and dropped: it brought back
+  tsk_01M8JJVSTY92NFNZE6SKAFR9BD, a lead idle with a read, unreviewed report). A hand-on that names the size the
+  task already has is accepted and records nothing.
+  - Stored shape changed. One-off migration `scripts/migrate-inbox-waits.py`, to run with the daemon stopped on
+    its data directory (`python3 scripts/migrate-inbox-waits.py ~/.local/share/x100`): it takes `on` out of
+    `wait_opened` events and `wait` calls and turns `satisfied`/`cannot_happen` into `arrived`, copying each store
+    to `store.sqlite.pre-inbox-waits` first. Tested on stores written by main's build
+    (`x100-store/tests/inbox_waits_migration.rs`); not yet run on the builder's data. The stored-log fixtures
+    are replaced by this build's (`faaf0923/`, `a99332f0/refused`).
+  - Checked on Linux/WSL2 after merging main 0e06b00e, nothing skipped: `cargo build`, `clippy -D warnings`
+    and `fmt --check` clean; `cargo test --workspace --no-fail-fast` 1,762 passed, 2 failed, 19 ignored. One
+    failure is x100-mcp `a_daemon_gone_or_of_another_build…`, which fails the same way on main; the other,
+    x100d `dogfood`, waited on a landing word main had renamed ("It landed on main."), fixed and then passed
+    alone. The six new tests (the woken chief and lead, the activity line, the Log, `wait` refusing a target,
+    the same-size hand-on) each fail on main 0e06b00e. Not verified on macOS.
 - **The builder can ask how many tasks were opened, done and discarded per day or hour (2026-12-02, PRD-119,
   ADD-38 proposed).** The throughput query, which the builder wanted to track throughput where the Tasks view's
   chart counts statuses.

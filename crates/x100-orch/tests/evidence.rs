@@ -53,14 +53,14 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Build the todo
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the app.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Todo feature", ask = "A page to add todos.", attachments = [] } }, effort = "low" } }, save = "job" },
-  { call = { wait = { on = { report = "{{job.task}}" }, task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Todo feature" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Frontend", charter = "Builds pages." } }, task = { new = { title = "Todo page", ask = "One page to add todos.", attachments = [] } }, effort = "low" } }, save = "job" },
-  { call = { wait = { on = { report = "{{job.task}}" }, task = "{{input:Current task}}", progress = { note = "Delegated.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Delegated.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -226,14 +226,14 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Record it" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the app.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "The feature", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "job" },
-  { call = { wait = { on = { report = "{{job.task}}" }, task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: The feature" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Frontend", charter = "Builds pages." } }, task = { new = { title = "The page", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "job" },
-  { call = { wait = { on = { report = "{{job.task}}" }, task = "{{input:Current task}}", progress = { note = "Delegated.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Delegated.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -341,14 +341,14 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Run atomic che
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the app.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Atomic feature", ask = "Run tests and post evidence.", attachments = [] } }, effort = "low" } }, save = "job" },
-  { call = { wait = { on = { report = "{{job.task}}" }, task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Atomic feature" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Runner", charter = "Runs checks." } }, task = { new = { title = "Run suite", ask = "Run cargo test.", attachments = [] } }, effort = "low" } }, save = "job" },
-  { call = { wait = { on = { report = "{{job.task}}" }, task = "{{input:Current task}}", progress = { note = "Delegated.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Delegated.", done = 10 } } } },
 ]
 
 [[turn]]

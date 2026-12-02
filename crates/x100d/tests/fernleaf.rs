@@ -302,7 +302,7 @@ async fn fernleaf_runs_through_the_daemon() {
     // The question to the builder, answered.
     let asked = s
         .messages()
-        .find(|m| m.message.route == Route::CeoToBuilder && m.awaited)
+        .find(|m| m.message.route == Route::CeoToBuilder && m.message.is_builder_question())
         .expect("a question to the builder");
     let answer = s.message(asked.reply.expect("answered")).unwrap();
     assert_eq!(answer.message.route, Route::BuilderToCeo);

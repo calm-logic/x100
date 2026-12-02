@@ -657,7 +657,6 @@ impl ProjectState {
             MessageRecord {
                 message: m.clone(),
                 at: s.at,
-                awaited: false,
                 reply: None,
                 answer: Answer::Unread,
             },

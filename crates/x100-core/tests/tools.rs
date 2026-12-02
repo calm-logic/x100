@@ -11,7 +11,6 @@ use x100_core::inbox::InboxItem;
 use x100_core::job::{ProjectJob, ProjectRoutine, Schedule};
 use x100_core::memory::{NoteName, SkillName, SkillRef, SkillScope};
 use x100_core::money::{Money, Percent};
-use x100_core::party::Party;
 use x100_core::process::ProcessName;
 use x100_core::spec::{SpecKind, SpecPart, SpecStatus};
 use x100_core::task::{Progress, Verdict};
@@ -21,7 +20,7 @@ use x100_core::tool::{
     AgentOutcome, Delegated, Delegatee, JobRequest, Proposal, Recipient, ToolCall,
 };
 use x100_core::trial::{EvalSet, TrialChange};
-use x100_core::wait::{WaitEnd, WaitOn};
+use x100_core::wait::WaitEnd;
 
 fn agent(n: u128) -> AgentId {
     AgentId::from_u128(n)
@@ -90,10 +89,6 @@ fn every_tool_call_round_trips_inside_an_action() {
             question: None,
         },
         ToolCall::Wait {
-            on: WaitOn::Reply {
-                message: MessageId::from_u128(1),
-                from: Party::Builder,
-            },
             deadline: None,
             task: TaskId::from_u128(1),
             progress: progress.clone(),
@@ -270,7 +265,7 @@ fn inbox_items_and_routines_round_trip() {
     let items = [
         InboxItem::WaitEnded {
             wait: WaitId::from_u128(1),
-            end: WaitEnd::CannotHappen,
+            end: WaitEnd::Expired,
         },
         InboxItem::NoDriver {
             agent: agent(2),

@@ -1004,6 +1004,22 @@ fn describe_tool_call(
     input: &serde_json::Value,
 ) -> (String, String, Option<String>, Option<String>, String) {
     let raw = name.rsplit("__").next().unwrap_or(name);
+    // A wait names nothing it waits for: anything that reaches the inbox ends it, so the line
+    // says that, with the deadline if one was given, and not the task the note is on.
+    if raw.eq_ignore_ascii_case("wait") {
+        let until = input
+            .get("deadline")
+            .and_then(serde_json::Value::as_u64)
+            .map(|ms| format!("until {}", words::moment(Timestamp::from_millis(ms))))
+            .unwrap_or_default();
+        return (
+            "Waiting on inbox".to_owned(),
+            until,
+            None,
+            None,
+            format_yaml(input),
+        );
+    }
     let verb = match raw.to_ascii_lowercase().as_str() {
         "read" | "read_file" => "Read".to_owned(),
         "write" | "write_file" => "Write".to_owned(),
@@ -1374,6 +1390,56 @@ mod tests {
                 done: true,
                 error: None,
             }
+        );
+    }
+
+    /// The owner's screenshot of 2026-12-01 showed "Wait tsk_01M8T321H7FB1VAW18CYRHPSKX": the line
+    /// named the task a wait's note was on as if it were what the agent waited for. A wait names
+    /// nothing now, so the line says so, with its deadline when one was given.
+    #[test]
+    fn a_wait_reads_as_waiting_on_inbox_with_its_deadline_and_no_task() {
+        let mut feed = ActivityFeed::default();
+        feed.push(&entry(1000, Item::TurnStarted));
+        for (call, input) in [
+            (
+                "w1",
+                serde_json::json!({
+                    "task": "tsk_01M8T321H7FB1VAW18CYRHPSKX",
+                    "progress": { "note": "Waiting on Tech." },
+                }),
+            ),
+            (
+                "w2",
+                serde_json::json!({
+                    "task": "tsk_01M8T321H7FB1VAW18CYRHPSKX",
+                    "progress": { "note": "Waiting on Tech." },
+                    "deadline": 1_794_391_200_000_u64,
+                }),
+            ),
+        ] {
+            feed.push(&entry(
+                1100,
+                Item::ToolCall {
+                    call: call.into(),
+                    name: "mcp__x100__wait".into(),
+                    input,
+                },
+            ));
+        }
+        let targets: Vec<(String, String)> = feed.turns[0]
+            .steps
+            .iter()
+            .map(|s| match s {
+                ActivityStep::Tool { verb, target, .. } => (verb.clone(), target.clone()),
+                other => panic!("expected tool step: {other:?}"),
+            })
+            .collect();
+        assert_eq!(targets[0], ("Waiting on inbox".into(), String::new()));
+        assert_eq!(targets[1].0, "Waiting on inbox");
+        assert!(targets[1].1.starts_with("until "), "{:?}", targets[1]);
+        assert!(
+            targets.iter().all(|(_, t)| !t.contains("tsk_")),
+            "{targets:?}"
         );
     }
 

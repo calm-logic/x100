@@ -45,7 +45,6 @@ use crate::project::SettingChange;
 use crate::task::{Opening as TaskOpening, Task};
 use crate::time::Timestamp;
 use crate::tool::{Recipient, ToolCall};
-use crate::wait::WaitOn;
 
 /// The scenario's log and the ids a test needs to look things up.
 pub struct Fernleaf {
@@ -165,13 +164,7 @@ pub fn fernleaf() -> Fernleaf {
                 b.push(Actor::Daemon, event);
             },
         );
-        b.wait(
-            db,
-            api,
-            WaitOn::Report(schema),
-            "Routes sketched; schema delegated.",
-            30,
-        );
+        b.wait(db, api, "Routes sketched; schema delegated.", 30);
     });
     let dg = b.start_driver(
         migrations,
@@ -190,13 +183,7 @@ pub fn fernleaf() -> Fernleaf {
             schema,
             Some("migrations/0002.sql conflicts with main"),
         );
-        b.wait(
-            db,
-            api,
-            WaitOn::Report(schema),
-            "Schema merge conflicted; sent back.",
-            40,
-        );
+        b.wait(db, api, "Schema merge conflicted; sent back.", 40);
     });
     b.turn(dg, 20_000, |b| b.report(dg, schema, "Rebased on main."));
     b.went_idle(migrations);
@@ -321,13 +308,7 @@ pub fn fernleaf() -> Fernleaf {
             ClassifiedBy::Rules,
             why,
         );
-        b.wait(
-            dt,
-            site,
-            WaitOn::Decision(deploy),
-            "Landing accepted; deploy held.",
-            70,
-        );
+        b.wait(dt, site, "Landing accepted; deploy held.", 70);
     });
     b.decide(deploy, Decision::Approved);
 
@@ -362,13 +343,7 @@ pub fn fernleaf() -> Fernleaf {
             Some(Effort::High),
         );
         b.report(dt, smoke, "Smoke tests pass.");
-        b.wait(
-            dt,
-            site,
-            WaitOn::Report(api),
-            "Deployed; API back with Backend.",
-            75,
-        );
+        b.wait(dt, site, "Deployed; API back with Backend.", 75);
     });
 
     // Backend's driver no longer fits the raised effort, so its work is handed off on purpose.
@@ -429,13 +404,7 @@ pub fn fernleaf() -> Fernleaf {
         let why = "Sends email to people outside the project.";
         b.classify(email, ActionKind::SendOutside, Risk::High, by, why);
         b.action_event(Actor::Daemon, email, ActionEvent::Held);
-        b.wait(
-            dm,
-            copy,
-            WaitOn::Decision(email),
-            "Copy drafted; email held.",
-            80,
-        );
+        b.wait(dm, copy, "Copy drafted; email held.", 80);
     });
     b.decide(email, Decision::Denied);
     b.turn(dm, 3_000_000, |b| {
@@ -459,17 +428,7 @@ pub fn fernleaf() -> Fernleaf {
             "Marketing hit its $5. Raise it?",
             None,
         );
-        let on = WaitOn::Reply {
-            message: budget_question,
-            from: Party::Builder,
-        };
-        b.wait(
-            dc,
-            brief,
-            on,
-            "Copy in review; Marketing at its budget.",
-            60,
-        );
+        b.wait(dc, brief, "Copy in review; Marketing at its budget.", 60);
     });
 
     // The builder tidies up: a file removed, Tech's budget raised, and asked about more.

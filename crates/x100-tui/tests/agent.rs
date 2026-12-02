@@ -217,7 +217,7 @@ fn an_agent_that_runs_agents_shows_its_own_output_one_switch_away() {
     o.screen.press(KeyCode::Char('w'));
     let text = o.screen.text();
     assert!(
-        text.contains("WAITING FOR") && text.contains("JOBS IT SCHEDULED"),
+        text.lines().any(|l| l.trim() == "WAITING") && text.contains("JOBS IT SCHEDULED"),
         "{text}"
     );
     let waits: Vec<_> = o

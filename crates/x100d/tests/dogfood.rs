@@ -60,18 +60,11 @@ when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Report on: " }
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { wait = { on = { merge = "{{input:Report on}}" }, task = "{{input:Current task}}", progress = { note = "The change's merge is checked.", done = 80 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "The change's merge is checked.", done = 80 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "The merge is done." }
-repeat = true
-steps = [
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The change is in." } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Your wait is over" }
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "It landed on main." }
 repeat = true
 steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The change is in." } } },
@@ -93,14 +86,14 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the workspace.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build it", ask = "One change.", attachments = [] } }, effort = "low" } }, save = "it" },
-  { call = { wait = { on = { report = "{{it.task}}" }, task = "{{input:Task}}", progress = { note = "The change is with Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "The change is with Tech.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build it" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Rust", charter = "Changes the workspace." } }, task = { new = { title = "Change and check", ask = "One change.", attachments = [] } }, effort = "low" } }, save = "it" },
-  { call = { wait = { on = { report = "{{it.task}}" }, task = "{{input:Task}}", progress = { note = "The change is delegated.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "The change is delegated.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -108,20 +101,14 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The change is 
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { wait = { on = { merge = "{{input:Report on}}" }, task = "{{input:Current task}}", progress = { note = "The change's merge is checked.", done = 80 } } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The merge is done." }
-repeat = true
-steps = [
+  # A merge whose check passed before, on the same files, lands in the accept itself, and the
+  # report goes up; one still checked refuses the report, and the wait lasts until it lands.
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Shipped." } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "The change's merge is checked.", done = 80 } } } },
 ]
 
-# A merge whose check passed before, on the same files, lands in the accept itself: the wait on it
-# is over at once.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Your wait is over" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "It landed on main." }
 repeat = true
 steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Shipped." } } },

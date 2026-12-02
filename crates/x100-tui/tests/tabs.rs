@@ -276,7 +276,12 @@ fn the_log_lists_the_projects_events_newest_first() {
     let events = o
         .run
         .rt
-        .block_on(o.run.client.read_events_before(o.project, None, 25))
+        // The page the tab reads, so an action's events group into its one line as they do there.
+        .block_on(
+            o.run
+                .client
+                .read_events_before(o.project, None, x100_tui::logfeed::PAGE),
+        )
         .unwrap();
     let mut files = Default::default();
     let rows = x100_tui::logfeed::rows(
@@ -287,7 +292,13 @@ fn the_log_lists_the_projects_events_newest_first() {
     );
     assert_eq!(events[0].seq, newest);
     // The newest event is the first line, and the rest follow in order.
-    let lines: Vec<&str> = text.lines().skip(4).collect();
+    // The screen's lines of the log, down to its footer of keys.
+    let lines: Vec<&str> = text
+        .lines()
+        .skip(4)
+        .take_while(|l| !l.contains("PgUp/PgDn scroll"))
+        .filter(|l| !l.trim().is_empty())
+        .collect();
     for (shown, row) in lines.iter().zip(rows.iter().rev()) {
         assert!(
             shown.contains(&row.who) && shown.contains(&row.at),

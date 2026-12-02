@@ -6,8 +6,8 @@
 //! (tsk_01M8JJVSTY92NFNZE6SKAFR9BD).
 //!
 //! The chief hands the brief to Tech, Tech to a worker, Page, which writes `shipped.txt`. Each
-//! manager accepts, waits on the landing and reports, and the work is checked on main by the
-//! commit Page's task landed as.
+//! manager accepts, the work lands on main in the accept, and it reports; the work is checked on
+//! main by the commit Page's task landed as.
 
 mod common;
 
@@ -36,19 +36,13 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Ship the page", ask = "Ship shipped.txt.", attachments = [] } }, effort = "low" } }, save = "story" },
-  { call = { wait = { on = { report = "{{story.task}}" }, task = "{{input:Current task}}", progress = { note = "Tech ships it.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech ships it.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A report on Ship the page" }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { wait = { on = { merge = "{{input:Report on}}" }, task = "{{input:Current task}}", progress = { note = "Merging Tech's work.", done = 80 } } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Your wait is over" }
-steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "shipped.txt is in." } } },
 ]
 
@@ -56,7 +50,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Ship the page" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Page", charter = "Writes the page." } }, task = { new = { title = "Write the page", ask = "Write shipped.txt.", attachments = [] } }, effort = "low" } }, save = "page" },
-  { call = { wait = { on = { report = "{{page.task}}" }, task = "{{input:Current task}}", progress = { note = "Page writes it.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Page writes it.", done = 10 } } } },
 ]
 
 # Tech reads the report that answered its wait and ends its turn there.
@@ -64,17 +58,11 @@ steps = [
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A report on Write the page" }
 steps = [{ text = "Waiting on the page." }]
 
-# The nudge: Tech accepts the report it read, waits on the merge and reports.
+# The nudge: Tech accepts the report it read, whose merge lands in the accept, and reports.
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "neither reported nor waited on" }
 steps = [
   { call = { review = { task = "{{page.task}}", verdict = "accept" } } },
-  { call = { wait = { on = { merge = "{{page.task}}" }, task = "{{input:Task}}", progress = { note = "Merging Page's work.", done = 80 } } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Your wait is over" }
-steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The page is in." } } },
 ]
 

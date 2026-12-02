@@ -24,7 +24,6 @@ use x100_core::project::SettingChange;
 use x100_core::signal::{SignalKind, Trigger};
 use x100_core::task::TaskState;
 use x100_core::tool::{Proposal, ToolCall};
-use x100_core::wait::WaitOn;
 
 /// The climb with the setting on; the round 4 turn is the one that differs with it off.
 const ON: &str = include_str!("scripts/reshape.toml");
@@ -35,14 +34,14 @@ when = { input_contains = "A task for you: Round 4 of the objective" }
 steps = [
   { call = { propose_change = { team = { changes = [{ add_lead = { role = "Research", charter = "Finds out why the score is flat.", effort = { min = "low", max = "high" }, budget = 5000000 } }], telemetry = "The best score has been 5 for three rounds.", team_toml = "", signals = ["{{input:Stall signal}}"] } } }, save = "proposed" },
   { call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Asked for a Research lead." } } },
-  { call = { wait = { on = { decision = "{{proposed.held}}" }, task = "{{input:Current task}}", progress = { note = "Waiting for the builder.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting for the builder.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "Lead Research: ", input_contains = "Approved by the builder" }
 steps = [
   { call = { delegate = { to = { child = "{{pack:Lead Research}}" }, task = { new = { title = "Find out why", ask = "Add a line.", attachments = [] } }, effort = "low" } }, save = "find" },
-  { call = { wait = { on = { report = "{{find.task}}" }, task = "{{input:Current task}}", progress = { note = "With Research.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Research.", done = 10 } } } },
 ]
 "#;
 
@@ -411,10 +410,12 @@ async fn with_the_setting_off_the_same_change_waits_for_approve_and_gives_the_sa
             if driver.state != DriverState::Warm {
                 return None;
             }
-            p.agent(ceo)?.waits.values().find_map(|w| match w.on {
-                WaitOn::Decision(a) if p.held_actions().any(|h| h.action.id == a) => Some(a),
-                _ => None,
-            })
+            if p.agent(ceo)?.waits.is_empty() {
+                return None;
+            }
+            p.held_actions()
+                .find(|h| h.action.agent == ceo)
+                .map(|h| h.action.id)
         })
         .await
         .unwrap_or_else(|_| {
@@ -487,7 +488,7 @@ const CITES: &str = r#"
 when = { input_contains = "A task for you: Round 4 of the objective" }
 steps = [
   { call = { schedule = { when = { once = { at = 4102444800000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Reflection}}", progress = { note = "Reading the signals.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Reflection}}", progress = { note = "Reading the signals.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -664,7 +665,7 @@ async fn proposed_twice(env: &Env, reshape: bool) -> (common::DaemonProc, Client
 #[tokio::test(flavor = "multi_thread")]
 async fn a_change_held_twice_by_a_restart_adds_its_lead_once_when_both_are_approved() {
     let env = Env::new();
-    let wait = r#"{ call = { wait = { on = { decision = "{{proposed.held}}" }, task = "{{input:Current task}}", progress = { note = "Waiting for the builder.", done = 10 } } } }"#;
+    let wait = r#"{ call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting for the builder.", done = 10 } } } }"#;
     std::fs::write(env.scripts.join("fake.toml"), played_again(wait)).unwrap();
     let (_daemon, client, project) = proposed_twice(&env, false).await;
     let p = client
@@ -719,7 +720,7 @@ async fn a_change_held_twice_by_a_restart_adds_its_lead_once_when_both_are_appro
 async fn with_the_setting_on_a_change_played_again_after_a_restart_is_applied_once() {
     let env = Env::new();
     let park = r#"{ call = { schedule = { when = { once = { at = 4102444800000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Current task}}", progress = { note = "Later.", done = 10 } } } }"#;
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Later.", done = 10 } } } }"#;
     std::fs::write(env.scripts.join("fake.toml"), played_again(park)).unwrap();
     let (_daemon, client, project) = proposed_twice(&env, true).await;
     let p = client
@@ -777,7 +778,7 @@ steps = [
   { run = "echo started > started.txt; while [ ! -e go.txt ]; do sleep 0.1; done" },
   { call = { propose_change = { team = { changes = [{ add_lead = { role = "Research", charter = "Finds out why the score is flat.", effort = { min = "low", max = "high" }, budget = 5000000 } }], telemetry = "The best score has been 5 for three rounds.", team_toml = "", signals = ["{{input:Stall signal}}"] } } }, save = "proposed" },
   { call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Asked for a Research lead." } } },
-  { call = { wait = { on = { decision = "{{proposed.held}}" }, task = "{{input:Current task}}", progress = { note = "Waiting for the builder.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting for the builder.", done = 10 } } } },
 ]
 
 [[turn]]

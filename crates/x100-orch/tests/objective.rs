@@ -52,7 +52,7 @@ steps = [
   { usage = { input = 100000, output = 10000 } },
   { call = { form_team = { leads = [{ role = "Tech", charter = "Raises the score.", effort = { min = "low", max = "high" }, budget = 20000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Raise the score", ask = "Add ten.", attachments = [] } }, effort = "low" } }, save = "raise" },
-  { call = { wait = { on = { report = "{{raise.task}}" }, task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -61,7 +61,7 @@ repeat = true
 steps = [
   { usage = { input = 100000, output = 10000 } },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Raise the score", ask = "Add ten.", attachments = [] } }, effort = "low" } }, save = "raise" },
-  { call = { wait = { on = { report = "{{raise.task}}" }, task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -70,7 +70,7 @@ repeat = true
 steps = [
   { usage = { input = 100000, output = 10000 } },
   { call = { delegate = { to = { new_worker = { role = "Scorer", charter = "Adds ten." } }, task = { new = { title = "Add ten", ask = "Add ten to score.txt.", attachments = [] } }, effort = "low" } }, save = "add" },
-  { call = { wait = { on = { report = "{{add.task}}" }, task = "{{input:Current task}}", progress = { note = "With a worker.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With a worker.", done = 10 } } } },
 ]
 
 [[turn]]

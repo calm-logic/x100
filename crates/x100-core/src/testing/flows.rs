@@ -18,7 +18,6 @@ use crate::task::{
 };
 use crate::testing::{LogBuilder, commit};
 use crate::tool::{Delegated, Delegatee, Recipient, ToolCall};
-use crate::wait::WaitOn;
 
 impl LogBuilder {
     /// `update_task`.
@@ -78,15 +77,6 @@ impl LogBuilder {
             b.push(Actor::Agent(from), ProjectEvent::MessageSent(m));
         });
         if let Recipient::Agent(to) = to {
-            if let Some(original) = in_reply_to {
-                self.satisfy(
-                    to,
-                    WaitOn::Reply {
-                        message: original,
-                        from: Party::Agent(from),
-                    },
-                );
-            }
             self.deliver(to, InboxItem::Message { message: id });
         }
         id
@@ -105,15 +95,6 @@ impl LogBuilder {
         };
         self.push(Actor::Builder, ProjectEvent::MessageSent(m));
         let ceo = self.state.project().expect("created").ceo;
-        if let Some(original) = in_reply_to {
-            self.satisfy(
-                ceo,
-                WaitOn::Reply {
-                    message: original,
-                    from: Party::Builder,
-                },
-            );
-        }
         self.deliver(ceo, InboxItem::Message { message: id });
         id
     }
@@ -274,7 +255,6 @@ impl LogBuilder {
         });
         let delegator = self.delegator(task);
         if let Party::Agent(d) = delegator {
-            self.satisfy(d, WaitOn::Report(task));
             self.deliver(d, InboxItem::Report { task });
         }
     }
@@ -366,7 +346,7 @@ impl LogBuilder {
         self.deliver(assignee, InboxItem::Task { task });
     }
 
-    /// A job firing. It ends waits on it, wakes the agent it names, or delegates its task.
+    /// A job firing. It wakes the agent it names, or delegates its task.
     pub fn fire(&mut self, job: JobId) -> Option<TaskId> {
         let at = self.now() + Duration::from_secs(1);
         self.push(
@@ -379,7 +359,6 @@ impl LogBuilder {
         let does = self.state.job(job).expect("a known job").job.does.clone();
         match does {
             ProjectJob::Wake { agent, note, .. } => {
-                self.satisfy(agent, WaitOn::Job(job));
                 self.deliver(agent, InboxItem::Job { job, note });
                 None
             }

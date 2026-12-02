@@ -1,24 +1,27 @@
-//! "No agent waits forever: every wait has a deadline, and a wait on something that can no longer
-//! happen ends."
+//! "No agent waits forever, and none sleeps through its inbox: every wait has a deadline, and
+//! anything that reaches the inbox ends it."
 //!
-//! An agent waits on a job, with a deadline that is itself a job. Time passes, and the scheduler
-//! fires or cancels either job. Each job event goes through the real job machine, and the real
-//! `Wait::ended_by` decides whether it ends the wait. When a wait ends, its deadline job is
-//! cancelled.
+//! An agent waits on its inbox, with a deadline that is a job. Time passes, the scheduler fires
+//! the deadline, and things reach the agent's inbox, or another agent's. Each job event goes
+//! through the real job machine, and the real `Wait::ended_by` decides whether an event ends the
+//! wait. When a wait ends, its deadline job is cancelled.
 
 use stateright::{Model, Property};
 
 use super::{is_terminal, prove, refute};
+use crate::agent::AgentEvent;
 use crate::event::ProjectEvent;
-use crate::id::{JobId, WaitId};
+use crate::id::{AgentId, InboxItemId, JobId, WaitId};
+use crate::inbox::InboxItem;
 use crate::job::{self, JobEvent, JobState, Schedule};
 use crate::party::Actor;
 use crate::time::Timestamp;
-use crate::wait::{Wait, WaitEnd, WaitOn};
+use crate::wait::{Wait, WaitEnd};
 
-type EndedBy = fn(&Wait, &ProjectEvent) -> Option<WaitEnd>;
+type EndedBy = fn(&Wait, AgentId, &ProjectEvent) -> Option<WaitEnd>;
 
-const TARGET: JobId = JobId::from_u128(1);
+const WAITER: AgentId = AgentId::from_u128(1);
+const OTHER: AgentId = AgentId::from_u128(2);
 const DEADLINE: JobId = JobId::from_u128(2);
 const END_OF_TIME: u64 = 6;
 
@@ -29,25 +32,37 @@ struct Waiting {
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 struct State {
     now: u64,
-    target: JobState,
     deadline: JobState,
     open: bool,
+    /// Something reached the waiter's inbox while the wait was open.
+    arrived: bool,
     end: Option<WaitEnd>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Step {
     Tick,
-    Fire(JobId),
-    Cancel(JobId),
+    FireDeadline,
+    Deliver(AgentId),
 }
 
 fn wait() -> Wait {
     Wait {
         id: WaitId::from_u128(1),
-        on: WaitOn::Job(TARGET),
         deadline: Timestamp::from_millis(4),
         deadline_job: DEADLINE,
+    }
+}
+
+fn delivered(to: AgentId) -> ProjectEvent {
+    ProjectEvent::Agent {
+        agent: to,
+        event: AgentEvent::Delivered {
+            item: InboxItemId::from_u128(1),
+            what: InboxItem::Message {
+                message: crate::id::MessageId::from_u128(1),
+            },
+        },
     }
 }
 
@@ -56,58 +71,55 @@ impl Model for Waiting {
     type Action = Step;
 
     fn init_states(&self) -> Vec<State> {
-        // The awaited job is due before the deadline, or after it.
-        [2, 5]
-            .into_iter()
-            .map(|due| State {
-                now: 0,
-                target: JobState::initial(&Schedule::Once {
-                    at: Timestamp::from_millis(due),
-                }),
-                deadline: JobState::initial(&Schedule::Once {
-                    at: wait().deadline,
-                }),
-                open: true,
-                end: None,
-            })
-            .collect()
+        vec![State {
+            now: 0,
+            deadline: JobState::initial(&Schedule::Once {
+                at: wait().deadline,
+            }),
+            open: true,
+            arrived: false,
+            end: None,
+        }]
     }
 
     fn actions(&self, s: &State, actions: &mut Vec<Step>) {
         if s.now < END_OF_TIME {
             actions.push(Step::Tick);
         }
-        for job in [TARGET, DEADLINE] {
-            actions.push(Step::Fire(job));
+        actions.push(Step::FireDeadline);
+        // At most one delivery to each agent keeps the state space finite.
+        if s.open && !s.arrived {
+            actions.push(Step::Deliver(WAITER));
         }
-        // Anyone may cancel the awaited job. Only the daemon cancels a deadline, when its wait
-        // ends.
-        actions.push(Step::Cancel(TARGET));
+        actions.push(Step::Deliver(OTHER));
     }
 
     fn next_state(&self, s: &State, step: Step) -> Option<State> {
         let mut s = s.clone();
-        let (job, event) = match step {
+        let event = match step {
             Step::Tick => {
                 s.now += 1;
                 return Some(s);
             }
-            Step::Fire(job) => (
-                job,
-                JobEvent::Fired {
+            Step::FireDeadline => {
+                let event = JobEvent::Fired {
                     at: Timestamp::from_millis(s.now),
-                },
-            ),
-            Step::Cancel(job) => (job, JobEvent::Cancelled { by: Actor::Builder }),
+                };
+                s.deadline = job::next(&s.deadline, &event).ok()?;
+                ProjectEvent::Job {
+                    job: DEADLINE,
+                    event,
+                }
+            }
+            Step::Deliver(to) => {
+                if to == WAITER && s.open {
+                    s.arrived = true;
+                }
+                delivered(to)
+            }
         };
-        let slot = if job == TARGET {
-            &mut s.target
-        } else {
-            &mut s.deadline
-        };
-        *slot = job::next(slot, &event).ok()?;
         if s.open
-            && let Some(end) = (self.ended_by)(&wait(), &ProjectEvent::Job { job, event })
+            && let Some(end) = (self.ended_by)(&wait(), WAITER, &event)
         {
             s.open = false;
             s.end = Some(end);
@@ -127,39 +139,40 @@ impl Model for Waiting {
                 |_, s: &State| !s.open || matches!(s.deadline, JobState::Scheduled { .. }),
             ),
             Property::always(
-                "a wait on something that can no longer happen ends",
-                |_, s: &State| !s.open || matches!(s.target, JobState::Scheduled { .. }),
+                "anything that reaches the inbox ends the wait",
+                |_, s: &State| !s.open || !s.arrived,
             ),
             Property::always(
                 "no wait is open when nothing more can happen",
                 |m, s: &State| !s.open || !is_terminal(m, s),
             ),
-            Property::sometimes("a wait is satisfied", |_, s: &State| {
-                s.end == Some(WaitEnd::Satisfied)
+            Property::sometimes("something arrives", |_, s: &State| {
+                s.end == Some(WaitEnd::Arrived)
             }),
             Property::sometimes("a wait expires", |_, s: &State| {
                 s.end == Some(WaitEnd::Expired)
-            }),
-            Property::sometimes("a wait cannot happen", |_, s: &State| {
-                s.end == Some(WaitEnd::CannotHappen)
             }),
         ]
     }
 }
 
-/// Bug: a cancelled job is not seen as ending a wait on it.
-fn ignores_cancelled_job(wait: &Wait, event: &ProjectEvent) -> Option<WaitEnd> {
+/// Bug: only a delivery of the kind it once waited on ends a wait, so a message sleeps.
+fn ignores_messages(wait: &Wait, agent: AgentId, event: &ProjectEvent) -> Option<WaitEnd> {
     match event {
-        ProjectEvent::Job {
-            event: JobEvent::Cancelled { .. },
+        ProjectEvent::Agent {
+            event:
+                AgentEvent::Delivered {
+                    what: InboxItem::Message { .. },
+                    ..
+                },
             ..
         } => None,
-        _ => wait.ended_by(event),
+        _ => wait.ended_by(agent, event),
     }
 }
 
 #[test]
-fn no_agent_waits_forever() {
+fn no_agent_waits_forever_or_sleeps_through_its_inbox() {
     prove(
         "wait",
         Waiting {
@@ -169,12 +182,12 @@ fn no_agent_waits_forever() {
 }
 
 #[test]
-fn a_wait_left_open_on_a_cancelled_job_is_caught() {
+fn a_wait_left_open_by_a_message_is_caught() {
     refute(
-        "wait with bug ignores_cancelled_job",
+        "wait with bug ignores_messages",
         Waiting {
-            ended_by: ignores_cancelled_job,
+            ended_by: ignores_messages,
         },
-        "a wait on something that can no longer happen ends",
+        "anything that reaches the inbox ends the wait",
     );
 }

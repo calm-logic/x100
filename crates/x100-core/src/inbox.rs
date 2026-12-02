@@ -49,7 +49,8 @@ pub enum InboxItem {
     Finished { action: ActionId, result: String },
     /// A job woke it.
     Job { job: JobId, note: String },
-    /// One of its waits ran out, or waits on something that can no longer happen.
+    /// Its wait ended with nothing else in its inbox: its deadline came. A wait that something
+    /// else ended needs no item of its own, since what ended it is in the inbox.
     WaitEnded { wait: WaitId, end: WaitEnd },
     /// One of its children is waiting for a driver, and why.
     NoDriver {

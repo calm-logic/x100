@@ -485,7 +485,7 @@ steps = [
     }
     script.push_str(
         r#"  { call = { schedule = { when = { once = { at = 1795000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Current task}}", progress = { note = "Planned.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Planned.", done = 10 } } } },
 ]
 
 [[turn]]

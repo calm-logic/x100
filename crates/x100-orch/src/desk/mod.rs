@@ -387,10 +387,8 @@ impl Desk {
         match done {
             Err(Outcome::Fenced(why)) => Err(self.refuse(driver, Some(tool), why)),
             Err(Outcome::Refused(why)) => Err(why),
-            // A wait that was over at once says so in its answer, and is not held.
-            Ok(Done::Reply(reply)) if is_wait && holds && !reply.contains("\"over\"") => {
-                Ok(self.hold(ticket, reply).await)
-            }
+            // What waits in the inbox already is given at once by the hold, in this turn.
+            Ok(Done::Reply(reply)) if is_wait && holds => Ok(self.hold(ticket, reply).await),
             // Steers go to the same harnesses, whose turns go on past a `wait`.
             Ok(Done::Reply(reply)) if !is_wait && holds => Ok(self.steer(ticket, reply).await),
             Ok(Done::Reply(reply)) => Ok(reply),

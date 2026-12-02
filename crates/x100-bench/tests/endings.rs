@@ -44,7 +44,7 @@ when = { input_contains = "A task for you: Shelf" }
 steps = [
   { usage = { input = 1000, output = 100, cost_micros = 250000 } },
   { call = { message = { to = "builder", body = "Should the page be green or blue?", attachments = [] } }, save = "q" },
-  { call = { wait = { on = { reply = { message = "{{q.message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Asked.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Asked.", done = 10 } } } },
 ]
 
 [[turn]]

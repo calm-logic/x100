@@ -470,10 +470,10 @@ pub(super) fn execute(
 }
 
 /// Told to an agent whose accept made a merge the project's check command must pass first, which
-/// takes time: it hears in its inbox once it has, and waits on the merge before it reports.
+/// takes time: it hears in its inbox once it has, and waits for that before it reports.
 const CHECKING: &str = "The project's check command runs on the landing before it reaches main; \
      you are told in your inbox when it has passed and the work is on main, or why not. Main does \
-     not have this work until then: to report on it, first `wait` on `merge` with this task.";
+     not have this work until then: to report on it, first `wait` until your inbox says so.";
 
 /// `reply` with `note` added, as a field of its JSON or a line after it.
 fn with_note(reply: &str, note: &str) -> String {

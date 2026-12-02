@@ -174,7 +174,7 @@ pub fn agent_state(state: &AgentState) -> &'static str {
     match state {
         AgentState::Planned => "Not started",
         AgentState::Working => "Working",
-        AgentState::Waiting(Waiting::OnWaits) => "Waiting",
+        AgentState::Waiting(Waiting::OnWaits) => "Waiting on inbox",
         AgentState::Waiting(Waiting::ForDriver(why))
             if matches!(DriverWait::of(why), DriverWait::Queued { .. }) =>
         {

@@ -391,6 +391,15 @@ impl Tool {
                 self.name()
             ));
         }
+        // Waiting names nothing: a target would say one thing ends the wait when anything does.
+        if self == Tool::Wait && arguments.get("on").is_some() {
+            return Err(
+                "`wait` takes no target: it waits on your inbox, and anything that reaches it \
+                 ends the wait. Call it with your progress note and task, and a deadline if you \
+                 want one."
+                    .into(),
+            );
+        }
         let call = ToolCall::from_model(json!({ self.name(): arguments }))
             .map_err(|e| format!("the arguments do not fit `{}`: {e}", self.name()))?;
         debug_assert_eq!(Tool::of(&call), self);
@@ -446,7 +455,7 @@ impl Tool {
                  is one worker's job and you have put no tasks under it, hand that task on \
                  instead with `task: { held }` rather than opening a single task under it: it \
                  goes to one of your own agents, never anyone else's. The report comes to your \
-                 inbox; `wait` on it when you have nothing else to do. Once you accept a held \
+                 inbox; `wait` for it when you have nothing else to do. Once you accept a held \
                  task's report (or discard it), the task is back with you to `report` to whoever \
                  gave it to you."
             }
@@ -486,33 +495,33 @@ impl Tool {
                  Put the recommended option first. Ask one decision per card. To hand work over use `delegate`. Sending a message does not keep \
                  you running after the turn ends: if you promised to check or do something, finish \
                  it in the same turn or open a task and `wait` before ending the turn. Returns \
-                 the message's id. To stop until the answer comes, `wait` on a reply to it. A \
-                 message to the builder that asks something (a question mark ending a sentence), \
-                 or whose reply you wait on, waits in the builder's list until the builder answers \
+                 the message's id. To stop until the answer comes, `wait`: the reply reaches your \
+                 inbox and wakes you. A message to the builder that asks something (a question \
+                 mark ending a sentence) waits in the builder's list until the builder answers \
                  it, one item for each question; ask one thing per message, and if a message only \
                  tells, end it with a full stop, or say \"No reply needed\"."
             }
             Tool::Wait => {
-                "Stop working until something happens: the report on a task you delegated, a \
-                 reply to a message you sent, a job firing, the decision on a held action, or the \
-                 merge of a task you accepted. A builder reply wait needs a question. A wait on \
-                 a status message is refused and you can carry on in the turn. If it has \
-                 happened already, the wait is over at \
-                 once and its answer says what happened. \
-                 Give your progress note on the task you hold, so whoever picks it up next knows \
-                 where it stands. Anything new in your inbox wakes you too, and so does the \
-                 deadline, which defaults to the daemon's. This ends your part in the turn. \
-                 Returns the wait's id and its deadline in milliseconds since the Unix epoch."
+                "Wait on your inbox: your part is done for now. Anything that reaches your inbox \
+                 ends the wait and wakes you: a report on any task you delegated, a reply or a new \
+                 message, a comment, the decision on a held action, a job firing, the end of a \
+                 merge, and anything else. So does the deadline, which defaults to the daemon's. \
+                 It takes no target: deal with whatever arrives, then `wait` again or `report`. \
+                 If your inbox holds something already, there is nothing to wait for and it comes \
+                 to you at once. Give your progress note on the task you hold, so whoever picks it \
+                 up next knows where it stands. This ends your part in the turn. Returns the \
+                 wait's id and its deadline in milliseconds since the Unix epoch."
             }
             Tool::Schedule => {
                 "Schedule a job for yourself or one of your agents: wake an agent with a note, or \
                  delegate it a fresh task at each firing. Once at a time, or repeating at a fixed \
                  interval from a first time. Times are milliseconds since the Unix epoch. Returns \
-                 the job's id; `wait` on it to stop until it fires."
+                 the job's id. A job that wakes you reaches your inbox, so a `wait` ends when it \
+                 fires."
             }
             Tool::CancelJob => {
-                "Cancel a job you scheduled that has not fired for the last time. A wait on it \
-                 ends. Returns the job's id."
+                "Cancel a job you scheduled that has not fired for the last time. Returns the \
+                 job's id."
             }
             Tool::RaiseTask => {
                 "Chief and leads only. Write down a planned task nobody holds yet, to delegate \
@@ -812,8 +821,8 @@ impl Tool {
                 "Ask the builder to show you a file or folder of theirs outside the project, such \
                  as a path they wrote in a message, a dataset or a toolchain the work needs. Give \
                  the path, `read` or `read_write`, and the reason in a sentence. The builder \
-                 always decides: the call is held until they approve or deny it, so `wait` on the \
-                 decision. Approved, the path is at the same path in every sandbox of the \
+                 always decides: the call is held until they approve or deny it, so `wait`: the \
+                 decision reaches your inbox. Approved, the path is at the same path in every sandbox of the \
                  project from each agent's next turn. A path that is or holds credentials, or \
                  x100's own data, is refused at once; ask for a folder inside it instead. A path \
                  the builder denied is not asked for again unless they name it again."

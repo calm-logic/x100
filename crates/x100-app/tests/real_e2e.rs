@@ -205,7 +205,6 @@ impl Models {
             tool(
                 "wait",
                 json!({
-                    "on": { "report": "{{last:\"task\":\"}}" },
                     "task": "{{last:Current task: }}",
                     "progress": { "note": note, "done": 30 },
                 }),

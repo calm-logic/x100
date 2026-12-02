@@ -27,7 +27,7 @@ steps = [
   { usage = { input = 100000, output = 10000 } },
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the shop.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Learn the deploy", ask = "Find out how the shop deploys.", attachments = [] } }, effort = "low" } }, save = "learn" },
-  { call = { wait = { on = { report = "{{learn.task}}" }, task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -35,7 +35,7 @@ when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you:
 steps = [
   { usage = { input = 100000, output = 10000 } },
   { call = { delegate = { to = { new_worker = { role = "Scribe", charter = "Finds things out and keeps notes." } }, task = { new = { title = "Read the deploy script", ask = "Read how `make ship` works.", attachments = [] } }, effort = "low" } }, save = "read" },
-  { call = { wait = { on = { report = "{{read.task}}" }, task = "{{input:Current task}}", progress = { note = "With a worker.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With a worker.", done = 10 } } } },
 ]
 
 [[turn]]

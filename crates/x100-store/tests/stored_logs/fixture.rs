@@ -427,7 +427,6 @@ fn project_facts(s: &ProjectState) -> Map<String, Value> {
             "body": m.message.body,
             "attachments": m.message.attachments.len(),
             "in_reply_to": m.message.in_reply_to.map(|r| r.to_string()),
-            "awaited": m.awaited,
             "reply": m.reply.map(|r| r.to_string()),
         })))),
         "chat": s.chat().iter().map(|c| name(&c.item)).collect::<Vec<_>>(),

@@ -60,7 +60,7 @@ steps = [
   {{ usage = {{ input = 1000, output = 100, cache_write_short = 500 }} }},
   {{ call = {{ form_team = {{ leads = [{{ role = "Dev", charter = "Builds.", effort = {{ min = "low", max = "high" }}, budget = 1000000 }}] }} }}, save = "team" }},
   {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Dev}}}}" }}, task = {{ new = {{ title = "{{{{input:Start}}}}", ask = "Build it.", attachments = [] }} }}, effort = "low" }} }}, save = "dev" }},
-  {{ call = {{ wait = {{ on = {{ report = "{{{{dev.task}}}}" }}, task = "{{{{input:Current task}}}}", progress = {{ note = "With Dev.", done = 10 }} }} }} }},
+  {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "With Dev.", done = 10 }} }} }} }},
 ]
 
 [[turn]]
@@ -228,7 +228,7 @@ when = { system_pack_contains = "ROLE: Chief\n", input_contains = "Start: ", res
 steps = [
   { call = { form_team = { leads = [{ role = "Dev", charter = "Builds.", effort = { min = "low", max = "high" }, budget = 1000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "{{input:Start}}", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "dev" },
-  { call = { wait = { on = { report = "{{dev.task}}" }, task = "{{input:Current task}}", progress = { note = "With Dev.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Dev.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -357,7 +357,7 @@ when = { system_pack_contains = "ROLE: Chief\n", input_contains = "Start: " }
 steps = [
   { call = { form_team = { leads = [{ role = "Dev", charter = "Builds.", effort = { min = "low", max = "high" }, budget = 1000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "{{input:Start}}", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "dev" },
-  { call = { wait = { on = { report = "{{dev.task}}" }, task = "{{input:Current task}}", progress = { note = "With Dev.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Dev.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -556,14 +556,14 @@ when = {{ system_pack_contains = "ROLE: Chief\n", input_contains = "Start: " }}
 steps = [
   {{ call = {{ form_team = {{ leads = [{{ role = "Dev", charter = "Builds.", effort = {{ min = "low", max = "high" }}, budget = 1000000 }}] }} }}, save = "team" }},
   {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Dev}}}}" }}, task = {{ new = {{ title = "{{{{input:Start}}}}", ask = "Build it.", attachments = [] }} }}, effort = "low" }} }}, save = "dev" }},
-  {{ call = {{ wait = {{ on = {{ report = "{{{{dev.task}}}}" }}, task = "{{{{input:Current task}}}}", progress = {{ note = "With Dev.", done = 10 }} }} }} }},
+  {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "With Dev.", done = 10 }} }} }} }},
 ]
 
 [[turn]]
 when = {{ system_pack_contains = "ROLE: Dev\n", input_contains = "A task for you:" }}
 steps = [
   {{ call = {{ schedule = {{ when = {{ once = {{ at = {wake_at} }} }}, does = {{ wake = {{ agent = "{{{{pack:Your id}}}}", note = "Finish now." }} }} }} }}, save = "j" }},
-  {{ call = {{ wait = {{ on = {{ job = "{{{{j.job}}}}" }}, task = "{{{{input:Task}}}}", progress = {{ note = "Waiting.", done = 20 }} }} }} }},
+  {{ call = {{ wait = {{ task = "{{{{input:Task}}}}", progress = {{ note = "Waiting.", done = 20 }} }} }} }},
 ]
 
 [[turn]]

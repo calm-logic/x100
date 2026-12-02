@@ -58,7 +58,7 @@ steps = [
   { call = { promote = { agent = "{{pack:Your id}}", entry = 1, note = "ship-needs-vpn", prune = true } } },
   { call = { scratch_prune = { entries = [3] } } },
   { call = { message = { to = "builder", body = "Blue or green?", attachments = [] } }, save = "question" },
-  { call = { wait = { on = { reply = { message = "{{question.message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Waiting on the colour.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting on the colour.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -1279,7 +1279,7 @@ steps = [
   { call = { message = { to = "builder", body = "Is the disk alert still on?", attachments = [] } } },
   { call = { message = { to = "builder", body = "Shall I add a footer too? No reply needed: I will unless you say.", attachments = [] } } },
   { call = { message = { to = "builder", body = "Restart on current main?", attachments = [] } }, save = "restart" },
-  { call = { wait = { on = { reply = { message = "{{restart.message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Asked three things.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Asked three things.", done = 10 } } } },
 ]
 
 [[turn]]

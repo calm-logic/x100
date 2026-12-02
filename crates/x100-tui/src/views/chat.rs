@@ -173,7 +173,6 @@ mod tests {
         let answered = project.message(f.question).unwrap();
         assert_eq!(answered.reply, Some(f.answer));
         assert!(!has_tag(answered.message.body.as_str()));
-        assert!(project.message(f.budget_question).unwrap().awaited);
         assert!(!has_tag(status));
         assert!(has_tag(question), "{rows}");
     }

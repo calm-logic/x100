@@ -33,7 +33,7 @@ steps = [
 when = { input_contains = "A task for you: SCENARIO ALPHA" }
 steps = [
   { call = { message = { to = "builder", body = "Forest greens or ocean blues?", attachments = [] } }, save = "question" },
-  { call = { wait = { on = { reply = { message = "{{question.message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Waiting on the palette.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting on the palette.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -42,7 +42,7 @@ repeat = true
 steps = [
   { usage = { input = 10, output = 5, cost_micros = 110000000 } },
   { call = { message = { to = "builder", body = "Spent.", attachments = [] } } },
-  { call = { wait = { on = { reply = { message = "{{input:Message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Spent.", done = 20 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Spent.", done = 20 } } } },
 ]
 
 [[turn]]
@@ -58,7 +58,7 @@ when = { input_contains = "A task for you: SCENARIO BETA" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds beta.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Beta work", ask = "Write it.", attachments = [] } }, effort = "low" } }, save = "work" },
-  { call = { wait = { on = { report = "{{work.task}}" }, task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -72,7 +72,7 @@ steps = [
 when = { input_contains = "Beta is built." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { wait = { on = { merge = "{{input:Report on}}" }, task = "{{input:Current task}}", progress = { note = "Beta lands.", done = 80 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Beta lands.", done = 80 } } } },
 ]
 
 [[turn]]
@@ -94,7 +94,7 @@ when = { input_contains = "A message from the builder." }
 repeat = true
 steps = [
   { call = { message = { to = "builder", body = "Heard.", attachments = [] } } },
-  { call = { wait = { on = { reply = { message = "{{input:Message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Heard.", done = 30 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Heard.", done = 30 } } } },
 ]
 "##;
 

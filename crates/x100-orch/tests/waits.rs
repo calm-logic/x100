@@ -1,24 +1,22 @@
-//! Waiting, on the fake clock: a wait past its deadline, a long wait across a stopped driver, a wait
-//! that ends before the turn that opened it, an item whose turn never completed, and items that
-//! arrive together going to their turn in the order they arrived.
+//! Waiting on the inbox, on the fake clock: anything that arrives ends a wait, a wait past its
+//! deadline, a long wait across a stopped driver, a wait that ends before the turn that opened it,
+//! an item whose turn never completed, and items that arrive together going to their turn in the
+//! order they arrived.
 
 mod common;
 
 use common::*;
-use x100_core::action::{ActionState, Request};
 use x100_core::agent::{AgentEvent, AgentState, Waiting};
 use x100_core::driver::{DriverEvent, DriverState, EndReason, StopReason};
 use x100_core::effort::Effort;
 use x100_core::event::ProjectEvent;
-use x100_core::id::{InboxItemId, JobId, MessageId, TaskId, WaitId};
+use x100_core::id::{InboxItemId, JobId, TaskId};
 use x100_core::inbox::InboxItem;
-use x100_core::job::{Job, JobState, ProjectJob, ProjectRoutine, Schedule};
-use x100_core::message::{Message, Route};
+use x100_core::job::{JobState, ProjectJob, ProjectRoutine};
 use x100_core::party::{Actor, Party};
 use x100_core::task::{Assignment, Opening, TaskState};
-use x100_core::tool::ToolCall;
 use x100_core::transcript::{Item, TurnEnd};
-use x100_core::wait::{Wait, WaitEnd, WaitOn};
+use x100_core::wait::WaitEnd;
 
 const HEADER: &str = r#"
 [harness]
@@ -36,190 +34,259 @@ fn script(turns: &str) -> String {
     format!("{HEADER}\n{turns}")
 }
 
+/// The owner's report of 2026-12-01: a chief that waited on one reply slept through everything
+/// else. Waiting names nothing now, so a message of the builder's that answers nothing still ends
+/// the wait and wakes it, and the wait does not stay open behind it.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_chief_keeps_its_turn_after_a_status_wait_refusal_and_can_wait_on_a_question() {
+async fn a_waiting_chief_is_woken_by_a_builder_message_that_is_not_the_reply() {
     let script = script(
         r#"
 [[turn]]
-when = { input_contains = "Review checkout" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Review checkout" }
 steps = [
-  { call = { message = { to = "builder", body = "I discarded the old task.", attachments = [] } }, save = "status" },
-  { call = { wait = { on = { reply = { message = "{{status.message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Waiting on status." } } } },
-  { call = { message = { to = "builder", body = "Which checkout screen should we use?", attachments = [] } }, save = "question" },
-  { call = { wait = { on = { reply = { message = "{{question.message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Asked about checkout." } } } },
+  { call = { message = { to = "builder", body = "Which checkout screen should we use?", attachments = [] } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Asked about checkout." } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Also fix the footer." }
+steps = [
+  { text = "Noted the footer." },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Still asking about checkout." } } } },
 ]
 "#,
     );
     let w = World::new(Setup::new(&script)).await;
     w.send("Review checkout").await;
     w.settle().await;
-
     let s = w.state();
-    let status = s
-        .messages()
-        .find(|m| m.message.body == "I discarded the old task.")
-        .unwrap();
-    assert!(!status.awaited, "the status wait never opened");
-    let question = s.open_questions().next().expect("a question is open");
-    assert_eq!(
-        question.message.body,
-        "Which checkout screen should we use?"
-    );
+    let ceo = s.agent(w.ceo).unwrap();
+    assert_eq!(ceo.state, AgentState::Waiting(Waiting::OnWaits));
+    let wait = ceo.waits.values().next().expect("the chief waits").clone();
     assert_eq!(s.open_questions().count(), 1);
-    let replies = |message| WaitOn::Reply {
-        message,
-        from: Party::Builder,
-    };
-    let waits = &s.agent(w.ceo).unwrap().waits;
-    assert_eq!(waits.len(), 1);
+
+    // Not a reply to the question: another message of the builder's.
+    w.say("Also fix the footer.").await;
+    w.settle().await;
+    let s = w.state();
+    let log = w.log();
+    let ended = log.iter().find_map(|e| match &e.event {
+        ProjectEvent::Agent {
+            agent,
+            event: AgentEvent::WaitEnded { wait: id, end },
+        } if *agent == w.ceo && *id == wait.id => Some(*end),
+        _ => None,
+    });
+    assert_eq!(ended, Some(WaitEnd::Arrived), "the message ended the wait");
     assert_eq!(
-        waits.values().next().unwrap().on,
-        replies(question.message.id)
+        s.job(wait.deadline_job).unwrap().state,
+        JobState::Cancelled,
+        "and its deadline"
     );
-    let attempt =
-        |message| {
-            s.actions().find(|a| matches!(&a.action.request,
-            Request::Tool { call: ToolCall::Wait { on, .. }, .. } if *on == replies(message)
-        )).expect("a recorded attempt to wait")
-        };
-    let refused = attempt(status.message.id);
-    assert_eq!(refused.state, ActionState::Failed);
     assert!(
-        refused
-            .error
-            .as_deref()
+        w.store
+            .transcripts
+            .read(w.ceo, None, 1_000)
             .unwrap()
-            .contains("does not ask the builder a question")
+            .iter()
+            .any(|(_, e)| matches!(&e.item, Item::Text { text } if text == "Noted the footer.")),
+        "the chief had a turn with the message"
     );
-    let asked = attempt(question.message.id);
-    let caller = |a: &x100_core::fold::ActionRecord| match a.action.request {
-        Request::Tool { driver, .. } => driver,
-        _ => panic!("the chief called a tool"),
-    };
-    assert_eq!(caller(refused), caller(asked));
-    assert_eq!(s.driver(caller(asked)).unwrap().turns, 1);
+    assert_eq!(s.open_questions().count(), 1, "the question is still open");
+    // It dealt with the message and waited again: a new wait, as its turn's own.
+    let ceo = s.agent(w.ceo).unwrap();
+    assert_eq!(ceo.state, AgentState::Waiting(Waiting::OnWaits));
+    assert!(!ceo.waits.contains_key(&wait.id) && ceo.waits.len() == 1);
+    assert!(!log.iter().any(|e| matches!(
+        &e.event,
+        ProjectEvent::Agent {
+            event: AgentEvent::Delivered {
+                what: InboxItem::Nudge { .. },
+                ..
+            },
+            ..
+        }
+    )));
     w.finish().await;
 }
 
+/// A lead that delegated two tasks waits once, on its inbox: the report on the task it delegated
+/// first wakes it as the other's would, where a wait on the latest task's report slept through it.
 #[tokio::test(flavor = "multi_thread")]
-async fn attaching_a_legacy_status_wait_releases_it_and_preserves_a_genuine_question() {
+async fn a_waiting_lead_is_woken_by_a_report_on_a_task_it_delegated_before_its_latest() {
     let script = script(
         r#"
 [[turn]]
-when = { input_contains = "Plan checkout" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Ship two parts" }
 steps = [
-  { call = { message = { to = "builder", body = "Which checkout screen should we use?", attachments = [] } }, save = "question" },
-  { call = { wait = { on = { reply = { message = "{{question.message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Asked about checkout." } } } },
+  { call = { form_team = { leads = [{ role = "Tech", charter = "Tech.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Both parts", ask = "Ship both parts.", attachments = [] } }, effort = "medium" } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech ships both.", done = 10 } } } },
 ]
 
 [[turn]]
-when = { input_contains = "what it waited for can no longer happen" }
-steps = [{ text = "I can carry on with the valid question open." }]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Both parts" }
+steps = [
+  { call = { delegate = { to = { new_worker = { role = "Early", charter = "Writes the first part." } }, task = { new = { title = "First part", ask = "Write it.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { to = { new_worker = { role = "Late", charter = "Writes the second part." } }, task = { new = { title = "Second part", ask = "Write it.", attachments = [] } }, effort = "low" } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Both parts are out.", done = 20 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Early\n", input_contains = "A task for you: First part" }
+steps = [
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The first part is written.", no_evidence = "Nothing to show." } } },
+]
+
+# Late never reports: its turn ends with the task still open, and nothing more reaches it.
+[[turn]]
+when = { start_pack_contains = "ROLE: Late\n", input_contains = "A task for you: Second part" }
+steps = [
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Writing slowly.", done = 5 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "The first part is written." }
+steps = [
+  { text = "The first part is in." },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "The second part is out.", done = 50 } } } },
+]
+"#,
+    );
+    let w = World::new(Setup::new(&script)).await;
+    w.send("Ship two parts").await;
+    w.settle().await;
+    let s = w.state();
+    let tech = agent(&s, "Tech");
+    let first = s
+        .tasks()
+        .find(|t| t.task.title == "First part")
+        .expect("the first part")
+        .task
+        .id;
+    let log = w.log();
+    let delivered = log
+        .iter()
+        .position(|e| {
+            matches!(&e.event, ProjectEvent::Agent { agent, event: AgentEvent::Delivered {
+                what: InboxItem::Report { task }, .. } } if *agent == tech && *task == first)
+        })
+        .expect("the first part's report reached Tech");
+    let ended = log[delivered + 1..].iter().find_map(|e| match &e.event {
+        ProjectEvent::Agent {
+            agent,
+            event: AgentEvent::WaitEnded { end, .. },
+        } if *agent == tech => Some(*end),
+        _ => None,
+    });
+    assert_eq!(
+        ended,
+        Some(WaitEnd::Arrived),
+        "the report ended Tech's wait"
+    );
+    assert!(
+        w.store
+            .transcripts
+            .read(tech, None, 1_000)
+            .unwrap()
+            .iter()
+            .any(
+                |(_, e)| matches!(&e.item, Item::Text { text } if text == "The first part is in.")
+            ),
+        "Tech had a turn with the report"
+    );
+    w.finish().await;
+}
+
+/// A log written by an earlier build can hold a wait still open after something reached its
+/// agent, as when the agent held more than one. Attached again, the daemon ends it, and the agent
+/// takes up what reached it.
+#[tokio::test(flavor = "multi_thread")]
+async fn attaching_a_wait_left_open_behind_an_arrival_ends_it() {
+    let script = script(
+        r#"
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Plan checkout" }
+steps = [
+  { call = { message = { to = "builder", body = "Which checkout screen should we use?", attachments = [] } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Asked about checkout." } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Look again." }
+steps = [
+  { text = "Looked again." },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Looked again." } } } },
+]
 "#,
     );
     let mut w = World::new(Setup::new(&script)).await;
     w.send("Plan checkout").await;
     w.settle().await;
-    let s = w.state();
-    let genuine = s
+    let wait = w
+        .state()
         .agent(w.ceo)
         .unwrap()
         .waits
         .values()
         .next()
-        .unwrap()
+        .expect("the chief waits")
         .clone();
-    let status = MessageId::from_u128(91);
-    let legacy = Wait {
-        id: WaitId::from_u128(92),
-        on: WaitOn::Reply {
-            message: status,
-            from: Party::Builder,
-        },
-        deadline: START + HOUR,
-        deadline_job: JobId::from_u128(93),
-    };
+    // Written straight to the store, as an earlier build's writer did, so nothing ends the wait.
     w.store
         .log
-        .append_all(vec![
-            (
-                Actor::Agent(w.ceo),
-                ProjectEvent::MessageSent(Message {
-                    id: status,
-                    route: Route::CeoToBuilder,
-                    body: "I discarded the old task.".into(),
-                    attachments: vec![],
-                    in_reply_to: None,
-                    question: None,
-                }),
-            ),
-            (
-                Actor::Daemon,
-                ProjectEvent::JobScheduled(Job {
-                    id: legacy.deadline_job,
-                    when: Schedule::Once {
-                        at: legacy.deadline,
+        .append(
+            Actor::Daemon,
+            ProjectEvent::Agent {
+                agent: w.ceo,
+                event: AgentEvent::Delivered {
+                    item: InboxItemId::from_u128(77),
+                    what: InboxItem::Job {
+                        job: JobId::from_u128(78),
+                        note: "Look again.".into(),
                     },
-                    does: ProjectJob::Routine(ProjectRoutine::WaitDeadline {
-                        agent: w.ceo,
-                        wait: legacy.id,
-                    }),
-                }),
-            ),
-            (
-                Actor::Daemon,
-                ProjectEvent::Agent {
-                    agent: w.ceo,
-                    event: AgentEvent::WaitOpened(legacy.clone()),
                 },
-            ),
-        ])
-        .expect("the old wait still folds");
-    assert_eq!(w.state().agent(w.ceo).unwrap().waits.len(), 2);
+            },
+        )
+        .expect("the delivery folds");
+    assert!(
+        w.state().agent(w.ceo).unwrap().waits.contains_key(&wait.id),
+        "the wait is left open"
+    );
 
     w.restart().await;
-    w.until(
-        "the legacy wait is released and its deadline cancelled",
-        |s| {
-            !s.agent(w.ceo).unwrap().waits.contains_key(&legacy.id)
-                && s.job(legacy.deadline_job).unwrap().state == JobState::Cancelled
-        },
-    )
-    .await;
     w.settle().await;
     let s = w.state();
-    let waits = &s.agent(w.ceo).unwrap().waits;
-    assert_eq!(waits.len(), 1);
-    assert_eq!(waits.get(&genuine.id), Some(&genuine));
-    assert!(matches!(
-        s.job(genuine.deadline_job).unwrap().state,
-        JobState::Scheduled { .. }
-    ));
-    assert_eq!(s.open_questions().count(), 1);
-    assert!(s.message(status).unwrap().awaited);
-    let log = w.log();
-    assert!(log.iter().any(|e| matches!(&e.event, ProjectEvent::Agent {
-        agent, event: AgentEvent::WaitEnded { wait, end: WaitEnd::CannotHappen },
-    } if *agent == w.ceo && *wait == legacy.id)));
-    assert!(log.iter().any(|e| matches!(&e.event, ProjectEvent::Agent {
-        agent, event: AgentEvent::Delivered { what: InboxItem::WaitEnded { wait, end: WaitEnd::CannotHappen }, .. },
-    } if *agent == w.ceo && *wait == legacy.id)));
-    assert!(w.store.transcripts.read(w.ceo, None, 1_000).unwrap().iter().any(|(_, e)| {
-        matches!(&e.item, Item::Text { text } if text == "I can carry on with the valid question open.")
-    }));
+    assert!(!s.agent(w.ceo).unwrap().waits.contains_key(&wait.id));
+    assert_eq!(s.job(wait.deadline_job).unwrap().state, JobState::Cancelled);
+    assert!(
+        w.log()
+            .iter()
+            .any(|e| matches!(&e.event, ProjectEvent::Agent {
+        agent, event: AgentEvent::WaitEnded { wait: id, end: WaitEnd::Arrived },
+    } if *agent == w.ceo && *id == wait.id))
+    );
+    assert!(
+        w.store
+            .transcripts
+            .read(w.ceo, None, 1_000)
+            .unwrap()
+            .iter()
+            .any(|(_, e)| { matches!(&e.item, Item::Text { text } if text == "Looked again.") })
+    );
     w.finish().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_wait_past_its_deadline_wakes_the_agent_and_says_so() {
-    // The job it waits for is ten hours off; its own deadline is in one.
+    // The job that would wake it is ten hours off; its wait's deadline is in one.
     let script = script(
         r#"
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Check the site" }
 steps = [
   { call = { schedule = { when = { once = { at = 1794423600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Look at the site again." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, deadline = 1794391200000, task = "{{input:Current task}}", progress = { note = "Waiting for the site to come back.", done = 10 } } } },
+  { call = { wait = { deadline = 1794391200000, task = "{{input:Current task}}", progress = { note = "Waiting for the site to come back.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -271,9 +338,12 @@ steps = [
             if *id == wait.id));
     assert!(told, "the agent is told its wait ran out");
     // It read that its wait ran out, cancelled the job it no longer needs, and reported.
-    let x100_core::wait::WaitOn::Job(later) = wait.on else {
-        panic!("a wait on a job")
-    };
+    let later = s
+        .jobs()
+        .find(|j| matches!(j.job.does, ProjectJob::Wake { .. }))
+        .expect("the job it scheduled")
+        .job
+        .id;
     assert_eq!(
         s.job(later).unwrap().cancelled_by,
         Some(Actor::Agent(w.ceo))
@@ -296,7 +366,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Morning check" }
 steps = [
   { call = { schedule = { when = { once = { at = 1794394800000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Time for the morning check." } } } }, save = "morning" },
-  { call = { wait = { on = { job = "{{morning.job}}" }, task = "{{input:Current task}}", progress = { note = "Waiting for the morning check.", done = 25 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting for the morning check.", done = 25 } } } },
 ]
 "#,
     );
@@ -406,24 +476,26 @@ steps = [{ text = "Starting the long job." }, { stall = true }]
     w.finish().await;
 }
 
+/// An agent holds one wait: a second `wait` resumes it, and the first thing to reach the inbox
+/// ends it, so the agent is not left waiting on the rest of what it once named.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_agent_holds_several_waits_and_waits_on_the_rest_when_one_ends() {
-    // Two jobs and a wait on each, opened in the same turn.
+async fn a_second_wait_resumes_the_first_and_the_first_arrival_ends_it() {
     let script = script(
         r#"
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Watch both" }
 steps = [
-  { call = { schedule = { when = { once = { at = 1794391200000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "The first check is due." } } } }, save = "first" },
-  { call = { schedule = { when = { once = { at = 1794394800000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "The second check is due." } } } }, save = "second" },
-  { call = { wait = { on = { job = "{{first.job}}" }, task = "{{input:Current task}}", progress = { note = "Waiting on two checks.", done = 10 } } } },
-  { call = { wait = { on = { job = "{{second.job}}" }, task = "{{input:Current task}}", progress = { note = "Waiting on two checks.", done = 10 } } } },
+  { call = { schedule = { when = { once = { at = 1794391200000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "The first check is due." } } } } },
+  { call = { schedule = { when = { once = { at = 1794394800000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "The second check is due." } } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting on two checks.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting on two checks.", done = 10 } } } },
 ]
 
-# Woken by the first, it does not wait again: its other wait is still open.
 [[turn]]
 when = { input_contains = "The first check is due." }
-steps = [{ text = "The first check is fine." }]
+steps = [
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "One check left.", done = 50 } } } },
+]
 
 [[turn]]
 when = { input_contains = "The second check is due." }
@@ -437,18 +509,14 @@ steps = [
     w.settle().await;
     let ceo = w.state().agent(w.ceo).unwrap().clone();
     assert_eq!(ceo.state, AgentState::Waiting(Waiting::OnWaits));
-    assert_eq!(ceo.waits.len(), 2, "both waits are open");
+    assert_eq!(ceo.waits.len(), 1, "the second wait resumed the first");
 
     w.clock_to(START + HOUR).await;
     w.settle().await;
     let s = w.state();
     let ceo = s.agent(w.ceo).unwrap();
-    assert_eq!(
-        ceo.state,
-        AgentState::Waiting(Waiting::OnWaits),
-        "after its turn it waits on what is left, not working on nothing"
-    );
-    assert_eq!(ceo.waits.len(), 1);
+    assert_eq!(ceo.state, AgentState::Waiting(Waiting::OnWaits));
+    assert_eq!(ceo.waits.len(), 1, "woken, it waited again");
     assert!(
         !w.log().iter().any(|e| matches!(
             &e.event,
@@ -468,6 +536,20 @@ steps = [
     let s = w.state();
     assert!(matches!(s.task(brief).unwrap().state, TaskState::Done(..)));
     assert!(s.agent(w.ceo).unwrap().waits.is_empty());
+    let opened = w
+        .log()
+        .iter()
+        .filter(|e| {
+            matches!(
+                &e.event,
+                ProjectEvent::Agent {
+                    event: AgentEvent::WaitOpened(_),
+                    ..
+                }
+            )
+        })
+        .count();
+    assert_eq!(opened, 2, "one wait for each time it waited");
     w.finish().await;
 }
 
@@ -482,7 +564,7 @@ async fn a_turn_whose_wait_ends_before_the_turn_does_has_still_waited() {
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Quick check" }
 steps = [
   { call = { schedule = { when = { once = { at = 1794391200000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "The check is due." } } } }, save = "check" },
-  { call = { wait = { on = { job = "{{check.job}}" }, task = "{{input:Current task}}", progress = { note = "Waiting on the check.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting on the check.", done = 10 } } } },
   { run = "until [ -e 'GATE' ]; do sleep 0.02; done" },
 ]
 
@@ -537,42 +619,45 @@ steps = [
     w.finish().await;
 }
 
-/// The owner's decision of 2026-11-28: a wait on a job that has fired already is over at once,
-/// so the turn that asked for it has waited and is no turn without progress. The agent is woken
-/// to carry on.
+/// A `wait` called while something waits in the inbox opens no wait: there is nothing to wait
+/// for. The turn has waited, so it is no turn without progress, and what is there comes next.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_wait_on_a_job_that_fired_already_is_over_at_once_and_the_turn_has_waited() {
+async fn a_wait_with_something_in_the_inbox_is_over_at_once_and_the_turn_has_waited() {
+    let gate = tempfile::tempdir().unwrap();
+    let go = gate.path().join("go");
     let script = script(
-        r#"
+        &r#"
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Quick look" }
 steps = [
-  { call = { schedule = { when = { once = { at = 1794391200000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Look again now." } } } }, save = "look" },
-  { call = { wait = { on = { job = "{{look.job}}" }, task = "{{input:Current task}}", progress = { note = "Waiting to look again.", done = 10 } } } },
+  { call = { schedule = { when = { once = { at = 1794391200000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Look again now." } } } } },
+  { run = "until [ -e 'GATE' ]; do sleep 0.02; done" },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting to look again.", done = 10 } } } },
 ]
 
-# Woken by the job, the chief waits on it again: it has fired already.
 [[turn]]
 when = { input_contains = "Look again now." }
 steps = [
-  { call = { wait = { on = { job = "{{input:Job}}" }, task = "{{input:Current task}}", progress = { note = "Looked again.", done = 50 } } } },
-]
-
-[[turn]]
-when = { input_contains = "Your wait is over: what it waited for happened" }
-steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Looked twice." } } },
 ]
-"#,
+"#
+        .replace("GATE", &go.to_string_lossy()),
     );
     let w = World::new(Setup::new(&script)).await;
     let brief = w.send("Quick look").await;
     let ceo = w.ceo;
-    w.until("the chief waits", |s| {
-        !s.agent(ceo).unwrap().waits.is_empty()
+    w.until("the job is scheduled", |s| {
+        s.jobs()
+            .any(|j| matches!(j.job.does, ProjectJob::Wake { .. }))
     })
     .await;
+    // The job fires during the turn, so its note waits in the inbox when the chief calls `wait`.
     w.clock_to(START + HOUR).await;
+    w.until("the note waits in the inbox", |s| {
+        s.agent(ceo).unwrap().inbox.waiting().next().is_some()
+    })
+    .await;
+    std::fs::write(&go, "").unwrap();
     w.settle().await;
     let log = w.log();
     let nudged = log.iter().any(|e| {
@@ -587,25 +672,18 @@ steps = [
             }
         )
     });
+    assert!(!nudged, "the turn that waited is no turn without progress");
     assert!(
-        !nudged,
-        "the turn that waited on what had fired is no turn without progress"
+        !log.iter().any(|e| matches!(
+            &e.event,
+            ProjectEvent::Agent { agent, event: AgentEvent::WaitOpened(_) } if *agent == ceo
+        )),
+        "no wait was opened"
     );
-    let opened = log
-        .iter()
-        .filter(|e| {
-            matches!(
-                &e.event,
-                ProjectEvent::Agent { agent, event: AgentEvent::WaitOpened(_) } if *agent == ceo
-            )
-        })
-        .count();
-    assert_eq!(opened, 2, "both waits were opened");
     assert!(matches!(
         w.state().task(brief).unwrap().state,
         TaskState::Done(..)
     ));
-    assert!(w.state().agent(ceo).unwrap().waits.is_empty());
     w.finish().await;
 }
 

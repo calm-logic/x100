@@ -33,7 +33,7 @@ price = { input = 1.0, output = 5.0 }
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A report on Ship the marker" }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { wait = { on = { merge = "{{input:Report on}}" }, task = "{{input:Current task}}", progress = { note = "Merging Tech's marker.", done = 90 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Merging Tech's marker.", done = 90 } } } },
 ]
 
 [[turn]]
@@ -41,7 +41,7 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Ship it" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Ship the marker", ask = "Ship the marker.", attachments = [] } }, effort = "medium" } }, save = "marker" },
-  { call = { wait = { on = { report = "{{marker.task}}" }, task = "{{input:Current task}}", progress = { note = "Tech ships it.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech ships it.", done = 10 } } } },
 ]
 
 # Back with Tech once Coder's work merged: Tech reports it, after a pause in which the test reads
@@ -58,27 +58,27 @@ when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you:
 steps = [
   { call = { create_worker = { role = "Coder", charter = "Writes the marker.", manager = false } }, save = "c" },
   { call = { delegate = { to = { child = "{{c.agent}}" }, task = { held = "{{input:Task}}" }, effort = "low" } } },
-  { call = { wait = { on = { report = "{{input:Task}}" }, task = "{{input:Task}}", progress = { note = "Coder has it.", done = 20 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Coder has it.", done = 20 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Coder's first try." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { wait = { on = { merge = "{{input:Report on}}" }, task = "{{input:Report on}}", progress = { note = "Merging Coder's work.", done = 40 } } } },
+  { call = { wait = { task = "{{input:Report on}}", progress = { note = "Merging Coder's work.", done = 40 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "did not merge into your branch" }
 steps = [
-  { call = { wait = { on = { report = "{{input:Task}}" }, task = "{{input:Task}}", progress = { note = "Back with Coder to resolve.", done = 40 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Back with Coder to resolve.", done = 40 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Coder fixed it." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { wait = { on = { merge = "{{input:Report on}}" }, task = "{{input:Report on}}", progress = { note = "Merging Coder's fix.", done = 70 } } } },
+  { call = { wait = { task = "{{input:Report on}}", progress = { note = "Merging Coder's fix.", done = 70 } } } },
 ]
 
 [[turn]]
@@ -95,14 +95,6 @@ steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Coder's first try." } } },
 ]
 
-# Anything else that only says a wait is over: wait on a wake far off.
-[[turn]]
-when = { input_contains = "Your wait is over" }
-repeat = true
-steps = [
-  { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Current task}}", progress = { note = "Done here.", done = 95 } } } },
-]
 "#;
 
 fn set(w: &World, change: SettingChange) {

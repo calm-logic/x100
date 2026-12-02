@@ -109,7 +109,7 @@ when = {{ start_pack_contains = "ROLE: Greetings\n", input_contains = "A task fo
 repeat = true
 steps = [
   {{ call = {{ delegate = {{ to = {{ new_worker = {{ role = "Greeter", charter = "Writes greetings." }} }}, task = {{ new = {{ title = "Write the greeting", ask = "greeting.txt, saying hello.", attachments = [] }} }}, effort = "low" }} }}, save = "greet" }},
-  {{ call = {{ wait = {{ on = {{ report = "{{{{greet.task}}}}" }}, task = "{{{{input:Task}}}}", progress = {{ note = "The greeting is with a worker.", done = 20 }} }} }} }},
+  {{ call = {{ wait = {{ task = "{{{{input:Task}}}}", progress = {{ note = "The greeting is with a worker.", done = 20 }} }} }} }},
 ]
 
 [[turn]]
@@ -127,7 +127,7 @@ steps = [
   {{ call = {{ form_team = {{ leads = [{{ role = "Greetings", charter = "Greets.", effort = {{ min = "low", max = "high" }}, budget = 200000 }}] }} }}, save = "team" }},
   {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Greetings}}}}" }}, task = {{ new = {{ title = "Greet the builder", ask = "A greeting in greeting.txt.", attachments = [] }} }}, effort = "low" }} }}, save = "greet" }},
   {{ usage = {{ input = 100, output = 20, cost_micros = 1234 }} }},
-  {{ call = {{ wait = {{ on = {{ report = "{{{{greet.task}}}}" }}, task = "{{{{input:Task}}}}", progress = {{ note = "The greeting is with Greetings.", done = 20 }} }} }} }},
+  {{ call = {{ wait = {{ task = "{{{{input:Task}}}}", progress = {{ note = "The greeting is with Greetings.", done = 20 }} }} }} }},
 ]
 
 [[turn]]
@@ -144,15 +144,18 @@ when = {{ input_contains = "A task for you: HOLD" }}
 repeat = true
 steps = [
   {{ call = {{ schedule = {{ when = {{ once = {{ at = 1894387600000 }} }}, does = {{ wake = {{ agent = "{{{{pack:Your id}}}}", note = "Look again." }} }} }} }}, save = "later" }},
-  {{ call = {{ wait = {{ on = {{ job = "{{{{later.job}}}}" }}, task = "{{{{input:Task}}}}", progress = {{ note = "Holding.", done = 10 }} }} }} }},
+  {{ call = {{ update_task = {{ task = "{{{{input:Task}}}}", progress = {{ note = "Holding.", done = 10 }} }} }}, save = "hold" }},
+  {{ call = {{ wait = {{ task = "{{{{input:Task}}}}", progress = {{ note = "Holding.", done = 10 }} }} }} }},
 ]
 
-# The held project has no accepted task for a trial to replay, so its reflection reports at once.
+# The held project has no accepted task for a trial to replay, so its reflection reports at once,
+# and the chief waits on its inbox again in the builder's task it holds.
 [[turn]]
 when = {{ start_pack_contains = "Hold on.", input_contains = "Reflect on the last piece of work" }}
 repeat = true
 steps = [
   {{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "Nothing to try." }} }} }},
+  {{ call = {{ wait = {{ task = "{{{{hold.task}}}}", progress = {{ note = "Holding.", done = 10 }} }} }} }},
 ]
 
 [[turn]]

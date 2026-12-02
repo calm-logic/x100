@@ -19,7 +19,7 @@ use x100_core::message::Route;
 use x100_core::party::Party;
 use x100_core::spec::{SpecKind, SpecPart, SpecStatus};
 use x100_core::task::{Opening, Outcome, Phase, TaskState};
-use x100_core::wait::{WaitEnd, WaitOn};
+use x100_core::wait::WaitEnd;
 
 const SCRIPT: &str = include_str!("scripts/fernleaf.toml");
 const DAY: Duration = Duration::from_secs(24 * 3600);
@@ -177,7 +177,7 @@ async fn fernleaf_runs_as_an_organisation() {
     // A question to the builder, answered.
     let question = s
         .messages()
-        .find(|m| m.message.route == Route::CeoToBuilder && m.awaited)
+        .find(|m| m.message.route == Route::CeoToBuilder && m.message.is_builder_question())
         .expect("a question to the builder");
     let answer = s.message(question.reply.expect("answered")).unwrap();
     assert_eq!(answer.message.route, Route::BuilderToCeo);
@@ -277,8 +277,12 @@ async fn fernleaf_runs_as_an_organisation() {
         })
         .expect("Research's own job");
     assert_eq!((recheck.state, recheck.fired), (JobState::Done, 1));
-    let waited = wait_on(&log, research, WaitOn::Job(recheck.job.id));
-    assert_eq!(wait_end(&log, waited), Some(WaitEnd::Satisfied));
+    let woken = woken_by(
+        &log,
+        research,
+        |i| matches!(i, InboxItem::Job { job, .. } if *job == recheck.job.id),
+    );
+    assert_eq!(woken, Some(WaitEnd::Arrived));
     let drivers = &s.agent(research).unwrap().drivers;
     assert!(drivers.len() >= 2);
     let first = s.driver(drivers[0]).unwrap();
@@ -299,10 +303,14 @@ async fn fernleaf_runs_as_an_organisation() {
         )
     );
 
-    // A lead waits on its worker's report and resumes when it arrives.
+    // A lead waits on its inbox and resumes when its worker's report arrives.
     let landing = task(&s, "Build the landing page");
-    let tech_waited = wait_on(&log, tech, WaitOn::Report(landing));
-    assert_eq!(wait_end(&log, tech_waited), Some(WaitEnd::Satisfied));
+    let woken = woken_by(
+        &log,
+        tech,
+        |i| matches!(i, InboxItem::Report { task } if *task == landing),
+    );
+    assert_eq!(woken, Some(WaitEnd::Arrived));
     let report_item = log
         .iter()
         .find_map(|e| match &e.event {
@@ -393,7 +401,16 @@ fn assert_invariants(s: &ProjectState, log: &[Envelope<ProjectEvent>]) {
         .collect();
     assert!(!opened.is_empty());
     for (wait, deadline) in &opened {
-        let end = wait_end(log, *wait).expect("every wait ended");
+        let end = log
+            .iter()
+            .find_map(|e| match &e.event {
+                ProjectEvent::Agent {
+                    event: AgentEvent::WaitEnded { wait: w, end },
+                    ..
+                } if w == wait => Some(*end),
+                _ => None,
+            })
+            .expect("every wait ended");
         let job = s.job(*deadline).unwrap();
         let expected = if end == WaitEnd::Expired {
             JobState::Done
@@ -491,24 +508,22 @@ fn first_seq(log: &[Envelope<ProjectEvent>], f: impl Fn(&ProjectEvent) -> bool) 
         .unwrap_or(u64::MAX)
 }
 
-fn wait_on(log: &[Envelope<ProjectEvent>], agent: AgentId, on: WaitOn) -> WaitId {
-    log.iter()
-        .find_map(|e| match &e.event {
-            ProjectEvent::Agent {
-                agent: a,
-                event: AgentEvent::WaitOpened(w),
-            } if *a == agent && w.on == on => Some(w.id),
-            _ => None,
-        })
-        .unwrap_or_else(|| panic!("no wait on {on:?}"))
-}
-
-fn wait_end(log: &[Envelope<ProjectEvent>], wait: WaitId) -> Option<WaitEnd> {
-    log.iter().find_map(|e| match &e.event {
+/// How the wait `agent` had open ended when the first item `is` matches reached it: the wait ends
+/// in the same append as the delivery, right after it.
+fn woken_by(
+    log: &[Envelope<ProjectEvent>],
+    agent: AgentId,
+    is: impl Fn(&InboxItem) -> bool,
+) -> Option<WaitEnd> {
+    let at = log.iter().position(|e| {
+        matches!(&e.event, ProjectEvent::Agent { agent: a, event: AgentEvent::Delivered { what, .. } }
+            if *a == agent && is(what))
+    })?;
+    log[at + 1..].iter().find_map(|e| match &e.event {
         ProjectEvent::Agent {
-            event: AgentEvent::WaitEnded { wait: w, end },
-            ..
-        } if *w == wait => Some(*end),
+            agent: a,
+            event: AgentEvent::WaitEnded { end, .. },
+        } if *a == agent => Some(*end),
         _ => None,
     })
 }

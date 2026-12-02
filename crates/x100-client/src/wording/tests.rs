@@ -53,6 +53,13 @@ fn every_event_of_the_fernleaf_run_reads_as_a_sentence() {
     has("Keeps the project's code in /home/builder/x100/fernleaf");
     has("wants to set the project up as");
     has("the project was set up, and work goes on in its code directory");
+    // A wait names nothing it waits for: the Log, the MCP server and the terminal say so.
+    has(": Waiting on inbox until ");
+    has("'s wait on its inbox ended: something reached it");
+    assert!(
+        !all.iter().any(|l| l.contains("began waiting for")),
+        "a wait names what it waits for"
+    );
 }
 
 #[test]

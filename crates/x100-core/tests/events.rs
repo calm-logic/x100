@@ -50,7 +50,7 @@ use x100_core::task::{Assignment, Opening, Outcome, Report, Task, TaskEvent, Tas
 use x100_core::time::Timestamp;
 use x100_core::tool::{Delegated, Delegatee, ToolCall};
 use x100_core::trial::{Arm, Check, EvalItem, EvalSet, RunScore, Trial, TrialChange, TrialEvent};
-use x100_core::wait::{Wait, WaitOn};
+use x100_core::wait::Wait;
 
 fn agent(n: u128) -> AgentId {
     AgentId::from_u128(n)
@@ -102,7 +102,6 @@ fn project_events() -> Vec<ProjectEvent> {
     };
     let wait = Wait {
         id: WaitId::from_u128(1),
-        on: WaitOn::Job(JobId::from_u128(1)),
         deadline: at(9),
         deadline_job: JobId::from_u128(2),
     };
@@ -1147,7 +1146,6 @@ fn project_events() -> Vec<ProjectEvent> {
             agent: AgentId::from_u128(1),
             event: AgentEvent::WaitOpened(Wait {
                 id: WaitId::from_u128(4),
-                on: WaitOn::Merge(TaskId::from_u128(3)),
                 deadline: at(9),
                 deadline_job: JobId::from_u128(5),
             }),

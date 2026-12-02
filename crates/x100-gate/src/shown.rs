@@ -178,7 +178,7 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
             };
             format!("Send {to} a message: {}", shorten(body, 200))
         }
-        T::Wait { task, .. } => format!("Wait, on {}", title(state, *task)),
+        T::Wait { task, .. } => format!("Waiting on inbox, in {}", title(state, *task)),
         T::Schedule { when, does } => {
             let job = match does {
                 JobRequest::Wake { agent: a, .. } => format!("wake {}", agent(state, *a)),
