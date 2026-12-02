@@ -1088,8 +1088,24 @@ steps = [{ text = "Noted." }]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_paused_project_starts_no_reflection_and_its_schedule_reflects_once_after_the_resume() {
     use x100_core::action::{AskMeAbout, Decision, Request};
+    // Tech writes a file, so its task lands on main when the chief accepts it, and that landing
+    // is held; the chief reports the builder's task once it has landed.
+    let work = WORK.replace(
+        r#"  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Built." } } },"#,
+        r#"  { write = "shop.txt", content = "the shop" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Built." } } },"#,
+    );
+    assert_ne!(work, WORK);
+    let landed = r#"
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief
+", input_contains = "It landed on main." }
+steps = [
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The shop is built." } } },
+]
+"#;
     let w = World::new(setup(
-        script(&[HARNESS, REPORT_IT, WORK, NOTED]),
+        script(&[HARNESS, REPORT_IT, landed, &work, NOTED]),
         ReflectionSettings::NEW_PROJECT,
     ))
     .await;
@@ -1105,12 +1121,21 @@ async fn a_paused_project_starts_no_reflection_and_its_schedule_reflects_once_af
     w.until("the schedule is a job", |s| reflect_job(s).is_some())
         .await;
     let task = w.send("Build the shop.").await;
-    w.until("the merge of the builder's task is held", |s| {
-        s.held_actions()
-            .any(|a| a.action.request == Request::Merge { task })
-            && quiet(s)
+    w.until("the landing of Tech's task is held", |s| {
+        s.tasks().any(|t| {
+            t.task.title == "Build the shop"
+                && s.held_actions()
+                    .any(|a| a.action.request == Request::Merge { task: t.task.id })
+        }) && quiet(s)
     })
     .await;
+    let built = w
+        .state()
+        .tasks()
+        .find(|t| t.task.title == "Build the shop")
+        .unwrap()
+        .task
+        .id;
     assert!(w.state().reflections().is_empty());
 
     w.orch.pause(w.project).await.unwrap();
@@ -1120,12 +1145,13 @@ async fn a_paused_project_starts_no_reflection_and_its_schedule_reflects_once_af
         refused.contains("paused") && refused.contains("resume it"),
         "Reflect now tells the builder why: {refused}"
     );
-    // The builder approves the merge in the pause. No merge is started in a pause (R7), so the
-    // task is accepted only when it lands after the resume, which is when its reflection starts.
+    // The builder approves the landing in the pause. No landing is made in a pause (R7), so the
+    // builder's task is accepted only once it lands after the resume and the chief reports, which
+    // is when its reflection starts.
     let merge = w
         .state()
         .held_actions()
-        .find(|a| a.action.request == Request::Merge { task })
+        .find(|a| a.action.request == Request::Merge { task: built })
         .unwrap()
         .action
         .id;
@@ -1134,7 +1160,7 @@ async fn a_paused_project_starts_no_reflection_and_its_schedule_reflects_once_af
         .await
         .unwrap();
     assert!(matches!(
-        w.state().task(task).map(|t| &t.state),
+        w.state().task(built).map(|t| &t.state),
         Some(TaskState::Promoting(..))
     ));
     // The schedule falls due in the pause, and a day more passes.
@@ -1151,7 +1177,7 @@ async fn a_paused_project_starts_no_reflection_and_its_schedule_reflects_once_af
 
     w.orch.resume(w.project).await.unwrap();
     let resumed = w.state().seq().unwrap().0;
-    w.until("the approved merge lands after the resume", |s| {
+    w.until("the approved landing lands, and the builder's task closes, after the resume", |s| {
         matches!(s.task(task).map(|t| &t.state), Some(TaskState::Done(..)))
     })
     .await;

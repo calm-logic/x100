@@ -97,8 +97,8 @@ async fn accepted_work_off_main_lands_task_by_task_and_a_conflict_is_listed() {
         })
     })
     .await;
+    w.settle().await;
     let s = w.state();
-    w.finish().await;
 
     // As the earlier build left it: the work on Tech's branch, main without it, and the builder's
     // own commit on main, which conflicts with beta.
@@ -141,4 +141,5 @@ async fn accepted_work_off_main_lands_task_by_task_and_a_conflict_is_listed() {
         "{again:#?}"
     );
     assert_eq!(git(&dir, &["rev-parse", "HEAD"]), head);
+    w.finish().await;
 }

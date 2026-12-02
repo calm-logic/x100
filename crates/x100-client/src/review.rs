@@ -238,7 +238,7 @@ impl Review {
             MergeStage::Preparing | MergeStage::Ruling | MergeStage::Remade => {
                 format!("Being made ready to merge {into}")
             }
-            MergeStage::Landing => format!("Merging {into}"),
+            MergeStage::Landing => "Landing on main".to_owned(),
         };
         let checks = rec
             .thread

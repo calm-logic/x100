@@ -875,9 +875,10 @@ fn a_port_opened_on_the_builders_machine_is_low_risk_and_waits_only_for_every_de
 }
 
 #[test]
-fn merges_into_main_differ_from_merges_between_branches() {
-    // The brief is the builder's task for the CEO, so accepting it merges into main. The landing
-    // page was delegated between agents.
+fn a_landing_and_the_builders_close_are_rated_apart_and_held_alike() {
+    // The brief is the builder's task for the CEO, closed by its report. The landing page was
+    // delegated between agents, and lands on main when accepted. Every landing is on main, so
+    // the level holds both alike, whatever each is rated.
     for level in LEVELS {
         let (state, f) = fern(level);
         let main = ruling(&state, &merge(f.ceo, f.brief));
@@ -889,7 +890,7 @@ fn merges_into_main_differ_from_merges_between_branches() {
             main.is_held(),
             matches!(level, AskMeAbout::MediumAndUp | AskMeAbout::EveryDecision)
         );
-        assert_eq!(branch.is_held(), level == AskMeAbout::EveryDecision);
+        assert_eq!(branch.is_held(), main.is_held());
     }
     let (state, f) = fern(AskMeAbout::MediumAndUp);
     let unknown = ruling(
