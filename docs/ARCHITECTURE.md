@@ -1495,7 +1495,7 @@ specs or updates per their function via `message` or `report`. Who may put a tas
 | At the top | The chief alone, naming at least one section or line item of a written spec. The builder does not raise tasks directly. The first task, opened by `set_up_project` when a brief is given before any spec, names the BRD whole: the chief writes the project BRD first. Reflection's task names none: it is about the team, not the product. Nor does a round's task of the objective, which serves the builder's objective rather than a part of a spec. |
 | `delegate` | The new task goes under a task the delegator holds, or a planned one under it; left out, under the one task it holds. May attach `spec_links` to tie a story or worker task directly to specific PRD, ADD or BRD line items. A raised task is delegated only by whoever holds the task above it, and one at the top only by the chief, with `start_task`. A task the delegator holds with no tasks under it is handed on whole (`task: { held }`), opening nothing: only by the agent that holds it, only to one of its own agents, and never a task with parts or a reflection. |
 | `set_task_size` | Chief and leads (`tool.routine`). Changes the size of a task the caller delegated, or raised and has not handed out, with a nonempty `why` that the timeline shows; refused for anyone else and for a number outside 1 to 5. See "Task size". |
-| `search_tasks` | Read-only (`tool.recall`), offered to every agent. Finds tasks in any state, discarded included, by the optional filters `query` (every word, ignoring case, in the number, id, title, ask, comments or linked spec codes and text), `status` (any of `new_idea`, `queued`, `in_progress`, `assigned`, `in_review`, `promoting`, `done`, `discarded`, the shown status of "Task" under [State machines](#state-machines-to-make-explicit-and-verify), so `in_progress` is a task someone is on now and `assigned` one nobody is), `assignee` (an agent id or role), `parent` (a task id or `T-` number), `spec` (a first-class spec id or code, or a heading or line item a task links to) and `priority`, combined, with `limit` (twenty by default, at most 100). Returns the matches in opening order with their stable roadmap numbers, and the total. The numbers are the roadmap's whatever the filter. The MCP `tasks` tool takes the same filters and reuses the same matching in `x100_core::task_search`. |
+| `search_tasks` | Read-only (`tool.recall`), offered to every agent. Finds tasks in any state, discarded included, by the Tasks tab's filter (see [The roadmap](#the-roadmap), "Filtering"): `query` (every word, ignoring case, in the number, id, title, ask, comments or linked spec codes and text), `status` (any of `new_idea`, `queued`, `in_progress`, `assigned`, `in_review`, `promoting`, `done`, `discarded`, the shown status of "Task" under [State machines](#state-machines-to-make-explicit-and-verify), so `in_progress` is a task someone is on now and `assigned` one nobody is), `assignee` (agent ids or roles), `parent` (a task id or `T-` number), `under` (any task above), `spec` (a first-class spec id or code, or a heading or line item a task links to), `priority`, `size`, `level`, `opened_after` and `opened_before`, combined, with `limit` (twenty by default, at most 100). Returns the matches in opening order with their stable roadmap numbers, and the total. The numbers are the roadmap's whatever the filter. The MCP `tasks` tool takes the same filter and reuses the same matching in `x100_core::task_search`. |
 | `read_task` | Read-only (`tool.recall`), offered to every agent. Reads one task by id or `T-` number: its ask, status, requestor and owner, progress, parent and subtasks, linked specs, attachments, merge and whole thread, as the fold holds them. The MCP `task` tool reads the same record. |
 | `discard_task` | A manager closes a planned task with a nonempty reason. The chief can discard anywhere. Other managers can discard in a branch they hold or where they hand out the task. Planned descendants are discarded in the same append. A descendant that was taken up prevents discard. Each task retains its record, comments and reason. |
 | `raise_task` | Chief and leads only (workers are not offered `raise_task` and calls from workers are refused, directing steps to `update_task` and bugs or follow-ups to their lead). Under any existing task, or at the top for the chief with spec links. May attach `spec_links` (and `serves`) at any level. Whoever holds the task above it, or the chief, gets `Raised` in its inbox. |
@@ -1556,8 +1556,8 @@ and counted a failed task as done.)
 ### The roadmap
 
 **decided (owner, 2026-11-17)** The Tasks tab, in the app and the terminal interface, is a living roadmap: it
-opens on what is being worked on now and what is planned next; finished work is out of sight behind one control
-that says how much there is, and a finished branch folds with it once everything under it is done; any branch
+opens on what is being worked on now and what is planned next; finished work is out of sight behind a status
+filter, and a finished branch stays in sight while something under it is open; any branch
 collapses and opens; any task opens to its thread, where the builder reads the comments and the evidence in
 order and leaves a comment. A file in Files shows its comments too, and a recording's card shows its first
 frame at once. The how below is as built in R6b (2026-11-18), **decided (owner, 2026-11-28)**.
@@ -1597,12 +1597,41 @@ finished tasks covers every task whose branch is finished, shown or not. Sibling
 opened in, so a task never moves as it changes status, and opening the finished work shows it in place, not
 in a list of its own.
 
-**Folding and collapsing.** `Folding` is the builder's view: whether finished work is shown, and the branches
-collapsed. It is held by the interface, per project, for as long as it runs: the app's Tasks tab of each
+**Filtering.** **decided (owner, 2026-12-01)** One filter, `x100_core::task_search::TaskFilter`, says which
+tasks show in both interfaces, in the agents' `search_tasks` and in the builder's MCP `tasks`, and one matcher
+(`task_search::Matcher`, built once per filter with the tasks and agents it names looked up) reads it, so the same
+filter means the same tasks everywhere. Its fields: free text (`query`: every word, ignoring case, in the number,
+id, title, ask, comments, or linked spec codes and text), `status` (any of the shown statuses), `assignee` (agent ids
+or roles), `parent`, `under` (any task above), `spec`, `priority`, `size`, `level` and `opened_after` /
+`opened_before`. A field that takes a list also reads one value alone, as a model or an MCP client often writes it.
+The statuses a control offers are `task_search::ALL`, and the ones the tab opens with `task_search::OPEN`, so a
+status renamed in the fold is renamed in every control. `Roadmap::read` draws the tasks the filter passes, each
+with the tasks above it for context (`Row::context`), in tree order. `x100_client::task_view` gives each field its
+control for both interfaces: the choices the project offers, the table column whose header holds it (Task holds
+level, priority, size, under, spec and opened; Workers the assignee; Status the status), and a pill's words. The
+app's Tasks tab has a row above the view that stays put: search on the left and the form factor (Table, Timeline,
+Chart) on the right, and in Timeline and Chart the filter icon and the pills. The terminal interface's `f` toggles
+between the open statuses and every status.
+
+**Timeline and chart.** `x100_client::timeline::lay_out` lays the tasks the filter passes out in one lane per
+assignee (the tasks nobody holds last), each task under the tasks above it, a heading shown once for the run of
+tasks under it. A lane runs in the order the work does: finished work, then what runs, then the queue (urgent
+first, then the longest queued), then what is only planned. A task's bar runs from when its work started to when
+it finished, or to now; one not started takes a slot after now in that order. The times are the log's: the
+daemon's `tasks.times` replays the project's log and gives each task when it was opened, first started, last
+reported and finished, with the daemon's time as now. The chart is `tasks.series`: the daemon replays the log
+(`x100_core::task_history::series`) and, at each bucket's end, counts the tasks the view's filter passes then by
+the status each had then, In progress split from Assigned as the fold splits them. The bucket follows the range:
+an hour for 24 hours, six hours for 7 days, a day for 30 days, and for all of a project's life the smallest of a
+minute up to thirty days that keeps it to sixty bars. Nothing of either is stored: the events carry their times,
+and the replay is read a page at a time on a blocking thread. MCP `tasks_over_time` reads the same series.
+
+**Folding and collapsing.** `Folding` is the builder's view: the filter, and the branches collapsed. It is held by the interface, per project, for as long as it runs: the app's Tasks tab of each
 project keeps it while the window is open, and the terminal interface keeps one per project for the run.
 Nothing of it is in the log or the daemon: it is how one window looks at the project, not what the project
-is, and a window opened later opens on what is in progress and planned, every branch open, which is what the
-owner asked the tab to open on. A collapsed branch keeps its row, its roll-up and "N below need you" when
+is, and a window opened later opens on what is in progress and planned (`TaskFilter::open`), every branch open,
+which is what the owner asked the tab to open on. The form factor and the timeline's folded lanes are kept the same
+way. A collapsed branch keeps its row, its roll-up and "N below need you" when
 something under it waits for the builder; a task with nothing under it has nothing to collapse.
 
 **The thread.** `roadmap::Thread` is a task's or a file's thread as both interfaces show it: a task's opens with
@@ -4196,6 +4225,10 @@ Neither interface holds logic of its own beyond drawing and input.
 - **As built (R6b).** `x100-client::roadmap` holds the Tasks tab's rows (`Roadmap`, from the fold and the
   builder's `Folding`) and a task's or a file's thread (`Thread`) for both interfaces, so neither works out
   which tasks show or what a thread says. See [The roadmap](#the-roadmap).
+- **As built (2026-12-01).** `x100-client::task_view` holds the Tasks tab's filter controls and
+  `x100-client::timeline` its timeline layout, for both interfaces; the app's `tasks` module draws the table, the
+  timeline (`tasks/timeline_view.rs`) and the chart (`tasks/chart.rs`), the two last from the daemon's
+  `tasks.times` and `tasks.series`.
 - Settings has Integrations, the project's Homebox link and Deploy now. The Homebox key is typed masked. GitHub's
   sign-in by code is offered where the daemon offers it and is untested.
 - **proposed (2026-11-20)** Settings for every project. `x100-client::daemon_settings` holds the daemon's
