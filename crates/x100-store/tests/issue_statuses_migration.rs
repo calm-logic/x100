@@ -1,6 +1,6 @@
-//! The one-off migration `scripts/migrate-issue-statuses.py`, on copies of the logs the last
-//! build before it stored: every scenario of build f0f19865, which today's main still read, and
-//! which this build refuses until the script has run. After it, every log folds, each task's
+//! The one-off migration `scripts/migrate-issue-statuses.py`, on copies of the logs main's newest
+//! builds stored: every scenario of every stored-log fixture main kept (faaf0923, a99332f0,
+//! fa0ed3bd and 1262d02a), which main read and which this build refuses until the script has run. After it, every log folds, each task's
 //! state is the nearest new one to the state it had, nothing else about a task changed, every
 //! row the script does not rewrite is byte for byte as it was, and a second run changes nothing.
 //! The kinds no kept log holds (`queued`, `promoted`) are rewritten as the script's own function
@@ -21,11 +21,11 @@ const SCRIPT: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../scripts/migrate-issue-statuses.py"
 );
-/// The logs as build f0f19865 wrote them, kept as this migration's input: the stored-log
-/// fixtures hold only logs today's build can read.
+/// The logs as main's builds wrote them, one directory per build, kept as this migration's input:
+/// the stored-log fixtures hold only logs today's build can read.
 const FIXTURES: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/tests/issue_statuses_migration/f0f19865"
+    "/tests/issue_statuses_migration"
 );
 
 type Row = (i64, i64, String, String);
@@ -69,11 +69,18 @@ fn said(o: &Output) -> String {
     )
 }
 
+/// Each scenario of each build, `<build>/<scenario>`.
 fn scenarios() -> Vec<PathBuf> {
-    let mut out: Vec<PathBuf> = std::fs::read_dir(FIXTURES)
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .filter(|p| p.is_dir())
+    let dirs = |p: &Path| -> Vec<PathBuf> {
+        std::fs::read_dir(p)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.is_dir())
+            .collect()
+    };
+    let mut out: Vec<PathBuf> = dirs(Path::new(FIXTURES))
+        .into_iter()
+        .flat_map(|build| dirs(&build))
         .collect();
     out.sort();
     out
@@ -103,7 +110,11 @@ fn every_log_of_the_last_build_reads_after_the_migration_with_each_task_at_its_n
     let mut failed = Vec::new();
     let mut moved = Vec::new();
     for scenario in scenarios() {
-        let name = scenario.file_name().unwrap().to_string_lossy().to_string();
+        let name = scenario
+            .strip_prefix(FIXTURES)
+            .unwrap()
+            .display()
+            .to_string();
         let stored: Value =
             serde_json::from_str(&std::fs::read_to_string(scenario.join(fixture::FACTS)).unwrap())
                 .unwrap();
