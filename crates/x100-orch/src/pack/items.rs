@@ -187,7 +187,9 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                         text.push_str(&format!("\nIts reviewer asked: {note}"));
                     }
                     if let Some(conflict) = &t.conflict {
-                        text.push_str(&format!("\nIts merge did not land: {conflict}"));
+                        text.push_str(&format!(
+                            "\nIts merge failed, so it is back with you to resolve: {conflict}"
+                        ));
                     }
                     text.push_str(&since_review(state, reader, t));
                 }

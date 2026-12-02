@@ -32,6 +32,13 @@ cache_lifetime_secs = 604800
 efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
+# Every task under the builder's is done: the chief reports it, and is asked to review nothing.
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Every task under it is done" }
+steps = [
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Shipped the marker." } } },
+]
+
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Ship it" }
 steps = [
@@ -69,7 +76,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Coder\n", input_contains = "back with you to resolve" }
+when = { start_pack_contains = "ROLE: Coder\n", input_contains = "check failed: your turn" }
 steps = [
   { write = "fixed.txt", content = "fixed\n" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Coder fixed it." } } },

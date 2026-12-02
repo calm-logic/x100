@@ -6,7 +6,7 @@ use x100_core::comment::Target;
 use x100_core::inbox::InboxItem;
 use x100_core::party::Party;
 use x100_core::spec::{SpecKind, SpecPart, SpecStatus};
-use x100_core::task::{Level, TaskState};
+use x100_core::task::{Level, TaskEvent, TaskState};
 
 use super::*;
 
@@ -865,7 +865,8 @@ fn a_lead_hands_a_task_it_holds_with_nothing_under_it_to_its_own_worker() {
         assert!(why.contains("not one of your workers"), "{why}");
     }
 
-    s.state = s.folds(s.f.tech, &hand(footer, s.f.frontend));
+    // Settled, as the desk does it: x100 starts Frontend on the Pending task.
+    s.state = s.settles(s.f.tech, &hand(footer, s.f.frontend));
     let handed = s.state.task(footer).unwrap();
     assert_eq!(
         handed.task.parent,
@@ -943,50 +944,34 @@ fn a_lead_hands_a_task_it_holds_with_nothing_under_it_to_its_own_worker() {
         x100_core::id::ActionId::from_u128(0xa1),
         Ok(x100_core::git::CommitId("0".repeat(40))),
     );
+    // Its landing wakes nobody: Tech, which handed it on, reviewed it, and it is Done.
     assert!(
-        landed.iter().any(|(_, e)| matches!(e,
+        !landed.iter().any(|(_, e)| matches!(
+            e,
             x100_core::event::ProjectEvent::Agent {
-                agent,
-                event: x100_core::agent::AgentEvent::Delivered {
-                    what: InboxItem::Task { task },
-                    ..
-                },
-            } if *agent == s.f.tech && *task == footer)),
+                event: x100_core::agent::AgentEvent::Delivered { .. },
+                ..
+            }
+        )),
         "{landed:?}"
     );
-
-    // Accepted and merged, the task is the lead's again, to report to the chief.
     s.state = s.folds(s.f.tech, &accept);
-    let back = s.state.task(footer).unwrap();
+    let done = s.state.task(footer).unwrap();
     assert!(
-        matches!(&back.state, TaskState::InProgress(a)
-            if a.assignee == s.f.tech
-                && a.delegator == Party::Agent(s.f.ceo)
-                && a.handed_from.is_none()),
+        matches!(&done.state, TaskState::Done(a, _) if a.assignee == s.f.frontend),
         "{:?}",
-        back.state
+        done.state
     );
-    assert!(open(&s.state, s.f.tech) && !open(&s.state, s.f.frontend));
-    // Fernleaf leaves Tech's accepted landing page merging, and a report waits for it to land.
-    let seq = s.state.seq().unwrap().0 + 1;
-    s.state
-        .apply(&Envelope {
-            seq: Seq(seq),
-            at: s.clock.now(),
-            by: x100_core::party::Actor::Daemon,
-            event: x100_core::event::ProjectEvent::Task {
-                task: s.f.landing,
-                event: x100_core::task::TaskEvent::Merged {
-                    commit: x100_core::git::CommitId("1".repeat(40)),
-                },
-            },
-        })
-        .expect("the landing page lands");
-    s.state = s.folds(s.f.tech, &report);
-    assert!(matches!(
-        s.state.task(footer).unwrap().state,
-        TaskState::InReview(ref a, ..) if a.delegator == Party::Agent(s.f.ceo)
-    ));
+    assert!(!open(&s.state, s.f.tech) && !open(&s.state, s.f.frontend));
+    // The chief, above Tech, is asked to review nothing.
+    assert!(
+        !s.state
+            .agent(s.f.ceo)
+            .unwrap()
+            .items
+            .values()
+            .any(|i| *i == InboxItem::Report { task: footer })
+    );
 }
 
 #[test]
@@ -1024,11 +1009,11 @@ fn discarding_planned_work_requires_a_manager_with_the_branch() {
     assert_eq!(rec.discarded.as_deref(), Some("Superseded"));
     assert!(
         s.refused(chief, &discard(inside, "Again"))
-            .contains("Discarded")
+            .contains("Cancelled")
     );
     assert!(
         s.refused(chief, &raise("Invisible work", Some(inside), None))
-            .contains("discarded")
+            .contains("cancelled")
     );
 }
 

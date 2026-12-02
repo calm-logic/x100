@@ -375,8 +375,8 @@ async fn parts(then: &str) -> (World, TaskId, TaskId, u64) {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_cancelled_task_wakes_its_worker_only_if_it_had_started_it() {
     let (w, p, q, before) = parts(
-        r#"{ call = { cancel_task = { task = "{{input:P task}}", reason = "Superseded." } } },
-  { call = { cancel_task = { task = "{{input:Q task}}", reason = "Duplicate of P." } } },"#,
+        r#"{ call = { cancel_task = { task = "{{input:Q task}}", reason = "Duplicate of P." } } },
+  { call = { cancel_task = { task = "{{input:P task}}", reason = "Superseded." } } },"#,
     )
     .await;
     w.until("both are cancelled", |s| {
@@ -446,7 +446,17 @@ async fn a_reassigned_task_keeps_its_status_and_its_branch_goes_to_the_new_assig
     // Helper's branch for P starts where Coder's left it: Coder's committed work is on it.
     let theirs = s.task_branches(p).find(|b| b.worker == coder).unwrap();
     let ours = s.task_branches(p).find(|b| b.worker == helper).unwrap();
-    assert_eq!(ours.base, theirs.head, "Helper takes over Coder's branch");
+    let tip = std::process::Command::new("git")
+        .arg("-C")
+        .arg(w.project_dir())
+        .args(["rev-parse", &theirs.name])
+        .output()
+        .unwrap();
+    assert_eq!(
+        ours.base.0,
+        String::from_utf8_lossy(&tip.stdout).trim(),
+        "Helper's branch starts at the tip of Coder's"
+    );
     assert_eq!(
         read(&task_worktree(&w.project_dir(), helper, p).join("p.txt")).as_deref(),
         Some("P, begun by Coder\n")

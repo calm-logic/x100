@@ -1554,7 +1554,8 @@ fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
         .find(|t| {
             matches!(
                 &t.state,
-                TaskState::InReview(a, _, _) if a.delegator != x100_core::party::Party::Builder
+                TaskState::InReview(a, _, x100_core::task::ReviewState::Requested)
+                    if a.delegator != x100_core::party::Party::Builder
             )
         })
         .expect("a child task in review");
@@ -1575,7 +1576,7 @@ fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
                 evidence: vec![],
             }
         )
-        .contains("not in progress")
+        .contains("waiting on its reviewer")
     );
 }
 
@@ -2241,23 +2242,8 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
     assert!(waiting(&s.state, tech) && waiting(&s.state, ceo));
     s.state = s.settles(migrations, &report);
     s.state = s.settles(backend, &review(Verdict::Accept));
-    // Approved by Backend, which handed it on, it lands and is Done: nobody above Backend
-    // reviews it again.
-    assert!(s.state.task(story).unwrap().state.approved());
-    let seq = s.state.seq().unwrap().0 + 1;
-    s.state
-        .apply(&x100_core::event::Envelope {
-            seq: x100_core::event::Seq(seq),
-            at: s.clock.now(),
-            by: x100_core::party::Actor::Daemon,
-            event: x100_core::event::ProjectEvent::Task {
-                task: story,
-                event: TaskEvent::Merged {
-                    commit: x100_core::git::CommitId("3".repeat(40)),
-                },
-            },
-        })
-        .expect("folds");
+    // Approved by Backend, which handed it on, it lands (in the same call here) and is Done:
+    // nobody above Backend reviews it again.
     assert!(matches!(
         s.state.task(story).unwrap().state,
         TaskState::Done(..)

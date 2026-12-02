@@ -58,7 +58,7 @@ pub(crate) fn stop(
     let tops: Vec<TaskId> = match target {
         StopTarget::Task(task) => match state.task(task).map(|t| &t.state) {
             None => return Err(Refused::NotFound(format!("no task {task}"))),
-            Some(s) if s.worked_by().is_some() => vec![task],
+            Some(_) if worked_on(state, task).is_some() => vec![task],
             Some(other) => {
                 return Err(Refused::WrongState(format!(
                     "task {task} is {}: only work its worker has the turn on can be stopped",
@@ -80,7 +80,7 @@ pub(crate) fn stop(
         agents.push(agent);
     }
     for task in &tasks {
-        if let Some(a) = state.task(*task).and_then(|t| t.state.worked_by())
+        if let Some(a) = worked_on(state, *task)
             && !agents.contains(&a)
         {
             agents.push(a);
@@ -132,6 +132,16 @@ pub(crate) fn start_again(state: &ProjectState, target: StopTarget) -> Result<Ev
     )])
 }
 
+/// The agent at work on `task`: its worker while the turn is its, or once x100 started it on the
+/// task still Pending.
+fn worked_on(state: &ProjectState, task: TaskId) -> Option<AgentId> {
+    let t = state.task(task)?;
+    match &t.state {
+        TaskState::Pending(a) if t.scheduled == Some(a.assignee) => Some(a.assignee),
+        s => s.worked_by(),
+    }
+}
+
 /// `tops` and every task in progress below them, each once, the tops first.
 fn in_progress_under(state: &ProjectState, tops: &[TaskId]) -> Vec<TaskId> {
     let mut seen = BTreeSet::new();
@@ -145,7 +155,7 @@ fn in_progress_under(state: &ProjectState, tops: &[TaskId]) -> Vec<TaskId> {
         let Some(record) = state.task(task) else {
             continue;
         };
-        if record.state.worked_by().is_some() {
+        if worked_on(state, task).is_some() {
             out.push(task);
         }
         next.extend(record.children.iter().rev().copied());
@@ -176,7 +186,7 @@ mod tests {
         }
         // Every task covered is its worker's to work on, and its worker is held.
         for task in &stop.tasks {
-            let Some(a) = s.task(*task).and_then(|t| t.state.worked_by()) else {
+            let Some(a) = worked_on(&s, *task) else {
                 panic!("{task} is not its worker's turn");
             };
             assert!(stop.agents.contains(&a));

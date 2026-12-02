@@ -254,6 +254,8 @@ fn candidates(state: &ProjectState, limits: Limits) -> Vec<Candidate> {
             .into_iter()
             .filter(|t| !promoting.contains(t))
             .filter_map(|t| state.task(t))
+            // One x100 started the worker on is the worker's own work, not waiting for it.
+            .filter(|t| t.scheduled != Some(a.id))
             .collect();
         if let Some(head) = queue.first() {
             let since = queue

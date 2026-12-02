@@ -600,7 +600,7 @@ async fn a_keys_limit_with_no_reset_cools_off_two_minutes_doubling_to_an_hour() 
     let s = w.state();
     let task = s.tasks().find(|t| t.task.title == "quota").unwrap();
     assert!(
-        matches!(task.state, TaskState::InProgress(_)),
+        matches!(task.state, TaskState::Pending(_) | TaskState::InProgress(_)),
         "not given up"
     );
     w.finish().await;
@@ -802,7 +802,7 @@ steps = [{{ fail = "usage_limit", detail = "You've hit your usage limit · try a
         assert_eq!(devs(&s).len(), limits, "nothing retried before the reset");
         let task = s.tasks().find(|t| t.task.title == "again").unwrap();
         assert!(
-            matches!(task.state, TaskState::InProgress(_)),
+            matches!(task.state, TaskState::Pending(_) | TaskState::InProgress(_)),
             "the task is not given up after {limits} limits"
         );
         at = at + Duration::from_secs(3600 + 1);
@@ -867,9 +867,13 @@ steps = [
         .unwrap()
         .task
         .id;
+    // Never started, as its worker never had a driver: Pending, with nothing given up.
     assert!(
-        matches!(s.task(task).unwrap().state, TaskState::InProgress(_)),
-        "the task stays in progress"
+        matches!(
+            s.task(task).unwrap().state,
+            TaskState::Pending(_) | TaskState::InProgress(_)
+        ),
+        "the task stays with its worker"
     );
     let listed = s
         .waiting()
@@ -906,7 +910,10 @@ steps = [
         .unwrap();
     w.orch.reconsider();
     w.until("Dev reports its task", |s| {
-        !matches!(s.task(task).unwrap().state, TaskState::InProgress(_))
+        matches!(
+            s.task(task).unwrap().state,
+            TaskState::InReview(..) | TaskState::Done(..)
+        )
     })
     .await;
     let s = w.state();

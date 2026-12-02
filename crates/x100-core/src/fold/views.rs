@@ -372,12 +372,12 @@ impl ProjectState {
             if t.state.assignment().is_none_or(|x| x.assignee != agent) {
                 continue;
             }
+            let started = matches!(t.state, TaskState::InProgress(_))
+                || (matches!(t.state, TaskState::Pending(_)) && t.scheduled == Some(agent));
             match &t.state {
+                _ if started && self.stop_covering(t.task.id).is_some() => slots.stopped += 1,
                 TaskState::Pending(_) if t.scheduled == Some(agent) => slots.active += 1,
                 TaskState::Pending(_) => slots.queued += 1,
-                TaskState::InProgress(_) if self.stop_covering(t.task.id).is_some() => {
-                    slots.stopped += 1
-                }
                 TaskState::InProgress(_) if !open_below(t) => slots.active += 1,
                 TaskState::InReview(..) if !open_below(t) => slots.reviewing += 1,
                 _ => {}

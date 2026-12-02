@@ -314,7 +314,9 @@ async fn a_worker_whose_drivers_keep_crashing_is_held_with_its_task_and_tries_ag
     );
     assert!(!reported(&w, task), "a driver failing reports nothing");
     assert!(
-        matches!(&s.task(task).unwrap().state, TaskState::InProgress(a) if a.assignee == worker)
+        matches!(&s.task(task).unwrap().state,
+            TaskState::Pending(a) | TaskState::InProgress(a) if a.assignee == worker),
+        "the task stays with its worker, started or not"
     );
     let (job, due) = retry(&s, worker).unwrap();
     assert_eq!(due, w.clock.now() + cool_off);
@@ -427,7 +429,9 @@ async fn a_worker_that_cannot_start_is_held_its_delegator_told_and_it_starts_onc
     assert_eq!(ends, vec![DriverState::Failed(refused.clone()); 3]);
     assert!(!reported(&w, task), "a driver failing reports nothing");
     assert!(
-        matches!(&s.task(task).unwrap().state, TaskState::InProgress(a) if a.assignee == worker)
+        matches!(&s.task(task).unwrap().state,
+            TaskState::Pending(a) | TaskState::InProgress(a) if a.assignee == worker),
+        "the task stays with its worker, started or not"
     );
     // Its delegator was told once, on the first; the worker was told nothing, having never run.
     let ops = agent(&s, "Ops");
