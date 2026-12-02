@@ -90,6 +90,9 @@ pub struct SettingsModel {
     pub leads: Vec<LeadModel>,
     /// Configured harnesses on this machine, one per harness x account.
     pub harnesses: Vec<HarnessChoice>,
+    /// The command run after x100 merges into main, and its last run, in words. Shown, not yet
+    /// edited here: the command line and the builder's MCP set it.
+    pub after_merge: String,
 }
 
 impl SettingsModel {
@@ -175,8 +178,30 @@ impl SettingsModel {
             budget: project.settings.budget,
             leads: leads.into_iter().map(|(_, l)| l).collect(),
             harnesses,
+            after_merge: after_merge_words(project),
         })
     }
+}
+
+fn after_merge_words(project: &x100_core::fold::Project) -> String {
+    use x100_client::words as w;
+    let Some(setting) = &project.settings.after_merge else {
+        return "None".to_owned();
+    };
+    let mut out = w::after_merge(setting);
+    if let Some((run, _)) = &project.after_merge.running {
+        out.push_str(&format!(
+            ". Running on main at {}",
+            &run.commit.0[..run.commit.0.len().min(10)]
+        ));
+    } else if let Some(last) = &project.after_merge.last {
+        out.push_str(&format!(
+            ". Last run on main at {} {}",
+            &last.commit.0[..last.commit.0.len().min(10)],
+            w::after_merge_outcome(&last.outcome)
+        ));
+    }
+    out
 }
 
 /// A control, to say what came back beside it and to find its text field.
@@ -412,6 +437,7 @@ impl SettingsView {
                     budget: Money::ZERO,
                     leads: Vec::new(),
                     harnesses: Vec::new(),
+                    after_merge: String::new(),
                 }));
             self.model = now;
             self.sync_fields(old.as_ref(), cx);
@@ -1072,12 +1098,24 @@ impl Render for SettingsView {
             ui::value_text(m.initialized.value(), theme::muted())
                 .debug_selector(|| "initialization".into()),
         );
+        let after_merge = ui::row(
+            "help-after-merge",
+            "After a merge into main",
+            Some(SharedString::from(
+                "The command x100 runs once its merges into main stop for a while, such as a \
+                 local build or a deploy. Set it with `x100 after-merge set` or the builder's \
+                 MCP; one on this machine, outside the sandbox, asks you first.",
+            )),
+            ui::value_text(m.after_merge.clone(), theme::muted())
+                .debug_selector(|| "after-merge".into()),
+        );
         let mut project_rows = vec![
             name.into_any_element(),
             code.into_any_element(),
             initialized.into_any_element(),
             ask.into_any_element(),
             budget.into_any_element(),
+            after_merge.into_any_element(),
         ];
 
         for lead in &m.leads {

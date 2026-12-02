@@ -56,6 +56,7 @@ fn scene(reflection: ReflectionSettings) -> Scene {
                 sandbox: Default::default(),
                 trial_before_commit: false,
                 remote_repo: false,
+                after_merge: None,
                 reflection,
                 allowed: Default::default(),
             },

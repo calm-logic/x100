@@ -25,8 +25,10 @@
 
 mod access;
 mod admit;
+mod after_merge;
 mod branches;
 mod builder;
+mod buildout;
 mod check;
 mod comments;
 mod control;
@@ -66,6 +68,7 @@ mod tools;
 mod tree;
 mod triage;
 mod turns;
+mod watchdog;
 mod workdir;
 
 use std::collections::HashMap;
@@ -183,6 +186,9 @@ pub struct Config {
     pub room_recheck: std::time::Duration,
     /// How long a `wait` is held open in the turn: [`WAIT_HOLD`], or shorter in tests.
     pub wait_hold: std::time::Duration,
+    /// The daemon's data directory, where its socket is, which an after-merge command run on the
+    /// host is told so it can use x100's command line.
+    pub data_dir: std::path::PathBuf,
 }
 
 pub(crate) struct Shared {
@@ -203,11 +209,15 @@ pub(crate) struct Shared {
     pub room: RoomProbe,
     pub room_recheck: std::time::Duration,
     pub wait_hold: std::time::Duration,
+    pub data_dir: std::path::PathBuf,
     /// Requests out the gate let go whose report must do more than end an action already
     /// recorded: one using an approval, and one recorded only once it has ended.
     pub in_flight: Mutex<HashMap<ActionId, admit::LetOut>>,
     /// The checks that may run at once on this machine, across its projects.
     pub checks: tokio::sync::Semaphore,
+    /// Held while idle agents' build output is removed for want of disk, so two projects' loops
+    /// do not both remove for the same shortage.
+    pub cleaning: tokio::sync::Mutex<()>,
 }
 
 impl Shared {
@@ -298,8 +308,10 @@ impl Orchestrator {
                 room: config.room,
                 room_recheck: config.room_recheck,
                 wait_hold: config.wait_hold,
+                data_dir: config.data_dir,
                 in_flight: Mutex::new(HashMap::new()),
                 checks: tokio::sync::Semaphore::new(check::AT_ONCE),
+                cleaning: tokio::sync::Mutex::new(()),
             }),
             projects: Arc::new(Mutex::new(HashMap::new())),
         };
@@ -317,6 +329,7 @@ impl Orchestrator {
             store,
             Arc::clone(&self.shared.clock),
             Arc::clone(&self.shared.dice),
+            Arc::clone(&self.shared.settings),
             jobs,
         );
         let (ctl, task) = project::spawn(Arc::clone(&self.shared), Arc::clone(&ctx));
@@ -868,6 +881,24 @@ impl Orchestrator {
         )
     }
 
+    /// The builder runs the project's after-merge command now, on main as it is, and gets the
+    /// commit it runs for. Refused when the project has no command or a run is under way.
+    pub async fn run_after_merge(
+        &self,
+        project: ProjectId,
+    ) -> Result<x100_core::git::CommitId, Refused> {
+        self.ctx(project)?;
+        let ctl = self
+            .ctl(project)
+            .ok_or_else(|| Refused::WrongState("the project is not running".into()))?;
+        let (ack, done) = oneshot::channel();
+        ctl.send(project::Ctl::RunAfterMerge(ack))
+            .map_err(|_| Refused::WrongState("the project is not running".into()))?;
+        done.await
+            .map_err(|_| Refused::WrongState("the project stopped".into()))?
+            .map_err(Refused::WrongState)
+    }
+
     /// Starts or restarts the project's preview server on its main branch using its recorded
     /// preview command and port, and returns the loopback URL where the builder reaches it.
     pub async fn start_preview(&self, project: ProjectId) -> Result<String, PreviewError> {
@@ -1121,6 +1152,8 @@ impl Orchestrator {
             let _ = p.task.await;
             let _ = self.shared.sandboxes.destroy_project(p.ctx.id).await;
         }
+        // After its loop has stopped, which would otherwise say who its managers are again.
+        self.shared.fleet.forget(project);
     }
 
     /// Stops every driver, recording a warm one as ended and a running one as failed, both

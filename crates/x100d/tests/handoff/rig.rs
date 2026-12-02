@@ -345,9 +345,15 @@ impl Rig {
         self.client.request(SetClock { at }).await.unwrap();
     }
 
-    /// The agent's worktree, where its drivers work.
+    /// Where the agent's last driver worked: its worktree for the task the driver was started
+    /// for, or its own worktree.
     pub fn worktree(&self, agent: AgentId) -> PathBuf {
-        self.dir.join(".x100/worktrees").join(agent.to_string())
+        let task = self.drivers_of(agent).last().and_then(|d| d.driver.task);
+        let name = match task {
+            Some(t) => format!("{agent}-{t}"),
+            None => agent.to_string(),
+        };
+        self.dir.join(".x100/worktrees").join(name)
     }
 
     /// SIGKILL to the daemon, then the daemon again on the same data directory.

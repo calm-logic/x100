@@ -39,11 +39,11 @@ pub use project::{
 };
 pub use records::{
     ActionRecord, AgentRecord, Answer, Approved, Candidate, ChatEntry, ChatItem, DriverRecord,
-    EvidenceEntry, FileRecord, JobRecord, LoadedSkill, MessageRecord, ReflectionRecord,
+    EvidenceEntry, FileRecord, JobRecord, LoadedSkill, MessageRecord, Queueing, ReflectionRecord,
     RunningProcess, SkillRecord, SpecDocRecord, SpecItemRecord, SpecRecord, Spent, TaskOutcome,
     TaskRecord, TrialRecord,
 };
-pub use views::{BudgetLine, BudgetView, CacheSummary, RoleCache, RoleGroup, TeamRow};
+pub use views::{BudgetLine, BudgetView, CacheSummary, RoleCache, RoleGroup, Slots, TeamRow};
 
 use crate::Rejected;
 use crate::effort::{Effort, EffortRange};
@@ -222,6 +222,12 @@ pub enum Corrupt {
     NotStopped,
     #[error("only the builder does this")]
     BuildersOnly,
+    #[error("only the daemon records this")]
+    DaemonsOnly,
+    #[error("an after-merge run is under way already")]
+    AfterMergeRunning,
+    #[error("no after-merge run is under way")]
+    AfterMergeNotRunning,
     #[error("the change to the team at event {} cannot be reverted", .0.0)]
     NotRevertible(Seq),
     #[error("a team change's step does not match what it says it replaced")]

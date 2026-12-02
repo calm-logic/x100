@@ -58,7 +58,12 @@ pub(super) fn record(
                 ));
             }
             Start::Page {
-                root: Git::new(dir.clone()).worktree_path(at.id()),
+                // Where the calling driver works: its task's worktree, or its agent's own.
+                root: crate::branches::worktree_dir(
+                    &Git::new(dir.clone()),
+                    at.id(),
+                    at.driver_task(),
+                ),
                 page: page.clone(),
             }
         }

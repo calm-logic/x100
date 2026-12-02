@@ -330,9 +330,11 @@ fn notes_and_trials_are_what_the_daemon_reads_for_the_agent() {
         .block_on(client.list_memories(project, product))
         .unwrap();
     o.screen.press(KeyCode::Char('m'));
-    let text = o.wait("the notes are read", |s| !s.contains("Reading its notes"));
+    let text = o.wait("the memory is read", |s| !s.contains("Reading its memory"));
+    assert!(text.contains("LONG-TERM MEMORY"), "{text}");
+    assert!(text.contains("SHORT-TERM SCRATCHPAD"), "{text}");
     if notes.notes.is_empty() {
-        assert!(text.contains("It has written no notes yet."), "{text}");
+        assert!(text.contains("No long-term notes yet."), "{text}");
     }
     for n in &notes.notes {
         assert!(text.contains(&n.name.0), "{text}");

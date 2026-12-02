@@ -686,6 +686,9 @@ fn settle(w: &WaitingKind, project: Option<ProjectId>) -> String {
         WaitingKind::Harness { .. } => {
             "the harness's account, in the app's settings; credentials are not handled here".into()
         }
+        WaitingKind::AfterMerge { .. } => {
+            format!("`run_after_merge`{p}, or `settings` and `change_setting` for the command")
+        }
     }
 }
 
@@ -758,9 +761,21 @@ pub fn team(p: &ProjectState, d: &DaemonState) -> String {
             ),
             None => " · no driver".into(),
         };
+        let builds = words::builds(
+            row.agent.build_output.as_ref(),
+            d.settings().build_output_cap,
+        )
+        .map(|b| format!(" · {b}"))
+        .unwrap_or_default();
+        // Only a worker that manages no one keeps to its slots: work past them waits in a queue.
+        let slots = if p.queues_work(a) {
+            format!(" · tasks {}", row.slots.words())
+        } else {
+            String::new()
+        };
         let _ = writeln!(
             out,
-            "{}{} {} · {} · effort {}-{}{task}{driver}",
+            "{}{} {} · {} · effort {}-{}{slots}{task}{driver}{builds}",
             "  ".repeat(depth),
             row.agent.role,
             a,
@@ -856,6 +871,37 @@ pub fn settings(p: &ProjectState, d: &DaemonState) -> Option<String> {
         json(&s.review.check)
     );
     let _ = writeln!(out, "Sandbox: change {{\"sandbox\": {}}}", json(&s.sandbox));
+    let _ = writeln!(
+        out,
+        "After-merge command: {}  change {{\"after_merge\": {}}}{}",
+        s.after_merge
+            .as_ref()
+            .map_or_else(|| "none".to_owned(), words::after_merge),
+        json(&s.after_merge),
+        if s.after_merge.as_ref().is_some_and(|a| a.on_host) {
+            " (on the host: a change asks first, with `confirm`)"
+        } else {
+            ""
+        }
+    );
+    let runs = &project.after_merge;
+    if let Some((run, at)) = &runs.running {
+        let _ = writeln!(
+            out,
+            "  Under way since {}, on main at {}; `run_after_merge` runs it again once it ends",
+            words::moment(*at),
+            run.commit.0
+        );
+    }
+    if let Some(last) = &runs.last {
+        let _ = writeln!(
+            out,
+            "  Last run {}, on main at {}: {}",
+            words::moment(last.at),
+            last.commit.0,
+            words::after_merge_outcome(&last.outcome)
+        );
+    }
     let _ = writeln!(out, "Reflection: {}", json(&s.reflection));
     let _ = writeln!(
         out,

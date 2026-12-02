@@ -143,7 +143,7 @@ fn rules(
         agent,
         request,
     };
-    let workspace = w.read(|s| gate::workspace(s, agent));
+    let workspace = w.read(|s| gate::workspace(s, &action));
     let settings = (shared.settings)();
     let verdict = match w.read(|s| x100_gate::assess(s, &action, workspace.as_deref())) {
         // With no decision model to ask, the rules settle it here, as asking would at once.

@@ -209,6 +209,7 @@ mod tests {
                     sandbox: Default::default(),
                     trial_before_commit: false,
                     remote_repo: false,
+                    after_merge: None,
                     reflection: Default::default(),
                     allowed: Default::default(),
                 },

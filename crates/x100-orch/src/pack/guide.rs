@@ -276,13 +276,16 @@ const CEO_REPORT: &str = "When you report the builder's task, your work is merge
      report again.";
 
 const MEMBER_REPORT: &str = "When you report, your work goes to your delegator, who accepts it \
-     into its own branch or sends it back.";
+     into its own branch or sends it back. Report a task failed only when a real blocker stops \
+     it, never to put it off: tasks past what you may run at once wait in your queue and reach \
+     you one by one, so a task you are given is yours to do now.";
 
 const MEMORY: &str = "Memory. YOUR MEMORY below indexes the notes you wrote in earlier turns, \
      for drivers that came before this one and tasks that are over. Read the ones that bear on \
      your work with `read_note` before you act on it; `search_notes` finds the notes the index \
      has no room for, and `search_log` searches everything said and done in the project, which \
-     is the ground truth. `remember` what you will need again and cannot get back from the \
+     is the ground truth. `read_transcript` reads back your own transcript, before the latest \
+     steps your start pack shows. `remember` what you will need again and cannot get back from the \
      files or the log: what was decided and why, how this project works, what the builder wants. \
      Quote decisions and terms word for word, and give the log events a note comes from. Your \
      context is replaced when your driver is: what a message or a report told you that your task's \

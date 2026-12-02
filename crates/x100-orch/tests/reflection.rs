@@ -1322,11 +1322,15 @@ repeat = true
 steps = [{ crash = 3 }]
 "#;
 
+/// A chief whose drivers fail on its reflection is held with it: the reflection stays open, the
+/// chief is listed from the third failure on, at every event after it, and word of its own turn
+/// failing takes it off the list at no point.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_chief_holding_only_a_reflection_is_on_no_task_so_drivers_that_failed_are_listed_at_once()
+async fn a_chief_whose_drivers_fail_on_a_reflection_keeps_it_and_is_listed_from_the_third_failure()
 {
     use x100_core::driver::{DriverEvent, Failure};
-    use x100_core::fold::Key;
+    use x100_core::fold::{Key, Stuck, WaitingKind};
+    use x100_core::job::{JobState, ProjectJob, ProjectRoutine};
     let w = World::new(setup(
         script(&[HARNESS, CRASHES]),
         ReflectionSettings::default(),
@@ -1334,29 +1338,46 @@ async fn a_chief_holding_only_a_reflection_is_on_no_task_so_drivers_that_failed_
     .await;
     let task = w.orch.reflect(w.project).await.unwrap();
     let ceo = w.ceo;
-    w.until(
-        "the chief's drivers failed three times and are listed",
-        |s| {
-            s.waiting()
-                .iter()
-                .any(|i| i.key() == Key::DriversFailed(ceo))
-                && s.open_reflection().is_none()
-        },
-    )
-    .await;
+    let retry = move |s: &ProjectState| {
+        s.jobs().find_map(|j| match (&j.job.does, j.state) {
+            (
+                ProjectJob::Routine(ProjectRoutine::RetryDrivers { agent }),
+                JobState::Scheduled { due, .. },
+            ) if *agent == ceo => Some(due),
+            _ => None,
+        })
+    };
+    w.until("the chief is held", |s| retry(s).is_some()).await;
     let s = w.state();
     assert!(
-        matches!(&s.task(task).unwrap().state, TaskState::Done(_, r)
-            if matches!(r.outcome, x100_core::task::Outcome::Failed(_))),
-        "the reflection was given up, which closes it: {:?}",
+        matches!(s.task(task).unwrap().state, TaskState::InProgress(_)),
+        "the reflection stays with the chief: {:?}",
         s.task(task).unwrap().state
     );
-    // Folding the log event by event: from the third failure on, while the chief still held the
-    // reflection, it is listed, so no moment hides it and no item comes and goes.
+    assert_eq!(s.open_reflection().map(|r| r.reflection.task), Some(task));
+    let listed: Vec<_> = s
+        .waiting()
+        .into_iter()
+        .filter(|i| i.key() == Key::DriversFailed(ceo))
+        .map(|i| i.kind)
+        .collect();
+    assert_eq!(
+        listed,
+        vec![WaitingKind::Stuck {
+            agent: ceo,
+            why: Stuck::DriversFailed {
+                failures: 3,
+                task: Some(task),
+                last: Failure::ProcessExited { code: Some(3) },
+                retry_at: retry(&s),
+            },
+        }]
+    );
+    // Folding the log event by event: from the third failure on it is listed, so no moment hides
+    // it and no item comes and goes.
     let log = w.log();
     let mut state = ProjectState::default();
     let mut failures = 0;
-    let mut held_and_listed = false;
     for e in &log {
         state.apply(e).unwrap();
         if let ProjectEvent::Driver {
@@ -1374,13 +1395,9 @@ async fn a_chief_holding_only_a_reflection_is_on_no_task_so_drivers_that_failed_
                 .iter()
                 .any(|i| i.key() == Key::DriversFailed(ceo));
             assert!(listed, "not listed at {}: {:?}", e.seq.0, e.event);
-            held_and_listed |= state.open_reflection().is_some();
         }
     }
-    assert!(
-        held_and_listed,
-        "the chief was listed while it still held the reflection"
-    );
+    assert_eq!(failures, 3);
     w.finish().await;
 }
 

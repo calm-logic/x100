@@ -36,6 +36,7 @@ pub fn settings(daemon: &DaemonState, scripted: bool) -> Settings {
         sandbox: Default::default(),
         trial_before_commit: false,
         remote_repo: false,
+        after_merge: None,
         reflection: x100_core::signal::ReflectionSettings::NEW_PROJECT,
         allowed: allowed(daemon, scripted),
     }

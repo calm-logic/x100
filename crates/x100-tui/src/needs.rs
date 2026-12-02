@@ -150,6 +150,25 @@ impl App {
                     self.pause(project, false);
                 }
             }
+            KeyCode::Char('m') => {
+                if let Some(Item {
+                    project: Some(project),
+                    waiting,
+                }) = item
+                    && matches!(waiting.kind, WaitingKind::AfterMerge { .. })
+                {
+                    let client = self.client.clone();
+                    self.spawn(async move {
+                        let running = client
+                            .request(x100_proto::RunAfterMerge { project })
+                            .await?;
+                        Ok(format!(
+                            "The after-merge command runs on main at {}",
+                            &running.commit.0[..running.commit.0.len().min(10)]
+                        ))
+                    });
+                }
+            }
             KeyCode::Char('t') => {
                 if let Some(WaitingKind::Harness { harness, .. }) = item.map(|i| i.waiting.kind) {
                     let client = self.client.clone();
@@ -215,6 +234,7 @@ impl App {
             } => Tab::Tasks,
             WaitingKind::Stuck { .. } | WaitingKind::Stopped { .. } => Tab::Team,
             WaitingKind::Paused | WaitingKind::Harness { .. } => Tab::Chat,
+            WaitingKind::AfterMerge { .. } => Tab::Settings,
         };
         self.set_tab(tab);
         if let (Tab::Team, Some(agent)) = (tab, item.waiting.agent()) {
@@ -343,5 +363,6 @@ fn key_of(a: Act) -> &'static str {
         Act::StartAgain => "s start again",
         Act::Resume => "r resume",
         Act::TryAgain => "t try again",
+        Act::RunAfterMerge => "m run again",
     }
 }

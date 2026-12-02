@@ -281,6 +281,14 @@ pub enum ToolCall {
         #[serde(default)]
         limit: Option<u32>,
     },
+    /// Read back the calling agent's own transcript: the entries before position `before`, or up
+    /// to its end, at most `limit` of them. No agent reads another's.
+    ReadTranscript {
+        #[serde(default)]
+        before: Option<u64>,
+        #[serde(default)]
+        limit: Option<u32>,
+    },
     /// The CEO only. The first team needs no approval.
     FormTeam {
         leads: Vec<LeadSpec>,

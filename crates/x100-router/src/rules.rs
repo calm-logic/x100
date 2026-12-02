@@ -10,7 +10,7 @@
 //! | 3 | Its harness is not blocked for a reason only the builder can fix | `HarnessBlocked` |
 //! | 4 | Its harness and model are not cooling off | `CoolingOff` |
 //! | 5 | Every usage window of the account it runs on that covers its model is below where this work stops, by its [`crate::Rank`] | `Allowance` |
-//! | 6 | Its machine is under its cap on live drivers and above its floors of free memory and disk, with the project's build room for it and each of the project's live drivers, and a terminal driver's login under its cap | `MachineFull`, `MemoryLow`, `DiskLow`, `BuildRoom`, `LoginFull` |
+//! | 6 | Its machine is under its cap on live drivers and above its floors of free memory and disk, with the project's build room for it and each of the project's live drivers, and a terminal driver's login under its cap, with a worker's leaving a slot for each chief and lead without a driver | `MachineFull`, `MemoryLow`, `DiskLow`, `BuildRoom`, `LoginFull`, `LoginKeptForManagers` |
 //! | 7 | The budget that pays for it, the project's total and the objective's round admit another turn | `Budget`, `RoundOver` |
 //!
 //! The chief's tier floor ([`crate::floor`]) is not one of them: it chooses which models are
@@ -108,6 +108,8 @@ pub(crate) struct Ask<'a> {
     pub effort: Option<Effort>,
     /// Prefer models whose context window is larger than this ([`crate::Need::wider_than`]).
     pub wider_than: Option<u64>,
+    /// The chief's or a lead's own work, which may take the slots a login keeps for managers.
+    pub manager: bool,
 }
 
 impl<'a> Ask<'a> {
@@ -139,6 +141,7 @@ impl<'a> Ask<'a> {
             model: None,
             effort: None,
             wider_than: None,
+            manager: false,
         }
     }
 
@@ -281,16 +284,25 @@ pub(crate) fn machine(ask: &Ask, c: &Candidate) -> Result<(), Incompatible> {
             }
         }
     }
-    match c.login {
-        Some(login)
-            if ask.occupancy.on_login(login) >= daemon.settings().terminal_drivers_per_login =>
-        {
-            Err(Incompatible::LoginFull {
-                login: login.clone(),
-            })
-        }
-        _ => Ok(()),
+    let Some(login) = c.login else {
+        return Ok(());
+    };
+    let cap = daemon.settings().terminal_drivers_per_login;
+    let live = ask.occupancy.on_login(login);
+    if live >= cap {
+        return Err(Incompatible::LoginFull {
+            login: login.clone(),
+        });
     }
+    // At most all but one slot is kept, so a team with as many managers as the cap still gets
+    // worker work done; past that, a manager waits for a warm driver to be retired.
+    let kept = ask.occupancy.kept_on(login).min(cap.saturating_sub(1));
+    if !ask.manager && live + kept >= cap {
+        return Err(Incompatible::LoginKeptForManagers {
+            login: login.clone(),
+        });
+    }
+    Ok(())
 }
 
 pub(crate) fn budget(ask: &Ask, _: &Candidate) -> Result<(), Incompatible> {

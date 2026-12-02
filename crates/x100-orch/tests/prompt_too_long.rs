@@ -1,7 +1,7 @@
 //! A prompt longer than the model's context window is the run's problem, not the provider's or
 //! the login's: it holds no usage window and cools nothing off. The next driver prefers a model
 //! with a larger window. With none, it is given a shorter prompt, so the same model never gets the
-//! same prompt again, and after three refusals in a row the task goes back to its delegator.
+//! same prompt again, and after three refusals in a row the agent is held, its task still with it.
 //!
 //! The same bound holds for a usage limit whose hold does not keep its pair out, and a turn's
 //! inbox items are held to a share of the window, the rest waiting for the next turn.
@@ -12,12 +12,14 @@ use common::*;
 use x100_core::capacity::{Account, UsageWindow};
 use x100_core::driver::{DriverState, Failure};
 use x100_core::event::DaemonEvent;
-use x100_core::fold::{DriverRecord, ProjectState};
+use x100_core::fold::{DriverRecord, ProjectState, Stuck, WaitingKind};
 use x100_core::harness::Login;
 use x100_core::harness::ProviderFailure;
+use x100_core::id::{AgentId, TaskId};
+use x100_core::job::{JobState, ProjectJob, ProjectRoutine};
 use x100_core::money::Percent;
 use x100_core::party::Actor;
-use x100_core::task::{Outcome, TaskFailure, TaskState};
+use x100_core::task::{Outcome, TaskEvent, TaskState};
 use x100_core::time::Clock;
 use x100_core::transcript::Item;
 
@@ -67,9 +69,14 @@ efforts = ["low", "medium", "high"]
 price = { input = 6.0, output = 20.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Dev\n" }
+when = { start_pack_contains = "ROLE: Dev\n", input_contains = "A task for you" }
 repeat = true
 steps = [{ call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Done." } } }]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Dev\n", input_contains = "Read this too." }
+repeat = true
+steps = [{ text = "The comment came on my next turn." }]
 "#;
 
 const TURNS: &str = r#"
@@ -105,6 +112,55 @@ async fn world(others: bool) -> World {
 fn devs(s: &ProjectState) -> Vec<&DriverRecord> {
     let dev = s.agents().find(|a| a.role == "Dev").unwrap();
     dev.drivers.iter().filter_map(|d| s.driver(*d)).collect()
+}
+
+/// Dev, once the daemon holds it, with the task it is on: its retry is in the log.
+fn held_dev(s: &ProjectState) -> Option<(AgentId, TaskId)> {
+    let dev = s.agents().find(|a| a.role == "Dev")?.id;
+    s.jobs().find(|j| {
+        matches!((&j.job.does, j.state), (
+            ProjectJob::Routine(ProjectRoutine::RetryDrivers { agent }),
+            JobState::Scheduled { .. },
+        ) if *agent == dev)
+    })?;
+    Some((dev, s.current_task(dev)?.task.id))
+}
+
+/// Dev is listed as held with `failures` failures and `last`, and its task stays in progress.
+fn listed_held(w: &World, failures: u32, last: Failure) {
+    let s = w.state();
+    let (dev, task) = held_dev(&s).expect("Dev is held");
+    assert!(
+        !w.log().iter().any(|e| matches!(&e.event,
+            x100_core::event::ProjectEvent::Task { task: t, event: TaskEvent::Reported(_) } if *t == task)),
+        "a driver failing reports nothing"
+    );
+    assert!(matches!(&s.task(task).unwrap().state, TaskState::InProgress(a) if a.assignee == dev));
+    let listed: Vec<_> = s
+        .waiting()
+        .into_iter()
+        .filter(|i| i.agent() == Some(dev))
+        .map(|i| i.kind)
+        .collect();
+    let retry_at = s.jobs().find_map(|j| match (&j.job.does, j.state) {
+        (
+            ProjectJob::Routine(ProjectRoutine::RetryDrivers { .. }),
+            JobState::Scheduled { due, .. },
+        ) => Some(due),
+        _ => None,
+    });
+    assert_eq!(
+        listed,
+        vec![WaitingKind::Stuck {
+            agent: dev,
+            why: Stuck::DriversFailed {
+                failures,
+                task: Some(task),
+                last,
+                retry_at,
+            },
+        }]
+    );
 }
 
 fn refused(d: &DriverRecord) -> bool {
@@ -148,37 +204,23 @@ async fn a_prompt_too_long_holds_nothing_and_the_next_driver_has_a_wider_window(
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn with_no_wider_model_each_driver_gets_less_and_the_third_refusal_goes_to_the_delegator() {
+async fn with_no_wider_model_each_driver_gets_less_and_the_third_refusal_holds_the_agent() {
     let w = world(false).await;
     w.send("Start: too-big").await;
-    w.until("Dev's task is reported failed", |s| {
-        s.tasks().any(|t| {
-            t.task.title == "too-big"
-                && matches!(&t.state, TaskState::InReview(_, r) | TaskState::Done(_, r)
-                    if matches!(r.outcome, Outcome::Failed(_)))
-        })
-    })
-    .await;
-    // The loop gives the agent up before it reports the task failed, so no fourth driver starts.
+    w.until("Dev is held", |s| held_dev(s).is_some()).await;
+    // Asked once the hold is in the log, the loop answers after it acted on the third refusal.
+    w.orch.drivers_running(w.project).await;
     let s = w.state();
     let ds = devs(&s);
     assert_eq!(ds.len(), 3, "three refusals, and no fourth driver");
     assert!(ds.iter().all(|d| refused(d)), "every driver was refused");
     assert!(ds.iter().all(|d| d.driver.model.0 == "narrow"));
-
-    // The task goes back with each refusal as its reason.
-    let task = s.tasks().find(|t| t.task.title == "too-big").unwrap();
-    let report = match &task.state {
-        TaskState::InReview(_, r) | TaskState::Done(_, r) => r,
-        other => panic!("{other:?}"),
+    let DriverState::Failed(last) = ds[2].state.clone() else {
+        panic!("{:?}", ds[2].state);
     };
-    match &report.outcome {
-        Outcome::Failed(TaskFailure::DriverFailures(all)) => {
-            assert_eq!(all.len(), 3);
-            assert!(all.iter().all(Failure::is_prompt_too_long), "{all:?}");
-        }
-        other => panic!("{other:?}"),
-    }
+    assert!(last.is_prompt_too_long(), "{last:?}");
+    // Its task stays with it, and the builder's list shows it held with the last refusal.
+    listed_held(&w, 3, last);
 
     // The same model is never given the same prompt: each start pack is shorter than the last.
     let dev = s.agents().find(|a| a.role == "Dev").unwrap().id;
@@ -225,7 +267,7 @@ steps = [{{ fail = "usage_limit", detail = "You've hit your 5-hour limit \u00b7 
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_limit_whose_hold_did_not_keep_its_pair_out_counts_and_the_task_goes_to_its_delegator() {
+async fn a_limit_whose_hold_did_not_keep_its_pair_out_counts_and_holds_the_agent() {
     let script = limited();
     let only = [0];
     let mut setup = Setup::new(&script);
@@ -266,38 +308,39 @@ async fn a_limit_whose_hold_did_not_keep_its_pair_out_counts_and_the_task_goes_t
             .unwrap();
         w.orch.reconsider();
     }
-    w.until("Dev's task is reported failed", |s| {
-        s.tasks().any(|t| {
-            t.task.title == "held"
-                && matches!(&t.state, TaskState::InReview(_, r) if matches!(r.outcome, Outcome::Failed(_)))
-        })
-    })
-    .await;
+    w.until("Dev is held", |s| held_dev(s).is_some()).await;
+    w.orch.drivers_running(w.project).await;
     let s = w.state();
     // The first limit held as a limit should; the three after it came while its hold was
-    // supposed to last, so they counted, and the third of them gave the task up.
-    assert_eq!(devs(&s).len(), 4, "no fifth driver");
-    let task = s.tasks().find(|t| t.task.title == "held").unwrap();
-    match &task.state {
-        TaskState::InReview(_, r) => match &r.outcome {
-            Outcome::Failed(TaskFailure::DriverFailures(all)) => {
-                assert_eq!(all.len(), 3, "{all:?}");
-                assert!(all.iter().all(|f| matches!(
-                    f,
-                    Failure::Error {
-                        provider: Some(ProviderFailure::UsageLimit { .. }),
-                        ..
-                    }
-                )));
-            }
+    // supposed to last, so they counted, and the third of them held Dev.
+    let ds = devs(&s);
+    assert_eq!(ds.len(), 4, "no fifth driver");
+    let limits: Vec<Failure> = ds
+        .iter()
+        .map(|d| match &d.state {
+            DriverState::Failed(f) => f.clone(),
             other => panic!("{other:?}"),
-        },
-        other => panic!("{other:?}"),
-    }
+        })
+        .collect();
+    assert!(
+        limits.iter().all(|f| matches!(
+            f,
+            Failure::Error {
+                provider: Some(ProviderFailure::UsageLimit { .. }),
+                ..
+            }
+        )),
+        "{limits:?}"
+    );
+    // Held, it is listed with all four and the last limit, and its task stays with it.
+    listed_held(&w, 4, limits[3].clone());
     w.finish().await;
 }
 
-/// A model with a window so small that one of Dev's tasks fills a turn's share of it.
+/// A model with a window so small that Dev's task, or the chief's comment on it, fills a turn's
+/// share of it. The chief stops at the gate once Dev is on the team, so the test can hold Dev's
+/// first turn until both have reached it: the task and the comment go to its one driver for the
+/// task.
 const SMALL: &str = r#"
 [harness]
 name = "fake-small"
@@ -318,16 +361,22 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Dev\n" }
+when = { start_pack_contains = "ROLE: Dev\n", input_contains = "A task for you" }
 repeat = true
 steps = [{ call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Done." } } }]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Dev\n", input_contains = "Read this too." }
+repeat = true
+steps = [{ text = "The comment came on my next turn." }]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Start: " }
 steps = [
   { call = { form_team = { leads = [{ role = "Dev", charter = "Does the work.", effort = { min = "low", max = "high" }, budget = 1000000 }] } }, save = "team" },
+  { run = "until [ -e '@GATE@' ]; do sleep 0.02; done" },
   { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "first", ask = "ASK", attachments = [] } }, effort = "low" } }, save = "one" },
-  { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "second", ask = "ASK", attachments = [] } }, effort = "low" } } },
+  { call = { comment = { on = "{{one.task}}", body = "Read this too. ASK" } } },
   { call = { wait = { on = { report = "{{one.task}}" }, task = "{{input:Current task}}", progress = { note = "Handed to Dev.", done = 10 } } } },
 ]
 
@@ -339,17 +388,46 @@ steps = [{ text = "Noted." }]
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_item_that_does_not_fit_in_a_turn_waits_for_the_next_and_is_not_lost() {
-    // Each task's ask alone is longer than a quarter of the 2,000-token window.
-    let script = SMALL.replace("ASK", &"Read the whole of it. ".repeat(120));
+    // The task's ask alone, and the comment on it alone, is longer than a quarter of the
+    // 2,000-token window.
+    let gates = tempfile::tempdir().unwrap();
+    let gate = gates.path().join("gate");
+    let script = SMALL
+        .replace("ASK", &"Read the whole of it. ".repeat(120))
+        .replace("@GATE@", &gate.to_string_lossy());
     let w = World::new(Setup::new(&script)).await;
     w.send("Start: two").await;
-    w.until("Dev reports both tasks", |s| {
-        ["first", "second"].iter().all(|title| {
-            s.tasks().any(|t| {
-                t.task.title == *title
-                    && matches!(&t.state, TaskState::InReview(_, r) if r.outcome == Outcome::Completed)
-            })
-        })
+    w.until("Dev is on the team", |s| {
+        s.agents().any(|a| a.role == "Dev")
+    })
+    .await;
+    // Paused, Dev starts no turn while the chief's running turn hands it the task and comments.
+    w.orch.pause(w.project).await.expect("paused");
+    std::fs::write(&gate, "").unwrap();
+    w.until("the task and the comment wait for Dev", |s| {
+        s.agents()
+            .find(|a| a.role == "Dev")
+            .is_some_and(|a| a.inbox.waiting().count() == 2)
+    })
+    .await;
+    w.orch.resume(w.project).await.expect("resumed");
+    // Given the state the wait holds, which it must not take again.
+    let dev_said = |s: &ProjectState, what: &str| {
+        let Some(dev) = s.agents().find(|a| a.role == "Dev").map(|a| a.id) else {
+            return false;
+        };
+        w.store
+            .transcripts
+            .read(dev, None, 1_000)
+            .unwrap()
+            .into_iter()
+            .any(|(_, e)| matches!(e.item, Item::Text { text } if text == what))
+    };
+    w.until("Dev reports the task and reads the comment", |s| {
+        s.tasks().any(|t| {
+            t.task.title == "first"
+                && matches!(&t.state, TaskState::InReview(_, r) if r.outcome == Outcome::Completed)
+        }) && dev_said(s, "The comment came on my next turn.")
     })
     .await;
     let s = w.state();

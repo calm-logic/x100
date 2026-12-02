@@ -18,6 +18,8 @@ sha2 = "0.10"
 thiserror = "2"
 # Only the channels: no runtime, so the store works under any executor.
 tokio = { version = "1", default-features = false, features = ["sync"] }
+# POSIX record lock (fcntl F_SETLK) for the daemon's single-instance lock.
+nix = { version = "0.29", features = ["fs"] }
 
 [dev-dependencies]
 x100-core = { path = "../x100-core", features = ["testing"] }

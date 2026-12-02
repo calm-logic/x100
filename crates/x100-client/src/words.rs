@@ -215,6 +215,26 @@ pub fn context(fill: Option<ContextFill>) -> String {
     }
 }
 
+/// What an agent's builds take on the disk, for a row of the team: `builds 12.3 GB`, and past the
+/// daemon's cap on it, `builds 41.0 GB (over the 30.0 GB cap)`. `None` before it was measured, or
+/// when there is nothing.
+pub fn builds(
+    output: Option<&x100_core::sandbox::BuildOutput>,
+    cap: x100_core::capacity::ByteCount,
+) -> Option<String> {
+    let output = output?;
+    let total = output.total();
+    if total.0 == 0 {
+        return None;
+    }
+    let least = if output.partial { "at least " } else { "" };
+    Some(if cap.0 > 0 && total > cap {
+        format!("builds {least}{total} (over the {cap} cap)")
+    } else {
+        format!("builds {least}{total}")
+    })
+}
+
 pub fn size(bytes: u64) -> String {
     match bytes {
         0..1_000 => format!("{bytes} B"),
@@ -473,6 +493,46 @@ pub fn eval(outcome: &x100_core::objective::EvalOutcome) -> String {
         EvalOutcome::Failed(EvalFailure::TimedOut) => "timed out".into(),
         EvalOutcome::Failed(EvalFailure::CouldNotRun { why }) => format!("could not run: {why}"),
     }
+}
+
+/// How an after-merge run ended, after "the after-merge command on main at …".
+pub fn after_merge_outcome(o: &x100_core::after_merge::AfterMergeOutcome) -> String {
+    use x100_core::after_merge::AfterMergeOutcome as O;
+    match o {
+        O::Passed => "passed".into(),
+        O::Failed { exit: Some(code) } => format!("failed, exit {code}"),
+        O::Failed { exit: None } => "failed, stopped by a signal".into(),
+        O::TimedOut => "ran past its limit and was stopped".into(),
+        O::CouldNotRun { why } => format!("could not run: {why}"),
+        O::Lost { why } => format!("ended unseen: {why}; main runs again"),
+    }
+}
+
+/// The after-merge setting in a line: the command, where it runs and its limits.
+pub fn after_merge(a: &x100_core::after_merge::AfterMerge) -> String {
+    let place = if a.on_host {
+        "on this machine as you, outside every sandbox".to_owned()
+    } else if a.network {
+        "in a sandbox with the network".to_owned()
+    } else {
+        "in a sandbox".to_owned()
+    };
+    format!(
+        "`{}`, {place}, {} after main's last merge, stopped after {}",
+        a.command,
+        duration(a.quiet_for),
+        duration(a.timeout)
+    )
+}
+
+/// What the builder is asked before an after-merge command runs on the host: every interface
+/// asks it, and none sets one without a yes.
+pub fn after_merge_on_host_question(a: &x100_core::after_merge::AfterMerge) -> String {
+    format!(
+        "Run `{}` on this machine as you, outside every sandbox, after x100 merges into main? It \
+         can do anything you can, and it goes on running if the daemon stops.",
+        a.command
+    )
 }
 
 /// A length of time, short: `45s`, `4m 5s`, `1h 30m`, and `<1s` for less than a second.

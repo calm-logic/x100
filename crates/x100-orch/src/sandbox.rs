@@ -305,8 +305,16 @@ enum PreviewKind {
     Uncontained(Option<tokio::sync::oneshot::Sender<()>>),
 }
 
-/// Sandbox key: `(agent, None)` for single-concurrency workers, `(agent, Some(task))` for
-/// parallel swarm workers (`max_concurrency > 1`) so each concurrent task runs in its own sandbox.
+/// What an agent's sandboxes hold of its builds, on the host.
+#[derive(Debug, Default)]
+pub(crate) struct BuildPlaces {
+    pub roots: Vec<PathBuf>,
+    pub locks: Vec<PathBuf>,
+}
+
+/// Sandbox key: `(agent, Some(task))` for a lead's or a worker's driver on a task, so each task
+/// runs in a sandbox over its own worktree and shows no other; `(agent, None)` for the chief and
+/// for a driver on no task.
 type BoxKey = (AgentId, Option<TaskId>);
 
 pub(crate) struct Sandboxes {
@@ -337,9 +345,14 @@ impl Sandboxes {
 
     /// What a command in `sandbox` is given so its builds use what the sandbox shows: the
     /// builder's toolchain ([`toolchain_env`]) and, with the daemon's build slots shown, a `PATH`
-    /// whose first `cargo` takes one. Given before the project's own variables.
+    /// whose first `cargo` takes one, and no incremental data. Given before the project's own
+    /// variables.
     fn build_env(&self, settings: &DaemonSettings, sandbox: &Sandbox) -> Vec<(String, String)> {
         let mut env = toolchain_env(sandbox.programs());
+        // Incremental data only speeds a rebuild of the same crate, and across a team's worktrees
+        // it filled the builder's disk (2026-11-30). A project's own variables, given after, may
+        // turn it back on.
+        env.push(("CARGO_INCREMENTAL".into(), "0".into()));
         let (Some(builds), Some((dir, n))) = (&self.containment.builds, self.slots(settings))
         else {
             return env;
@@ -369,6 +382,14 @@ impl Sandboxes {
             (
                 "X100_BUILD_MEMORY_FLOOR".to_owned(),
                 settings.build_memory_floor.0.to_string(),
+            ),
+            (
+                "X100_BUILD_LOCK".to_owned(),
+                sandbox
+                    .home()
+                    .join(crate::buildout::BUILDING)
+                    .display()
+                    .to_string(),
             ),
         ]);
         env
@@ -770,14 +791,19 @@ impl Sandboxes {
         task: Option<TaskId>,
         name: &ProcessName,
     ) -> Result<(), String> {
-        let agent_box = {
+        // The sandbox of the driver's task first; a process started on another of the agent's
+        // tasks runs in that task's sandbox.
+        let agent_boxes: Vec<Arc<AgentBox>> = {
             let boxes = self.boxes.lock().await;
-            boxes
-                .get(&(agent, task))
-                .or_else(|| boxes.get(&(agent, None)))
-                .cloned()
+            let mut ours: Vec<(bool, Arc<AgentBox>)> = boxes
+                .iter()
+                .filter(|((a, _), _)| *a == agent)
+                .map(|((_, t), b)| (*t != task, Arc::clone(b)))
+                .collect();
+            ours.sort_by_key(|(other, _)| *other);
+            ours.into_iter().map(|(_, b)| b).collect()
         };
-        let found = agent_box.as_ref().and_then(|b| {
+        let found = agent_boxes.iter().find_map(|b| {
             b.processes
                 .lock()
                 .expect("processes lock")
@@ -1195,6 +1221,33 @@ impl Sandboxes {
             && e.kind() != std::io::ErrorKind::NotFound
         {
             eprintln!("x100: could not remove {}: {e}", builds.display());
+        }
+    }
+
+    /// Where `agent`'s builds in its sandboxes leave output on the host: each sandbox's home and
+    /// `/tmp`, and the lock file the cargo shim holds in each home while a build runs.
+    pub async fn build_places(&self, agent: AgentId) -> BuildPlaces {
+        let boxes = self.boxes.lock().await;
+        let mut places = BuildPlaces::default();
+        for (_, b) in boxes.iter().filter(|(k, _)| k.0 == agent) {
+            places.roots.push(b.sandbox.home().to_owned());
+            places.roots.push(b.sandbox.tmp());
+            places
+                .locks
+                .push(b.sandbox.home().join(crate::buildout::BUILDING));
+        }
+        places.roots.sort();
+        places.locks.sort();
+        places
+    }
+
+    /// Destroys the sandbox of one slot, as when its task is done and its worktree goes,
+    /// returning the processes that ended with it.
+    pub async fn destroy_slot(&self, agent: AgentId, task: Option<TaskId>) -> Vec<ProcessName> {
+        let removed = self.boxes.lock().await.remove(&(agent, task));
+        match removed {
+            Some(b) => self.destroy(b).await,
+            None => Vec::new(),
         }
     }
 

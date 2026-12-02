@@ -17,7 +17,7 @@ use x100_core::message::{Message, Route};
 use x100_core::money::Money;
 use x100_core::party::Actor;
 use x100_core::project::SettingChange;
-use x100_core::task::{Outcome, Report, TaskEvent, TaskFailure, Verdict};
+use x100_core::task::{Outcome, Report, TaskEvent, TaskFailure, TaskState, Verdict};
 use x100_core::testing::{LogBuilder, fernleaf};
 
 fn keys(s: &ProjectState) -> Vec<Key> {
@@ -659,14 +659,35 @@ fn on_of(s: &ProjectState) -> x100_core::harness::HarnessModel {
     }
 }
 
+/// `agent`'s wait for a driver reaches its deadline: the job is scheduled when the wait begins
+/// and fires later, as the daemon's clock fires it.
+fn driver_wait_deadline_passes(b: &mut LogBuilder, agent: x100_core::id::AgentId) {
+    let due = b.now() + Duration::from_secs(60);
+    let job = b.schedule_routine(
+        Schedule::Once { at: due },
+        ProjectRoutine::DriverWaitDeadline { agent },
+    );
+    b.advance(Duration::from_secs(60));
+    let at = b.now();
+    b.push(
+        Actor::Daemon,
+        ProjectEvent::Job {
+            job,
+            event: x100_core::job::JobEvent::Fired { at },
+        },
+    );
+}
+
+/// The owner's rule: infrastructure never fails a task. A wait for a driver that passes its
+/// deadline leaves the agent waiting with its task in progress, listed with the reasons since the
+/// wait began, until a driver is found.
 #[test]
-fn an_agent_whose_wait_for_a_driver_ran_out_waits_until_a_driver_starts_or_something_new_comes() {
+fn an_agent_that_waited_for_a_driver_past_its_deadline_is_listed_until_a_driver_is_found() {
     use x100_core::driver::StartReason;
     use x100_core::inbox::InboxItem;
     let f = fernleaf();
     let mut b = chief_without_drivers(&f);
-    let ran_out = Key::WaitRanOut(f.ceo);
-    // The builder's message reaches the chief, which finds no driver, and its wait runs out.
+    let late = Key::WaitedTooLong(f.ceo);
     b.deliver(
         f.ceo,
         InboxItem::Message {
@@ -681,28 +702,41 @@ fn an_agent_whose_wait_for_a_driver_ran_out_waits_until_a_driver_starts_or_somet
             event: AgentEvent::NoDriver(why.clone()),
         },
     );
-    assert!(!has(b.state(), ran_out), "waiting is not yet running out");
+    let began = b.now();
+    let open_before = b.state().agent(f.ceo).unwrap().open_tasks.clone();
+    assert!(!has(b.state(), late), "the wait is not yet too long");
+    driver_wait_deadline_passes(&mut b, f.ceo);
+    let s = b.state();
+    let item = s
+        .waiting()
+        .into_iter()
+        .find(|w| w.key() == late)
+        .expect("an agent waiting past its deadline is listed");
+    assert_eq!(
+        item,
+        x100_core::fold::Waiting {
+            kind: WaitingKind::Stuck {
+                agent: f.ceo,
+                why: Stuck::WaitedTooLong { why: why.clone() }
+            },
+            since: began,
+        }
+    );
+    let chief = s.agent(f.ceo).unwrap();
+    assert_eq!(
+        chief.state,
+        x100_core::agent::AgentState::Waiting(x100_core::agent::Waiting::ForDriver(why)),
+        "it goes on waiting"
+    );
+    assert_eq!(chief.open_tasks, open_before, "its tasks stay with it");
+    // A driver is found: the wait ends, and the item with it.
     b.push(
         Actor::Daemon,
         ProjectEvent::Agent {
             agent: f.ceo,
-            event: AgentEvent::WentIdle,
+            event: AgentEvent::DriverFound,
         },
     );
-    let item = b
-        .state()
-        .waiting()
-        .into_iter()
-        .find(|w| w.key() == ran_out)
-        .expect("an agent idle with what reached it unread is listed");
-    assert_eq!(
-        item.kind,
-        WaitingKind::Stuck {
-            agent: f.ceo,
-            why: Stuck::WaitRanOut { why }
-        }
-    );
-    // A driver of its own starts: it reads what waited.
     let on = on_of(b.state());
     b.start_driver(
         f.ceo,
@@ -710,7 +744,7 @@ fn an_agent_whose_wait_for_a_driver_ran_out_waits_until_a_driver_starts_or_somet
         x100_core::effort::Effort::High,
         StartReason::Wake,
     );
-    assert!(!has(b.state(), ran_out), "{:?}", keys(b.state()));
+    assert!(!has(b.state(), late), "{:?}", keys(b.state()));
 }
 
 #[test]
@@ -735,22 +769,90 @@ fn an_agent_whose_drivers_failed_three_times_waits_until_a_turn_of_its_ends() {
             },
         );
     };
-    // The chief is on the builder's brief: three failures give the brief up, which is the item,
-    // so nothing is listed for the chief in the moment before.
-    assert!(b.state().current_task(f.ceo).is_some());
+    // The chief is on the builder's brief: three failures hold it, and the brief stays with it,
+    // since nothing about the work failed. It is listed with the brief and the last failure in
+    // the daemon's own words.
+    let brief = b
+        .state()
+        .current_task(f.ceo)
+        .expect("the chief's brief")
+        .task
+        .id;
     b.deliver(
         f.ceo,
         InboxItem::Message {
             message: f.budget_question,
         },
     );
-    for _ in 0..3 {
-        fail(&mut b, f.ceo, Failure::StreamBroke);
-    }
-    assert!(
-        !has(b.state(), Key::DriversFailed(f.ceo)),
+    fail(&mut b, f.ceo, Failure::StreamBroke);
+    fail(&mut b, f.ceo, Failure::StreamBroke);
+    let last = Failure::Error {
+        detail: "could not create the worktree: No space left on device".into(),
+        provider: None,
+    };
+    fail(&mut b, f.ceo, last.clone());
+    let stuck = |b: &LogBuilder, agent| {
+        b.state()
+            .waiting()
+            .into_iter()
+            .find(|w| w.key() == Key::DriversFailed(agent))
+            .map(|w| w.kind)
+    };
+    let held = WaitingKind::Stuck {
+        agent: f.ceo,
+        why: Stuck::DriversFailed {
+            failures: 3,
+            task: Some(brief),
+            last: last.clone(),
+            retry_at: None,
+        },
+    };
+    assert_eq!(
+        stuck(&b, f.ceo),
+        Some(held.clone()),
         "{:?}",
         keys(b.state())
+    );
+    assert!(
+        matches!(
+            b.state().task(brief).unwrap().state,
+            TaskState::InProgress(_)
+        ),
+        "the brief stays with the chief"
+    );
+    // Word that its own turn failed is no reason to try again, and leaves it listed.
+    b.deliver(
+        f.ceo,
+        InboxItem::TurnFailed {
+            task: Some(brief),
+            failure: last.clone(),
+            redoing: vec![],
+        },
+    );
+    assert_eq!(stuck(&b, f.ceo), Some(held));
+    // The daemon's own retry is listed with it.
+    let retry_at = x100_core::time::Timestamp::from_millis(9_000_000_000_000);
+    b.push(
+        Actor::Daemon,
+        ProjectEvent::JobScheduled(x100_core::job::Job {
+            id: x100_core::id::JobId::from_u128(0x7e7),
+            when: x100_core::job::Schedule::Once { at: retry_at },
+            does: x100_core::job::ProjectJob::Routine(
+                x100_core::job::ProjectRoutine::RetryDrivers { agent: f.ceo },
+            ),
+        }),
+    );
+    assert_eq!(
+        stuck(&b, f.ceo),
+        Some(WaitingKind::Stuck {
+            agent: f.ceo,
+            why: Stuck::DriversFailed {
+                failures: 3,
+                task: Some(brief),
+                last,
+                retry_at: Some(retry_at),
+            },
+        })
     );
 
     // An agent on no task, with something unread.
@@ -790,7 +892,12 @@ fn an_agent_whose_drivers_failed_three_times_waits_until_a_turn_of_its_ends() {
         item.kind,
         WaitingKind::Stuck {
             agent,
-            why: Stuck::DriversFailed { failures: 3 }
+            why: Stuck::DriversFailed {
+                failures: 3,
+                task: None,
+                last: Failure::ProcessExited { code: Some(1) },
+                retry_at: None,
+            }
         }
     );
     // Something new reaching it is a reason to try again; failing once more stops it again.
@@ -897,7 +1004,7 @@ fn the_builders_own_task_given_up_waits_until_the_builder_writes_to_the_chief() 
 /// With R3's team changes: a retired agent is never listed as stuck, and one a revert brings back
 /// is not listed for what came before its retirement, though what reached it then still waits
 /// unread in its inbox for its next driver: its drivers' failures end with its retirement, and so
-/// does its wait for a driver that ran out.
+/// does its wait for a driver past its deadline.
 #[test]
 fn an_agent_retired_and_brought_back_by_a_revert_is_not_listed_for_what_came_before() {
     use x100_core::driver::{DriverEvent, Failure, StartReason};
@@ -940,21 +1047,33 @@ fn an_agent_retired_and_brought_back_by_a_revert_is_not_listed_for_what_came_bef
         );
     }
     let why = vec![Incompatible::HarnessBlocked(on.harness)];
-    for event in [AgentEvent::NoDriver(why), AgentEvent::WentIdle] {
-        b.push(Actor::Daemon, ProjectEvent::Agent { agent, event });
-    }
+    b.push(
+        Actor::Daemon,
+        ProjectEvent::Agent {
+            agent,
+            event: AgentEvent::NoDriver(why),
+        },
+    );
+    driver_wait_deadline_passes(&mut b, agent);
     assert!(
         has(b.state(), Key::DriversFailed(agent)),
         "{:?}",
         keys(b.state())
     );
     assert!(
-        has(b.state(), Key::WaitRanOut(agent)),
+        has(b.state(), Key::WaitedTooLong(agent)),
         "{:?}",
         keys(b.state())
     );
 
-    // Retired, as an approved change before R3 appended it: never listed as stuck.
+    // Retired, as an approved change before R3 appended it, once idle: never listed as stuck.
+    b.push(
+        Actor::Daemon,
+        ProjectEvent::Agent {
+            agent,
+            event: AgentEvent::WentIdle,
+        },
+    );
     b.push(
         Actor::Agent(f.ceo),
         ProjectEvent::Agent {
@@ -978,4 +1097,131 @@ fn an_agent_retired_and_brought_back_by_a_revert_is_not_listed_for_what_came_bef
     assert!(!s.project().unwrap().team.is_retired(agent));
     assert!(s.agent(agent).unwrap().inbox.waiting().next().is_some());
     assert_eq!(stuck(s), 0, "{:?}", keys(s));
+}
+
+/// An assignee's own failed report waits for its delegator as one the daemon made does: listed
+/// until the delegator reviews it, and gone after.
+#[test]
+fn a_failed_report_waits_until_its_delegator_reviews_it() {
+    let f = fernleaf();
+    let mut b = LogBuilder::after(f.log);
+    let failure = TaskFailure::Assignee {
+        reason: "The schema needs a decision I cannot make.".into(),
+    };
+    let report = Report {
+        outcome: Outcome::Failed(failure.clone()),
+        summary: "Stopped at the schema.".into(),
+        shown: Default::default(),
+    };
+    b.push(
+        Actor::Agent(f.backend),
+        ProjectEvent::Task {
+            task: f.api,
+            event: TaskEvent::Reported(report),
+        },
+    );
+    let listed: Vec<_> = b
+        .state()
+        .waiting()
+        .into_iter()
+        .filter(|w| w.key() == Key::GaveUp(f.api))
+        .map(|w| w.kind)
+        .collect();
+    assert_eq!(
+        listed,
+        vec![WaitingKind::Stuck {
+            agent: f.backend,
+            why: Stuck::GaveUp {
+                task: f.api,
+                failure,
+            },
+        }]
+    );
+    // A message in the chat is no review.
+    b.push(
+        Actor::Builder,
+        ProjectEvent::MessageSent(Message {
+            id: x100_core::id::MessageId::from_u128(92),
+            route: Route::BuilderToCeo,
+            body: "How is the API going?".into(),
+            attachments: vec![],
+            in_reply_to: None,
+        }),
+    );
+    assert!(has(b.state(), Key::GaveUp(f.api)), "{:?}", keys(b.state()));
+    b.push(
+        Actor::Agent(f.tech),
+        ProjectEvent::Task {
+            task: f.api,
+            event: TaskEvent::Reviewed(Verdict::SendBack {
+                note: "Pick the simpler schema.".into(),
+                effort: None,
+            }),
+        },
+    );
+    assert!(!has(b.state(), Key::GaveUp(f.api)), "{:?}", keys(b.state()));
+}
+
+/// The watchdog's nudge to a manager about an agent waiting for a driver lists the agent for the
+/// builder too, until its wait ends; the nudge is what the manager was last told.
+#[test]
+fn an_agent_the_watchdog_told_its_manager_of_is_listed_as_waiting_too_long() {
+    use x100_core::inbox::InboxItem;
+    use x100_core::stuck::{StuckKey, StuckWork};
+    let f = fernleaf();
+    let mut b = LogBuilder::after(f.log);
+    let why = vec![Incompatible::MachineFull {
+        machine: x100_core::id::MachineId::from_u128(1),
+    }];
+    b.push(
+        Actor::Daemon,
+        ProjectEvent::Agent {
+            agent: f.backend,
+            event: AgentEvent::NoDriver(why.clone()),
+        },
+    );
+    let since = b.now();
+    let late = Key::WaitedTooLong(f.backend);
+    assert!(!has(b.state(), late), "a queue for capacity is not listed");
+    let manager = b.state().project().unwrap().team.parent(f.backend).unwrap();
+    b.advance(Duration::from_secs(3600));
+    let at = b.now();
+    b.deliver(
+        manager,
+        InboxItem::Stuck {
+            at,
+            work: vec![StuckWork::Driver {
+                agent: f.backend,
+                held: false,
+                since,
+            }],
+        },
+    );
+    let told = b.state().stuck_told(manager).expect("the manager was told");
+    assert_eq!(
+        told.keys.iter().copied().collect::<Vec<_>>(),
+        [StuckKey::Driver(f.backend)]
+    );
+    let item = b
+        .state()
+        .waiting()
+        .into_iter()
+        .find(|w| w.key() == late)
+        .expect("listed for the builder");
+    assert_eq!(
+        item.kind,
+        WaitingKind::Stuck {
+            agent: f.backend,
+            why: Stuck::WaitedTooLong { why }
+        }
+    );
+    assert_eq!(item.since, since);
+    b.push(
+        Actor::Daemon,
+        ProjectEvent::Agent {
+            agent: f.backend,
+            event: AgentEvent::DriverFound,
+        },
+    );
+    assert!(!has(b.state(), late), "{:?}", keys(b.state()));
 }

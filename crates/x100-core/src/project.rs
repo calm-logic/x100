@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use crate::action::AskMeAbout;
+use crate::after_merge::AfterMerge;
 use crate::git::CommitId;
 use crate::id::HarnessId;
 use crate::integration::HomeboxLink;
@@ -54,6 +55,9 @@ pub struct Settings {
     /// connected GitHub integration. Cloud deployments (such as Homebox) require this to be on.
     #[serde(default)]
     pub remote_repo: bool,
+    /// The command run after x100 merges into main, or none. The builder's alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_merge: Option<AfterMerge>,
 }
 
 impl Settings {
@@ -104,6 +108,10 @@ pub enum SettingChange {
     Check(Option<CheckCommand>),
     /// What the project's sandboxes show and are given. The builder's alone.
     Sandbox(SandboxSetup),
+    /// The command run after x100 merges into main, or `None` for none. The builder's alone: the
+    /// log refuses it from anyone else, and one run on the host is turned on only after the
+    /// builder confirmed it.
+    AfterMerge(Option<AfterMerge>),
 }
 
 /// What a project opened on an existing folder found there, and what x100 added to it (R12).

@@ -4,16 +4,32 @@
 //! loop allocates under one lock here: two projects can never both take the last room. A driver's
 //! room is taken when the router picks it and given back when its task ends, however it ends. The
 //! log shows the same drivers as live, since drivers do not outlive the daemon.
+//!
+//! Each project's loop also says here who its chief and leads are and which logins it may run on,
+//! so a login keeps a slot for each of them without a live driver, whichever project's worker asks.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use tokio::sync::watch;
-use x100_core::id::DriverId;
-use x100_router::{Occupancy, Slot};
+use x100_core::id::{AgentId, DriverId, ProjectId};
+use x100_router::{Managers, Occupancy, Slot};
+
+/// The room one live driver takes, and whose driver it is.
+struct Held {
+    slot: Slot,
+    project: ProjectId,
+    agent: AgentId,
+}
+
+#[derive(Default)]
+struct Room {
+    slots: BTreeMap<DriverId, Held>,
+    managers: BTreeMap<ProjectId, Managers>,
+}
 
 pub(crate) struct Fleet {
-    slots: Mutex<BTreeMap<DriverId, Slot>>,
+    room: Mutex<Room>,
     /// Bumped whenever room frees or the daemon changes something that could let a waiting agent
     /// find a driver, so every project's loop tries its waiting agents again.
     changed: watch::Sender<u64>,
@@ -22,34 +38,77 @@ pub(crate) struct Fleet {
 impl Fleet {
     pub fn new() -> Self {
         Self {
-            slots: Mutex::new(BTreeMap::new()),
+            room: Mutex::new(Room::default()),
             changed: watch::channel(0).0,
         }
     }
 
-    /// Runs `decide` over the room in use, and takes the room it returns, under one lock. Blocks
-    /// while another project allocates.
+    /// Runs `decide` over the room in use, and takes the room it returns for `agent` of
+    /// `project`, under one lock. Blocks while another project allocates.
     pub fn allocate<R>(
         &self,
+        project: ProjectId,
+        agent: AgentId,
         decide: impl FnOnce(&Occupancy) -> (R, Option<(DriverId, Slot)>),
     ) -> R {
-        let mut slots = self.slots.lock().expect("fleet lock");
+        let mut room = self.room.lock().expect("fleet lock");
         let mut occupancy = Occupancy::default();
-        for slot in slots.values() {
-            occupancy.take(slot);
+        for held in room.slots.values() {
+            occupancy.take(&held.slot);
+        }
+        for (p, managers) in &room.managers {
+            occupancy.keep_for(managers, |a| {
+                room.slots.values().any(|h| h.project == *p && h.agent == a)
+            });
         }
         let (r, taken) = decide(&occupancy);
         if let Some((driver, slot)) = taken {
-            slots.insert(driver, slot);
+            room.slots.insert(
+                driver,
+                Held {
+                    slot,
+                    project,
+                    agent,
+                },
+            );
         }
         r
     }
 
-    pub fn release(&self, driver: DriverId) {
-        let freed = self
-            .slots
+    /// Records `project`'s chief and leads and the logins it may run on, as its loop sees them
+    /// now. A change can free a slot a worker waits for, so every loop tries again.
+    pub fn managers(&self, project: ProjectId, managers: Managers) {
+        let old = self
+            .room
             .lock()
             .expect("fleet lock")
+            .managers
+            .insert(project, managers.clone());
+        if old.is_some_and(|old| old != managers) {
+            self.changed();
+        }
+    }
+
+    /// Forgets a project that is no longer attached.
+    pub fn forget(&self, project: ProjectId) {
+        let had = self
+            .room
+            .lock()
+            .expect("fleet lock")
+            .managers
+            .remove(&project)
+            .is_some();
+        if had {
+            self.changed();
+        }
+    }
+
+    pub fn release(&self, driver: DriverId) {
+        let freed = self
+            .room
+            .lock()
+            .expect("fleet lock")
+            .slots
             .remove(&driver)
             .is_some();
         if freed {
@@ -59,8 +118,12 @@ impl Fleet {
 
     /// How many drivers hold room on `machine`.
     pub fn live_on(&self, machine: x100_core::id::MachineId) -> u32 {
-        let slots = self.slots.lock().expect("fleet lock");
-        let n = slots.values().filter(|s| s.machine == machine).count();
+        let room = self.room.lock().expect("fleet lock");
+        let n = room
+            .slots
+            .values()
+            .filter(|h| h.slot.machine == machine)
+            .count();
         u32::try_from(n).unwrap_or(u32::MAX)
     }
 
@@ -70,5 +133,68 @@ impl Fleet {
 
     pub fn watch(&self) -> watch::Receiver<u64> {
         self.changed.subscribe()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use x100_core::harness::Login;
+    use x100_core::id::MachineId;
+
+    use super::*;
+
+    fn login() -> Login {
+        Login("/home/builder/.claude".into())
+    }
+
+    fn on_login() -> Slot {
+        Slot {
+            machine: MachineId::from_u128(1),
+            login: Some(login()),
+        }
+    }
+
+    /// What `fleet` keeps on the login, as an allocation that takes nothing sees it.
+    fn kept(fleet: &Fleet) -> u32 {
+        fleet.allocate(ProjectId::from_u128(9), AgentId::from_u128(9), |o| {
+            (o.kept_on(&login()), None)
+        })
+    }
+
+    /// A slot is kept for each chief and lead a project names until one of its own drivers
+    /// holds room, whichever project takes room in between, and the project's leaving gives
+    /// them all back.
+    #[test]
+    fn a_login_keeps_a_slot_for_each_manager_until_its_driver_holds_room() {
+        let fleet = Fleet::new();
+        let (ours, theirs) = (ProjectId::from_u128(1), ProjectId::from_u128(2));
+        let (chief, lead, worker) = (
+            AgentId::from_u128(1),
+            AgentId::from_u128(2),
+            AgentId::from_u128(3),
+        );
+        fleet.managers(
+            ours,
+            Managers {
+                agents: BTreeSet::from([chief, lead]),
+                logins: BTreeSet::from([login()]),
+            },
+        );
+        assert_eq!(kept(&fleet), 2);
+        // Another project's agent with the same id holds room: ours still has no driver.
+        let theirs_driver = DriverId::from_u128(10);
+        fleet.allocate(theirs, lead, |_| ((), Some((theirs_driver, on_login()))));
+        let ours_worker = DriverId::from_u128(11);
+        fleet.allocate(ours, worker, |_| ((), Some((ours_worker, on_login()))));
+        assert_eq!(kept(&fleet), 2);
+        let ours_lead = DriverId::from_u128(12);
+        fleet.allocate(ours, lead, |_| ((), Some((ours_lead, on_login()))));
+        assert_eq!(kept(&fleet), 1);
+        fleet.release(ours_lead);
+        assert_eq!(kept(&fleet), 2);
+        fleet.forget(ours);
+        assert_eq!(kept(&fleet), 0);
     }
 }

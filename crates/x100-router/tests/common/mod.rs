@@ -217,6 +217,7 @@ impl Project {
                     sandbox: Default::default(),
                     trial_before_commit: false,
                     remote_repo: false,
+                    after_merge: None,
                     reflection: Default::default(),
                     allowed: allowed.iter().copied().collect(),
                 },
@@ -299,6 +300,7 @@ impl Project {
             driver,
             carried: task.into_iter().collect(),
             accepted: false,
+            compacted: false,
         }
     }
 

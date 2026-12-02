@@ -151,13 +151,16 @@ fn head(rig: &Rig, agent: AgentId) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_owned()
 }
 
-/// The file as the checkpoint of `agent`'s worktree holds it.
+/// The file as the checkpoint of the worktree `agent` last worked in holds it: the checkpoint is
+/// named as the worktree is, for the agent and its task.
 fn checkpointed(rig: &Rig, agent: AgentId, file: &str) -> String {
+    let worktree = rig.worktree(agent);
+    let name = worktree.file_name().unwrap().to_string_lossy();
     let out = Command::new("git")
         .arg("-C")
         .arg(&rig.dir)
         .arg("show")
-        .arg(format!("refs/x100/checkpoints/{agent}:{file}"))
+        .arg(format!("refs/x100/checkpoints/{name}:{file}"))
         .output()
         .unwrap();
     String::from_utf8_lossy(&out.stdout).into_owned()

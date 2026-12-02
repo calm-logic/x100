@@ -5,11 +5,12 @@
 //! machine's free memory and disk against the daemon's floors, which the tab asks the daemon for
 //! every few seconds while it is open.
 
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use gpui::{
-    AnyElement, Context, Entity, FontWeight, Subscription, Task, Window, div, prelude::*, px,
-    relative,
+    AnyElement, Context, ElementId, Entity, FontWeight, Subscription, Task, Window, div,
+    prelude::*, px, relative,
 };
 use x100_client::Change;
 use x100_client::capacity::CapacityView;
@@ -20,6 +21,7 @@ use x100_core::id::{AgentId, ProjectId};
 use x100_core::money::Money;
 use x100_proto::MachineRoom;
 
+use crate::chat::icons;
 use crate::select;
 use crate::session::{Session, SessionEvent};
 use crate::{face, widgets};
@@ -68,6 +70,8 @@ pub struct BudgetTab {
     project: ProjectId,
     model: Option<BudgetModel>,
     room: Option<MachineRoom>,
+    /// The rows opened for their details, by key.
+    open: BTreeSet<String>,
     _subscription: Subscription,
     _poll: Task<()>,
 }
@@ -117,6 +121,7 @@ impl BudgetTab {
             project,
             model: None,
             room: None,
+            open: BTreeSet::new(),
             _subscription: subscription,
             _poll: poll,
         };
@@ -175,8 +180,16 @@ fn line(
         .py(px(6.))
         .text_size(px(theme::TEXT))
         .child(look.map_or_else(|| face::blank(22.), |l| face::face(22., l)))
-        .child(div().flex_none().w(px(120.)).child(select::text(name)))
-        .child(div().flex_1().child(widgets::meter(meter)))
+        .child(
+            div()
+                .flex_none()
+                .w(px(96.))
+                .whitespace_nowrap()
+                .overflow_hidden()
+                .text_ellipsis()
+                .child(select::text(name)),
+        )
+        .child(div().flex_1().min_w(px(48.)).child(widgets::meter(meter)))
         .children(stopped.map(|note| {
             div()
                 .flex_none()
@@ -187,34 +200,142 @@ fn line(
         .child(
             div()
                 .flex_none()
-                .w(px(150.))
-                .flex()
-                .justify_end()
+                .whitespace_nowrap()
+                .text_size(px(theme::SMALL))
                 .text_color(theme::body())
                 .child(select::text(amount)),
         )
 }
 
-/// A name, a meter and words beside it, in the error colour when it holds work back.
-fn gauge(name: String, meter: u8, words: String, warn: bool) -> impl IntoElement {
-    div()
-        .flex()
-        .items_center()
-        .gap(px(12.))
-        .py(px(4.))
-        .text_size(px(theme::TEXT))
-        .child(div().flex_none().w(px(120.)).child(select::text(name)))
-        .child(div().flex_1().child(widgets::meter(meter)))
-        .child(
-            div()
-                .flex_none()
-                .w(px(300.))
-                .flex()
-                .justify_end()
-                .text_size(px(theme::SMALL))
-                .text_color(if warn { theme::error() } else { theme::body() })
-                .child(select::text(words)),
-        )
+const CLOCK: &str = r#"<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>"#;
+const OPEN: &str = r#"<path d="M6 9l6 6 6-6"/>"#;
+const SHUT: &str = r#"<path d="M9 6l6 6-6 6"/>"#;
+
+/// A row of the tab: a name, a meter, a short value on the right, and details shown under it
+/// once the row is clicked open, so the long words never crowd the meter.
+struct Row {
+    key: String,
+    name: String,
+    meter: u8,
+    value: String,
+    /// When it clears, beside a clock: shown on the row only when it holds work back.
+    when: Option<String>,
+    /// In the error colour: it holds work back.
+    warn: bool,
+    details: Vec<String>,
+}
+
+impl Row {
+    fn new(key: impl Into<String>, name: impl Into<String>, meter: u8, value: String) -> Self {
+        Row {
+            key: key.into(),
+            name: name.into(),
+            meter,
+            value,
+            when: None,
+            warn: false,
+            details: Vec::new(),
+        }
+    }
+
+    fn details(mut self, details: impl IntoIterator<Item = String>) -> Self {
+        self.details.extend(details);
+        self
+    }
+
+    fn render(self, open: &BTreeSet<String>, cx: &mut Context<BudgetTab>) -> impl IntoElement {
+        let shown = open.contains(&self.key);
+        let has = !self.details.is_empty();
+        let key = self.key.clone();
+        let colour = if self.warn {
+            theme::error()
+        } else {
+            theme::body()
+        };
+        div()
+            .id(ElementId::Name(self.key.into()))
+            .flex()
+            .flex_col()
+            .when(has, |d| {
+                d.cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if !this.open.remove(&key) {
+                            this.open.insert(key.clone());
+                        }
+                        cx.notify();
+                    }))
+            })
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .py(px(4.))
+                    .text_size(px(theme::TEXT))
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(96.))
+                            .whitespace_nowrap()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .child(self.name),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(48.))
+                            .child(widgets::meter(self.meter)),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .gap(px(4.))
+                            .whitespace_nowrap()
+                            .text_size(px(theme::SMALL))
+                            .text_color(colour)
+                            .child(self.value)
+                            .children(self.when.map(|when| {
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(3.))
+                                    .ml(px(4.))
+                                    .child(icons::drawn(CLOCK, 12.))
+                                    .child(when)
+                            })),
+                    )
+                    .child(
+                        div().flex_none().w(px(12.)).children(
+                            has.then(|| icons::drawn(if shown { OPEN } else { SHUT }, 12.)),
+                        ),
+                    ),
+            )
+            .when(shown, |d| {
+                d.children(self.details.into_iter().map(|t| {
+                    div()
+                        .pl(px(106.))
+                        .pb(px(2.))
+                        .text_size(px(theme::TINY))
+                        .text_color(theme::dim())
+                        .child(select::text(t))
+                }))
+            })
+    }
+}
+
+/// A moment without its seconds: "2 Dec 19:05".
+fn short_moment(at: x100_core::time::Timestamp) -> String {
+    let full = words::moment(at);
+    full.rsplit_once(':')
+        .map_or(full.clone(), |(rest, _)| rest.to_owned())
+}
+
+/// A login's name without how it signs in or where: "Claude Code".
+fn short_login(name: &str) -> &str {
+    name.split([',', '(']).next().unwrap_or(name).trim()
 }
 
 fn note(text: String) -> impl IntoElement {
@@ -225,48 +346,65 @@ fn note(text: String) -> impl IntoElement {
 }
 
 /// Prompt cache hit rate, session reuse and per-role breakdown.
-fn prompt_cache(c: &CacheSummary) -> impl IntoElement {
-    let headline = match c.hit_rate {
-        Some(rate) => format!(
-            "{}% of input tokens read from cache · {} of {} turns warm · {} cold, {} resumed starts",
+fn prompt_cache(
+    c: &CacheSummary,
+    open: &BTreeSet<String>,
+    cx: &mut Context<BudgetTab>,
+) -> impl IntoElement {
+    let mut out = div().flex().flex_col().child(section("Prompt cache"));
+    let all = match c.hit_rate {
+        Some(rate) => Row::new(
+            "cache-all",
+            "All",
             rate.value(),
-            c.warm_turns,
-            c.turns,
-            c.cold_starts,
-            c.resumed_starts
-        ),
-        None => "No input tokens yet.".into(),
+            format!("{}%", rate.value()),
+        )
+        .details([
+            format!("{}% of input tokens read from cache", rate.value()),
+            format!("{} of {} turns warm", c.warm_turns, c.turns),
+            format!(
+                "{} cold starts, {} resumed",
+                c.cold_starts, c.resumed_starts
+            ),
+        ]),
+        None => Row::new("cache-all", "All", 0, "none yet".into())
+            .details(["No input tokens yet.".to_owned()]),
     };
-    let mut out = div()
-        .flex()
-        .flex_col()
-        .child(section("Prompt cache"))
-        .child(note(headline));
+    out = out.child(all.render(open, cx));
     for r in &c.by_role {
         if r.drivers == 0 && r.usage.all_input() == 0 {
             continue;
         }
         let pct = r.hit_rate.map_or(0, |p| p.value());
-        let rate = r.hit_rate.map_or_else(
-            || "no input".into(),
-            |p| format!("{}% cache hit", p.value()),
-        );
-        let starts = if r.resumed > 0 {
-            format!("{} drivers ({} resumed)", r.drivers, r.resumed)
+        let value = r
+            .hit_rate
+            .map_or_else(|| "none".into(), |p| format!("{}%", p.value()));
+        let drivers = if r.resumed > 0 {
+            format!("{} drivers, {} resumed", r.drivers, r.resumed)
         } else {
             format!("{} drivers", r.drivers)
         };
-        let detail = format!(
-            "{rate} · {}/{} turns warm · {starts}",
-            r.warm_turns, r.turns
-        );
-        out = out.child(gauge(r.role.label().into(), pct, detail, false));
+        let row = Row::new(
+            format!("cache-{}", r.role.label()),
+            r.role.label(),
+            pct,
+            value,
+        )
+        .details([
+            format!("{} of {} turns warm", r.warm_turns, r.turns),
+            drivers,
+        ]);
+        out = out.child(row.render(open, cx));
     }
     out
 }
 
 /// Usage windows by login, the queue, and the machine's room.
-fn capacity(c: &CapacityView) -> impl IntoElement {
+fn capacity(
+    c: &CapacityView,
+    open: &BTreeSet<String>,
+    cx: &mut Context<BudgetTab>,
+) -> impl IntoElement {
     let mut out = div().flex().flex_col().child(section("Usage windows"));
     for a in &c.allowances {
         out = out.child(
@@ -274,24 +412,34 @@ fn capacity(c: &CapacityView) -> impl IntoElement {
                 .pt(px(4.))
                 .text_size(px(theme::SMALL))
                 .text_color(theme::muted())
-                .child(a.name.clone()),
+                .child(short_login(&a.name).to_owned()),
         );
         if a.windows.is_empty() {
-            out = out.child(note(
-                "Its harness reports no windows; x100 learns of a limit when a turn stops on one."
-                    .into(),
-            ));
+            out = out.child(note("Reports no windows.".into()));
         }
         for w in &a.windows {
-            out = out.child(gauge(w.name.clone(), w.used, w.summary(), w.holding));
-            if let Some(said) = &w.limit {
-                out = out.child(note(format!("It said: {said}")));
+            let value = if w.used >= 100 {
+                "spent".to_owned()
+            } else {
+                format!("{}%", w.used)
+            };
+            let mut row = Row::new(
+                format!("window-{}-{}", a.name, w.name),
+                w.name.clone(),
+                w.used,
+                value,
+            )
+            .details([format!("{}: {}", a.name, w.summary())])
+            .details(w.limit.as_ref().map(|said| format!("It said: {said}")));
+            row.warn = w.holding;
+            if w.holding {
+                row.when = w.resets_at.map(short_moment);
             }
+            out = out.child(row.render(open, cx));
         }
     }
-    out = out.child(section("Queued"));
-    if c.queue.is_empty() {
-        out = out.child(note("Nothing is waiting for capacity.".into()));
+    if !c.queue.is_empty() {
+        out = out.child(section("Queued"));
     }
     for q in &c.queue {
         out = out.child(
@@ -324,24 +472,47 @@ fn capacity(c: &CapacityView) -> impl IntoElement {
         );
     }
     if let Some(m) = &c.machine {
+        let drivers = if m.cap == 0 {
+            0
+        } else {
+            (u64::from(m.live) * 100 / u64::from(m.cap)).min(100) as u8
+        };
+        let free = |r: Option<String>| r.unwrap_or_else(|| "not measured".into());
+        let mut memory = Row::new(
+            "machine-memory",
+            "Memory",
+            m.memory_used(),
+            free(m.room.map(|r| format!("{} free", r.memory_free))),
+        )
+        .details([m.memory()]);
+        memory.warn = m.memory_low();
+        let mut disk = Row::new(
+            "machine-disk",
+            "Disk",
+            m.disk_used(),
+            free(m.room.map(|r| format!("{} free", r.disk_free))),
+        )
+        .details([m.disk()]);
+        disk.warn = m.disk_low();
         out = out
             .child(section("Machine"))
-            .child(note(format!(
-                "{}: {} of {} drivers live",
-                m.name, m.live, m.cap
-            )))
-            .child(gauge(
-                "Memory".into(),
-                m.memory_used(),
-                m.memory(),
-                m.memory_low(),
-            ))
-            .child(gauge("Disk".into(), m.disk_used(), m.disk(), m.disk_low()));
+            .child(
+                Row::new(
+                    "machine-drivers",
+                    "Drivers",
+                    drivers,
+                    format!("{}/{}", m.live, m.cap),
+                )
+                .details([format!("{}: {} of {} drivers live", m.name, m.live, m.cap)])
+                .render(open, cx),
+            )
+            .child(memory.render(open, cx))
+            .child(disk.render(open, cx));
     }
     out
 }
 
-const AT_BUDGET: &str = "Stopped at its budget";
+const AT_BUDGET: &str = "stopped";
 
 /// The objective's section: the best score so far, the round under way against its budget, the
 /// curve of the best score against spend, and the rounds, newest first.
@@ -579,14 +750,14 @@ fn table(r: &Rounds) -> impl IntoElement {
 
 fn of(line: &BudgetLine) -> String {
     format!(
-        "{} of {}",
+        "{} / {}",
         words::money(line.spent),
         words::money(line.budget)
     )
 }
 
 impl Render for BudgetTab {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let page = div()
             .id("budget")
             .size_full()
@@ -598,6 +769,7 @@ impl Render for BudgetTab {
         let Some(m) = self.model.clone() else {
             return page;
         };
+        let open = self.open.clone();
         let v = &m.view;
         let max = v
             .agents
@@ -614,28 +786,34 @@ impl Render for BudgetTab {
         };
         let look = |id: AgentId| m.agents.iter().find(|(a, ..)| *a == id).map(|(.., l)| *l);
         let u = &v.usage;
+        let tokens = format!(
+            "{} tokens: {} in, {} out, {} read from cache, {} written to cache",
+            words::tokens(u.all_input() + u.output),
+            words::tokens(u.input),
+            words::tokens(u.output),
+            words::tokens(u.cache_read),
+            words::tokens(u.cache_write_short + u.cache_write_long),
+        );
+        let total = Row::new(
+            "total",
+            "Budget",
+            share(v.project.spent, v.project.budget),
+            format!(
+                "{} / {}",
+                words::money(v.project.spent),
+                words::money(v.project.budget)
+            ),
+        )
+        .details([
+            tokens,
+            "The most the team may spend on models for this whole project.".to_owned(),
+        ]);
         page.child(
             div()
-                .flex()
-                .items_end()
-                .gap(px(8.))
-                .child(
-                    div()
-                        .text_size(px(30.))
-                        .child(select::text(words::money(v.project.spent))),
-                )
-                .child(
-                    div()
-                        .pb(px(5.))
-                        .text_size(px(15.))
-                        .text_color(theme::muted())
-                        .child(select::text(format!(
-                            "spent of this project's {} budget",
-                            words::money(v.project.budget)
-                        ))),
-                ),
+                .text_size(px(30.))
+                .child(select::text(words::money(v.project.spent))),
         )
-        .child(widgets::meter(share(v.project.spent, v.project.budget)).h(px(5.)))
+        .child(total.render(&open, cx))
         .when(v.project.stopped, |d| {
             d.child(
                 div()
@@ -646,23 +824,9 @@ impl Render for BudgetTab {
                     )),
             )
         })
-        .child(
-            div()
-                .mt(px(6.))
-                .text_size(px(theme::TINY))
-                .text_color(theme::dim())
-                .child(select::text(format!(
-                    "The budget is the most the team may spend on models for this whole project, a one-off total. {} tokens so far: {} in, {} out, {} read from cache, {} written to cache.",
-                    words::tokens(u.all_input() + u.output),
-                    words::tokens(u.input),
-                    words::tokens(u.output),
-                    words::tokens(u.cache_read),
-                    words::tokens(u.cache_write_short + u.cache_write_long),
-                ))),
-        )
         .children(m.rounds.as_ref().map(rounds))
-        .child(prompt_cache(&v.cache))
-        .child(capacity(&m.capacity))
+        .child(prompt_cache(&v.cache, &open, cx))
+        .child(capacity(&m.capacity, &open, cx))
         .child(section("Leads"))
         .children(v.leads.iter().map(|(id, l)| {
             line(

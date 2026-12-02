@@ -1,17 +1,23 @@
 //! Every delegated task ends in a report to its delegator: when the assignee's driver crashes and
-//! the next one finishes, when its drivers keep crashing, and when it never reports or waits.
+//! the next one finishes, and when it never reports or waits. A driver failing never reports a
+//! task failed: an assignee whose drivers keep failing, or cannot start, is held and tried again,
+//! and the failure reaches whoever can act on it with the daemon's own words.
 
 mod common;
 
 use common::*;
 use x100_core::agent::AgentEvent;
-use x100_core::driver::{DriverState, Failure};
+use x100_core::comment::Target;
+use x100_core::driver::{DriverEvent, DriverState, Failure};
 use x100_core::event::ProjectEvent;
-use x100_core::fold::ProjectState;
-use x100_core::id::{AgentId, TaskId};
+use x100_core::fold::{ProjectState, Stuck, WaitingKind};
+use x100_core::id::{AgentId, InboxItemId, JobId, TaskId};
 use x100_core::inbox::InboxItem;
+use x100_core::job::{JobState, ProjectJob, ProjectRoutine};
 use x100_core::party::Party;
-use x100_core::task::{Outcome, Report, TaskFailure, TaskState};
+use x100_core::task::{Outcome, Report, TaskEvent, TaskFailure, TaskState};
+use x100_core::time::{Clock, Timestamp};
+use x100_core::transcript::Item;
 
 const SCRIPT: &str = r#"
 [harness]
@@ -41,6 +47,23 @@ steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Ops's report is in." } } },
 ]
 
+# A worker whose worktree is a file cannot start: Ops plants one where the worker's worktree
+# goes, before the worker's first driver starts, as the loop runs one turn at a time.
+[[turn]]
+when = { start_pack_contains = "ROLE: Ops\n", input_contains = "A task for you: no-start" }
+steps = [
+  { call = { delegate = { to = { new_worker = { role = "Worker", charter = "Does what it is given." } }, task = { new = { title = "no-start", ask = "As the brief says.", attachments = [] } }, effort = "low" } }, save = "job" },
+  { run = "touch ../{{job.agent}}-{{job.task}}" },
+  { call = { wait = { on = { report = "{{job.task}}" }, task = "{{input:Current task}}", progress = { note = "Delegated; waiting on the worker.", done = 10 } } } },
+]
+
+# Told its worker could not start, Ops waits on.
+[[turn]]
+when = { start_pack_contains = "ROLE: Ops\n", input_contains = "could not start" }
+steps = [
+  { call = { wait = { on = { report = "{{input:Task}}" }, task = "{{input:Current task}}", progress = { note = "Its worker could not start; waiting.", done = 10 } } } },
+]
+
 [[turn]]
 when = { start_pack_contains = "ROLE: Ops\n", input_contains = "A task for you" }
 steps = [
@@ -55,11 +78,24 @@ steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The worker's report is in." } } },
 ]
 
-# A worker's second driver, after the first crashed.
+# A worker's second driver, after the first crashed: it shows what it was given.
 [[turn]]
 when = { start_pack_contains = "which failed: its process exited with code 3" }
 steps = [
+  { text = "{{input}}" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Done on the second driver." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Worker\n", input_contains = "no-start" }
+steps = [
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Started once mended." } } },
+]
+
+[[turn]]
+when = { input_contains = "Go on now" }
+steps = [
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Done once told to go on." } } },
 ]
 
 [[turn]]
@@ -107,6 +143,52 @@ fn report(s: &ProjectState, task: TaskId) -> Report {
     }
 }
 
+/// The worker, if it has been made yet.
+fn worker(s: &ProjectState) -> Option<AgentId> {
+    s.agents().find(|a| a.role == "Worker").map(|a| a.id)
+}
+
+/// The daemon's retry of `agent` that is still to come, and when.
+fn retry(s: &ProjectState, agent: AgentId) -> Option<(JobId, Timestamp)> {
+    s.jobs().find_map(|j| match (&j.job.does, j.state) {
+        (
+            ProjectJob::Routine(ProjectRoutine::RetryDrivers { agent: a }),
+            JobState::Scheduled { due, .. },
+        ) if *a == agent => Some((j.job.id, due)),
+        _ => None,
+    })
+}
+
+/// Every item delivered to `agent`, in the order it arrived.
+fn delivered(w: &World, agent: AgentId) -> Vec<(InboxItemId, InboxItem)> {
+    w.log()
+        .into_iter()
+        .filter_map(|e| match e.event {
+            ProjectEvent::Agent {
+                agent: a,
+                event: AgentEvent::Delivered { item, what },
+            } if a == agent => Some((item, what)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn reported(w: &World, task: TaskId) -> bool {
+    w.log().iter().any(|e| {
+        matches!(&e.event, ProjectEvent::Task { task: t, event: TaskEvent::Reported(_) } if *t == task)
+    })
+}
+
+/// How each of `agent`'s drivers ended.
+fn ends(s: &ProjectState, agent: AgentId) -> Vec<DriverState> {
+    s.agent(agent)
+        .unwrap()
+        .drivers
+        .iter()
+        .map(|d| s.driver(*d).unwrap().state.clone())
+        .collect()
+}
+
 fn reached_delegator(w: &World, task: TaskId) -> bool {
     let s = w.state();
     let Some(Party::Agent(delegator)) = s
@@ -142,37 +224,266 @@ async fn a_task_whose_driver_crashes_is_finished_by_the_next_and_reported() {
     );
     assert!(reached_delegator(&w, task));
     assert!(matches!(s.task(brief).unwrap().state, TaskState::Done(..)));
+
+    // The crash woke the worker in the same append as the driver's end, with how it failed and
+    // the task item that turn held, which it redoes.
+    let items = delivered(&w, worker);
+    let task_item = items
+        .iter()
+        .find(|(_, what)| *what == InboxItem::Task { task })
+        .map(|(id, _)| *id)
+        .expect("the worker's task item");
+    let crashed = Failure::ProcessExited { code: Some(3) };
+    let told: Vec<_> = items
+        .iter()
+        .filter(|(_, what)| matches!(what, InboxItem::TurnFailed { .. }))
+        .collect();
+    assert_eq!(
+        told.iter()
+            .map(|(_, what)| what.clone())
+            .collect::<Vec<_>>(),
+        vec![InboxItem::TurnFailed {
+            task: Some(task),
+            failure: crashed.clone(),
+            redoing: vec![task_item],
+        }]
+    );
+    let log = w.log();
+    let failed = log
+        .iter()
+        .position(|e| {
+            matches!(&e.event, ProjectEvent::Driver { driver, event: DriverEvent::Failed(f) }
+                if *driver == drivers[0] && *f == crashed)
+        })
+        .expect("the first driver's failure");
+    assert!(
+        matches!(&log[failed + 1].event, ProjectEvent::Agent { agent, event: AgentEvent::Delivered { item, .. } }
+            if *agent == worker && *item == told[0].0),
+        "the word follows the failure in the same append"
+    );
+    // The next turn's input says so, and names what it redoes.
+    let shown: Vec<String> = w
+        .store
+        .transcripts
+        .read(worker, None, 1000)
+        .unwrap()
+        .into_iter()
+        .filter(|(_, e)| e.driver == drivers[1])
+        .filter_map(|(_, e)| match e.item {
+            Item::Text { text } => Some(text),
+            _ => None,
+        })
+        .collect();
+    let input = shown
+        .iter()
+        .find(|t| t.contains("Your last turn failed"))
+        .unwrap_or_else(|| panic!("the second driver's input: {shown:?}"));
+    let expected = format!(
+        "Your last turn failed before it ended: its process exited with code 3.\nFailure: \
+         process_exited\nTask: {task}\nWhat it had been given waits for you again, in this turn \
+         or a later one, so you are redoing it:\n- {task_item}: A task for you: crash-once\nThat \
+         turn may have done part of the work before it failed: check your worktree and what \
+         your calls recorded before you redo anything."
+    );
+    assert!(input.contains(&expected), "{input}");
     w.finish().await;
 }
 
+/// Three crashes in a row hold the worker: its task is not reported failed and stays with it, it
+/// is told of each turn that failed, the builder's list shows it stuck with the last failure and
+/// when it is tried again, and a comment that reaches it is a reason to try at once.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_task_whose_drivers_keep_failing_is_reported_failed_after_three() {
-    let (w, brief) = delegate("crash-always").await;
-    w.until("the CEO has the failure report and finishes", |s| {
+async fn a_worker_whose_drivers_keep_crashing_is_held_with_its_task_and_tries_again_on_news() {
+    let setup = Setup::new(SCRIPT);
+    let cool_off = setup.settings.cool_off;
+    let w = World::new(setup).await;
+    let brief = w.send("Trouble: crash-always").await;
+    w.until("the worker is held", |s| {
+        worker(s).is_some_and(|a| retry(s, a).is_some())
+    })
+    .await;
+    // The chief's and Ops's warm drivers run, and no fourth of the worker's.
+    assert_eq!(settled_running(&w, 2).await, Some(2));
+    let s = w.state();
+    let (worker, task) = worker_task(&s);
+    let crashed = Failure::ProcessExited { code: Some(4) };
+    assert_eq!(
+        ends(&s, worker),
+        vec![DriverState::Failed(crashed.clone()); 3],
+        "no fourth driver while it is held"
+    );
+    assert!(!reported(&w, task), "a driver failing reports nothing");
+    assert!(
+        matches!(&s.task(task).unwrap().state, TaskState::InProgress(a) if a.assignee == worker)
+    );
+    let (job, due) = retry(&s, worker).unwrap();
+    assert_eq!(due, w.clock.now() + cool_off);
+    let stuck: Vec<_> = s
+        .waiting()
+        .into_iter()
+        .filter(|i| i.agent() == Some(worker))
+        .map(|i| i.kind)
+        .collect();
+    assert_eq!(
+        stuck,
+        vec![WaitingKind::Stuck {
+            agent: worker,
+            why: Stuck::DriversFailed {
+                failures: 3,
+                task: Some(task),
+                last: crashed.clone(),
+                retry_at: Some(due),
+            },
+        }]
+    );
+    // Each failed turn was told to the worker; none reached its delegator.
+    let told: Vec<Failure> = delivered(&w, worker)
+        .into_iter()
+        .filter_map(|(_, what)| match what {
+            InboxItem::TurnFailed {
+                failure, task: t, ..
+            } if t == Some(task) => Some(failure),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(told, vec![crashed.clone(); 3]);
+    let ops = agent(&s, "Ops");
+    assert!(
+        delivered(&w, ops).iter().all(|(_, what)| !matches!(
+            what,
+            InboxItem::CouldNotStart { .. } | InboxItem::Report { .. }
+        )),
+        "its delegator hears nothing of drivers that started"
+    );
+
+    // The builder's comment reaches it: it is tried at once and finishes.
+    w.orch
+        .comment(
+            w.project,
+            Target::Task(task),
+            "Go on now: the fault is mended.".into(),
+            None,
+            None,
+        )
+        .await
+        .expect("the builder comments");
+    w.until("the CEO has the report and finishes", |s| {
         matches!(s.task(brief).map(|t| &t.state), Some(TaskState::Done(..)))
     })
     .await;
     let s = w.state();
-    let (worker, task) = worker_task(&s);
-    let drivers = &s.agent(worker).unwrap().drivers;
+    let r = report(&s, task);
     assert_eq!(
-        drivers.len(),
-        3,
-        "it stops trying after three failures in a row"
+        (r.outcome, r.summary.as_str()),
+        (Outcome::Completed, "Done once told to go on.")
     );
-    for d in drivers {
-        assert_eq!(
-            s.driver(*d).unwrap().state,
-            DriverState::Failed(Failure::ProcessExited { code: Some(4) })
-        );
-    }
-    let Outcome::Failed(TaskFailure::DriverFailures(failures)) = report(&s, task).outcome else {
-        panic!("reported failed by the daemon");
+    assert_eq!(ends(&s, worker).len(), 4);
+    assert_eq!(
+        s.job(job).map(|j| j.state),
+        Some(JobState::Cancelled),
+        "the retry is called off once something new tried it"
+    );
+    assert!(
+        s.waiting().iter().all(|i| i.agent() != Some(worker)),
+        "{:?}",
+        s.waiting()
+    );
+    w.finish().await;
+}
+
+/// A worker whose drivers cannot start, since its worktree is a file: its delegator is told on
+/// the first, with the daemon's words; its task is not reported failed and stays with it; after
+/// three it is held and listed as stuck with the error; and once the fault is mended, the backoff
+/// passing tries it again, and it starts and finishes.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_that_cannot_start_is_held_its_delegator_told_and_it_starts_once_mended() {
+    let setup = Setup::new(SCRIPT);
+    let cool_off = setup.settings.cool_off;
+    let w = World::new(setup).await;
+    let brief = w.send("Trouble: no-start").await;
+    w.until("the worker is held", |s| {
+        worker(s).is_some_and(|a| retry(s, a).is_some())
+    })
+    .await;
+    // The chief's and Ops's warm drivers run, and none of the worker's.
+    assert_eq!(settled_running(&w, 2).await, Some(2));
+    let s = w.state();
+    let (worker, task) = worker_task(&s);
+    let planted = task_worktree(&w.project_dir(), worker, task);
+    assert!(
+        planted.is_file(),
+        "the fault is in place: {}",
+        planted.display()
+    );
+    let ends = ends(&s, worker);
+    assert_eq!(ends.len(), 3, "no fourth driver while it is held");
+    let DriverState::Failed(refused) = ends[0].clone() else {
+        panic!("its first driver failed: {:?}", ends[0]);
     };
-    assert_eq!(failures.len(), 3);
-    assert!(reached_delegator(&w, task));
-    // The item that kept failing is kept for whatever next wakes the worker.
-    assert_eq!(s.agent(worker).unwrap().inbox.waiting().count(), 1);
+    assert!(
+        matches!(&refused, Failure::Error { provider: None, .. }),
+        "{refused:?}"
+    );
+    assert_eq!(ends, vec![DriverState::Failed(refused.clone()); 3]);
+    assert!(!reported(&w, task), "a driver failing reports nothing");
+    assert!(
+        matches!(&s.task(task).unwrap().state, TaskState::InProgress(a) if a.assignee == worker)
+    );
+    // Its delegator was told once, on the first; the worker was told nothing, having never run.
+    let ops = agent(&s, "Ops");
+    let to_ops: Vec<InboxItem> = delivered(&w, ops)
+        .into_iter()
+        .map(|(_, what)| what)
+        .filter(|what| matches!(what, InboxItem::CouldNotStart { .. }))
+        .collect();
+    assert_eq!(
+        to_ops,
+        vec![InboxItem::CouldNotStart {
+            agent: worker,
+            task,
+            failure: refused.clone(),
+        }]
+    );
+    assert!(
+        delivered(&w, worker)
+            .iter()
+            .all(|(_, what)| !matches!(what, InboxItem::TurnFailed { .. }))
+    );
+    let (job, due) = retry(&s, worker).unwrap();
+    assert_eq!(due, w.clock.now() + cool_off);
+    assert!(
+        s.waiting().contains(&x100_core::fold::Waiting {
+            kind: WaitingKind::Stuck {
+                agent: worker,
+                why: Stuck::DriversFailed {
+                    failures: 3,
+                    task: Some(task),
+                    last: refused,
+                    retry_at: Some(due),
+                },
+            },
+            since: w.clock.now(),
+        }),
+        "{:?}",
+        s.waiting()
+    );
+
+    // Mended, and the backoff passes: it starts, and the work goes on to the end.
+    std::fs::remove_file(&planted).expect("the fault is mended");
+    w.clock_to(due).await;
+    w.until("the CEO has the report and finishes", |s| {
+        matches!(s.task(brief).map(|t| &t.state), Some(TaskState::Done(..)))
+    })
+    .await;
+    let s = w.state();
+    let r = report(&s, task);
+    assert_eq!(
+        (r.outcome, r.summary.as_str()),
+        (Outcome::Completed, "Started once mended.")
+    );
+    assert_eq!(s.agent(worker).unwrap().drivers.len(), 4);
+    assert_eq!(s.job(job).map(|j| j.state), Some(JobState::Done));
+    assert!(s.waiting().iter().all(|i| i.agent() != Some(worker)));
     w.finish().await;
 }
 
@@ -217,4 +528,21 @@ async fn a_task_never_reported_nor_waited_on_is_nudged_then_reported_failed() {
     assert!(reached_delegator(&w, task));
     assert!(matches!(s.task(brief).unwrap().state, TaskState::Done(..)));
     w.finish().await;
+}
+
+/// How many drivers the loop runs, read until it is `expected` or two seconds pass. The loop counts
+/// a driver's task until it is joined, which may come a moment after its failure is handled and
+/// the hold written, so one read just after the hold can still count the last failed driver. A
+/// driver started for a held agent would keep the count above `expected`, and the log's driver
+/// records say whether one did.
+async fn settled_running(w: &World, expected: usize) -> Option<usize> {
+    let mut running = None;
+    for _ in 0..200 {
+        running = w.orch.drivers_running(w.project).await;
+        if running == Some(expected) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    running
 }

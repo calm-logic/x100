@@ -10,7 +10,7 @@ use crate::comment::{Said, ThreadEntry};
 use crate::file::FileRef;
 use crate::fold::records::{
     ActionRecord, Answer, ChatEntry, ChatItem, FileRecord, JobRecord, LoadedSkill, MessageRecord,
-    SkillRecord, SpecRecord, TaskRecord, TrialRecord,
+    Queueing, SkillRecord, SpecRecord, TaskRecord, TrialRecord,
 };
 use crate::fold::{Corrupt, Fail, Record, on, unknown};
 use crate::git::CommitId;
@@ -374,7 +374,7 @@ impl ProjectState {
 
     pub(super) fn task_opened(
         &mut self,
-        at: Timestamp,
+        s: Stamp,
         task: &Task,
         opening: &Opening,
         ch: &mut Ch,
@@ -404,12 +404,21 @@ impl ProjectState {
             self.agent_mut(a.assignee)?.open_tasks.push(task.id);
             ch.part(ProjectPart::Team).record(Record::Agent(a.assignee));
         }
+        let queued = queued_with(&state);
+        if let Some(a) = queued {
+            self.agent_mut(a)?.queued.push(task.id);
+            ch.part(ProjectPart::Team).record(Record::Agent(a));
+        }
         self.tasks.insert(
             task.id,
             TaskRecord {
                 task: task.clone(),
                 state,
-                opened: at,
+                opened: s.at,
+                queued: queued.map(|_| Queueing {
+                    seq: s.seq,
+                    at: s.at,
+                }),
                 // Tasks are never removed, so this counts every task opened before it.
                 seq: self.tasks.len(),
                 progress: None,
@@ -465,8 +474,19 @@ impl ProjectState {
         if let Some(a) = next.assignment() {
             self.gate.assigned(a.assignee);
         }
+        let (was_queued, now_queued) = (queued_with(&rec.state), queued_with(&next));
         let before = in_progress(&rec.state);
         let after = in_progress(&next);
+        if was_queued != now_queued {
+            if let Some(was) = was_queued {
+                self.agent_mut(was)?.queued.retain(|t| *t != id);
+                ch.part(ProjectPart::Team).record(Record::Agent(was));
+            }
+            if let Some(now) = now_queued {
+                self.agent_mut(now)?.queued.push(id);
+                ch.part(ProjectPart::Team).record(Record::Agent(now));
+            }
+        }
         // A task handed on, or back, moves from one agent's open tasks to another's.
         if before != after {
             if let Some(was) = before {
@@ -521,6 +541,13 @@ impl ProjectState {
             TaskEvent::Delegated(a) => {
                 rec.stated.get_or_insert(a.effort);
             }
+            TaskEvent::Queued(a) => {
+                rec.stated.get_or_insert(a.effort);
+                rec.queued = Some(Queueing {
+                    seq: s.seq,
+                    at: s.at,
+                });
+            }
             TaskEvent::Reported(report) => {
                 rec.sent_back = None;
                 rec.conflict = None;
@@ -562,7 +589,10 @@ impl ProjectState {
             {
                 rec.discarded = Some(reason.clone());
             }
-            TaskEvent::Discarded { reason } => rec.discarded = Some(reason.clone()),
+            // A queued task handed on goes back to its hander, and goes on.
+            TaskEvent::Discarded { reason } if next == TaskState::Discarded => {
+                rec.discarded = Some(reason.clone());
+            }
             TaskEvent::MergeFailed { conflict } => {
                 rec.conflict = Some(conflict.clone());
                 rec.returns += 1;
@@ -738,7 +768,15 @@ impl ProjectState {
 fn state_effort(opening: &Opening) -> Option<crate::effort::Effort> {
     match opening {
         Opening::Raised => None,
-        Opening::Delegated(a) => Some(a.effort),
+        Opening::Delegated(a) | Opening::Queued(a) => Some(a.effort),
+    }
+}
+
+/// The assignee of a queued task.
+fn queued_with(state: &TaskState) -> Option<AgentId> {
+    match state {
+        TaskState::Queued(a) => Some(a.assignee),
+        _ => None,
     }
 }
 
