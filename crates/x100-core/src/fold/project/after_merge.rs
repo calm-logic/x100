@@ -5,18 +5,14 @@ use crate::after_merge::{AfterMergeEnd, AfterMergeOutcome, AfterMergeStart};
 use crate::fold::{Corrupt, Fail};
 use crate::git::CommitId;
 use crate::id::TaskId;
-use crate::party::Party;
 use crate::time::Timestamp;
 
 impl ProjectState {
-    /// A task's merge landed. The builder's tasks are the ones that merge into main.
-    pub(super) fn merged(&mut self, at: Timestamp, task: TaskId, commit: &CommitId) {
-        let into_main = self
-            .tasks
-            .get(&task)
-            .and_then(|t| t.state.assignment())
-            .is_some_and(|a| a.delegator == Party::Builder);
-        if let (true, Some(p)) = (into_main, self.project.as_mut()) {
+    /// A task's merge landed. Every accepted task lands on main, whoever accepted it, so every
+    /// merge is one the after-merge command follows; a parent's close records the commit main
+    /// was already at.
+    pub(super) fn merged(&mut self, at: Timestamp, _task: TaskId, commit: &CommitId) {
+        if let Some(p) = self.project.as_mut() {
             p.after_merge.merged = Some((commit.clone(), at));
         }
     }

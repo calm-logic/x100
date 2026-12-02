@@ -2096,8 +2096,8 @@ daemon again.
   sets it, as `run_without_sandbox` is turned on (`x100-mcp` `confirm.rs`, one code per project and change, once,
   five minutes); the command line asks yes or no on a terminal and refuses without one. The protocol itself takes
   it from the builder as any setting.
-- **When it runs.** The fold records the newest commit x100 merged into main (`TaskEvent::Merged` of a task the
-  builder delegated) as `AfterMergeRecord::merged`. The project's loop looks on each merge, each run's end, each
+- **When it runs.** The fold records the newest commit x100 merged into main (every `TaskEvent::Merged`, since
+  every accepted task lands on main whoever accepted it) as `AfterMergeRecord::merged`. The project's loop looks on each merge, each run's end, each
   change to the setting and when its `ProjectRoutine::AfterMerge` job fires: when main is owed a run (its newest
   merge is not the commit of the run under way or of the last that ended other than lost) and has been quiet for
   `quiet_for` since that merge, it appends `AfterMergeStarted` and starts it; before then it schedules the job for
