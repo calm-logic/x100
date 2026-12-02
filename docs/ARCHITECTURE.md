@@ -664,6 +664,9 @@ agent to a harness or model.
 **decided (owner, 2026-11-28, PRD-83)** A builder's chat pick applies to the chief. A manager's model list applies
 to the task it delegates.
 
+**decided (owner, 2026-12-02)** With "Fix subagents" on, the chat pick's model applies to every agent of the
+project, so a run can be held to one model.
+
 - **The builder's pick in the chat**, which the chief runs on. The builder sends a message with a model, an
   effort or both picked, and the project keeps the pick (`ProjectEvent::ChatPickSet`, the builder's only, read by
   every client from `Project::chat_pick`) for every later turn of the chief until the builder picks again or
@@ -671,6 +674,22 @@ to the task it delegates.
   model is retired (`Unfit::NotPicked`), and one mid-task hands off (`PlannedReason::Picked`). Switching to Auto
   retires nothing: the warm driver on the picked model keeps the chief's turns until its warm period ends, and
   only the chief's next new driver is the router's.
+- **Subagents fixed to the pick.** The pick's `fix_subagents` (serde default off, so a pick stored before it
+  reads as off; dropped by `ChatPick::normalized` when the pick has no model) holds every other agent, and every
+  lab driver, to the pick's model. `x100_router::pick_for(project, agent, purpose)` is the one place that says
+  what the pick holds a turn to: the whole pick for the chief's work, the model alone (`Pick::fixed`) for anyone
+  else while the flag is on, nothing otherwise. The orchestrator's turns, lab runs, the warm-driver checks
+  (`upkeep`, `hand_off`) and triage all ask it. A fixed turn skips the task's list and its tier, as the chief's
+  pick does, and is recorded as `Chosen::Fixed`. Each agent keeps its own effort, since its range and its task's
+  effort are what its delegator set for the work, and the decision model's advice holds where the model offers
+  that level. A picked model often has one level only (Claude Code reports none for Haiku, which discovery
+  offers at Low), so where it offers no level the agent's range admits for its task, the turn runs at the
+  least level that meets the task, or the model's highest (`rules::picked_model_effort`). The chief's pick of a
+  model alone falls back the same way, where it used to wait with no effort in range. The fold admits a
+  driver outside its agent's range only for this, a `Pick` or `Fixed` driver on the pick's model, and for the
+  chief's picked effort. A picked model no allowed harness on the machine offers leaves no candidate, and the
+  turn waits with `Incompatible::PickNotOffered(model)`, a reason for the builder, rather than run on another
+  model. A warm driver on another model is retired, or handed off mid-task, as the chief's is.
 - **A task's list of models.** A manager hands a task on with `delegate` `models`, an ordered list of model and
   effort pairs, one per harness it wants used, each optionally naming the harness (the account). The list is
   checked against what the allowed harnesses offer, at the efforts they offer and inside the assignee's range,
@@ -886,7 +905,12 @@ it is, where this work stops and when the window resets, and the Log says it in 
 **Queueing by priority.** A refusal with any capacity reason (a usage window, the machine's room, a machine's or a
 login's cap, a cool-off) means an allowed driver will fit once it clears, so the agent is queued: it waits for a
 driver with the reasons, and the time it is expected to start is the earliest reset among them ("when a driver
-ends" for room). Its parent is not woken to hear of it: a lead's turn to note it would spend the reserve the
+ends" for room). A turn waiting on the memory or disk floor is decided again on the project loop's
+`room_recheck` beat (30 seconds), the one the low-disk cleanup runs on, since room frees as other programs end
+and no event says so: half a minute is short beside a turn, and the beat measures the room for the cleanup
+anyway, so it costs nothing while no turn waits. The beat is a `tokio::time::Interval` kept across the loop;
+a recheck made as a new sleep each time round the loop never fired while the cleanup beat, of the same period,
+woke the loop first, and a chief stayed queued eleven minutes after the disk had freed. Its parent is not woken to hear of it: a lead's turn to note it would spend the reserve the
 queue waits for. Other refusals (a budget, a blocked harness, nothing allowed, no effort in range) need a
 decision, and the parent is told as before. A budget holds every driver alike, so a refusal with a budget among
 its reasons is not queued, whatever else it holds. What a refusal comes to is one function, `DriverWait::of` in
@@ -2982,7 +3006,7 @@ daemon watches what each agent's builds leave, in three steps.
   (`BuildOutput::over`). A directory that has gone since the measure, as a merge's removal of ignored files
   takes a worktree's `target`, is left out of the note, and the note with it when nothing is left over the cap.
 - **Low-disk cleanup.** When free disk falls under `disk_floor` plus `build_cleanup_margin` (20 GB), the
-  project loop, tried every `room_recheck` (30 seconds), removes cargo target directories, largest first, and
+  project loop, on its `room_recheck` beat (30 seconds), removes cargo target directories, largest first, and
   stops at the first removal that puts the disk above it. Candidates are only an agent that is idle or between
   tasks: not `Working`, with no driver that is not warm (mid-turn, starting or stopping), and no process of its
   own running (`buildout::idle_targets`). One cleanup runs at a time on the machine (`Shared::cleaning`). The
