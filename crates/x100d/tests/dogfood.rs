@@ -64,7 +64,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "The merge is done." }
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "It landed on main." }
 repeat = true
 steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The change is in." } } },
@@ -108,7 +108,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The merge is done." }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "It landed on main." }
 repeat = true
 steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Shipped." } } },

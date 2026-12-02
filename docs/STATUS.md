@@ -24,8 +24,12 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     to `store.sqlite.pre-inbox-waits` first. Tested on stores written by main's build
     (`x100-store/tests/inbox_waits_migration.rs`); not yet run on the builder's data. The stored-log fixtures
     are replaced by this build's (`faaf0923/`, `a99332f0/refused`).
-  - Checked on Linux/WSL2: the four workspace checks, with the new tests shown failing on main first. The
-    branch's report has the counts. Not verified on macOS.
+  - Checked on Linux/WSL2 after merging main 0e06b00e, nothing skipped: `cargo build`, `clippy -D warnings`
+    and `fmt --check` clean; `cargo test --workspace --no-fail-fast` 1,762 passed, 2 failed, 19 ignored. One
+    failure is x100-mcp `a_daemon_gone_or_of_another_build…`, which fails the same way on main; the other,
+    x100d `dogfood`, waited on a landing word main had renamed ("It landed on main."), fixed and then passed
+    alone. The six new tests (the woken chief and lead, the activity line, the Log, `wait` refusing a target,
+    the same-size hand-on) each fail on main 0e06b00e. Not verified on macOS.
 - **The builder can ask how many tasks were opened, done and discarded per day or hour (2026-12-02, PRD-119,
   ADD-38 proposed).** The throughput query, which the builder wanted to track throughput where the Tasks view's
   chart counts statuses.
