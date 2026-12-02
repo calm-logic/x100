@@ -147,8 +147,8 @@ pub enum ToolCall {
         reason: String,
     },
     /// The chief only. Take up a planned task as the builder's work: a task at the top of the
-    /// tree, or a follow-up under finished work. The chief holds it, and its report goes to the
-    /// builder and merges into the project's main branch.
+    /// tree, or a follow-up under finished work. The chief holds it, its parts land on main as
+    /// they are accepted, and its report goes to the builder.
     StartTask {
         task: TaskId,
     },

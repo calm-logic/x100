@@ -681,11 +681,11 @@ async fn a_merge_is_read_commented_on_sent_back_and_approved_over_mcp() {
     let go = call(&mcp, "send", json!({ "message": "Go ahead" })).await;
     assert!(go.contains("answering msg_"), "{go}");
 
-    // The chief's report on the builder's task waits for review before it merges into main.
+    // The worker's landing waits for review before it reaches main.
     let waiting = wait_for(&mcp, "inbox", "Merge to review").await;
     assert!(
         waiting
-            .contains("The work on \u{201c}Ship the Fernleaf site\u{201d} waits for your review"),
+            .contains("The work on \u{201c}Write the page\u{201d} waits for your review"),
         "{waiting}"
     );
     let task = id_in(&waiting, "verdict=approve", "tsk_");

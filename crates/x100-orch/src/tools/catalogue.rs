@@ -548,8 +548,8 @@ impl Tool {
                 "Chief only. Take up a planned task as the builder's work: one at the top of the \
                  tree that you raised, a follow-up you raised under finished work, or a failed \
                  builder task left in `InReview` that you want to resume. You hold it from then \
-                 on, delegate its parts to your leads, and its report goes to the builder and \
-                 merges into the project's main branch. Returns the task's id."
+                 on, delegate its parts to your leads, whose work lands on main as you accept \
+                 it, and its report goes to the builder. Returns the task's id."
             }
             Tool::Comment => {
                 "Say something in the thread of a task (evidence shares its task's thread) or a \
