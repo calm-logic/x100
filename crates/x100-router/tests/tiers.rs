@@ -12,7 +12,7 @@ use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{DaemonEvent, ProjectEvent};
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::harness::{
-    Harness, HarnessKind, HarnessModel, Machine, ModelName, ModelOffer, Support,
+    Harness, HarnessKind, HarnessModel, Machine, ModelName, ModelOffer, Support, Tier,
 };
 use x100_core::id::{AgentId, HarnessId, MessageId, OneOffCallId};
 use x100_core::message::{Message, Route};
@@ -264,6 +264,39 @@ fn what_the_allowed_harness_offers_bounds_the_tier_and_never_stops_the_chief() {
         rated_offering(&[opus], Some(Easy)),
         ("claude-opus-5-5".to_owned(), Low)
     );
+}
+
+/// Claude Code reports every model it can still run, and discovery gives the ones of a tier one
+/// price, so the newest must win the tie, not the one whose name sorts first.
+#[test]
+fn at_one_price_the_chief_gets_the_newest_model_of_its_tier() {
+    let at_one_price = |models: &[(&str, Tier)]| -> Vec<ModelOffer> {
+        let template = |tier| {
+            x100_drivers::claude::models()
+                .into_iter()
+                .find(|m| m.tier == tier)
+                .unwrap()
+        };
+        models
+            .iter()
+            .map(|(name, tier)| ModelOffer {
+                model: ModelName((*name).into()),
+                ..template(*tier)
+            })
+            .collect()
+    };
+    let top = [
+        ("claude-opus-4-6", Tier::Top),
+        ("claude-opus-5-5", Tier::Top),
+        ("claude-sonnet-4-6", Tier::Mid),
+        ("claude-sonnet-5", Tier::Mid),
+        ("claude-sonnet-5-5", Tier::Mid),
+    ];
+    for models in [top.to_vec(), top.iter().rev().copied().collect()] {
+        let d = daemon_offering(at_one_price(&models));
+        assert_eq!(rated_with(&d, CLAUDE, Some(Hard)).0, "claude-opus-5-5");
+        assert_eq!(rated_with(&d, CLAUDE, None).0, "claude-sonnet-5-5");
+    }
 }
 
 #[test]

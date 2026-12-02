@@ -98,6 +98,8 @@ pub(crate) enum Ctl {
     RunAfterMerge(oneshot::Sender<Result<x100_core::git::CommitId, String>>),
     /// How many driver tasks have not been seen to end.
     Running(oneshot::Sender<usize>),
+    /// How many of its drivers run a turn or a compaction, or are ending.
+    InFlight(oneshot::Sender<usize>),
     Shutdown(oneshot::Sender<()>),
 }
 
@@ -630,6 +632,10 @@ impl Loop {
                     Ctl::Running(ack) => {
                         let _ = ack.send(self.drivers.len());
                     }
+                    Ctl::InFlight(ack) => {
+                        let busy = self.live.values().filter(|l| l.state != LiveState::Warm);
+                        let _ = ack.send(busy.count());
+                    }
                     Ctl::Shutdown(ack) => {
                         self.shutdown().await;
                         let _ = ack.send(());
@@ -1049,6 +1055,14 @@ impl Loop {
     /// a driver of its own in that task's worktree and sandbox, up to `max_concurrency` at once:
     /// one that runs one at a time ends its idle driver on one task before it starts on the next.
     async fn evaluate(&mut self) {
+        // The daemon is moving onto a new build: what waits is decided by the next daemon.
+        if self
+            .shared
+            .turns_held
+            .load(std::sync::atomic::Ordering::SeqCst)
+        {
+            return;
+        }
         let serial = self.shared.serial;
         // One time for every agent of this pass, so the order of the ranking is the order they
         // start in even when the clock moves past a window's reset in the middle of it.

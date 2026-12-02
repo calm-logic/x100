@@ -777,9 +777,10 @@ say whether its teams climb better than a lone agent or a team that never change
   Include an entry for another allowed harness so a task can fail over when the first runs out or fails.
 - **v1 (owner, 2026-11-29)** With no list or once it is exhausted, child managers target the delegator's model
   tier. Leaves target Mid under a Top-tier manager and Small under a Mid- or Small-tier manager. The router
-  looks across every allowed harness for the cheapest eligible model at the target tier, then steps down one
-  tier at a time, then steps up to the nearest higher tier that fits. The Log explains the tier and any
-  fallback when a driver starts. For difficult architecture, security, concurrency or merge work, managers can
+  looks across every allowed harness for the cheapest eligible model at the target tier (the newest of those at
+  one price), then steps down one tier at a
+  time, then steps up to the nearest higher tier that fits. The Log explains the tier and any fallback when a
+  driver starts. For difficult architecture, security, concurrency or merge work, managers can
   explicitly choose stronger models. The builder can ask for Opus on all subtasks, or for Opus on manager tasks
   and Sonnet on leaf tasks. Managers apply that instruction with per-task lists and pass it to their managers.
 - **v1 (owner, 2026-11-17, asked 2026-11-14)** The chief's model and effort fit what the builder asked for.

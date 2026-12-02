@@ -88,6 +88,7 @@ pub enum Field {
     RetireAfterTasks,
     RetireAfterAge,
     StallTimeout,
+    UpgradeWait,
     LastTurnLimit,
     TurnsWithoutProgress,
     StartPackShare,
@@ -124,12 +125,13 @@ const OWN_SLOTS: &str = "x100's own, in its data folder";
 
 impl Field {
     /// Every one, in the order they are shown: group by group, as [`Group::ALL`] orders them.
-    pub const ALL: [Field; 31] = [
+    pub const ALL: [Field; 32] = [
         Field::RetireAtContext,
         Field::CompactAtContext,
         Field::RetireAfterTasks,
         Field::RetireAfterAge,
         Field::StallTimeout,
+        Field::UpgradeWait,
         Field::LastTurnLimit,
         Field::TurnsWithoutProgress,
         Field::StartPackShare,
@@ -166,6 +168,7 @@ impl Field {
             | F::RetireAfterTasks
             | F::RetireAfterAge
             | F::StallTimeout
+            | F::UpgradeWait
             | F::LastTurnLimit
             | F::TurnsWithoutProgress
             | F::StartPackShare
@@ -207,6 +210,7 @@ impl Field {
             | F::BuildSlots => Kind::Count,
             F::RetireAfterAge
             | F::StallTimeout
+            | F::UpgradeWait
             | F::LastTurnLimit
             | F::CoolOff
             | F::LimitFallback
@@ -235,6 +239,7 @@ impl Field {
             F::RetireAfterTasks => "Retire a driver after tasks",
             F::RetireAfterAge => "Retire a driver at age",
             F::StallTimeout => "Stall timeout",
+            F::UpgradeWait => "Wait for a quiet moment to upgrade",
             F::LastTurnLimit => "Last turn of a handoff",
             F::TurnsWithoutProgress => "Turns without progress",
             F::StartPackShare => "Start pack, at most",
@@ -283,6 +288,11 @@ impl Field {
             F::StallTimeout => {
                 "A driver silent this long has failed and is taken over. While a command it \
                  started still runs, it gets six times as long."
+            }
+            F::UpgradeWait => {
+                "Once a new daemon is installed, the daemon starts again on it at the first moment \
+                 no agent turn runs. Past this, it starts no new turn, ends held waits, and starts \
+                 again once the running turns end or the stall timeout passes."
             }
             F::LastTurnLimit => {
                 "How long a driver has to finish its last turn before a planned handoff. Past \
@@ -403,6 +413,7 @@ impl Field {
             F::RetireAfterTasks => s.retire_after_tasks.to_string(),
             F::RetireAfterAge => words::duration(s.retire_after_age),
             F::StallTimeout => words::duration(s.stall_timeout),
+            F::UpgradeWait => words::duration(s.upgrade_wait),
             F::LastTurnLimit => words::duration(s.last_turn_limit),
             F::TurnsWithoutProgress => s.turns_without_progress.to_string(),
             F::StartPackShare => share(s.start_pack_share),
@@ -458,6 +469,7 @@ impl Field {
             F::RetireAfterTasks => "retire_after_tasks",
             F::RetireAfterAge => "retire_after_age",
             F::StallTimeout => "stall_timeout",
+            F::UpgradeWait => "upgrade_wait",
             F::LastTurnLimit => "last_turn_limit",
             F::TurnsWithoutProgress => "turns_without_progress",
             F::StartPackShare => "start_pack_share",
@@ -516,6 +528,7 @@ impl Field {
             F::RetireAfterTasks => S::RetireAfterTasks(s.retire_after_tasks),
             F::RetireAfterAge => S::RetireAfterAge(s.retire_after_age),
             F::StallTimeout => S::StallTimeout(s.stall_timeout),
+            F::UpgradeWait => S::UpgradeWait(s.upgrade_wait),
             F::LastTurnLimit => S::LastTurnLimit(s.last_turn_limit),
             F::TurnsWithoutProgress => S::TurnsWithoutProgress(s.turns_without_progress),
             F::StartPackShare => S::StartPackShare(s.start_pack_share),
@@ -568,6 +581,7 @@ impl Field {
             F::RetireAfterTasks => S::RetireAfterTasks(count(text)?),
             F::RetireAfterAge => S::RetireAfterAge(time(text)?),
             F::StallTimeout => S::StallTimeout(time(text)?),
+            F::UpgradeWait => S::UpgradeWait(time(text)?),
             F::LastTurnLimit => S::LastTurnLimit(time(text)?),
             F::TurnsWithoutProgress => S::TurnsWithoutProgress(count(text)?),
             F::StartPackShare => S::StartPackShare(share(text)?),
@@ -842,6 +856,7 @@ mod tests {
             retire_after_tasks: 7,
             retire_after_age: Duration::from_secs(3600),
             stall_timeout: Duration::from_secs(600),
+            upgrade_wait: Duration::from_secs(300),
             default_wait_deadline: Duration::from_secs(7200),
             minimum_repeat: Interval::new(Duration::from_secs(60)).unwrap(),
             start_pack_share: Percent::new(40).unwrap(),

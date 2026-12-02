@@ -14,7 +14,9 @@
 //!
 //! No lock is held while the call is open: the desk follows the log, as a client does, and takes
 //! the writer lock only to give what arrived. A driver that is ending is not held up: a closed
-//! pass ends the hold, so [`super::Desk::close`] waits a second at most.
+//! pass ends the hold, so [`super::Desk::close`] waits a second at most. Nor is a daemon that drains
+//! to start again on a new build: a held `wait` ends its turn within a second, and none is held
+//! while it drains.
 //!
 //! Any other call's answer carries what the agent's supervisor or the builder said on its task
 //! since its turn began, as a steer to act on now, given to the turn the same way.
@@ -92,7 +94,7 @@ impl Desk {
         };
         // One turn at a time, as on the fake clock: a held `wait` would keep every other agent's
         // turn from starting, so `wait` ends the turn as it always did.
-        if shared.serial {
+        if shared.serial || shared.draining.load(std::sync::atomic::Ordering::SeqCst) {
             return false;
         }
         let harness = ctx
@@ -152,7 +154,13 @@ impl Desk {
                     d.state == x100_core::driver::DriverState::Running && d.turns == turn
                 })
             });
-            if self.closed(driver) || !running {
+            // A daemon draining for a new build waits for this turn to end.
+            let draining = self
+                .shared
+                .get()
+                .and_then(std::sync::Weak::upgrade)
+                .is_some_and(|s| s.draining.load(std::sync::atomic::Ordering::SeqCst));
+            if self.closed(driver) || !running || draining {
                 break Held::EndTurn;
             }
             if ctx.clock.now() >= until {

@@ -20,7 +20,7 @@ use x100_core::driver::{
     RetireReason, StartReason, TakeoverCause, Unfit, View,
 };
 use x100_core::effort::{Effort, EffortRange};
-use x100_core::event::{DaemonEvent, Envelope, ProjectEvent, Seq};
+use x100_core::event::{DaemonEvent, Envelope, ProjectEvent, Seq, Upgrade};
 use x100_core::evidence::{Evidence, Shown, Step};
 use x100_core::file::{ContentHash, FileRef};
 use x100_core::git::CommitId;
@@ -1330,6 +1330,15 @@ fn daemon_events() -> Vec<DaemonEvent> {
             project: ProjectId::from_u128(1),
         },
         D::SettingChanged(DaemonSetting::StallTimeout(Duration::from_secs(600))),
+        D::SettingChanged(DaemonSetting::UpgradeWait(Duration::from_secs(1200))),
+        D::Upgrade(Upgrade::Pending {
+            build: "0123456789ab".into(),
+        }),
+        D::Upgrade(Upgrade::Draining { turns: 2 }),
+        D::Upgrade(Upgrade::Started {
+            from: "0123456789ab".into(),
+            to: "ba9876543210".into(),
+        }),
         D::SettingChanged(DaemonSetting::TerminalDriversPerLogin(1)),
         D::SettingChanged(DaemonSetting::ProjectsRoot("/home/b/code".into())),
         D::SettingChanged(DaemonSetting::DecisionModel(Some(DecisionModel {
@@ -1468,6 +1477,7 @@ fn daemon_variant(e: &DaemonEvent) -> &'static str {
         D::SettingChanged(_) => "SettingChanged",
         D::JobScheduled(_) => "JobScheduled",
         D::Job { .. } => "Job",
+        D::Upgrade(_) => "Upgrade",
     }
 }
 
@@ -1497,7 +1507,7 @@ fn every_project_event_round_trips() {
 
 #[test]
 fn every_daemon_event_round_trips() {
-    round_trip(&daemon_events(), daemon_variant, 23);
+    round_trip(&daemon_events(), daemon_variant, 24);
 }
 
 /// A project's log outlives the build that wrote it: a report recorded before recordings existed

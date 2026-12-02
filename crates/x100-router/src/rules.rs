@@ -18,8 +18,10 @@
 //!
 //! Cheapest compares a blended list price: what a reference turn of three input tokens to every
 //! output token costs at the model's base rates for that effort level. Ties go to the lower effort,
-//! then the harness id, the model name and the machine id, so the same state always gives the same
-//! driver.
+//! then the harness id, then the newest model of that harness (see [`model_version`]), the model
+//! name and the machine id, so the same state always gives the same driver.
+
+use std::cmp::Reverse;
 
 use x100_core::capacity::Account;
 use x100_core::driver::Incompatible;
@@ -57,11 +59,41 @@ impl Candidate<'_> {
         }
     }
 
-    /// The order "cheapest" sorts by.
-    pub fn cost_key(&self) -> (u128, Effort, HarnessId, &ModelName, MachineId) {
+    /// The order "cheapest" sorts by. A real price comes first, so newness only breaks a tie in
+    /// it: discovery gives every model of a tier the same inferred price, and the name alone would
+    /// send each worker to the oldest one. Newness comes after the harness because version
+    /// numbers compare only within one provider's ids: gpt-6 is not newer than claude-sonnet-5-5.
+    pub fn cost_key(
+        &self,
+    ) -> (
+        u128,
+        Effort,
+        HarnessId,
+        Reverse<Vec<u64>>,
+        &ModelName,
+        MachineId,
+    ) {
         let price = self.price.map_or(u128::MAX, blended);
-        (price, self.effort, self.harness, self.model, self.machine)
+        (
+            price,
+            self.effort,
+            self.harness,
+            Reverse(model_version(&self.model.0)),
+            self.model,
+            self.machine,
+        )
     }
+}
+
+/// The numeric groups of a model id, in order, which compare as a version: `claude-sonnet-5-5` is
+/// `[5, 5]`, which is above `claude-sonnet-5` (`[5]`) and `claude-sonnet-4-6` (`[4, 6]`), and
+/// `gpt-6.2-sol` is `[6, 2]`. No provider's ids need a table: every one puts its release number in
+/// the id and counts upward. An id with no number is `[]`, below every numbered one.
+pub(crate) fn model_version(id: &str) -> Vec<u64> {
+    id.split(|c: char| !c.is_ascii_digit())
+        .filter(|group| !group.is_empty())
+        .map(|group| group.parse().unwrap_or(u64::MAX))
+        .collect()
 }
 
 /// The blended list price of a level, in micro-dollars per four million tokens: three million
@@ -362,4 +394,41 @@ fn levels<'a>(
         })
         .filter(|c| effort(ask, c).is_ok())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::model_version;
+
+    #[test]
+    fn a_model_id_reads_as_the_numbers_in_it() {
+        assert_eq!(model_version("claude-sonnet-5-5"), [5, 5]);
+        assert_eq!(model_version("claude-sonnet-5"), [5]);
+        assert_eq!(model_version("claude-sonnet-4-6"), [4, 6]);
+        assert_eq!(model_version("gpt-6.2-sol"), [6, 2]);
+        assert_eq!(model_version("claude-haiku-4-5-20251001"), [4, 5, 20251001]);
+        assert_eq!(model_version("small"), Vec::<u64>::new());
+    }
+
+    #[test]
+    fn newer_versions_compare_higher() {
+        let order = [
+            "claude-sonnet-5-5",
+            "claude-sonnet-5",
+            "claude-sonnet-4-6",
+            "claude-sonnet",
+        ];
+        for pair in order.windows(2) {
+            assert!(
+                model_version(pair[0]) > model_version(pair[1]),
+                "{} should be newer than {}",
+                pair[0],
+                pair[1]
+            );
+        }
+        assert!(model_version("gpt-6.2-sol") > model_version("gpt-6-sol"));
+        assert!(model_version("gpt-6-sol") > model_version("gpt-5.9-sol"));
+        // A number too long for u64 saturates, not wraps.
+        assert_eq!(model_version("m-99999999999999999999999"), [u64::MAX]);
+    }
 }
