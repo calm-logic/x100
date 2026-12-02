@@ -231,6 +231,19 @@ async fn children_land_on_main_as_accepted_and_a_parent_sent_back_closes_after_i
         "Z, polished\n"
     );
 
+    // X's landing, accepted by Tech, not by the chief, is a merge into main: the after-merge
+    // command is owed for it the moment it lands, before anything reaches the chief.
+    let x_landed = seq_of(&w, parts[0], |e| matches!(e, TaskEvent::Merged { .. }))[0];
+    let mut at_x = ProjectState::default();
+    for e in w.log().iter().take_while(|e| e.seq.0 <= x_landed) {
+        at_x.apply(e).unwrap();
+    }
+    assert_eq!(
+        at_x.project().unwrap().after_merge.merged.as_ref().map(|(c, _)| c.clone()),
+        s.task(parts[0]).unwrap().merged.clone(),
+        "a lead's accept that lands on main is the merge the after-merge command follows"
+    );
+
     // R was sent back once, and closed only after X' landed; accepting it landed nothing.
     let rec = s.task(r).unwrap();
     assert_eq!(rec.send_backs, 1);
