@@ -811,9 +811,7 @@ async fn a_change_proposed_in_a_turn_running_when_the_pause_lands_is_held_until_
     let client = env.client().await;
     let project = climb(&client, &env, true).await;
     let ceo = client.project(project).unwrap().project().unwrap().ceo;
-    let worktree = std::path::Path::new(&env.project_dir("climb"))
-        .join(".x100/worktrees")
-        .join(ceo.to_string());
+    let worktree = x100_store::Git::new(env.project_dir("climb")).worktree_path(ceo);
     let until = std::time::Instant::now() + Duration::from_secs(180);
     while !worktree.join("started.txt").exists() {
         assert!(

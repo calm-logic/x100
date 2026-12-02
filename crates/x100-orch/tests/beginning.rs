@@ -435,7 +435,7 @@ async fn an_existing_folder_gives_the_ceo_a_worktree_there_at_once() {
     let s = w.state();
     let ceo = s.project().unwrap().ceo;
     assert!(!s.project().unwrap().is_set_up());
-    let worktree = existing.join(".x100/worktrees").join(ceo.to_string());
+    let worktree = x100_store::Git::new(&existing).worktree_path(ceo);
     assert!(
         worktree.join("README.md").exists(),
         "the CEO's worktree has the code to read"

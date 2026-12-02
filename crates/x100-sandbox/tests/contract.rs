@@ -1087,7 +1087,9 @@ fn links_in_the_worktrees_git_files_are_replaced_or_refused() {
     let branch = format!("x100/{agent}");
     let wt = git.create_worktree(agent, &branch, "main").unwrap();
     let p = private(&git, &wt, &branch);
-    let admin = project.join(".git/worktrees").join(agent.to_string());
+    let admin = project
+        .join(".git/worktrees")
+        .join(x100_store::short_id(agent));
     let builders = base.path().join("builders-config");
     std::fs::write(&builders, "[core]\n\tfsmonitor = /bin/true\n").unwrap();
     let config = admin.join("config.worktree");
@@ -1104,7 +1106,9 @@ fn links_in_the_worktrees_git_files_are_replaced_or_refused() {
     // Nothing of the repository's own git directory is bound but its objects, read-only.
     let real = project.join(".git");
     for m in &mounts {
-        if m.path.starts_with(&real) && m.path != real.join("worktrees").join(agent.to_string()) {
+        if m.path.starts_with(&real)
+            && m.path != real.join("worktrees").join(x100_store::short_id(agent))
+        {
             assert!(m.path.starts_with(&admin), "{m:?}");
         }
     }

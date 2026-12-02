@@ -22,7 +22,7 @@ pub(super) fn search(at: &At, filter: &TaskFilter) -> Result<Plan, Refusal> {
                 "number": m.code(),
                 "task": m.task.task.id,
                 "title": m.task.task.title,
-                "status": TaskStatus::of(&m.task.state).name(),
+                "status": TaskStatus::of(at.state, m.task).name(),
                 "priority": m.task.priority,
                 "size": m.task.size,
                 "parent": m.task.task.parent,
@@ -48,7 +48,7 @@ pub(super) fn read(at: &At, reference: &str) -> Result<Plan, Refusal> {
             json!({
                 "task": sub.task.id,
                 "title": sub.task.title,
-                "status": TaskStatus::of(&sub.state).name(),
+                "status": TaskStatus::of(at.state, sub).name(),
             })
         })
         .collect();
@@ -61,7 +61,7 @@ pub(super) fn read(at: &At, reference: &str) -> Result<Plan, Refusal> {
         "task": task.task.id,
         "title": task.task.title,
         "ask": task.task.ask,
-        "status": TaskStatus::of(&task.state).name(),
+        "status": TaskStatus::of(at.state, task).name(),
         "priority": task.priority,
         "size": task.size,
         "requestor": who(at.state, task.task.raised_by),
@@ -131,7 +131,7 @@ pub(super) fn discard(at: &At, task: TaskId, reason: &str) -> Result<Plan, Refus
         };
         match child.state {
             TaskState::NewIdea => planned.push(id),
-            TaskState::Discarded => {}
+            TaskState::Discarded(None) => {}
             _ => {
                 return Err(format!(
                     "task {id} under {task} is {}. Only a branch of planned work can be discarded.",

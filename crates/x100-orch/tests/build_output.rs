@@ -161,21 +161,13 @@ async fn world_of(cap: ByteCount, alpha_kib: usize, beta_kib: usize, tracked: bo
     World::new(setup).await
 }
 
-/// The worktree an agent builds in: the one for its task (`<agent>-<task>`), or its own.
+/// The worktree an agent builds in: the one for its task, or its own. An agent's own worktree's
+/// name is the start of its task worktrees' names, so it sorts first.
 fn worktree(w: &World, agent: AgentId) -> std::path::PathBuf {
-    let base = w.project_dir().join(".x100").join("worktrees");
-    let own = agent.to_string();
-    let mut found: Vec<_> = std::fs::read_dir(&base)
-        .unwrap()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| {
-            let name = p.file_name().unwrap().to_string_lossy().into_owned();
-            name.strip_prefix(&own).is_some_and(|r| r.starts_with('-'))
-        })
-        .collect();
-    found.sort();
-    found.pop().unwrap_or_else(|| base.join(own))
+    let git = x100_store::Git::new(w.project_dir());
+    git.worktrees_of(agent)
+        .pop()
+        .unwrap_or_else(|| git.worktree_path(agent))
 }
 
 fn measured(s: &ProjectState, agent: AgentId) -> Option<ByteCount> {

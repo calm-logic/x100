@@ -127,7 +127,7 @@ impl TaskState {
             TaskState::InProgress(_) | TaskState::InReview(..) | TaskState::Promoting(..) => {
                 Phase::Active
             }
-            TaskState::Done(..) | TaskState::Discarded => Phase::Done,
+            TaskState::Done(..) | TaskState::Discarded(_) => Phase::Done,
         }
     }
 }
@@ -261,8 +261,11 @@ pub enum Verdict {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TaskState {
-    /// A manager closed this planned task. Its reason stays in the log.
-    Discarded,
+    /// Closed without its work being taken. A manager closed it while it was planned, and it holds
+    /// nothing; or its delegator discarded its report at review, and it keeps the assignment and
+    /// the report, so its history, evidence and thread still show who did what. The reason stays
+    /// in the log either way. It is finished, as Done is, and never counted as done.
+    Discarded(Option<(Assignment, Report)>),
     NewIdea,
     /// Delegated to a worker that runs as many tasks as it may at once. Nothing is delivered and
     /// no branch is made until it is promoted, when a slot of the worker's frees.
@@ -286,7 +289,7 @@ impl TaskState {
     pub fn name(&self) -> &'static str {
         match self {
             TaskState::NewIdea => "NewIdea",
-            TaskState::Discarded => "Discarded",
+            TaskState::Discarded(_) => "Discarded",
             TaskState::Queued(_) => "Queued",
             TaskState::InProgress(_) => "InProgress",
             TaskState::InReview(..) => "InReview",
@@ -297,13 +300,33 @@ impl TaskState {
 
     pub fn assignment(&self) -> Option<&Assignment> {
         match self {
-            TaskState::NewIdea | TaskState::Discarded => None,
-            TaskState::Queued(a)
+            TaskState::NewIdea | TaskState::Discarded(None) => None,
+            TaskState::Discarded(Some((a, _)))
+            | TaskState::Queued(a)
             | TaskState::InProgress(a)
             | TaskState::InReview(a, _)
             | TaskState::Promoting(a, _)
             | TaskState::Done(a, _) => Some(a),
         }
+    }
+
+    /// The report it ended with or waits on review with, once it has one.
+    pub fn report(&self) -> Option<&Report> {
+        match self {
+            TaskState::InReview(_, r)
+            | TaskState::Promoting(_, r)
+            | TaskState::Done(_, r)
+            | TaskState::Discarded(Some((_, r))) => Some(r),
+            TaskState::NewIdea
+            | TaskState::Discarded(None)
+            | TaskState::Queued(_)
+            | TaskState::InProgress(_) => None,
+        }
+    }
+
+    /// Whether it is over: Done or Discarded. Nothing more happens to it but a reopening.
+    pub fn is_finished(&self) -> bool {
+        matches!(self, TaskState::Done(..) | TaskState::Discarded(_))
     }
 }
 
@@ -384,7 +407,9 @@ impl TaskEvent {
 /// In review → Done when it is closed, for a reflection, which has nothing to merge. Done → In
 /// progress when the builder sends back a merge above it with comments on lines it wrote.
 ///
-/// New idea → Discarded when a manager closes the planned task with a reason.
+/// New idea → Discarded when a manager closes the planned task with a reason. In review →
+/// Discarded when its delegator discards the report: nothing is merged, and the task keeps its
+/// assignment and report.
 ///
 /// New idea → Queued instead of In progress when it is delegated to a worker with no slot free,
 /// and Queued → In progress when it is promoted. A queued task is discarded as a planned one is;
@@ -397,13 +422,16 @@ impl TaskEvent {
 pub fn next(state: &TaskState, event: &TaskEvent) -> Result<TaskState, Rejected> {
     use TaskEvent as E;
     use TaskState as S;
-    // What the delegator having the work ends: the task, or the assignment it was handed on under.
-    let ended = |a: &Assignment, r: &Report| match &a.handed_from {
+    // What the delegator having the work ends: the task, as `closed` says, or the assignment it was
+    // handed on under.
+    let ended = |a: &Assignment, r: &Report, closed: fn(Assignment, Report) -> TaskState| match &a
+        .handed_from
+    {
         Some(from) => S::InProgress((**from).clone()),
-        None => S::Done(a.clone(), r.clone()),
+        None => closed(a.clone(), r.clone()),
     };
     let next = match (state, event) {
-        (S::NewIdea, E::Discarded { .. }) => Some(S::Discarded),
+        (S::NewIdea, E::Discarded { .. }) => Some(S::Discarded(None)),
         (S::NewIdea, E::Delegated(a)) => Some(S::InProgress(Assignment {
             handed_from: None,
             ..a.clone()
@@ -427,7 +455,7 @@ pub fn next(state: &TaskState, event: &TaskEvent) -> Result<TaskState, Rejected>
         (S::Queued(a), E::Promoted) => Some(S::InProgress(a.clone())),
         (S::Queued(a), E::Discarded { .. }) => Some(match &a.handed_from {
             Some(from) => S::InProgress((**from).clone()),
-            None => S::Discarded,
+            None => S::Discarded(None),
         }),
         (
             S::Queued(a),
@@ -460,8 +488,10 @@ pub fn next(state: &TaskState, event: &TaskEvent) -> Result<TaskState, Rejected>
         (S::InReview(a, _), E::Reviewed(Verdict::SendBack { .. })) => {
             Some(S::InProgress(a.clone()))
         }
-        (S::InReview(a, r), E::Reviewed(Verdict::Discard { .. })) => Some(ended(a, r)),
-        (S::Promoting(a, r), E::Merged { .. }) => Some(ended(a, r)),
+        (S::InReview(a, r), E::Reviewed(Verdict::Discard { .. })) => {
+            Some(ended(a, r, |a, r| S::Discarded(Some((a, r)))))
+        }
+        (S::Promoting(a, r), E::Merged { .. }) => Some(ended(a, r, S::Done)),
         (S::Promoting(a, _), E::MergeFailed { .. }) => Some(S::InProgress(a.clone())),
         (S::InReview(a, r), E::Closed) => Some(S::Done(a.clone(), r.clone())),
         (S::Done(a, _), E::Reopened { .. }) => Some(S::InProgress(a.clone())),

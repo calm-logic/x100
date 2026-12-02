@@ -227,12 +227,7 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
         InboxItem::Report { task } => match state.task(*task) {
             Some(t) => {
                 let from = t.state.assignment().map(|a| Party::Agent(a.assignee));
-                let report = match &t.state {
-                    x100_core::task::TaskState::InReview(_, r)
-                    | x100_core::task::TaskState::Promoting(_, r)
-                    | x100_core::task::TaskState::Done(_, r) => Some(r),
-                    _ => None,
-                };
+                let report = t.state.report();
                 let outcome =
                     report.map_or("no longer in review".to_owned(), |r| match &r.outcome {
                         Outcome::Completed => "completed".to_owned(),
@@ -271,7 +266,7 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
             None => format!("A report on a task that is not in the log.\nReport on: {task}"),
         },
         InboxItem::Raised { task } => match state.task(*task) {
-            Some(t) if t.state == TaskState::Discarded => {
+            Some(t) if matches!(t.state, TaskState::Discarded(_)) => {
                 format!(
                     "A planned task was discarded: {}\nTask: {task}",
                     t.task.title
@@ -669,7 +664,7 @@ fn comment_text(state: &ProjectState, on: &Target, id: CommentId) -> String {
         text.push_str(&format!("\nEarlier in its thread:\n{earlier}"));
     }
     let finished = matches!(on, Target::Task(t)
-        if state.task(*t).is_some_and(|r| matches!(r.state, TaskState::Done(..))));
+        if state.task(*t).is_some_and(|r| r.state.is_finished()));
     let chief = state.project().map(|p| p.ceo);
     text.push_str(if matches!(on, Target::SpecItem { .. } | Target::Spec(_)) {
         "\nReview this comment on the specification. If it changes the requirement, update the \

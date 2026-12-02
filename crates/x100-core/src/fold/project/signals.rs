@@ -51,10 +51,9 @@ impl ProjectState {
     /// The reflection still under way, whose report has not ended it. There is at most one.
     pub fn open_reflection(&self) -> Option<&ReflectionRecord> {
         self.reflections.last().filter(|r| {
-            !matches!(
-                self.task_state(r.reflection.task),
-                Some(TaskState::Done(..))
-            )
+            !self
+                .task_state(r.reflection.task)
+                .is_some_and(TaskState::is_finished)
         })
     }
 
@@ -388,7 +387,7 @@ impl ProjectState {
         };
         let finished = task
             .and_then(|t| self.task_state(t))
-            .is_some_and(|t| matches!(t, TaskState::Done(..)));
+            .is_some_and(TaskState::is_finished);
         let strength = if finished {
             Strength::Medium
         } else {

@@ -17,6 +17,7 @@ use x100_core::id::{AgentId, EvidenceId, FileId, SpecDocId, TaskId};
 use x100_core::party::{Actor, Party};
 use x100_core::spec::{SpecKind, SpecPart};
 use x100_core::task::{Level, Outcome, Phase, TaskState};
+use x100_core::task_search::TaskStatus;
 
 use crate::words;
 
@@ -27,7 +28,10 @@ pub enum Status {
     NewIdea,
     /// Delegated to a worker with no slot free, waiting for one.
     Queued,
+    /// In progress, and its assignee is on it now, or work under it is.
     InProgress,
+    /// In progress, and nobody is on it now.
+    Assigned,
     /// In progress, and a stop of the builder's covers it.
     Stopped,
     /// Reported and waiting for its delegator's review; `failed` when the report says it could
@@ -46,10 +50,13 @@ impl Status {
         let failed = |r: &x100_core::task::Report| matches!(r.outcome, Outcome::Failed(_));
         match &t.state {
             TaskState::NewIdea => Status::NewIdea,
-            TaskState::Discarded => Status::Discarded,
+            TaskState::Discarded(_) => Status::Discarded,
             TaskState::Queued(_) => Status::Queued,
             TaskState::InProgress(_) if p.stop_covering(t.task.id).is_some() => Status::Stopped,
-            TaskState::InProgress(_) => Status::InProgress,
+            TaskState::InProgress(_) => match TaskStatus::of(p, t) {
+                TaskStatus::InProgress => Status::InProgress,
+                _ => Status::Assigned,
+            },
             TaskState::InReview(_, r) => Status::InReview { failed: failed(r) },
             TaskState::Promoting(..) => Status::Promoting,
             TaskState::Done(_, r) if failed(r) => Status::Failed,
@@ -62,7 +69,8 @@ impl Status {
             Status::NewIdea => "New idea",
             Status::Discarded => "Discarded",
             Status::Queued => "Queued",
-            Status::InProgress => "In progress",
+            Status::InProgress => TaskStatus::InProgress.label(),
+            Status::Assigned => TaskStatus::Assigned.label(),
             Status::Stopped => "Stopped",
             Status::InReview { failed: false } => "In review",
             Status::InReview { failed: true } => "Failed, in review",
@@ -284,7 +292,8 @@ impl Walk<'_> {
     fn visit(&mut self, t: &TaskRecord, depth: usize, drawn: bool) -> usize {
         let p = self.p;
         let id = t.task.id;
-        if matches!(t.state, TaskState::Discarded) {
+        // A planned task closed holds no work to show; one discarded at review shows as Discarded.
+        if matches!(t.state, TaskState::Discarded(None)) {
             return 0;
         }
         let Some(rollup) = p.rollup(id) else {
@@ -334,7 +343,7 @@ impl Walk<'_> {
         let mut stack: Vec<TaskId> = p.subtasks(id).map(|s| s.task.id).collect();
         while let Some(sub_id) = stack.pop() {
             if let Some(sub) = p.task(sub_id) {
-                if !matches!(sub.state, TaskState::Done(..))
+                if !sub.state.is_finished()
                     && let Some(a) = sub.state.assignment()
                 {
                     push_worker(a.assignee, p.task_is_live(sub_id));
@@ -750,7 +759,7 @@ impl Thread {
                     task_code(number),
                     Status::of(p, t).label()
                 );
-                if let (TaskState::Discarded, Some(reason)) = (&t.state, &t.discarded) {
+                if let (TaskState::Discarded(_), Some(reason)) = (&t.state, &t.discarded) {
                     about.push_str(&format!(" \u{b7} {reason}"));
                 }
                 let links = t.spec_links();
@@ -775,7 +784,7 @@ impl Thread {
                         }
                     })
                     .collect();
-                let finished = matches!(t.state, TaskState::Done(..));
+                let finished = t.state.is_finished();
                 (
                     t.task.title.clone(),
                     about,
@@ -814,7 +823,7 @@ impl Thread {
                 let active_tasks = order
                     .into_iter()
                     .enumerate()
-                    .filter(|(_, t)| !matches!(t.state, TaskState::Done(..) | TaskState::Discarded))
+                    .filter(|(_, t)| !t.state.is_finished())
                     .filter_map(|(i, t)| {
                         let matches = t.spec_links().into_iter().any(|link| {
                             if link.spec != *spec {
@@ -861,10 +870,7 @@ impl Thread {
                 let active_tasks = order
                     .into_iter()
                     .enumerate()
-                    .filter(|(_, t)| {
-                        !matches!(t.state, TaskState::Done(..) | TaskState::Discarded)
-                            && t.task.spec_ids.contains(id)
-                    })
+                    .filter(|(_, t)| !t.state.is_finished() && t.task.spec_ids.contains(id))
                     .map(|(i, t)| SpecTaskLink {
                         id: t.task.id,
                         code: task_code(i + 1),

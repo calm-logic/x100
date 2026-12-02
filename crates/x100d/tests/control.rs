@@ -152,10 +152,12 @@ fn head(rig: &Rig, agent: AgentId) -> String {
 }
 
 /// The file as the checkpoint of the worktree `agent` last worked in holds it: the checkpoint is
-/// named as the worktree is, for the agent and its task.
+/// named for the agent and its task, by whole ids.
 fn checkpointed(rig: &Rig, agent: AgentId, file: &str) -> String {
-    let worktree = rig.worktree(agent);
-    let name = worktree.file_name().unwrap().to_string_lossy();
+    let name = match rig.drivers_of(agent).last().and_then(|d| d.driver.task) {
+        Some(t) => format!("{agent}-{t}"),
+        None => agent.to_string(),
+    };
     let out = Command::new("git")
         .arg("-C")
         .arg(&rig.dir)

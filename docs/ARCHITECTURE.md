@@ -91,6 +91,16 @@ Two rules hold throughout:
 One daemon per machine owns all state and all agents. The desktop app holds no state it cannot rebuild from the
 daemon. Closing the window does not stop the agents.
 
+**proposed (Tech, 2026-12-01)** `open_daemon_log` in `x100-store` takes a POSIX record lock (`fcntl(2)`
+`F_SETLK`) on `daemon.lock` beside `daemon.sqlite`. A POSIX record lock belongs to the process, not to the
+open-file description, so a child that `fork(2)`s from the daemon does not inherit it. A killed daemon cannot
+leave the lock held by a half-forked child waiting to `exec(2)`, which the previous `flock(2)` approach
+allowed. An in-process registry (`HELD`) refuses a second `Lock::take` for the same path in one process,
+because POSIX releases all record locks for a file when any descriptor the process holds for it closes; the
+registry ensures only one descriptor for the lock path is ever open here. For the same reason a lock path that
+is a symlink or has several hard links is refused before it is opened, with an error that names the path and
+says it is a link (not "another daemon is running").
+
 ## Crates
 
 **proposed** A Cargo workspace. Each crate is one subagent-sized area with a narrow public interface.
@@ -174,7 +184,7 @@ Core entities (aligned with the 20-entity organisation model; stored-log wire na
 | `Sandbox` | Isolated workspace owned by `(Worker, Option<TaskId>)` running on an `Environment` (`Local` or `Homebox`). |
 | `Environment` | First-class execution/deployment target (`0..*` per project): `Local` or `Homebox` remote, with `purpose` (`Compute`, `Preview`, `Development`, `Staging`, `Production`), optional `url`, and `status`. |
 | `SpecDocument` & `Specification` | Chief-owned free-form specification documents (`0..*` per project) and individual specifications (`0..*` per doc) with `category`, optional `subcategory`, `order`, `code`, `status`, and comment thread (`Target::Spec`). Legacy BRD/PRD/ADD `SpecWritten` events fold into these seamlessly. |
-| `Task` | Work item with parent in task tree, linked `spec_ids` (and legacy `serves`/`also_serves`), touched `codebases`, delegator, assignee, effort, status (`NewIdea`, `Queued`, `InProgress`, `InReview`, `Promoting`, `Done`), progress note, report, and thread. Supports `Verdict::Discard` for closing losing swarm tasks without merging. |
+| `Task` | Work item with parent in task tree, linked `spec_ids` (and legacy `serves`/`also_serves`), touched `codebases`, delegator, assignee, effort, status (`NewIdea`, `Queued`, `InProgress`, `InReview`, `Promoting`, `Done`, `Discarded`), progress note, report, and thread. Supports `Verdict::Discard` for closing losing swarm tasks without merging: the task ends `Discarded`, keeping its assignment and report. |
 | `Comment` | Note on a `Task` or `Specification` (`Target::Task`, `Target::Spec`, `Target::SpecItem`; standalone `Target::File` comments are refused for new writes while kept foldable for stored logs), with optional `in_reply_to` and explicit `mentions` / `@Role` parsing. Alerts assignees, supervisor on assignee comment, chief on spec comment, and mentioned workers. |
 | `EvidenceItem` | First-class verification evidence (`BrowserRecording`, `Screenshot`, `CommandLog`, `Metric`, `Artifact`) linked to a `Task` and the `Environment` it was captured on (`captured_on`). |
 | `Codebase`, `Branch`, `CommitRecord` | First-class git repositories (`0..*` per project), per-`(Task, Codebase)` branches (one per agent that works on the task, `x100/<agent>-<task>`, with status `Active`/`Merged`/`Discarded`), and commit records linked to `(Codebase, Branch, Task, Worker)`. |
@@ -235,9 +245,17 @@ turn and Warm between turns.
   agent queued behind it waited until its own deadline. A warm driver of another project is not retired for
   this one: a queue behind it waits for its warm period to end.
 
-**Task.** New idea → (Queued →) In progress → In review → Promoting → Done.
+**Task.** New idea → (Queued →) In progress → In review → Promoting → Done, or In review → Discarded.
 
 - A task delegated new starts In progress. `report` moves it to In review.
+- **decided (owner, 2026-12-01)** In review → Discarded when its delegator discards the report
+  (`Verdict::Discard`): nothing is merged, and the task is over. `TaskState::Discarded` carries
+  `Option<(Assignment, Report)>`: `None` for a planned task a manager closed, and the assignment and report for one
+  discarded at review, so its history, evidence and thread still show who did what. Everything that treats a task
+  as finished (`TaskState::is_finished`) treats Discarded as Done, so a discarded child never keeps its parent's
+  report back; nothing that counts done work (`done_at`, time to done, roll-ups, the chat's work summary)
+  counts it. The event is unchanged (`Reviewed(Discard)`), so the fold derives the new state from old logs. A
+  handed task's discard still ends only the hand-over, as below.
 - **built (2026-12-01, T-209/T-212, PRD-111 part A)** A task delegated or handed on to a worker that manages no
   one and has no slot free starts Queued (`Opening::Queued`, or `TaskEvent::Queued` for a raised or held task),
   and `TaskEvent::Promoted` moves it In progress. Queued → Discarded when it is discarded with `discard_task`;
@@ -256,6 +274,20 @@ turn and Warm between turns.
   accepts the work and it is merged, or discards it, the task is In progress again under that earlier
   assignment, so the agent that handed it on reports it to whoever gave it the task. Only that last merge
   ends the task.
+- **decided (owner, 2026-12-01)** In progress is stored once and shown two ways, derived in the fold
+  (`ProjectState::task_on`, `TaskStatus::of`) and used by every interface, the agents' task tools and start
+  packs, and the builder's MCP: **In progress** when someone is on the task now, and **Assigned, waiting**
+  (`assigned`) when nobody is. The assignee is on a task In progress (`ProjectState::assignee_on`) when no stop of
+  the builder's holds it and it is Working with a live work driver acting for the task (`driver::acts_for`:
+  started for the task, or for none while it runs one driver at a time and the task is the one it took up last),
+  or Waiting on its own waits with the task the one it took up last or a live driver acting for it, or Waiting for
+  a driver with the task the one it took up last, while that wait clears by itself (capacity, a round's end) and
+  has not passed its deadline. A task with a task under it shown In progress is In progress too, so a lead's task
+  whose work is out with its workers is In progress. Anything else is Assigned, waiting: the assignee idle,
+  planned or retired, its driver failed with none replacing it, held after its drivers kept failing, waiting for
+  a driver only a setting can give or past the wait's deadline, or at work on another of its tasks, as a lead
+  that holds many tasks and works one. An agent with several drivers (`max_concurrency` above 1) can be on
+  several tasks at once. Nothing new is stored: the status follows the agents and drivers in the fold.
   - **built (2026-11-29)** Handing a task on, at any depth, takes no wait from anyone above. Every delegator
     in the chain may `wait` (`Assignment::delegated_by`), and an agent that handed it on waits in it
     (`Assignment::handed_on_by`). A report goes to the delegator of the assignment it was made under, so it
@@ -436,7 +468,8 @@ task above it that the lead held, first makes one for the nearest such task (`br
 
 **decided (owner, 2026-11-28, PRD-89)** A task handed on whole between two
 agents that each run several tasks at once has a branch for each of them: an agent's branch for a task is
-`x100/<agent>-<task>` (the name the owner agreed to on 2026-11-28), in `.x100/worktrees/<agent>-<task>`, so neither works on the other's checkout and each
+`x100/<agent>-<task>` (the name the owner agreed to on 2026-11-28), in `.x100/worktrees/<a>-<t>` (the last ten
+characters of each id, see "Worktree names" below), so neither works on the other's checkout and each
 merge carries only its own task's commits. (`x100/<task>/<agent>` would clash with the `x100/<task>` refs in
 existing repositories, and `x100/<agent>/<task>` with the agent branch `x100/<agent>`.) The worker's branch
 starts from the hander's branch for the task, so the work begun before the hand-on moves down with the task.
@@ -1468,7 +1501,7 @@ specs or updates per their function via `message` or `report`. Who may put a tas
 | At the top | The chief alone, naming at least one section or line item of a written spec. The builder does not raise tasks directly. The first task, opened by `set_up_project` when a brief is given before any spec, names the BRD whole: the chief writes the project BRD first. Reflection's task names none: it is about the team, not the product. Nor does a round's task of the objective, which serves the builder's objective rather than a part of a spec. |
 | `delegate` | The new task goes under a task the delegator holds, or a planned one under it; left out, under the one task it holds. May attach `spec_links` to tie a story or worker task directly to specific PRD, ADD or BRD line items. A raised task is delegated only by whoever holds the task above it, and one at the top only by the chief, with `start_task`. A task the delegator holds with no tasks under it is handed on whole (`task: { held }`), opening nothing: only by the agent that holds it, only to one of its own agents, and never a task with parts or a reflection. |
 | `set_task_size` | Chief and leads (`tool.routine`). Changes the size of a task the caller delegated, or raised and has not handed out, with a nonempty `why` that the timeline shows; refused for anyone else and for a number outside 1 to 5. See "Task size". |
-| `search_tasks` | Read-only (`tool.recall`), offered to every agent. Finds tasks in any state, discarded included, by the optional filters `query` (every word, ignoring case, in the number, id, title, ask, comments or linked spec codes and text), `status` (any of `new_idea`, `in_progress`, `in_review`, `promoting`, `done`, `discarded`), `assignee` (an agent id or role), `parent` (a task id or `T-` number), `spec` (a first-class spec id or code, or a heading or line item a task links to) and `priority`, combined, with `limit` (twenty by default, at most 100). Returns the matches in opening order with their stable roadmap numbers, and the total. The numbers are the roadmap's whatever the filter. The MCP `tasks` tool takes the same filters and reuses the same matching in `x100_core::task_search`. |
+| `search_tasks` | Read-only (`tool.recall`), offered to every agent. Finds tasks in any state, discarded included, by the optional filters `query` (every word, ignoring case, in the number, id, title, ask, comments or linked spec codes and text), `status` (any of `new_idea`, `queued`, `in_progress`, `assigned`, `in_review`, `promoting`, `done`, `discarded`, the shown status of "Task" under [State machines](#state-machines-to-make-explicit-and-verify), so `in_progress` is a task someone is on now and `assigned` one nobody is), `assignee` (an agent id or role), `parent` (a task id or `T-` number), `spec` (a first-class spec id or code, or a heading or line item a task links to) and `priority`, combined, with `limit` (twenty by default, at most 100). Returns the matches in opening order with their stable roadmap numbers, and the total. The numbers are the roadmap's whatever the filter. The MCP `tasks` tool takes the same filters and reuses the same matching in `x100_core::task_search`. |
 | `read_task` | Read-only (`tool.recall`), offered to every agent. Reads one task by id or `T-` number: its ask, status, requestor and owner, progress, parent and subtasks, linked specs, attachments, merge and whole thread, as the fold holds them. The MCP `task` tool reads the same record. |
 | `discard_task` | A manager closes a planned task with a nonempty reason. The chief can discard anywhere. Other managers can discard in a branch they hold or where they hand out the task. Planned descendants are discarded in the same append. A descendant that was taken up prevents discard. Each task retains its record, comments and reason. |
 | `raise_task` | Chief and leads only (workers are not offered `raise_task` and calls from workers are refused, directing steps to `update_task` and bugs or follow-ups to their lead). Under any existing task, or at the top for the chief with spec links. May attach `spec_links` (and `serves`) at any level. Whoever holds the task above it, or the chief, gets `Raised` in its inbox. |
@@ -1539,6 +1572,8 @@ frame at once. The how below is as built in R6b (2026-11-18), **decided (owner, 
 closed by the call. The roadmap skips these tasks and excludes them from roll-ups. Their
 opening records still determine T-numbers. The Log names the reason, and task links still open
 their threads. The discard event only adds a variant. Logs from earlier builds replay directly.
+A task discarded at review (`Reviewed(Discard)`) is not skipped: its row shows Discarded, folded with finished
+work, and roll-ups leave it out of "N of M done".
 
 **What shows.** `x100-client::roadmap` works the rows out from the fold and the builder's `Folding` alone, so
 both interfaces show the same ones. A task is finished when its whole branch is (`rollup(..).phase` is Done),
@@ -1548,11 +1583,14 @@ and only then is it folded away:
 |---|---|---|
 | A new idea | New idea | shown: planned |
 | Waiting in its worker's queue | Queued | shown: planned |
-| In progress, in review or promoting | In progress, In review, Promoting | shown |
+| In progress, and its assignee is on it or work under it is in progress | In progress | shown |
+| In progress, and nobody is on it now | Assigned, waiting, in a muted colour | shown |
+| In review or promoting | In review, Promoting | shown |
 | In progress under a stop of the builder's (R8) | Stopped, with Start again where the stop is its own | shown, and it needs the builder |
 | Reported as not done, waiting for its delegator | Failed, in review | shown |
 | Done, with everything under it finished | Done | folded |
 | Closed with a failed report its delegator accepted | Failed | folded; the roll-up counts it as failed |
+| Its report discarded at review | Discarded | folded; the roll-up leaves it out |
 | Done, with a follow-up or other open work under it | Done | shown, with that work under it |
 | Waiting for the builder: a held action, a held merge, a question, a stop, a task given up | as its status, with "Needs you" | as its status says |
 | A reflection (R2) or a round's task (R1) | as its status | like any other task: at the top while it runs, folded once it is finished. Its thread is where the builder steers it |
@@ -2682,8 +2720,8 @@ if there is none, a first commit if it has none, and the line `.x100/` in `.git/
 says it in words. A folder with no branch checked out is refused, since the builder's tasks merge into that
 branch, and asked before `prepare`, so a refused folder is left as it was. Beyond that:
 
-- Agents' branches are `x100/<agent>-<task>` and their worktrees `.x100/worktrees/<agent>-<task>`, the chief's
-  `x100/<agent>` in `.x100/worktrees/<agent>`, as for any project. Main is
+- Agents' branches are `x100/<agent>-<task>` and their worktrees `.x100/worktrees/<a>-<t>`, the chief's
+  `x100/<agent>` in `.x100/worktrees/<a>`, as for any project. Main is
   whatever branch the folder has checked out, whatever it is called (`branches::branch_of`, unchanged).
 - A merge into main lands by a fast-forward of the builder's checkout (R7). Uncommitted work it does not touch
   stays; work it would overwrite makes git refuse it, and the merge goes back as a failed one does.
@@ -2822,7 +2860,7 @@ daemon watches what each agent's builds leave, in three steps.
   It is a fact folded into the agent's record (`AgentRecord::build_output`): its cargo target directories with
   the disk each takes, largest first. The Team view's row, the app's agent row and the builder MCP's `team` say
   `builds 12.3 GB`, and `over the 30.0 GB cap` past the cap. The walk covers the agent's worktrees
-  (`.x100/worktrees/<agent>` and one for each task it ran at once) and each of its sandboxes' home and `/tmp`,
+  (`.x100/worktrees/<a>` and one for each task it ran at once) and each of its sandboxes' home and `/tmp`,
   to six levels, reading at most 4 million entries; past that the figure says `at least`. A cargo target is a
   directory cargo marked: a `CACHEDIR.TAG` that has the cache-directory signature and says cargo made it, or a
   `debug/.fingerprint` (`x100_orch::buildout::is_cargo_target`). Never a folder's name or size: a Java
@@ -3273,8 +3311,8 @@ a link to something in an integration. Connections and links are events and fiel
 
 <code dir>/                           the project's git repository
   .x100/specs/  BRD.md PRD.md ADD.md  written from the event log for people to read
-  .x100/worktrees/<agent-id>-<task>/  a lead's or a worker's worktree for one task
-  .x100/worktrees/<agent-id>/         the chief's worktree, and an agent's own for work on no task
+  .x100/worktrees/<a>-<t>/            a lead's or a worker's worktree for one task
+  .x100/worktrees/<a>/                the chief's worktree, and an agent's own for work on no task
   .x100/agents/<agent-id>/memory/     one note per file, with front matter (M13)
   .x100/agents/<agent-id>/skills/     (M13)
   .x100/skills/<name>/SKILL.md        shared in the project (M13)
@@ -3285,6 +3323,16 @@ A project's state is kept apart from its code, so a project can exist before it 
 directory is made when the chief sets the project up, as `<projects root>/<slug of the name>`, made unique if
 taken. The projects root is a daemon setting, `~/x100` by default. Renaming a project moves nothing. `.x100/` is
 excluded from the project's own repository.
+
+**Worktree names.** A worktree is named by the last ten characters of its ids, lowercase (`<a>` for the
+agent, `<t>` for the task, `x100_store::short_id`), as sandboxes are. Agents' tests bind Unix sockets under
+their worktrees, and a socket's path has at most 107 bytes on Linux and 103 on macOS: whole ids made a task
+worktree 61 characters long, and x100's own daemon tests failed in a worktree of a project at
+`/home/ant/code/x100`. A worker's worktree is now 38 characters deeper than the project, so a socket at
+`target/tmp/.tmpXXXXXX/data/x100d.sock` fits for a project folder of up to 31 characters on Linux. An id ends in
+50 random bits, so ten characters do not collide among a project's agents and tasks. When x100 makes a worktree
+that leaves too little room for that socket, it says so in the daemon's output and tells the agent in its turn
+(`x100_store::git::socket_room`); nothing is refused. Branch names keep whole ids.
 
 Skills use the Agent Skills `SKILL.md` layout, so providers' agents can load them unchanged. Versions are git
 history plus a `version` field. Reflect now gives the chief a reflection task: the event log for a span of work and

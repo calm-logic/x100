@@ -486,12 +486,73 @@ impl ProjectState {
         })
     }
 
-    /// Whether the Tasks tab puts a live dot on a task: it is in progress and its assignee is at
-    /// work.
+    /// Whether the Tasks tab puts a live dot on a task: its assignee is on it, by
+    /// [`Self::assignee_on`], and at work.
     pub fn task_is_live(&self, task: TaskId) -> bool {
         match self.tasks.get(&task).map(|t| &t.state) {
-            Some(TaskState::InProgress(a)) => self.at_work(a.assignee),
+            Some(TaskState::InProgress(a)) => self.assignee_on(task) && self.at_work(a.assignee),
             _ => false,
+        }
+    }
+
+    /// Whether `task` shows In progress rather than Assigned, waiting: it is In progress, and its
+    /// assignee is on it by [`Self::assignee_on`], or a task under it shows In progress, so the
+    /// work it holds is being done below it.
+    pub fn task_on(&self, task: TaskId) -> bool {
+        let Some(rec) = self.tasks.get(&task) else {
+            return false;
+        };
+        matches!(rec.state, TaskState::InProgress(_))
+            && (self.assignee_on(task) || rec.children.iter().any(|c| self.task_on(*c)))
+    }
+
+    /// Whether the assignee of `task`, which is In progress, is on it now. It is when no stop of
+    /// the builder's holds it and:
+    ///
+    /// - it is Working, and one of its live work drivers acts for the task by
+    ///   [`crate::driver::acts_for`]: a turn on it runs, starts, or is about to start;
+    /// - it is Waiting on its own waits, and the task is the one it took up last, or a live driver
+    ///   of its acts for it: it called `wait` inside the task, and the wait outlives the driver;
+    /// - it is Waiting for a driver, the task is the one it took up last, and the wait clears by
+    ///   itself (capacity or a round's end) and has not passed its deadline.
+    ///
+    /// Anything else is not on it: an agent idle, planned or retired, one whose driver failed and
+    /// none replaced it, one held after its drivers kept failing, one waiting for a driver only the
+    /// builder can unblock or past its deadline, and one at work on another of its tasks.
+    pub fn assignee_on(&self, task: TaskId) -> bool {
+        use crate::agent::Waiting;
+        use crate::driver::{DriverWait, acts_for};
+        let Some(TaskState::InProgress(a)) = self.tasks.get(&task).map(|t| &t.state) else {
+            return false;
+        };
+        let Some(agent) = self.agents.get(&a.assignee) else {
+            return false;
+        };
+        if self.stop_holding(agent.id).is_some() {
+            return false;
+        }
+        let current = agent.open_tasks.last().copied();
+        let drives = || {
+            agent.drivers.iter().any(|d| {
+                self.drivers.get(d).is_some_and(|r| {
+                    r.driver.purpose == Purpose::Work
+                        && r.state.is_live()
+                        && acts_for(agent.max_concurrency, r.driver.task, current) == Some(task)
+                })
+            })
+        };
+        match &agent.state {
+            AgentState::Working => drives(),
+            AgentState::Waiting(Waiting::OnWaits) => current == Some(task) || drives(),
+            AgentState::Waiting(Waiting::ForDriver(why)) => {
+                current == Some(task)
+                    && matches!(
+                        DriverWait::of(why),
+                        DriverWait::Queued { .. } | DriverWait::RoundEnd
+                    )
+                    && !self.driver_wait_overdue.contains_key(&agent.id)
+            }
+            AgentState::Planned | AgentState::Idle | AgentState::Retired => false,
         }
     }
 

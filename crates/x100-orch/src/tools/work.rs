@@ -937,11 +937,12 @@ pub(super) fn start(at: &At, task: TaskId) -> Result<Plan, Refusal> {
             rec.state.name()
         ));
     }
-    let live_above = at.state.ancestry(task).into_iter().skip(1).find(|t| {
-        at.state
-            .task(*t)
-            .is_some_and(|r| !matches!(r.state, TaskState::Done(..)))
-    });
+    let live_above = at
+        .state
+        .ancestry(task)
+        .into_iter()
+        .skip(1)
+        .find(|t| at.state.task(*t).is_some_and(|r| !r.state.is_finished()));
     if let Some(above) = live_above {
         return Err(format!(
             "task {task} is part of {above}, which is not finished: work under live work is \

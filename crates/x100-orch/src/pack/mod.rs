@@ -30,6 +30,7 @@ use x100_core::job::{JobState, ProjectJob};
 use x100_core::message::Route;
 use x100_core::party::Party;
 use x100_core::task::{Phase, TaskState};
+use x100_core::task_search::TaskStatus;
 use x100_core::transcript::{Entry, Item};
 use x100_store::{Git, ProjectStore};
 
@@ -914,9 +915,10 @@ fn recent_tasks(state: &ProjectState, agent: AgentId) -> String {
         .tasks()
         .filter_map(|t| {
             let (asg, report) = match &t.state {
-                TaskState::InReview(a, r) | TaskState::Promoting(a, r) | TaskState::Done(a, r) => {
-                    (a, r)
-                }
+                TaskState::InReview(a, r)
+                | TaskState::Promoting(a, r)
+                | TaskState::Done(a, r)
+                | TaskState::Discarded(Some((a, r))) => (a, r),
                 _ => return None,
             };
             (asg.assignee == agent).then_some((t, report))
@@ -936,7 +938,7 @@ fn recent_tasks(state: &ProjectState, agent: AgentId) -> String {
             t.task.id,
             t.task.title,
             marked(t),
-            t.state.name(),
+            TaskStatus::of(state, t).name(),
             report.summary
         );
         if let Some(note) = &t.progress {
@@ -966,12 +968,13 @@ fn epics(state: &ProjectState) -> String {
     let roots: Vec<_> = state
         .roots()
         .into_iter()
-        .filter(|t| !matches!(t.state, TaskState::Discarded))
+        .filter(|t| !matches!(t.state, TaskState::Discarded(None)))
         .collect();
     let skip = roots.len().saturating_sub(EPICS);
     let mut out = String::new();
     for t in &roots[skip..] {
         let phase = match state.rollup(t.task.id).map(|r| r.phase) {
+            _ if matches!(t.state, TaskState::Discarded(_)) => "discarded",
             Some(Phase::Active) => "in progress",
             Some(Phase::Planned) => "planned",
             _ => "done",
@@ -1102,7 +1105,7 @@ fn open_business(state: &ProjectState, agent: AgentId) -> String {
             continue;
         };
         let me = Party::Agent(agent);
-        if !asg.delegated_by(me) || matches!(t.state, TaskState::Done(..)) {
+        if !asg.delegated_by(me) || t.state.is_finished() {
             continue;
         }
         // Handed on below the agent it went to: say so, since its report comes only once the task
@@ -1123,7 +1126,7 @@ fn open_business(state: &ProjectState, agent: AgentId) -> String {
             t.task.title,
             marked(t),
             who(state, Party::Agent(given.assignee)),
-            t.state.name()
+            TaskStatus::of(state, t).name()
         );
         if let Some(note) = t.handed_notes.get(&agent) {
             let _ = writeln!(b, "  Your note on it: {}", note.note);
