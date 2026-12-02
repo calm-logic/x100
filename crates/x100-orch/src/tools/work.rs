@@ -944,7 +944,8 @@ pub(super) fn start(at: &At, task: TaskId) -> Result<Plan, Refusal> {
         TaskState::Open if at.is_ceo() => {}
         TaskState::Open => {
             return Err(format!(
-                "task {task} is Open: nobody is assigned. Its manager assigns it with `delegate`"
+                "task {task} is Open: nobody is assigned, and only the chief takes up the \
+                 builder's work. Its manager assigns it with `delegate`"
             ));
         }
         other => {
@@ -1117,8 +1118,11 @@ pub(crate) fn merged(
                 ));
             }
             // Nobody is woken by a merge but the holder of the parent whose last open task it
-            // was: the worker and the levels above see it at their next turn.
-            if let Some((parent, holder)) = last_child_in(state, plan.task) {
+            // was, when someone else accepted it: the reviewer that accepted it knows, and the
+            // worker and the levels above see it at their next turn.
+            if let Some((parent, holder)) = last_child_in(state, plan.task)
+                && holder != plan.by
+            {
                 events.push(deliver(clock, holder, InboxItem::Task { task: parent }));
             }
             if plan.builders {

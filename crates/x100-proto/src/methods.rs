@@ -405,8 +405,8 @@ methods! {
     /// How many of the project's tasks stood in each status at the end of each bucket of a
     /// range back from now (`24h`, `7d`, `30d` or `all`, from the project's first event), oldest
     /// bucket first: what the Tasks view's chart draws. Worked out by replaying the log, so
-    /// nothing of it is stored; a status is the one every interface shows, In progress split
-    /// from Assigned by whether anyone was on the task at the bucket's end. Only the tasks `filter`
+    /// nothing of it is stored; a status is the one every interface shows: Open,
+    /// Pending, In progress, In review, Done or Cancelled at the bucket's end. Only the tasks `filter`
     /// passes then are counted: the Tasks view's filter, as `search_tasks` reads it, so a status
     /// filter keeps the tasks in those statuses at each bucket's end. The bucket follows
     /// the range when `bucket_ms` is left out: an hour for a day, six hours for a week, a day for

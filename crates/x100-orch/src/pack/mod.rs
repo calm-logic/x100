@@ -1054,7 +1054,10 @@ fn member_detail(state: &ProjectState, agent: AgentId) -> String {
     let mut out = member(state, agent);
     if let Some(a) = state.agent(agent) {
         let mut line = format!("  status: {:?}", a.state);
-        if let Some(slots) = state.slots(agent) {
+        // Only a worker that manages no one keeps to its room; a manager is started on all of it.
+        if !state.manages(agent)
+            && let Some(slots) = state.slots(agent)
+        {
             let _ = write!(line, "; tasks: {}", slots.words());
         }
         let clipped = one_line(&a.charter, 160);

@@ -49,9 +49,9 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Every task under it is done" }
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Your wait is over" }
 steps = [
-  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Feature R is done." } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Feature R is done." } } },
 ]
 
 [[turn]]
@@ -74,8 +74,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "X, second try." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Current task}}", progress = { note = "X lands.", done = 80 } } } },
+  { call = { wait = { on = { merge = "{{input:Report on}}" }, task = "{{input:Current task}}", progress = { note = "X lands.", done = 80 } } } },
 ]
 
 [[turn]]
@@ -273,20 +272,24 @@ async fn a_task_goes_forward_from_pending_to_done_through_review_rounds_and_wake
         "its own note is not news to it: {news}"
     );
 
-    // The merge wakes nobody, but Tech, whose last open task under R it was, to report R.
+    // The merge wakes nobody: Coder sees it at its next turn, and Tech, which accepted it and
+    // holds R, is told only by the wait on the merge it chose.
     let merged = seq_of(&x_history, "Merged", 0);
     assert!(
         !to_coder.iter().any(|(seq, _)| *seq >= merged),
         "the worker sees the merge at its next turn: {to_coder:?}"
     );
-    let after: Vec<_> = to_tech.iter().filter(|(seq, _)| *seq >= merged).collect();
-    assert_eq!(
-        after.first().map(|(_, i)| i),
-        Some(&InboxItem::Task { task: r }),
+    let after: Vec<_> = to_tech
+        .iter()
+        .filter(|(seq, _)| *seq >= merged && *seq < seq_of(&history(&log, r), "Reported", 0))
+        .map(|(_, i)| i)
+        .collect();
+    assert!(
+        after
+            .iter()
+            .all(|i| matches!(i, InboxItem::WaitEnded { .. })),
         "{after:?}"
     );
-    let told = x100_orch::pack::describe(&state_at(&log, after[0].0), tech, &after[0].1);
-    assert!(told.contains("Every task under it is done"), "{told}");
     w.finish().await;
 }
 

@@ -498,8 +498,8 @@ fn outcomes_hold_the_size_beside_turns_send_backs_and_the_time_to_done() {
             time_to_done: Some(done_after),
         }
     );
-    assert_eq!(opened, Timestamp::from_millis(9_000));
-    assert_eq!(done_after, Duration::from_millis(1_000 * merged.0 - 9_000));
+    assert_eq!(opened, Timestamp::from_millis(10_000));
+    assert_eq!(done_after, Duration::from_millis(1_000 * merged.0 - 10_000));
     // Every task has one, oldest first, and a task nobody sized shows none.
     let all = log.state.outcomes();
     assert_eq!(

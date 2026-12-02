@@ -649,7 +649,7 @@ fn a_raised_task_is_delegated_only_while_nobody_holds_it() {
     let after = s.folds(s.f.tech, &raised(s.f.bug));
     assert!(matches!(
         after.task(s.f.bug).unwrap().state,
-        TaskState::InProgress(_)
+        TaskState::Pending(_)
     ));
     assert!(
         s.refused(s.f.tech, &raised(s.f.site))
@@ -731,7 +731,7 @@ fn only_the_delegator_reviews_and_only_a_reported_task() {
     let in_review = s
         .state
         .tasks()
-        .find(|t| matches!(t.state, TaskState::InReview(..)))
+        .find(|t| t.state.review() == Some(x100_core::task::ReviewState::Requested))
         .expect("a task in review");
     let review = |task| ToolCall::Review {
         task,
@@ -743,7 +743,7 @@ fn only_the_delegator_reviews_and_only_a_reported_task() {
     );
     assert!(
         s.refused(s.f.tech, &review(s.f.api))
-            .contains("only a reported task")
+            .contains("changes requested")
     );
     let send_back = ToolCall::Review {
         task: in_review.task.id,
@@ -757,10 +757,13 @@ fn only_the_delegator_reviews_and_only_a_reported_task() {
         x100_core::party::Party::Builder => panic!("an agent's task"),
     };
     let after = s.folds(delegator, &send_back);
-    assert!(matches!(
-        after.task(in_review.task.id).unwrap().state,
-        TaskState::InProgress(_)
-    ));
+    assert_eq!(
+        after.task(in_review.task.id).unwrap().state.review(),
+        Some(x100_core::task::ReviewState::ChangesRequested(
+            x100_core::task::ChangesBy::Reviewer
+        )),
+        "sent back, it stays In review"
+    );
     // Accepting names the merge of the assignee's branch into the delegator's.
     let accept = s.call(delegator, &review(in_review.task.id)).unwrap();
     assert!(accept.merge.is_some_and(|m| m.by == delegator));
@@ -1004,7 +1007,7 @@ fn a_wait_on_a_merge_that_ended_is_over_at_once_and_one_on_no_merge_is_refused()
     let reported = s
         .state
         .tasks()
-        .find(|t| matches!(t.state, TaskState::InReview(..)))
+        .find(|t| t.state.review() == Some(x100_core::task::ReviewState::Requested))
         .expect("a task in review")
         .task
         .id;
@@ -1179,10 +1182,12 @@ fn a_wait_on_what_has_happened_already_is_over_at_once_saying_what() {
         .state
         .tasks()
         .find_map(|t| match &t.state {
-            TaskState::InReview(a, _, _) => match a.delegator {
-                Party::Agent(d) => Some((t.task.id, d)),
-                Party::Builder => None,
-            },
+            TaskState::InReview(a, _, x100_core::task::ReviewState::Requested) => {
+                match a.delegator {
+                    Party::Agent(d) => Some((t.task.id, d)),
+                    Party::Builder => None,
+                }
+            }
             _ => None,
         })
         .expect("a task in review");
@@ -1298,7 +1303,9 @@ fn all_in_below(s: &mut Scene, task: TaskId) {
         let rec = s.state.task(t).unwrap();
         below.extend(rec.children.iter().copied());
         let (assignee, delegator) = match &rec.state {
-            TaskState::InProgress(a) | TaskState::InReview(a, _, _) => (a.assignee, a.delegator),
+            TaskState::Pending(a) | TaskState::InProgress(a) | TaskState::InReview(a, _, _) => {
+                (a.assignee, a.delegator)
+            }
             _ => continue,
         };
         let by_delegator = match delegator {
@@ -1308,7 +1315,32 @@ fn all_in_below(s: &mut Scene, task: TaskId) {
         let discard = TaskEvent::Reviewed(Verdict::Discard {
             reason: "Not needed.".into(),
         });
+        let report = || {
+            (
+                Actor::Agent(assignee),
+                TaskEvent::Reported(Report {
+                    outcome: Outcome::Completed,
+                    summary: "Done.".into(),
+                    shown: Shown::Nothing,
+                }),
+            )
+        };
         let events = match &rec.state {
+            TaskState::Pending(_) => vec![(
+                by_delegator,
+                TaskEvent::Cancelled {
+                    reason: "Not needed.".into(),
+                },
+            )],
+            st if st.review().is_some_and(|r| r.workers_turn()) => {
+                vec![report(), (by_delegator, discard)]
+            }
+            st if st.approved() => vec![(
+                Actor::Daemon,
+                TaskEvent::Merged {
+                    commit: x100_core::git::CommitId("2".repeat(40)),
+                },
+            )],
             TaskState::InProgress(_) => vec![
                 (
                     Actor::Agent(assignee),
@@ -1469,13 +1501,10 @@ fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
         "{refusal}"
     );
 
-    // Path 1: start_task resumes the failed builder task back into InProgress without a
-    // spurious SentBack signal.
+    // Path 1: start_task resumes the failed builder task, the chief's turn again with changes
+    // requested, without a spurious SentBack signal.
     let resumed = s.folds(ceo, &ToolCall::StartTask { task: epic });
-    assert!(matches!(
-        resumed.task(epic).unwrap().state,
-        TaskState::InProgress(_)
-    ));
+    assert_eq!(resumed.task(epic).unwrap().state.worked_by(), Some(ceo));
     assert!(resumed.agent(ceo).unwrap().open_tasks.contains(&epic));
     let sent_back_after_resume = resumed
         .signals()
@@ -2050,9 +2079,9 @@ fn only_the_assignees_supervisor_stops_its_turn() {
 
 /// A task handed on whole keeps the waits of everyone above it: the chief gives Tech a story and
 /// Tech hands it on whole to a new manager worker, Platform, which hands it on to a worker of its
-/// own, Migrations. Each delegator waits on the story, and each wait ends with the report that
-/// comes to it, made once the work below is accepted, and not with a report made further down or
-/// with a send-back.
+/// own, Migrations. Each delegator waits on the story, and a wait ends with a report that comes
+/// to it, not with a report made further down or with a send-back. Once Backend, which handed it
+/// on, approves Migrations' work and it lands, it is Done, and nobody above reviews it.
 #[test]
 fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
     let mut s = scene();
@@ -2212,34 +2241,35 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
     assert!(waiting(&s.state, tech) && waiting(&s.state, ceo));
     s.state = s.settles(migrations, &report);
     s.state = s.settles(backend, &review(Verdict::Accept));
-    assert_eq!(
-        assignee(&s.state),
-        backend,
-        "accepted, the story is Backend's again"
-    );
-    assert_eq!(
-        s.state.task(story).unwrap().progress.as_ref().unwrap().note,
-        "Backend: waiting on Migrations.",
-        "back with Backend, its own note is the story's"
-    );
-    assert!(waiting(&s.state, tech) && waiting(&s.state, ceo));
-
-    // Backend's report is Tech's.
-    s.state = s.settles(backend, &report);
-    assert!(!waiting(&s.state, tech), "the report came to Tech");
-    assert!(waiting(&s.state, ceo));
-    s.state = s.settles(tech, &send_back());
-    s.state = s.settles(backend, &report);
+    // Approved by Backend, which handed it on, it lands and is Done: nobody above Backend
+    // reviews it again.
+    assert!(s.state.task(story).unwrap().state.approved());
+    let seq = s.state.seq().unwrap().0 + 1;
+    s.state
+        .apply(&x100_core::event::Envelope {
+            seq: x100_core::event::Seq(seq),
+            at: s.clock.now(),
+            by: x100_core::party::Actor::Daemon,
+            event: x100_core::event::ProjectEvent::Task {
+                task: story,
+                event: TaskEvent::Merged {
+                    commit: x100_core::git::CommitId("3".repeat(40)),
+                },
+            },
+        })
+        .expect("folds");
+    assert!(matches!(
+        s.state.task(story).unwrap().state,
+        TaskState::Done(..)
+    ));
+    assert_eq!(assignee(&s.state), migrations, "done as Migrations' work");
     assert!(
-        waiting(&s.state, ceo),
-        "neither a send-back nor Backend's report is the chief's"
+        !s.state.agents().any(|a| a.id != backend
+            && a.items
+                .values()
+                .any(|i| *i == x100_core::inbox::InboxItem::Report { task: story })),
+        "no review is asked of anyone above Backend"
     );
-    s.state = s.settles(tech, &review(Verdict::Accept));
-    assert_eq!(assignee(&s.state), tech);
-
-    // Tech's report is the chief's.
-    s.state = s.settles(tech, &report);
-    assert!(!waiting(&s.state, ceo), "the report came to the chief");
 }
 
 /// A delegator above a hand-on that waits after the work below was reported is not told it is over:
@@ -2317,10 +2347,10 @@ fn a_wait_opened_after_a_report_below_a_hand_on_is_not_over() {
     );
 }
 
-/// A task delegated to a worker whose one slot is taken waits in its queue: nothing is delivered,
-/// and its delegator is told its place, counting what is queued at its priority or above.
+/// A task delegated is Pending: nothing is delivered with the assignment, and its delegator is
+/// told its place, counting what is Pending at its priority or above.
 #[test]
-fn a_task_delegated_to_a_busy_worker_is_queued_and_its_delegator_told_its_place() {
+fn a_task_delegated_is_pending_and_its_delegator_told_its_place() {
     use x100_core::agent::AgentEvent;
     use x100_core::capacity::Priority;
     use x100_core::event::ProjectEvent;
@@ -2345,13 +2375,16 @@ fn a_task_delegated_to_a_busy_worker_is_queued_and_its_delegator_told_its_place(
                 ..
             }
         )),
-        "nothing is delivered to a full worker"
+        "assigning delivers nothing: x100 starts the worker on it"
     );
     let reply: serde_json::Value = serde_json::from_str(plan.reply.as_deref().unwrap()).unwrap();
-    assert_eq!(reply["queued"], 1, "{reply}");
+    assert_eq!(reply["pending"], 1, "{reply}");
     assert_eq!(reply["agent"], serde_json::json!(backend));
     assert!(
-        reply["note"].as_str().unwrap().contains("(1 of 1 active)"),
+        reply["note"]
+            .as_str()
+            .unwrap()
+            .contains("(0 of 1 in progress, 1 of 3 in review)"),
         "{reply}"
     );
     s.state = s.settles(tech, &give("Paginate", Priority::Normal));
@@ -2360,13 +2393,13 @@ fn a_task_delegated_to_a_busy_worker_is_queued_and_its_delegator_told_its_place(
         .call(tech, &give("Fix the outage", Priority::Urgent))
         .expect("delegated");
     let reply: serde_json::Value = serde_json::from_str(urgent.reply.as_deref().unwrap()).unwrap();
-    assert_eq!(reply["queued"], 1, "urgent goes to the head: {reply}");
+    assert_eq!(reply["pending"], 1, "urgent goes to the head: {reply}");
     let normal = s
         .call(tech, &give("Cache", Priority::Normal))
         .expect("delegated");
     let reply: serde_json::Value = serde_json::from_str(normal.reply.as_deref().unwrap()).unwrap();
     assert_eq!(
-        reply["queued"], 2,
+        reply["pending"], 2,
         "after Paginate, before Rate limit: {reply}"
     );
     // Its report is still to come, so a wait on it waits.

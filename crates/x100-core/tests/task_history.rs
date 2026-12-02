@@ -241,8 +241,8 @@ fn each_bucket_stacks_the_tasks_by_the_status_each_had_at_its_end() {
             (-2, vec![]),
             (0, vec![]),
             (2, vec![(Open, 2)]),
-            // Delegated at 3 h with nobody on it until 4.5 h.
-            (4, vec![(Open, 2), (Pending, 1)]),
+            // Given by the builder at 3 h, In progress at once, though nobody is on it until 4.5 h.
+            (4, vec![(Open, 2), (InProgress, 1)]),
             // Reported at 6 h after being sent back at 5.5 h.
             (6, vec![(Open, 2), (InReview, 1)]),
             // An event at a bucket's very end counts in it.
@@ -258,7 +258,7 @@ fn each_bucket_stacks_the_tasks_by_the_status_each_had_at_its_end() {
 }
 
 #[test]
-fn a_task_someone_is_on_at_a_bucket_s_end_counts_in_progress() {
+fn a_task_in_progress_counts_in_progress_whether_or_not_anyone_is_on_it() {
     use TaskStatus::*;
     let s = series(Range::Day, Some(1), 5.0);
     let last = bars(&s).into_iter().rev().take(2).collect::<Vec<_>>();
@@ -266,7 +266,7 @@ fn a_task_someone_is_on_at_a_bucket_s_end_counts_in_progress() {
         last,
         vec![
             (5, vec![(Open, 2), (InReview, 1)]),
-            (4, vec![(Open, 2), (Pending, 1)]),
+            (4, vec![(Open, 2), (InProgress, 1)]),
         ]
     );
     let at = series(Range::Day, Some(1), 4.75);
@@ -282,7 +282,7 @@ fn a_task_someone_is_on_at_a_bucket_s_end_counts_in_progress() {
                 tasks: 1
             },
         ],
-        "the worker's turn started at 4.5 h"
+        "In progress before and after the worker's turn started at 4.5 h: liveness is apart"
     );
 }
 
@@ -384,7 +384,7 @@ fn a_series_counts_only_the_tasks_the_filter_passes_at_each_end() {
         bars(&form)[7..],
         [
             (2, vec![]),
-            (4, vec![(Pending, 1)]),
+            (4, vec![(InProgress, 1)]),
             (6, vec![(InReview, 1)]),
             (8, vec![(Done, 1)]),
             (10, vec![(Done, 1)]),

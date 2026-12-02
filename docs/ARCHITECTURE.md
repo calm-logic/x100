@@ -316,7 +316,7 @@ the model). Every wake is an inbox item, which is what an agent's `wait` waits o
 | Changes requested, by the reviewer or by x100 (check, conflict, rebase) | The worker (`InboxItem::Task`). |
 | A worker's comments while it reworks | Nobody: they reach the reviewer with its next review. |
 | Merged (Done) | Nobody gets a turn: the worker sees it next turn. The reviewer hears only when the builder approved a held landing. |
-| The last open child of a parent Done | The parent's assignee, to request the parent's review. |
+| The last open child of a parent Done | The parent's assignee, to request the parent's review, when another agent accepted the child; the reviewer that accepted it knows already. |
 | Cancelled | The worker, only if the task was In progress or In review. A Pending one wakes nobody. |
 | Reassigned | The new assignee, through the scheduler. |
 | Open past a threshold | The chief, in one batched triage nudge (`StuckWork::Open`). |

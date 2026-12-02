@@ -795,7 +795,12 @@ pub fn team(p: &ProjectState, d: &DaemonState) -> String {
         )
         .map(|b| format!(" · {b}"))
         .unwrap_or_default();
-        let slots = format!(" · tasks {}", row.slots.words());
+        // Only a worker that manages no one keeps to its room: its Pending work waits for it.
+        let slots = if p.manages(a) {
+            String::new()
+        } else {
+            format!(" · tasks {}", row.slots.words())
+        };
         let _ = writeln!(
             out,
             "{}{} {} · {} · effort {}-{}{slots}{task}{driver}{builds}",

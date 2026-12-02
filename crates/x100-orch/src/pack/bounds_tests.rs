@@ -301,6 +301,14 @@ fn other_open_tasks_are_a_line_each_with_the_note_cut() {
             )),
         },
     );
+    // Backend starts it, so both are its open work.
+    push(
+        Actor::Agent(f.backend),
+        ProjectEvent::Task {
+            task: TaskId::from_u128(977),
+            event: TaskEvent::Started,
+        },
+    );
     let (busy, other) = (f.backend, f.api);
     let mut for_ = million(&f, None);
     for_.window_tokens = 200_000;

@@ -278,6 +278,12 @@ fn status_rolls_up_from_the_most_live_task_in_a_branch() {
         STORY,
         TaskEvent::Delegated(assignment(Party::Agent(CHIEF), TECH)),
     );
+    assert_eq!(
+        log.phase(STORY),
+        Phase::Planned,
+        "Pending until Tech starts it"
+    );
+    log.task(STORY, TaskEvent::Started);
     log.open(IDEA, Some(EPIC), Opening::Raised);
     assert_eq!(log.phase(STORY), Phase::Active);
     assert_eq!(log.phase(IDEA), Phase::Planned);

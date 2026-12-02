@@ -174,12 +174,12 @@ mod tests {
         for task in &held {
             assert!(stop.tasks.contains(task));
         }
-        // Every task covered is in progress, and its assignee is held.
+        // Every task covered is its worker's to work on, and its worker is held.
         for task in &stop.tasks {
-            let Some(TaskState::InProgress(a)) = s.task(*task).map(|t| &t.state) else {
-                panic!("{task} is not in progress");
+            let Some(a) = s.task(*task).and_then(|t| t.state.worked_by()) else {
+                panic!("{task} is not its worker's turn");
             };
-            assert!(stop.agents.contains(&a.assignee));
+            assert!(stop.agents.contains(&a));
         }
         assert!(
             stop.agents.contains(&f.backend),
