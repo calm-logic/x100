@@ -36,6 +36,8 @@ pub mod paths;
 pub mod review;
 pub mod roadmap;
 pub mod task_view;
+/// Task throughput over time, as the CLI and the builder's MCP server word it.
+pub mod throughput;
 pub mod timeline;
 /// What waits for the builder across every project, and which of it is new.
 pub mod waiting;

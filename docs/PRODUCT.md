@@ -475,6 +475,20 @@ Each item is tagged:
   packs, in MCP `tasks` and `task`, and in `read_task` and `search_tasks`; the desktop and terminal badge ("S3") is
   built on the same record. Size is stored with what happened to the task (turns, send-backs, time to Done) so
   routing and staffing can learn from it later; nothing reads it to decide anything yet.
+- **v1** The builder sees the project's **tasks over time** (PRD-119, owner request, 2026-12-01): for each day or
+  hour, in UTC, how many tasks were opened, done and discarded, how many reflections closed, and how many tasks
+  were open at its end, with totals and the count open as the range starts. **Done** counts a task once, at the
+  first merge that finishes it: a task reopened by a Send back and merged again is not counted twice, and the
+  merge of work a lead handed on inside its task is not the task done. **Reflections** close with nothing to
+  merge, so they are counted apart and never in done; they count as opened. **Discarded** counts each discard that
+  ends a task, a planned or queued one discarded or a report discarded at review. A
+  discarded task stays discarded: only a done one is reopened, and a reopened task is open again. The range is widened to whole buckets and is, by default, the project's whole life in days.
+  Nothing new is stored: the series is read from the task events already in the log. The same answer, the
+  daemon's `tasks.throughput`, is in the CLI (`x100 tasks throughput --bucket day|hour --from 2026-12-01 --to
+  2026-12-03`, records or `--json`; `--to` covers the day or hour it names) and the builder's MCP (`task_throughput`,
+  a table). Both take the Tasks view's filters (`--under T-004`, `--assignee`, `--status`, `--level` and the
+  rest), read at each bucket's end as the chart reads them. The desktop Tasks view's chart counts the tasks in each status instead (`tasks.series`, MCP
+  `tasks_over_time`); throughput itself is not charted.
 - **v1** Finished work comes with evidence. **Decided (owner, 2026-11-14).** Evidence items link directly to their
   task and optionally to the comment that posted them. A worker can post a comment with attached evidence and
   `request_review: true` (or attach evidence directly to `report`) in one atomic call so the task owner receives a

@@ -729,6 +729,55 @@ pub fn samples() -> Vec<Sample> {
             },
         ),
         s(
+            TaskThroughput {
+                project: prj,
+                range: x100_core::task_history::throughput::Range {
+                    bucket: x100_core::task_history::throughput::Bucket::Day,
+                    from: Some(Timestamp::from_millis(1_796_083_200_000)),
+                    to: Some(Timestamp::from_millis(1_796_256_000_000)),
+                },
+                filter: x100_core::task_search::TaskFilter {
+                    under: Some("T-004".into()),
+                    ..Default::default()
+                },
+            },
+            {
+                use x100_core::task_history::throughput::{Bucket, Row, Throughput, Totals};
+                let day = |n: u64| Timestamp::from_millis(1_796_083_200_000 + n * 86_400_000);
+                Throughput {
+                    bucket: Bucket::Day,
+                    from: day(0),
+                    to: day(2),
+                    rows: vec![
+                        Row {
+                            start: day(0),
+                            opened: 4,
+                            done: 1,
+                            discarded: 1,
+                            reflections_closed: 1,
+                            open_at_end: 1,
+                        },
+                        Row {
+                            start: day(1),
+                            opened: 2,
+                            done: 2,
+                            discarded: 2,
+                            reflections_closed: 0,
+                            open_at_end: 0,
+                        },
+                    ],
+                    totals: Totals {
+                        opened: 6,
+                        done: 3,
+                        discarded: 3,
+                        reflections_closed: 1,
+                        open_at_start: 0,
+                        open_at_end: 0,
+                    },
+                }
+            },
+        ),
+        s(
             UploadFile {
                 project: prj,
                 name: "sketch.png".into(),

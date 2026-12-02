@@ -15,6 +15,8 @@ use crate::task::TaskState;
 use crate::task_search::{ALL, Matcher, Numbered, TaskFilter, TaskStatus};
 use crate::time::Timestamp;
 
+pub mod throughput;
+
 const HOUR: u64 = 3_600_000;
 const DAY: u64 = 24 * HOUR;
 

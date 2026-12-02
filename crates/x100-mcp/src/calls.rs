@@ -88,6 +88,7 @@ pub async fn call(
             view::task(p, task).ok_or_else(|| format!("no task {task}"))
         }),
         Tool::SetTaskSize => set_task_size(c, a).await,
+        Tool::TaskThroughput => task_throughput(c, a).await,
         Tool::MergeDiff => {
             let id = project(c, a)?;
             let task = read(c, a, |p, _| task_id(p, a.needed("task")))?;
@@ -818,6 +819,30 @@ async fn set_task_size(c: &Client, a: &Args) -> Result<String, String> {
     let why = a.needed("why");
     c.set_task_size(id, task, size, why).await.map_err(failed)?;
     Ok(format!("Set the size of {task} to {}.", size.words()))
+}
+
+/// The daemon's `tasks.throughput` answer, as a table, for the tasks the `tasks` filters pass.
+async fn task_throughput(c: &Client, a: &Args) -> Result<String, String> {
+    use x100_core::task_history::throughput::{Edge, Range, parse_time};
+    let project = project(c, a)?;
+    let range = Range {
+        bucket: a.text("bucket").map(parse).transpose()?.unwrap_or_default(),
+        from: a
+            .text("from")
+            .map(|t| parse_time(t, Edge::From))
+            .transpose()?,
+        to: a.text("to").map(|t| parse_time(t, Edge::To)).transpose()?,
+    };
+    let filter = task_filter(a)?.unwrap_or_default();
+    let t = c
+        .request(x100_proto::TaskThroughput {
+            project,
+            range,
+            filter,
+        })
+        .await
+        .map_err(failed)?;
+    Ok(x100_client::throughput::table(&t))
 }
 
 fn is_text(media_type: &str, data: &[u8]) -> bool {

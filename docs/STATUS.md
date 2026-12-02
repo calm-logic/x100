@@ -5,6 +5,36 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **The builder can ask how many tasks were opened, done and discarded per day or hour (2026-12-02, PRD-119,
+  ADD-38 proposed).** The throughput query, which the builder wanted to track throughput where the Tasks view's
+  chart counts statuses.
+  - `x100_core::task_history::throughput` replays the log through the project's own fold, as `tasks.series` does,
+    and stores nothing, so no event changes shape and there is no migration. Done counts at the first merge that
+    finishes a task, once, and the merge of work a lead handed on inside its task is not the task done. A
+    reflection closed with no merge counts apart and never in done. Each discard that ends a task counts; since
+    6ed6be40 a discarded task is never reopened. Rows are `{start, opened, done, discarded, reflections_closed,
+    open_at_end}` for UTC hours or days, with totals and `open_at_start`.
+  - It takes the Tasks view's one filter (`TaskFilter`, read through the same `Matcher` as `tasks.series` and
+    `search_tasks`) at each bucket's end, so `--under T-004` counts one epic's flow.
+  - The daemon answers `tasks.throughput` (PROTOCOL.md updated). The CLI's `x100 tasks throughput --bucket
+    day|hour --from --to [--json]` with the filter's flags and the builder MCP's `task_throughput` with the
+    `tasks` tool's filters print the same answer through `x100_client::throughput`.
+  - Checked on 8062e1ab plus the follow-up (Linux/WSL2, `X100_SKIP=browser,containers`, `--show-output`):
+    `cargo fmt --check`, `cargo build --workspace` and `cargo clippy --workspace --all-targets -D warnings`
+    clean. `cargo test --workspace --no-fail-fast`: 1,757 passed, 7 failed, 19 ignored, 39 SKIPPED and not run
+    (19 need a browser, 20 a container runtime). Six failures are this sandbox's network (bubblewrap
+    `contained`, `the_network_is_there_only_when_asked_for`, `a_served_port_is_reachable_on_the_hosts_loopback_only`;
+    x100d `expose` x2; `objective` `an_eval_given_the_network…`). The seventh, x100-orch `merge_review`
+    `a_daemon_stopped_between_the_merge_made_again…`, fails with "Committer identity unknown" because the sandbox
+    has no global git identity, and passes alone with `GIT_COMMITTER_NAME`/`EMAIL` set. After boxing the CLI's
+    filter for Clippy: x100-tui, -mcp, -proto and -client 195 passed, 1 failed, 1 ignored, none skipped; the
+    failure, x100-tui `reshape` `the_setting_is_turned_on_in_settings…`, is a race in that test (Research may be
+    at work when it reads the Team view, so "x reverts it." is not yet shown); it passed in the workspace run
+    and 3 times alone. The new tests: the module's 9 (filter and Fernleaf log among them), the CLI parser's,
+    and `x100-mcp` `task_throughput_counts_first_merges_and_reflections_apart_over_mcp_and_the_cli`, a round trip
+    through a real daemon comparing the request, the MCP table, MCP and CLI filters, and the CLI's records and
+    JSON. Run by hand on the restored Fernleaf fixture (f0f19865): 12 opened, 12 done, by day and hour, and 4
+    under "Build the site". Not verified on macOS.
 - **Every accepted task lands on main as one squash commit (2026-12-01, branch `feat/direct-to-main`; decided
   by the owner, [ARCHITECTURE.md](ARCHITECTURE.md#landing-on-main)).** A delegator's accept squashes the task's
   own branch onto main, "T-<n>: <title>", the report's summary, "Closes T-<n>", the assignee as co-author. There

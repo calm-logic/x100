@@ -1988,6 +1988,60 @@ Errors: not_found
 }
 ```
 
+### `tasks.throughput`
+
+The project's tasks over time, read from the task events in its log: for each hour or day (UTC) of the range, how many tasks were opened, done (at a task's first merge, once) and discarded, how many reflections closed (never in done), and how many tasks were open at the bucket's end, with totals. It counts the tasks the Tasks view's filter passes at each bucket's end, as `tasks.series` does. The range is widened to whole buckets and defaults to the project's whole life in days. A range that ends before it starts, or of more than 10,000 buckets, is `invalid_params`. The CLI and the builder's MCP server show this answer.
+
+Params type `TaskThroughput`, result type `x100_core::task_history::throughput::Throughput`.
+
+Errors: not_found, rejected
+
+```json params
+{
+  "bucket": "day",
+  "filter": {
+    "under": "T-004"
+  },
+  "from": 1796083200000,
+  "project": "prj_01M74XBRM00000000000000001",
+  "to": 1796256000000
+}
+```
+
+```json result
+{
+  "bucket": "day",
+  "from": 1796083200000,
+  "rows": [
+    {
+      "discarded": 1,
+      "done": 1,
+      "open_at_end": 1,
+      "opened": 4,
+      "reflections_closed": 1,
+      "start": 1796083200000
+    },
+    {
+      "discarded": 2,
+      "done": 2,
+      "open_at_end": 0,
+      "opened": 2,
+      "reflections_closed": 0,
+      "start": 1796169600000
+    }
+  ],
+  "to": 1796256000000,
+  "totals": {
+    "discarded": 3,
+    "done": 3,
+    "open_at_end": 0,
+    "open_at_start": 0,
+    "opened": 6,
+    "reflections_closed": 1
+  }
+}
+```
+
 ### `files.upload`
 
 Uploads a file's bytes (base64 in `data`) and records it. Returns the file with its hash, to attach to a message or a task.

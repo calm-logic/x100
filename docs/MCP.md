@@ -68,6 +68,7 @@ the server's own build answers again, the calls answer from it.
 | `tasks_over_time` | How many tasks stood in each status at the end of each bucket over `24h`, `7d`, `30d` or `all`, oldest first: the Tasks tab's chart, from the daemon's `tasks.series`. `bucket_minutes` sets the bucket; left out, it follows the range. |
 | `task` | Reads a task by its id or number (`T-004`): assignee, status, progress, thread, evidence and merge. The agents' `read_task` reads the same record. |
 | `set_task_size` | Sets or changes a task's size, 1 to 5, with the reason its timeline shows. `tasks` and `task` show the size next to the priority. |
+| `task_throughput` | Reads the project's tasks over time, the daemon's `tasks.throughput`, as a table: for each UTC `day` (the default) or `hour`, opened, done (once, at a task's first merge), discarded, reflections closed (never in done) and open at the end, with totals. `from` and `to` take `2026-12-01` or `2026-12-01T13:00`, and `to` covers the day or hour it names; left out, the range is the project's whole life. It takes the `tasks` tool's filters (`query`, `status`, `assignee`, `parent`, `under`, `spec`, `priority`, `size`, `level`), read at each bucket's end as the Tasks view's chart reads them. `x100 tasks throughput` gives the same numbers. |
 | `merge_diff` | Reads a page of a task's merge with the comments on its lines. |
 | `review_merge` | Approves a merge, sends it back with a note, or runs its check again. |
 | `files` | Lists the project's files and evidence. |

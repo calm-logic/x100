@@ -1542,6 +1542,34 @@ accepted), and the recordings under it. A failed task is finished, so its branch
 work done: the roadmap says "2 of 6 done, 1 failed". (R6b, 2026-11-18. Before it the count was `done_below`
 and counted a failed task as done.)
 
+### Tasks over time
+
+**Throughput over time (PRD-119, ADD-38; proposed).** `x100_core::task_history::throughput` reads the tasks'
+history from the log as it stands, with each event's time, and stores nothing, so no event changes shape and
+there is no migration. It is the same replay as the Tasks view's chart (`task_history::series`): `throughput`
+applies each event to a `ProjectState`, so the task machine (`task::next`) decides when an event finishes a task
+rather than an assignment handed on inside it, and a log the project's fold refuses is `rejected`, as for
+`tasks.series`. For each task record an event changes it notes a step: opened at every opening (reflections
+included); done at the first `Merged` that leaves the task Done, once per task; a reflection closed at a `Closed`
+that leaves it Done with no merge before it; discarded at each change that leaves it Discarded. Steps are kept
+for the bucket being filled and counted at its end for the tasks the shared `TaskFilter` passes there, through
+the same `Matcher` and task numbering as `tasks.series` and `search_tasks`, so a filter by status, assignee,
+parent, subtree, spec, priority, size, level or words counts the flows of the tasks it passes at each bucket's
+end. A filter that names a task or an agent the project does not have yet passes nothing until it does. Buckets
+are an hour or a day and start on the hour or at midnight UTC (the epoch's millisecond count is whole days), from
+`from` widened down to its bucket's start to `to` (not included) widened up to a bucket's end; `from` left out is
+the log's first event, `to` left out is the daemon's clock. Each row is `{start, opened, done, discarded,
+reflections_closed, open_at_end}`, `open_at_end` being the open tasks the filter passes at the bucket's end, and
+the totals add the counts up with `open_at_start` and `open_at_end`. A range that ends before it starts, or of
+more than `MAX_ROWS` (10,000) buckets, is `invalid_params`. The daemon answers `tasks.throughput` by replaying
+the project's log through the shared log pager off the runtime, on every call: a log of 120,000 events is read
+whole each time, which is fine for a query the builder asks now and then; a view that polls it would want the
+counts kept with the project's state. `x100_client::throughput` words the answer for the CLI (`x100 tasks
+throughput`, `records`, tab-separated) and MCP (`task_throughput`, `table`), and `parse_time` and `label` read
+and write the UTC days and hours both take, so the clients cannot count differently. Checked by the module's
+tests on exact times, a filter test and the Fernleaf log, and by `x100-mcp`'s round trip through a real daemon on
+the fake clock, which compares the request, the MCP tool and the CLI.
+
 ### The roadmap
 
 **decided (owner, 2026-11-17)** The Tasks tab, in the app and the terminal interface, is a living roadmap: it

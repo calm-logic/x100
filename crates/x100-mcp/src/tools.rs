@@ -24,6 +24,7 @@ pub enum Tool {
     TasksOverTime,
     Task,
     SetTaskSize,
+    TaskThroughput,
     MergeDiff,
     ReviewMerge,
     Files,
@@ -496,6 +497,84 @@ pub const TOOLS: &[Spec] = &[
             ),
             req("size", Kind::Number, x100_core::size::GUIDANCE),
             req("why", Kind::Text, "Why, for the task's timeline."),
+        ],
+    },
+    Spec {
+        tool: Tool::TaskThroughput,
+        name: "task_throughput",
+        about: "The project's tasks over time, from its log: for each UTC day or hour, how many \
+                tasks were opened, done and discarded, how many reflections closed, and how many \
+                were open at its end, with totals. Done counts a task once, at its first merge; \
+                reflections are never in done; a reopened task is open again. The filters are the \
+                `tasks` tool's, read at each bucket's end as the Tasks view's chart reads them. \
+                Left out, the range is the project's whole life in days and every task counts. \
+                The CLI's `x100 tasks throughput` gives the same numbers.",
+        params: &[
+            PROJECT,
+            opt(
+                "bucket",
+                Kind::OneOf(&["day", "hour"]),
+                "How long each row is (default day).",
+            ),
+            opt(
+                "from",
+                Kind::Text,
+                "Where the range starts, in UTC: a day as 2026-12-01 or an hour as \
+                 2026-12-01T13:00. The project's first event by default.",
+            ),
+            opt(
+                "to",
+                Kind::Text,
+                "Where it ends, in UTC, covering the whole day or hour it names. Now by default.",
+            ),
+            opt(
+                "query",
+                Kind::Text,
+                "Only tasks whose number, id, title, ask, comments or linked specs hold all these \
+                 words, ignoring case.",
+            ),
+            opt(
+                "status",
+                Kind::OneOrMany,
+                "Only tasks in these states at a bucket's end: new_idea, queued, in_progress, \
+                 assigned, in_review, promoting, done, discarded.",
+            ),
+            opt(
+                "assignee",
+                Kind::OneOrMany,
+                "Only tasks assigned to one of these agents, each by its id or its role.",
+            ),
+            opt(
+                "parent",
+                Kind::Text,
+                "Only tasks directly under this task, by its id or number (T-004).",
+            ),
+            opt(
+                "under",
+                Kind::Text,
+                "Only tasks anywhere under this task, by its id or number (T-004).",
+            ),
+            opt(
+                "spec",
+                Kind::Text,
+                "Only tasks serving this specification: its id, its code (PRD-105), or a heading \
+                 or line item a task links to.",
+            ),
+            opt(
+                "priority",
+                Kind::OneOrMany,
+                "Only tasks with one of these priorities: later, normal, urgent.",
+            ),
+            opt(
+                "size",
+                Kind::OneOrMany,
+                "Only tasks of one of these sizes, 1 to 5.",
+            ),
+            opt(
+                "level",
+                Kind::OneOrMany,
+                "Only tasks at one of these levels of the tree: epic, story, task.",
+            ),
         ],
     },
     Spec {

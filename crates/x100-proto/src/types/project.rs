@@ -481,6 +481,25 @@ pub struct ChangeTaskSize {
     pub why: String,
 }
 
+/// The project's task throughput over a range: opened, done and discarded per hour or day, the
+/// reflections closed apart, and the tasks open at each bucket's end, of the tasks the filter
+/// passes at each bucket's end. See [`x100_core::task_history::throughput`] for how each is
+/// counted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskThroughput {
+    pub project: ProjectId,
+    /// `day` when left out. `from` and `to` (not included), in milliseconds since the Unix epoch,
+    /// are widened to whole buckets in UTC; left out, they are the project's first event and now.
+    #[serde(flatten)]
+    pub range: x100_core::task_history::throughput::Range,
+    /// The Tasks view's filter; every task when left out.
+    #[serde(
+        default,
+        skip_serializing_if = "x100_core::task_search::TaskFilter::is_empty"
+    )]
+    pub filter: x100_core::task_search::TaskFilter,
+}
+
 /// Tasks over time: the range back from now, the bucket size, which follows the range when left
 /// out, and the filter the counted tasks pass, the Tasks view's own.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
