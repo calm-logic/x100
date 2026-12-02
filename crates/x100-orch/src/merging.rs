@@ -309,7 +309,7 @@ fn step(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> Step {
                     }
                     let mut events =
                         w.read(|s| tools::merged(s, clock, &plan, action.id, Ok(commit)));
-                    events.extend(told_held(w, &action, "It landed on main.", tell));
+                    events.extend(told(w, &action, "It landed on main.", tell));
                     Step::Last(events)
                 }
                 // Made again on the target as it is now; its check runs again on the new files.
@@ -464,7 +464,7 @@ fn prepare(
             };
             let mut events = w.read(|s| tools::merged(s, clock, plan, merge.id, Ok(head)));
             if action.is_some() {
-                events.extend(told_held(
+                events.extend(told(
                     w,
                     &merge,
                     "There was nothing to land: main has it all.",
@@ -541,25 +541,6 @@ fn back(
     let mut events = tools::merged(state, clock, plan, action.id, Err((by, why)));
     events.extend(told_on(state, clock, action, &result, tell));
     events
-}
-
-/// A merge that landed wakes nobody: the agent that accepted it hears only when its landing was
-/// held and the builder approved it, as the decision on its held action.
-fn told_held(
-    w: &Writer,
-    action: &Action,
-    result: &str,
-    tell: Tell,
-) -> Option<(Actor, ProjectEvent)> {
-    let held = w.read(|s| {
-        s.action(action.id)
-            .is_some_and(|a| a.state == ActionState::Approved)
-    });
-    if held {
-        told(w, action, result, tell)
-    } else {
-        None
-    }
 }
 
 /// The words for the agent whose accept caused the merge, when it hears in its inbox.

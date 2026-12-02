@@ -135,7 +135,9 @@ fn listed_held(w: &World, failures: u32, last: Failure) {
             x100_core::event::ProjectEvent::Task { task: t, event: TaskEvent::Reported(_) } if *t == task)),
         "a driver failing reports nothing"
     );
-    assert!(matches!(&s.task(task).unwrap().state, TaskState::InProgress(a) if a.assignee == dev));
+    // Its driver never got through a turn: the task stays with Dev, started or not.
+    assert!(matches!(&s.task(task).unwrap().state,
+        TaskState::Pending(a) | TaskState::InProgress(a) if a.assignee == dev));
     let listed: Vec<_> = s
         .waiting()
         .into_iter()

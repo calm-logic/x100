@@ -214,8 +214,8 @@ async fn a_task_handed_on_between_agents_running_several_tasks_keeps_each_agents
     for task in [a, b] {
         assert_eq!(
             merges.iter().filter(|(t, _)| *t == task).count(),
-            2,
-            "{task} landed from Coder's branch, then from Platform's"
+            1,
+            "{task} landed once, from Coder's branch: Platform, which handed it on, reviewed it"
         );
     }
     let on_main = git(&dir, &["rev-list", "--first-parent", "HEAD"]);

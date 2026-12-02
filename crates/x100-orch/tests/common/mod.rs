@@ -734,8 +734,80 @@ impl World {
                 a.open_tasks.len()
             ));
         }
+        let log = self.log();
+        for a in s.agents() {
+            let items: Vec<String> = log
+                .iter()
+                .filter_map(|e| match &e.event {
+                    ProjectEvent::Agent {
+                        agent,
+                        event: x100_core::agent::AgentEvent::Delivered { what, .. },
+                    } if *agent == a.id => {
+                        let what = format!("{what:?}");
+                        Some(format!(
+                            "{}:{}",
+                            e.seq.0,
+                            what.chars().take(40).collect::<String>()
+                        ))
+                    }
+                    _ => None,
+                })
+                .collect();
+            out.push_str(&format!("{} was given [{}]\n", a.role, items.join(" | ")));
+            let said: Vec<String> = self
+                .store
+                .transcripts
+                .read(a.id, None, 1_000)
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|(_, e)| match e.item {
+                    x100_core::transcript::Item::ToolCall { name, .. } => {
+                        Some(format!("call {name}"))
+                    }
+                    x100_core::transcript::Item::ToolResult {
+                        output, is_error, ..
+                    } => Some(format!(
+                        "{} {}",
+                        if is_error { "refused" } else { "result" },
+                        output.chars().take(120).collect::<String>()
+                    )),
+                    x100_core::transcript::Item::TurnStarted => Some("turn".into()),
+                    x100_core::transcript::Item::StartPack { text } => Some(format!(
+                        "pack(role line: {:?})",
+                        text.lines().find(|l| l.starts_with("ROLE"))
+                    )),
+                    x100_core::transcript::Item::Text { text } => Some(format!(
+                        "said {}",
+                        text.chars().take(300).collect::<String>()
+                    )),
+                    _ => None,
+                })
+                .collect();
+            let tail = said.len().saturating_sub(12);
+            out.push_str(&format!("  {} did: {}\n", a.role, said[tail..].join(" / ")));
+            let packs: Vec<&String> = said.iter().filter(|l| l.starts_with("pack")).collect();
+            out.push_str(&format!("  {} packs: {packs:?}\n", a.role));
+        }
         for t in s.tasks() {
-            out.push_str(&format!("task {:?}: {}\n", t.task.title, t.state.name()));
+            let review = t
+                .state
+                .review()
+                .map_or(String::new(), |r| format!(" ({})", r.words()));
+            let events: Vec<String> = log
+                .iter()
+                .filter_map(|e| match &e.event {
+                    ProjectEvent::Task { task, event } if *task == t.task.id => {
+                        Some(format!("{}:{:?}:{}", e.seq.0, e.by, event.name()))
+                    }
+                    _ => None,
+                })
+                .collect();
+            out.push_str(&format!(
+                "task {:?}: {}{review} [{}]\n",
+                t.task.title,
+                t.state.name(),
+                events.join(" ")
+            ));
         }
         for d in s.drivers() {
             if let DriverState::Failed(f) = &d.state {

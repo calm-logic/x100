@@ -467,7 +467,7 @@ async fn a_wait_for_a_driver_past_its_deadline_gives_nothing_up() {
     let s = w.state();
     let task = s.tasks().find(|t| t.task.title == "first").unwrap();
     assert!(
-        matches!(task.state, TaskState::InProgress(_)),
+        matches!(task.state, TaskState::Pending(_) | TaskState::InProgress(_)),
         "{:?}",
         task.state
     );

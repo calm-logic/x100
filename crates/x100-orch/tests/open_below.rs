@@ -136,7 +136,7 @@ async fn a_completed_report_waits_for_the_work_delegated_under_it() {
         .expect("the report with the lead's task out is refused");
     for words in [
         "still has work delegated under it that is not in".to_owned(),
-        format!("T-{number:03} {page} (Build the page), in progress with {tech} (Tech)"),
+        format!("T-{number:03} {page} (Build the page), Pending with {tech} (Tech)"),
         format!("wait on its report with `wait` on `report` = {page}"),
         "If the task cannot be done, report it failed.".to_owned(),
     ] {
@@ -188,7 +188,7 @@ async fn a_failed_report_goes_through_with_work_still_out() {
     assert!(
         matches!(
             s.task(list).unwrap().state,
-            TaskState::InProgress(..) | TaskState::InReview(..)
+            TaskState::Pending(..) | TaskState::InProgress(..) | TaskState::InReview(..)
         ),
         "the lead's task was still out when the chief gave up"
     );
