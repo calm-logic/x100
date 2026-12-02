@@ -34,6 +34,7 @@ Two rules hold throughout:
 | [Handoff](#handoff) | Moving an agent's work to another driver. |
 | [Delegation, the inbox and waiting](#delegation-the-inbox-and-waiting) | How work moves through the tree, and the agents' tools. |
 | [The task tree and threads](#the-task-tree-and-threads) | Tasks tied to the specs, their threads, and where a comment goes. |
+| [Landing on main](#landing-on-main) | Every accepted task lands on main as one squash commit, its merge request, and the guard that holds a landing that deletes other tasks' work. |
 | [Review before merge](#review-before-merge) | Which merges wait for the builder, the check command, a merge's diff and comments on its lines. |
 | [After a merge into main](#after-a-merge-into-main) | The builder's command run once x100's merges into main stop for a while, on the host or in a sandbox. |
 | [What needs the builder, pause and stop](#what-needs-the-builder-pause-and-stop) | One list across projects, the notification, and the builder's controls. |
@@ -378,14 +379,14 @@ one such driver at a time: before a driver for another task starts, its idle dri
 (`RetireReason::SlotNeeded`). It takes its tasks in priority order (urgent, normal, later), then oldest first.
 An item about another task (a report on a task it delegated, a comment in another task's thread) goes with its
 own task above that one, or with that task itself when it handed it on whole and its branch for it is still
-active, since the report merges there and the task comes back to it. Items on no task of its own (a message, a
+active, since the task comes back to it once the work lands. Items on no task of its own (a message, a
 wait that ended) go to a driver it has, or with its current task's, or with the last task it handed on whole;
 only an agent with none of these takes them on a driver for no task, in its own worktree on `x100/<agent>`.
 Each turn's input names the task its driver was started for on its "Current task" line. The chief
-keeps one slot, `(AgentId, None)`, and one branch with its settled ref (see [Delegation, the inbox and
-waiting](#delegation-the-inbox-and-waiting)). A manager can configure a durable worker with `max_concurrency > 1` (for
+keeps one slot, `(AgentId, None)`, and its own worktree, which nothing lands from (see [Landing on
+main](#landing-on-main)). A manager can configure a durable worker with `max_concurrency > 1` (for
 example, `Optimizer` with `max_concurrency: 3`) to run competing or parallel tasks at once, each in its slot.
-When competing strategies report back, the manager accepts the winner (`Verdict::Accept`, merging its branch)
+When competing strategies report back, the manager accepts the winner (`Verdict::Accept`, landing its branch on main)
 and discards losing strategies (`Verdict::Discard { reason }`, closing them without merging and marking their
 branches `BranchStatus::Discarded`).
 
@@ -459,39 +460,30 @@ the merge of one of its tasks carried the commits of the others, and agents made
 by hand to keep merges apart. The first start of a build with per-task branches moves that layout over
 (`branches::adopt`): for each lead or worker that has its own worktree and holds open tasks with no branch,
 counting those it handed on whole since, the daemon commits what the worktree has uncommitted to its branch,
-starts each such task's branch from it, and removes the worktree. A task handed on needs its branch as much as
-one held, since the accept of the work below it merges there. Nothing is lost, but the first merge of each of
-those tasks may still carry the other tasks' commits that were already on the shared branch. A build before
-2026-12-01 left handed-on tasks without a branch; a lead's accept that finds no branch for the task, or for any
-task above it that the lead held, first makes one for the nearest such task (`branches::ready_unbranched`, a
-`BranchCreated`) from the lead's own branch where it is still there, and merges into it.
+starts each such task's branch from it, and removes the worktree. Nothing is lost, but the first landing of each
+of those tasks may still carry the other tasks' work that was already on the shared branch.
 
-**decided (owner, 2026-11-28, PRD-89)** A task handed on whole between two
-agents that each run several tasks at once has a branch for each of them: an agent's branch for a task is
-`x100/<agent>-<task>` (the name the owner agreed to on 2026-11-28), in `.x100/worktrees/<a>-<t>` (the last ten
-characters of each id, see "Worktree names" below), so neither works on the other's checkout and each
-merge carries only its own task's commits. (`x100/<task>/<agent>` would clash with the `x100/<task>` refs in
-existing repositories, and `x100/<agent>/<task>` with the agent branch `x100/<agent>`.) The worker's branch
-starts from the hander's branch for the task, so the work begun before the hand-on moves down with the task.
-The worker's accepted work merges into the hander's branch for the task when it has one
-(`branches::Target::Task`), and the hander's report merges its own branch for the task, so nothing of the
-hander's other tasks goes with it. A send-back leaves the worker on its branch, and its next report merges
-from there.
+**decided (owner, 2026-11-28, PRD-89; where work lands decided by the owner, 2026-12-01)** A task handed on
+whole between two agents that each run several tasks at once has a branch for each of them: an agent's branch
+for a task is `x100/<agent>-<task>` (the name the owner agreed to on 2026-11-28), in
+`.x100/worktrees/<a>-<t>` (the last ten characters of each id, see "Worktree names" below), so neither works on the other's checkout and each landing carries only its
+own task's work. (`x100/<task>/<agent>` would clash with the `x100/<task>` refs in existing repositories, and
+`x100/<agent>/<task>` with the agent branch `x100/<agent>`.) Every task's branch starts from main, whoever
+delegated it, and its accept lands it on main ([Landing on main](#landing-on-main)). The worker's accepted
+work lands when the hander accepts it; the task comes back to the hander, whose report lands what its own
+branch for the task holds beyond that, usually nothing. A send-back leaves the worker on its branch, which
+takes main in, and its next report lands from there.
 
 **decided (owner, 2026-11-28)** The same holds for every task of a lead or a worker, whatever its
-`max_concurrency`: a task delegated as a part of the delegator's task starts from the delegator's branch for
-that task, or for the nearest task above it that the delegator has a branch for (`branches::branch_task`), and
-its accept merges back there (`Target::Task`); only the chief's branch takes its leads' work as a whole. The
-working directory, the checkpoint (`refs/x100/checkpoints/<agent>-<task>`), the start pack's current task and
-diff, the sandbox's mounts and the merges all follow the task the driver was started for, so a sandbox never
-shows another task's worktree. A worktree removed while its branch stays is made again on that branch, by the
-driver that starts for the task and by a merge that lands there (`branches::land`), for an agent's own branch
-and for its branch for a task alike.
+`max_concurrency`. The working directory, the checkpoint (`refs/x100/checkpoints/<agent>-<task>`), the start
+pack's current task and diff, the sandbox's mounts and the landing all follow the task the driver was started
+for, so a sandbox never shows another task's worktree. A worktree removed while its branch stays is made again
+on that branch by the driver that starts for the task.
 
-**decided (owner, 2026-11-28)** A task's worktree goes once the task is done: when its branch is merged or
+**decided (owner, 2026-11-28)** A task's worktree goes once the task is done: when its branch has landed or is
 discarded, its ignored build output is moved aside at once (if its agent runs no process), and once no driver
 of its slot is running and its agent runs no process, its sandbox is destroyed and its worktree removed, with
-the build output in it. The branch stays for the merges above it.
+the build output in it. The branch stays, with the task's own history.
 
 ## Harnesses
 
@@ -624,9 +616,9 @@ two parts so the provider's prompt cache stays hot across agents and restarts (R
   1. The agent's memory index, then its scratchpad excerpt in a section of its own (`YOUR SCRATCHPAD`, at most
      2000 characters, ADD-34), and a compact summary of the project's written specs (headings and line items).
   2. The current task, its place in the task tree (the tasks above it and the spec sections or line items its
-     branch serves), its progress note, the end of its thread, and the branch its work merges into when
-     accepted, with the `git diff --stat <branch>...HEAD` and `git diff <branch>...HEAD -- <path>` that show the
-     agent's own work (none for a task that merges into main). The agent's other open tasks follow, one line
+     branch serves), its progress note, the end of its thread, and main, where its work lands when accepted,
+     with the `git diff --stat <main>...HEAD` and `git diff <main>...HEAD -- <path>` that show the agent's own
+     work (none for the builder's task, which lands through the tasks under it). The agent's other open tasks follow, one line
      each with the progress note cut to 160 characters; `read_task` gives one in full. The chief also receives
      its latest epics and recent chat.
   3. Open business (waits, jobs, delegated tasks, awaited messages, held actions) and unhandled inbox items.
@@ -1220,24 +1212,21 @@ Ubuntu 22.04 ships under WSL, and the Docker backend would need one of its own. 
 would also be gone on a daemon with `run_without_sandbox` on. Git covers every harness and both sandbox
 backends:
 
-- The chief (the only agent held strictly to delegation-only mode by `branches::hands_out`) has a settled ref,
-  `refs/x100/settled/<agent>`, which says where the daemon last left its branch. The daemon sets it when it makes
-  the worktree and moves it only with its own merges into that branch. A sandbox shows the project's git
-  directory read-only, and what its git writes goes to a private store of its worktree's (see [What a sandbox
-  shows of the repository](#what-a-sandbox-shows-of-the-repository)), so the chief cannot move its settled ref. Non-chief leads may edit files directly and carry no settled
-  ref; any legacy `refs/x100/settled/<agent>` left on a lead from an earlier build is cleared automatically on
-  branch refresh, review/report checks, commit, merge preparation, and landing so daemon refreshes from Chief can
-  never leave a stale settled ref blocking the lead.
-- The daemon never commits the chief's worktree. Others take its work from the settled ref, never from its branch:
-  the merge into main, and every lead or worker that starts under it.
-- Whatever the chief's worktree has that the settled ref does not, committed or not, is the chief's own change.
-  While it has any, `report` and an accepting `review` are refused with the files named and the git command that
-  undoes them, and its branch takes no refresh from its delegator.
+- The chief (the only agent held strictly to delegation-only mode by `branches::hands_out`) works on no task of
+  its own: it keeps one slot, `(AgentId, None)`, and its own worktree on `x100/<agent>`, which takes main in at
+  each turn. Only a task's branch lands on main, so nothing in the chief's worktree ever does, and the daemon
+  never commits it. **Decided by the owner, 2026-12-01**, with landings on main: the settled ref
+  (`refs/x100/settled/<agent>`) that once said where the daemon left the chief's branch, and the refusal of a
+  report while the chief's worktree held changes of its own, went with the chief's branch as a place work
+  passed through.
+- A sandbox shows the project's git directory read-only, and what its git writes goes to a private store of
+  its worktree's (see [What a sandbox shows of the repository](#what-a-sandbox-shows-of-the-repository)), so a
+  sandbox can move only its own worktree's branch.
 
 So nothing the chief writes itself reaches the project, and it can still read, run and start what
 it checks. The rule holds against an agent that writes files or commits them, and since 2026-11-28 against
 one that moves another agent's branch: a sandbox can move only its own worktree's branch. With
-`run_without_sandbox` on a chief could still put a commit on a worker's branch, or move its own settled ref. What git does not enforce at all is that the work is split well:
+`run_without_sandbox` on a chief could still put a commit on a worker's branch. What git does not enforce at all is that the work is split well:
 how many leads the chief forms and how many workers a lead starts is up to their models, guided by their
 prompts.
 The chief's and leads' guides, the descriptions of `delegate`, `review` and `report`, and the start pack's line
@@ -1258,12 +1247,12 @@ incomplete or fails checks, the chief keeps sending it back (raising `effort` if
 rather than asking the builder to edit code or accept broken work. Meanwhile the delegator carries on with
 other work, or waits for the report.
 
-**proposed** Accepting a task merges the assignee's branch into the delegator's branch. The merge is an action
-the gate can hold. If it conflicts, the task goes back to the assignee with the conflict stated. Since R7 the merge
-is made ready off to the side and landed as made, and the project's review setting says which merges the gate
-holds: see [Review before merge](#review-before-merge). When a task is
-delegated to an agent that already exists, the delegator's branch is merged into the agent's first, so it starts
-from current work.
+**decided (owner, 2026-12-01)** Accepting a task lands the assignee's branch for it on main as one squash
+commit: see [Landing on main](#landing-on-main). The landing is an action the gate can hold. If it conflicts, the
+task goes back to the assignee with the conflict stated. The landing is made ready off to the side and landed as
+made, and the project's review setting says which landings the gate holds: see [Review before
+merge](#review-before-merge). A task's branch starts from main, and takes main in whenever the task reaches its
+agent again.
 
 **decided (owner, 2026-11-12)** A project begins uninitialized. Starting a conversation creates it, with its chief
 and with no name, intent or code directory. Until it is set up, a builder's message opens no task: the chief
@@ -1501,7 +1490,7 @@ specs or updates per their function via `message` or `report`. Who may put a tas
 | At the top | The chief alone, naming at least one section or line item of a written spec. The builder does not raise tasks directly. The first task, opened by `set_up_project` when a brief is given before any spec, names the BRD whole: the chief writes the project BRD first. Reflection's task names none: it is about the team, not the product. Nor does a round's task of the objective, which serves the builder's objective rather than a part of a spec. |
 | `delegate` | The new task goes under a task the delegator holds, or a planned one under it; left out, under the one task it holds. May attach `spec_links` to tie a story or worker task directly to specific PRD, ADD or BRD line items. A raised task is delegated only by whoever holds the task above it, and one at the top only by the chief, with `start_task`. A task the delegator holds with no tasks under it is handed on whole (`task: { held }`), opening nothing: only by the agent that holds it, only to one of its own agents, and never a task with parts or a reflection. |
 | `set_task_size` | Chief and leads (`tool.routine`). Changes the size of a task the caller delegated, or raised and has not handed out, with a nonempty `why` that the timeline shows; refused for anyone else and for a number outside 1 to 5. See "Task size". |
-| `search_tasks` | Read-only (`tool.recall`), offered to every agent. Finds tasks in any state, discarded included, by the optional filters `query` (every word, ignoring case, in the number, id, title, ask, comments or linked spec codes and text), `status` (any of `new_idea`, `queued`, `in_progress`, `assigned`, `in_review`, `promoting`, `done`, `discarded`, the shown status of "Task" under [State machines](#state-machines-to-make-explicit-and-verify), so `in_progress` is a task someone is on now and `assigned` one nobody is), `assignee` (an agent id or role), `parent` (a task id or `T-` number), `spec` (a first-class spec id or code, or a heading or line item a task links to) and `priority`, combined, with `limit` (twenty by default, at most 100). Returns the matches in opening order with their stable roadmap numbers, and the total. The numbers are the roadmap's whatever the filter. The MCP `tasks` tool takes the same filters and reuses the same matching in `x100_core::task_search`. |
+| `search_tasks` | Read-only (`tool.recall`), offered to every agent. Finds tasks in any state, discarded included, by the Tasks tab's filter (see [The roadmap](#the-roadmap), "Filtering"): `query` (every word, ignoring case, in the number, id, title, ask, comments or linked spec codes and text), `status` (any of `new_idea`, `queued`, `in_progress`, `assigned`, `in_review`, `promoting`, `done`, `discarded`, the shown status of "Task" under [State machines](#state-machines-to-make-explicit-and-verify), so `in_progress` is a task someone is on now and `assigned` one nobody is), `assignee` (agent ids or roles), `parent` (a task id or `T-` number), `under` (any task above), `spec` (a first-class spec id or code, or a heading or line item a task links to), `priority`, `size`, `level`, `opened_after` and `opened_before`, combined, with `limit` (twenty by default, at most 100). Returns the matches in opening order with their stable roadmap numbers, and the total. The numbers are the roadmap's whatever the filter. The MCP `tasks` tool takes the same filter and reuses the same matching in `x100_core::task_search`. |
 | `read_task` | Read-only (`tool.recall`), offered to every agent. Reads one task by id or `T-` number: its ask, status, requestor and owner, progress, parent and subtasks, linked specs, attachments, merge and whole thread, as the fold holds them. The MCP `task` tool reads the same record. |
 | `discard_task` | A manager closes a planned task with a nonempty reason. The chief can discard anywhere. Other managers can discard in a branch they hold or where they hand out the task. Planned descendants are discarded in the same append. A descendant that was taken up prevents discard. Each task retains its record, comments and reason. |
 | `raise_task` | Chief and leads only (workers are not offered `raise_task` and calls from workers are refused, directing steps to `update_task` and bugs or follow-ups to their lead). Under any existing task, or at the top for the chief with spec links. May attach `spec_links` (and `serves`) at any level. Whoever holds the task above it, or the chief, gets `Raised` in its inbox. |
@@ -1559,11 +1548,39 @@ accepted), and the recordings under it. A failed task is finished, so its branch
 work done: the roadmap says "2 of 6 done, 1 failed". (R6b, 2026-11-18. Before it the count was `done_below`
 and counted a failed task as done.)
 
+### Tasks over time
+
+**Throughput over time (PRD-119, ADD-38; proposed).** `x100_core::task_history::throughput` reads the tasks'
+history from the log as it stands, with each event's time, and stores nothing, so no event changes shape and
+there is no migration. It is the same replay as the Tasks view's chart (`task_history::series`): `throughput`
+applies each event to a `ProjectState`, so the task machine (`task::next`) decides when an event finishes a task
+rather than an assignment handed on inside it, and a log the project's fold refuses is `rejected`, as for
+`tasks.series`. For each task record an event changes it notes a step: opened at every opening (reflections
+included); done at the first `Merged` that leaves the task Done, once per task; a reflection closed at a `Closed`
+that leaves it Done with no merge before it; discarded at each change that leaves it Discarded. Steps are kept
+for the bucket being filled and counted at its end for the tasks the shared `TaskFilter` passes there, through
+the same `Matcher` and task numbering as `tasks.series` and `search_tasks`, so a filter by status, assignee,
+parent, subtree, spec, priority, size, level or words counts the flows of the tasks it passes at each bucket's
+end. A filter that names a task or an agent the project does not have yet passes nothing until it does. Buckets
+are an hour or a day and start on the hour or at midnight UTC (the epoch's millisecond count is whole days), from
+`from` widened down to its bucket's start to `to` (not included) widened up to a bucket's end; `from` left out is
+the log's first event, `to` left out is the daemon's clock. Each row is `{start, opened, done, discarded,
+reflections_closed, open_at_end}`, `open_at_end` being the open tasks the filter passes at the bucket's end, and
+the totals add the counts up with `open_at_start` and `open_at_end`. A range that ends before it starts, or of
+more than `MAX_ROWS` (10,000) buckets, is `invalid_params`. The daemon answers `tasks.throughput` by replaying
+the project's log through the shared log pager off the runtime, on every call: a log of 120,000 events is read
+whole each time, which is fine for a query the builder asks now and then; a view that polls it would want the
+counts kept with the project's state. `x100_client::throughput` words the answer for the CLI (`x100 tasks
+throughput`, `records`, tab-separated) and MCP (`task_throughput`, `table`), and `parse_time` and `label` read
+and write the UTC days and hours both take, so the clients cannot count differently. Checked by the module's
+tests on exact times, a filter test and the Fernleaf log, and by `x100-mcp`'s round trip through a real daemon on
+the fake clock, which compares the request, the MCP tool and the CLI.
+
 ### The roadmap
 
 **decided (owner, 2026-11-17)** The Tasks tab, in the app and the terminal interface, is a living roadmap: it
-opens on what is being worked on now and what is planned next; finished work is out of sight behind one control
-that says how much there is, and a finished branch folds with it once everything under it is done; any branch
+opens on what is being worked on now and what is planned next; finished work is out of sight behind a status
+filter, and a finished branch stays in sight while something under it is open; any branch
 collapses and opens; any task opens to its thread, where the builder reads the comments and the evidence in
 order and leaves a comment. A file in Files shows its comments too, and a recording's card shows its first
 frame at once. The how below is as built in R6b (2026-11-18), **decided (owner, 2026-11-28)**.
@@ -1603,12 +1620,41 @@ finished tasks covers every task whose branch is finished, shown or not. Sibling
 opened in, so a task never moves as it changes status, and opening the finished work shows it in place, not
 in a list of its own.
 
-**Folding and collapsing.** `Folding` is the builder's view: whether finished work is shown, and the branches
-collapsed. It is held by the interface, per project, for as long as it runs: the app's Tasks tab of each
+**Filtering.** **decided (owner, 2026-12-01)** One filter, `x100_core::task_search::TaskFilter`, says which
+tasks show in both interfaces, in the agents' `search_tasks` and in the builder's MCP `tasks`, and one matcher
+(`task_search::Matcher`, built once per filter with the tasks and agents it names looked up) reads it, so the same
+filter means the same tasks everywhere. Its fields: free text (`query`: every word, ignoring case, in the number,
+id, title, ask, comments, or linked spec codes and text), `status` (any of the shown statuses), `assignee` (agent ids
+or roles), `parent`, `under` (any task above), `spec`, `priority`, `size`, `level` and `opened_after` /
+`opened_before`. A field that takes a list also reads one value alone, as a model or an MCP client often writes it.
+The statuses a control offers are `task_search::ALL`, and the ones the tab opens with `task_search::OPEN`, so a
+status renamed in the fold is renamed in every control. `Roadmap::read` draws the tasks the filter passes, each
+with the tasks above it for context (`Row::context`), in tree order. `x100_client::task_view` gives each field its
+control for both interfaces: the choices the project offers, the table column whose header holds it (Task holds
+level, priority, size, under, spec and opened; Workers the assignee; Status the status), and a pill's words. The
+app's Tasks tab has a row above the view that stays put: search on the left and the form factor (Table, Timeline,
+Chart) on the right, and in Timeline and Chart the filter icon and the pills. The terminal interface's `f` toggles
+between the open statuses and every status.
+
+**Timeline and chart.** `x100_client::timeline::lay_out` lays the tasks the filter passes out in one lane per
+assignee (the tasks nobody holds last), each task under the tasks above it, a heading shown once for the run of
+tasks under it. A lane runs in the order the work does: finished work, then what runs, then the queue (urgent
+first, then the longest queued), then what is only planned. A task's bar runs from when its work started to when
+it finished, or to now; one not started takes a slot after now in that order. The times are the log's: the
+daemon's `tasks.times` replays the project's log and gives each task when it was opened, first started, last
+reported and finished, with the daemon's time as now. The chart is `tasks.series`: the daemon replays the log
+(`x100_core::task_history::series`) and, at each bucket's end, counts the tasks the view's filter passes then by
+the status each had then, In progress split from Assigned as the fold splits them. The bucket follows the range:
+an hour for 24 hours, six hours for 7 days, a day for 30 days, and for all of a project's life the smallest of a
+minute up to thirty days that keeps it to sixty bars. Nothing of either is stored: the events carry their times,
+and the replay is read a page at a time on a blocking thread. MCP `tasks_over_time` reads the same series.
+
+**Folding and collapsing.** `Folding` is the builder's view: the filter, and the branches collapsed. It is held by the interface, per project, for as long as it runs: the app's Tasks tab of each
 project keeps it while the window is open, and the terminal interface keeps one per project for the run.
 Nothing of it is in the log or the daemon: it is how one window looks at the project, not what the project
-is, and a window opened later opens on what is in progress and planned, every branch open, which is what the
-owner asked the tab to open on. A collapsed branch keeps its row, its roll-up and "N below need you" when
+is, and a window opened later opens on what is in progress and planned (`TaskFilter::open`), every branch open,
+which is what the owner asked the tab to open on. The form factor and the timeline's folded lanes are kept the same
+way. A collapsed branch keeps its row, its roll-up and "N below need you" when
 something under it waits for the builder; a task with nothing under it has nothing to collapse.
 
 **The thread.** `roadmap::Thread` is a task's or a file's thread as both interfaces show it: a task's opens with
@@ -1672,23 +1718,109 @@ shows or folds away finished work, `S` stops or starts it; in Specs Enter opens 
 comments; in Files Enter opens a file's (or recording's task) thread and `c` comments; Esc leaves a thread. The
 footer, the tab's own key line and `x100 help` list them.
 
+## Landing on main
+
+**Decided by the owner, 2026-12-01.** Every accepted task lands its own branch on main. There is no lead branch
+in between, no chief's branch that work passes through, and no settled ref. A task is Done exactly when its work
+is on main. In the owner's words: "when workers tasks are done, that work should be merged into main or a lead's
+branch that is then merged into main", then, having weighed both, "write this up and implement as an urgent
+feature"; the builder recommended landing directly and the owner agreed. The owner's guiding principle: "I want
+to have Tasks, Commits, Merge Requests mirror how a tech org usually works with GitHub (Issues ~ Tasks, Commits
+and Merge Requests 1:1 with their git equivalents); at the same time keep the system as efficient as possible."
+
+Why, from what happened under lead branches:
+
+- T-137 was accepted into Tech's branch and marked Done; a later hand-built commit in that branch (f59ea893)
+  dropped it; Tech's branch then landed on main (8670337c) and the loss was invisible, because main had never
+  had the change. Accepted work could vanish inside a lead's branch.
+- Lead branches drifted from main: 22 stale reports were closed unmerged in one triage, and several "land T-xxx
+  on current main" tasks followed.
+- A lead's landing bundled several tasks and the lead's own conflict merges, which is where hand-built trees
+  hid. A landing per task is one task's diff, its deletions included.
+- Each accepted task reaches main, and the after-merge install, at once, so the owner can try it the same day.
+
+The costs accepted: a half-built epic lands piece by piece (the chief cuts tasks as slices that each work, or
+keeps unfinished UI behind a setting); there is no lead-level integration step before main, so breakage shows
+on main sooner, gated by the check; and there are more landings (after-merge already waits for main to be quiet).
+
+**A task is an issue, its branch the feature branch, its report a merge request.** A task's children are its
+sub-issues. Every task a lead or a worker holds has a branch, `x100/<agent>-<task>`, cut from main when its
+driver first starts. The branch takes main in with an ordinary merge whenever the task reaches its agent again
+(a send-back, a landing that failed, the builder's reopening; `BranchRefreshed` with `from` the builder, which
+is main), and a conflict there is told to the agent, who brings main in itself. The worker's completed report
+opens the task's merge request: the branch's diff against main, the check (CI), and the review thread. It is
+not a new record: `MergeView` and the task's report, review, check runs, landing and branch are it, so a later
+GitHub or GitLab sync (T-194 to T-198) maps one to one. The delegator's accept, send back and discard are
+approve, request changes and close. Done is closed as completed (landed); Discarded is closed as not planned,
+with a reason that names any duplicate's survivor.
+
+**Landing is a squash merge.** The delegator's accept squashes the task's branch onto main as one commit,
+written by x100: "T-<n>: <title>", then the report's summary, then "Closes T-<n>", with the assignee as
+co-author (`merging::landing_message`). No checkpoint or WIP commit reaches main (PRD-73); the branch keeps
+its own history. Landings are one at a time per project: made ready on main as it is, checked in the project's
+one lane, ruled, and landed by a fast-forward of the builder's checkout (`branches::land`), or made again on a
+main that moved. A conflict sends the task back to its assignee as `MergeFailed`. A task with nothing to land,
+whose branch main already has, is Done with main as it is.
+
+**A parent's review stays a real review.** A parent (an epic or a story) is reported by its assignee once its
+children are Done or Discarded (a completed report is refused while one is open, or still landing); its
+report summarises what landed, and its delegator reviews what is on main for it. Accepting it closes it as
+Done and lands nothing more: its children landed as they were accepted, and its own branch, a working copy of
+main for its holder, holds nothing unless the holder changed something itself. Sending it back returns it to
+its assignee in progress with the note; the assignee raises follow-up children under it, which land as they
+are accepted, and reports it again. The thread shows each round. Nothing waits on a parent's landing. The
+chief works on no task of its own, so its report on the builder's task lands nothing.
+
+**The landing guard.** Before a landing is ruled, x100 reads what it would delete of main
+(`x100-orch` `guard.rs`): for each hunk of the squash, the lines it removes beyond the lines it adds, and every
+file it deletes outright (renames followed). Blame on main along its first parents names the commit that
+brought each such line: a task's squash commit, or the merge commit an earlier build landed with. The log's
+`Merged` events map a commit to its task, and a commit no `Merged` names (such as one the transition below
+made) is the task its message says it closes. A landing that deletes more than five lines another task landed,
+or a whole file another task added, is held for the builder, whatever the review setting: the held landing
+names each task, its landing commit, how many lines and which files, with a few of the lines. Approve lands it
+anyway; Send back returns the task to its assignee. When the task's ask or report says it removes work (a sweep,
+a re-land, a revert the owner asked for), the held item quotes that sentence, so approving is one click.
+
+- **Edits are not deletions.** A hunk that puts back as many lines as it takes out deletes none, so a task that
+  rewrites lines another task added lands without a hold. Only what a hunk removes beyond what it adds counts,
+  and only lines another task landed: the task's own earlier landings and the builder's own commits do not.
+- **The threshold.** Five lines of one other task's. With edits not counted, what is left is lines removed
+  outright: an unused import, a stale comment, a duplicated line. Five covers that tidying and holds anything
+  like a lost change, which is tens of lines or a file.
+- **Hand-built commits.** `AGENTS.md` forbids them (owner, 2026-12-01). A hand-built tree that drops other
+  tasks' work now lands only as its own task's squash, and the guard holds it at landing, naming the work it
+  would delete.
+
+Tests on the fake harness, real git and the real store (`x100-orch/tests/direct_to_main.rs`): children land on
+main as accepted, one commit each with its message, and a parent sent back closes only after its follow-up
+lands, with nothing more landed; a worker's task sent back takes main in; the T-137 shape is held naming the
+task and lands on approve, and lands nothing on send back; a task that edits the lines another landed lands
+without a hold; and a landing that conflicts goes back to its assignee.
+
+**The transition (2026-12-01).** A project in use when this landed held accepted work on lead branches that was
+not on main. `x100_orch::land_accepted`, run once by the `land_accepted` example with the daemon stopped, lands
+each accepted task whose landing commit is not on main, oldest accept first, by squashing its own branch onto
+main through the guard, and lists for the builder each it cannot land, with why (a conflict, the guard, or no
+branch of its own). The stored log does not change shape: `BranchRefreshed` keeps its fields, with `from` the
+builder for main. The example is deleted in the change after it has run.
+
 ## Review before merge
 
 **decided (owner, 2026-11-17)** The builder can see what a task changed before it reaches the project's main
 branch: the diff, the checks that ran and the evidence. A comment on a line goes back to the worker that wrote
-the line. A project setting says which merges wait for the builder: none, the chief's report on the builder's
-task, or all. A project may name a check command that must pass before any merge. The how below is the design
+the line. A project setting says which merges wait for the builder: none, or every landing on main, which since
+landings on main (owner, 2026-12-01) is every task's. A project may name a check command that must pass before any merge. The how below is the design
 as built in R7 (2026-11-18, with its second and third rounds the same day); its defaults are **decided (owner,
 2026-11-28)**: the owner kept the eight R7 left for them as built.
 
 **A merge is made ready, then landed.** Accepting a task no longer merges in the target's own worktree. The
-daemon merges the work into a copy of what it goes into, in a worktree of its own under the project's store
+daemon squashes the task's branch onto a copy of main ([Landing on main](#landing-on-main)), in a worktree of its own under the project's store
 (`merges/<task>`), which it removes at once, so neither branch and no agent's worktree moves. A daemon killed
 while it makes one, or while a check runs, leaves the worktree registered or the check's copy of the files
 (`checks/<task>`) behind; the next daemon removes both as it starts, with the sandboxes and drivers the killed one
-left (`recover`), whether or not that merge is ever made again (round 4). The result is a
-merge commit, always one (`--no-ff`), whose first parent is the target as it was and whose second is the work:
-`ProjectEvent::MergePrepared { task, commit }`. Landing it moves the target to exactly that commit by a
+left (`recover`), whether or not that merge is ever made again (round 4). The result is one
+squash commit whose one parent is main as it was: `ProjectEvent::MergePrepared { task, commit }`. Landing it moves the target to exactly that commit by a
 fast-forward. So the check runs on the files that will land, and the builder reads the diff of what will land.
 What lands is what was read and checked: a held merge lands only as the candidate the builder approved, or as
 one made again that carries the same change, and only once its check, where one gates it, has passed on that
@@ -1749,17 +1881,19 @@ before R7, and a new one until the builder chooses, behaves exactly as it did. S
 gate's rule rows still rate a merge (`merge.main` Medium, `merge.branch` Low) for the record, and the level no
 longer holds merges. `x100_gate::assess` holds a merge by `Settings::merge_review` and nothing else.
 
-| Setting | A worker into its lead | A lead into the chief | The chief into main |
-|---|---|---|---|
-| unset, "Ask me about" Nothing or High risk only | goes through | goes through | goes through |
-| unset, "Ask me about" Medium and up | goes through | goes through | waits |
-| unset, "Ask me about" Every decision | waits | waits | waits |
-| None | goes through | goes through | goes through |
-| The chief's report into main | goes through | goes through | waits |
-| Every merge | waits | waits | waits |
+Since landings on main (owner, 2026-12-01) every landing is on main, so the setting reads as whether a
+landing waits: "into main" and "every merge" both hold every task's landing. A close that lands nothing, as a
+parent's or the chief's report on the builder's task, waits for no one: there is nothing to review. The landing guard holds a landing whatever the setting.
 
-`x100-gate/tests/table.rs`, `the_review_setting_says_which_merges_wait`, holds the same table. A merge that has
-nothing to merge is ruled the same way.
+| Setting | A task's landing on main |
+|---|---|
+| unset, "Ask me about" Nothing or High risk only | goes through |
+| unset, "Ask me about" Medium and up | waits |
+| unset, "Ask me about" Every decision | waits |
+| None | goes through |
+| Into main, or Every merge | waits |
+
+`x100-gate/tests/table.rs`, `the_review_setting_says_which_merges_wait`, holds the same table.
 
 **The check command.** `Settings.review.check: Option<CheckCommand>`: a command for `/bin/sh -c`, the directory
 it runs in, a time limit (thirty minutes unless the builder sets another, up to six hours), whether it has
@@ -1771,25 +1905,14 @@ have, no credential, no proxy, no network unless allowed, `HOME`, `/tmp`, `PATH`
 `X100_CHECKOUT` only. Standard error joins standard output. It runs outside the project's lock, and its result
 is appended only while the merge still waits for it, under the command and gates still in force.
 
-- **Which merges it gates.** `CheckGates`, set with the command. **decided (owner, 2026-11-18)**: **into main
+- **Which landings it gates.** `CheckGates`, set with the command. **decided (owner, 2026-11-18)**: **into main
   only** unless the builder chooses **every merge**, in the owner's words "lets go with main only", after they were
-  shown what each costs (below). A command stored without `gates` gates the merge into main alone, which is what
-  the first round's build, which wrote such commands, meant; every build since writes `gates` whatever its value,
-  so a log keeps the choice it was set with. A project stored before R7 has no check command, so nothing changes
-  for it.
-
-  | The check command | A worker into its lead | A lead into the chief | The chief into main |
-  |---|---|---|---|
-  | none | not checked | not checked | not checked |
-  | set, gates into main only (the default) | not checked | not checked | checked |
-  | set, gates every merge | checked | checked | checked |
-
-  `x100-core` `review::tests::the_check_gates_merges_into_main_unless_the_builder_chose_every_merge` holds the
-  same table, with a command stored without `gates`. Workers are told the command in their start pack (CHECK
-  BEFORE MERGE), with the merges it gates, and asked to run it before they report.
-- **The same rule at every level.** The check runs on the commit that would land; a pass lets the merge on to the
-  gate; a failing one sends the task back to its assignee with the end of the output, so a worker whose branch
-  fails the check once merged into its lead's is itself told why; one that cannot run or runs past its limit is
+  shown what each costs. Since landings on main (owner, 2026-12-01) every landing is on main, so both gate every
+  task's landing: the check runs once per landing, where under lead branches into main only ran once per piece
+  of the builder's work. A project stored before R7 has no check command, so nothing changes for it. Workers are
+  told the command in their start pack (CHECK BEFORE MERGE) and asked to run it before they report.
+- **The same rule for every landing.** The check runs on the commit that would land; a pass lets the landing on
+  to the gate; a failing one sends the task back to its assignee with the end of the output; one that cannot run or runs past its limit is
   the builder's to hear of in the list and not counted against the assignee.
 - **A pass is reused.** A pass counts for any merge that would make the same tree under the same command, at any
   level: it is recorded again for that merge with `reused` naming the run it came from, and not run twice. The
@@ -1800,37 +1923,25 @@ is appended only while the merge still waits for it, under the command and gates
   since a pass ended within whatever limit it had and a run stopped at its limit is no pass, and so is `gates`,
   which says where the check runs, not what a run means. A run an earlier build recorded has no network
   (`network: None`) and is of no command today, so its pass is not taken over and the check runs once more: one
-  run, against a pass that may have had the network the merge's check now lacks. A
-  lead's branch that holds only what its workers' checked merges made, merged into a chief's branch it was made
-  from, makes the tree the last worker's check passed; so does the chief's into main. With one lead and a main
-  that did not move, only the workers' merges run the suite.
-- **What runs at once.** Merges into the same branch are checked one after another, in that branch's lane, each
-  on the branch as the merge before it left it: a check never runs on a merge that a landing ahead of it has made
-  stale, and the merge waiting behind is made again on what landed before its check starts. Checks of merges into
-  different branches run side by side, up to `check::AT_ONCE` (two) on the machine across its projects, and each
-  starts only while the machine has the room a driver needs, the daemon's memory and disk floors
-  ([Capacity](#capacity-usage-windows-room-and-the-queue)), looked at again every `room_recheck`.
-- **What it costs.** A run is one suite. Under every merge a team pays one run per worker's merge (and one per
-  failing attempt), in turn within each lead's branch and two lanes at once; under into main only, one run per
-  merge into main. For a ten-worker team with a fifteen-minute suite, every attempt passing, from the second
-  round's runs on the fake harness and fake clock (`x100-orch/tests/merge_review.rs`):
-
-  | Which merges it gates | Runs of the suite | Until the last work reaches its lead |
-  |---|---|---|
-  | every merge, one lead with ten workers | 10, one after another in the lead's lane | 150 minutes |
-  | every merge, two leads with five workers each | 11: five in each lane side by side, and one for the second lead's merge into the chief's branch, a tree no worker's check saw | 75 minutes |
-  | into main only (the default) | 1 per merge into main, after the leads and the chief have reviewed | 15 minutes for the merge into main; a failure there goes to the chief, which hands it down |
-
-  Each failing attempt adds one run where it fails. A lead's merge and the chief's reuse a pass when they make the
-  same tree, so with one lead and a main that did not move only the workers' merges run it.
-- **How an agent waits for it.** A merge into an agent's branch can take as long as its check. The agent
-  `wait`s on its inbox, which the end of the merge reaches: the decision or the finished call when it lands,
+  run, against a pass that may have had the network the merge's check now lacks.
+- **What runs at once.** Landings are checked one after another in the project's one lane, each on main as the
+  landing before it left it: a check never runs on a landing that one ahead of it has made stale, and the one
+  waiting behind is made again on what landed before its check starts. Checks of different projects run side by
+  side, up to `check::AT_ONCE` (two) on the machine, and each starts only while the machine has the room a driver
+  needs, the daemon's memory and disk floors ([Capacity](#capacity-usage-windows-room-and-the-queue)), looked at
+  again every `room_recheck`.
+- **What it costs.** A run is one suite, one per task's landing and one per failing attempt. For a ten-worker
+  team with a fifteen-minute suite, every attempt passing, that is ten runs, one after another: 150 minutes
+  until the last work is on main, against 15 for the one run into main under lead branches. Each landing is on
+  main as soon as its run passes, rather than all at the end.
+- **How an agent waits for it.** A landing can take as long as its check. The agent `wait`s on its inbox,
+  which the end of the landing reaches: the decision or the finished call when it lands on main,
   `InboxItem::NotMerged` when it goes back. A turn that waited is not one without progress, so nobody is nudged
-  for waiting on a check. The accept's reply carries `merged` when the merge landed before it answered, as one
-  with no check does, and says to wait only while a check runs. A completed `report` is refused while a merge
-  into the reporter's branch is underway, since the report would carry the branch up without the work. When a
-  merge with no action yet, as while its check runs, does not land, the agent that accepted it is told why
-  (`InboxItem::NotMerged`), since its branch now lacks the work.
+  for waiting on a check. The accept's reply carries `merged` when the work landed before it answered, as it
+  does with no check, and says to wait only while a check runs. A completed `report` is refused while a landing
+  the reporter accepted is underway, since the report would go up without the work. When a landing with no
+  action yet, as while its check runs, does not reach main, the agent that accepted it is told why
+  (`InboxItem::NotMerged`).
 - **Its record.** `ProjectEvent::Checked(CheckRun)`: the task, the commit and its tree, what it ran (`CheckSpec`:
   the command, the directory and the network), the outcome (`Passed`, `Failed { exit }`, `TimedOut`, `CouldNotRun { why }`), the last 200 lines
   of its output within 16 KiB with terminal escapes and control and format characters removed, a run that timed
@@ -2338,9 +2449,9 @@ by something no agent can reach.
   contents reach an agent only if the builder's command marks them, and then no more than 4,000 characters a
   round.
 - **A round's boundary.** A round ends, in the same append as its cause, when the chief's report on the
-  builder's task is merged into main (`RoundEnd::Reported`), when a charge takes the round's spend to its
-  budget (`Budget`), or when its time job fires (`Time`). What is merged at the boundary is what the builder
-  accepted: the chief's report merges the chief's settled work into main, through the gate as before. A round
+  builder's task is closed (`RoundEnd::Reported`), when a charge takes the round's spend to its
+  budget (`Budget`), or when its time job fires (`Time`). What is on main at the boundary is what was accepted:
+  each task landed on main as its delegator accepted it, and the chief's report closes the builder's task. A round
   that ends by budget or time merges nothing the chief has not reported, and is scored on main as it stands,
   so the chief's start pack and its task tell it to report before the budget runs out. Work in flight is not
   stopped: a turn running at the end finishes and is paid for by the round that ended, and tasks carry on into
@@ -2614,7 +2725,7 @@ make:
 - `common/objects`, read-write, whose `info/alternates`, read-only, names the repository's objects. Git inside
   reads every object and writes new ones privately, and no existing one can be removed or rewritten;
 - `common/refs` and `common/logs`, read-write, where the branch's own ref is, and `common/refs/x100`
-  read-only, so the settled refs a chief resets to are there and cannot be moved. Another branch moved
+  read-only, so x100's own refs, the checkpoints among them, cannot be moved. Another branch moved
   inside moves only the sandbox's own view of it;
 - the worktree's administrative directory read-write, for what git writes there (its index, `HEAD`, `ORIG_HEAD`,
   `logs/`, a rebase's state), but the files that say which repository the worktree belongs to (the worktree's
@@ -2925,11 +3036,10 @@ info made one worktree's build and test of this workspace about 120 GB. The meas
 on a running build.
 
 **Evidence of the checks.** The daemon's run of the project's check command is the evidence, not an agent's own run:
-an agent's transcript shows what it ran, but a report can say anything. With the check before every merge, a
-worker's merge into its lead's branch is checked on the files that would land and the run is in the worker's task's
-thread (`Said::Check`): the outcome with the exit code, the time it took, and the last 200 lines within 16 KiB, which
-for cargo hold the summary of each test binary that ran last and the list of every binary that failed. With the
-check before the merge into main only, the same is on the builder's task. The reviewer reads it in the task's thread
+an agent's transcript shows what it ran, but a report can say anything. Each task's landing on main is checked on
+the files that would land and the run is in the task's thread (`Said::Check`): the outcome with the exit code, the
+time it took, and the last 200 lines within 16 KiB, which for cargo hold the summary of each test binary that ran
+last and the list of every binary that failed. The reviewer reads it in the task's thread
 and in Review beside the diff.
 
 The whole of what the check printed is kept too (2026-11-19, **proposed**), since the end alone lost a failing test's
@@ -3083,7 +3193,7 @@ is linked to its task by construction.
   title, of type `image/gif`, added by the agent. The fold places it in its task's thread (see
   [The task tree and threads](#the-task-tree-and-threads)).
 - **The rule at `report`.** Before a completed report is planned, the desk reads which files the reporter's
-  work adds or changes against its delegator's branch: a worker's worktree, or a chief's or lead's settled work.
+  work on the task adds or changes against main.
   If any is a page (HTML, CSS and its preprocessors, JSX, TSX, Vue, Svelte, Astro), the report needs a recording
   in the thread of its task or of a task under it (since 2026-11-17, when tasks became a tree; before, any made
   since the task opened by the reporter or an agent under it). Without one it is refused, saying what to do,
@@ -3603,11 +3713,11 @@ in `docs/BENCHMARK.md`, and what Track C, learning across tasks, measures.
 - **Triggers.** `Trigger::{Builder, RoundEnd, Stalled, Accepted, Schedule}`. A round's score starts one in the
   score's own append: `Stalled` when the stall trigger is on and the best has stalled with a stall that is not
   a repeat, otherwise `RoundEnd` when that trigger is on. A round's end that is also a stall is one reflection,
-  the stall's, since its ask says what a stall usually needs. The merge into main of the chief's report on the builder's task starts `Accepted` in the
-  merge's append, unless that merge ended a round, whose score will start one. The builder's task is the one
+  the stall's, since its ask says what a stall usually needs. The close of the builder's task on the chief's report starts `Accepted` in the
+  close's append, unless that close ended a round, whose score will start one. The builder's task is the one
   the builder delegates, which is the work the chief takes up with `start_task` (an epic, or a follow-up under
-  finished work) and the first task `set_up_project` opens: only these merge into main. A story or task below
-  merges into its parent's branch and starts none, since the epic's acceptance covers its signals, and a
+  finished work) and the first task `set_up_project` opens. A story or task below lands on main as its
+  delegator accepts it and starts none, since the epic's acceptance covers its signals, and a
   question answered in a line opens no task and so starts none. The schedule is a repeating
   daemon routine, `ProjectRoutine::Reflect`, which the project's loop brings in line with the setting when it
   changes and when the project is attached. A job kept in the log survives a restart: attaching finds it at the
@@ -3758,7 +3868,7 @@ then:
   `TeamChanged` with `reverts`, in the history like any change, and can itself be reverted. The chief is told
   with `InboxItem::TeamReverted`. What a reverted lead did stays done: its tasks, its merged work and its spend.
   A lead whose report waits for its delegator's review holds no open task and is idle, so a revert retires it;
-  the report stays for review, and accepting it merges the lead's branch as before.
+  the report stays for review, and accepting it lands what the lead's branch for the task holds, as any accept.
 - **The chief does not revert.** No tool reverts. To undo its own change, such as a role after which the score
   fell, the chief proposes a new one, retiring or folding that role, which passes the same bounds and cites the
   signals behind it. A revert restores exactly and is the builder's override; the chief's change moves forward
@@ -4193,6 +4303,10 @@ Neither interface holds logic of its own beyond drawing and input.
 - **As built (R6b).** `x100-client::roadmap` holds the Tasks tab's rows (`Roadmap`, from the fold and the
   builder's `Folding`) and a task's or a file's thread (`Thread`) for both interfaces, so neither works out
   which tasks show or what a thread says. See [The roadmap](#the-roadmap).
+- **As built (2026-12-01).** `x100-client::task_view` holds the Tasks tab's filter controls and
+  `x100-client::timeline` its timeline layout, for both interfaces; the app's `tasks` module draws the table, the
+  timeline (`tasks/timeline_view.rs`) and the chart (`tasks/chart.rs`), the two last from the daemon's
+  `tasks.times` and `tasks.series`.
 - Settings has Integrations, the project's Homebox link and Deploy now. The Homebox key is typed masked. GitHub's
   sign-in by code is offered where the daemon offers it and is untested.
 - **proposed (2026-11-20)** Settings for every project. `x100-client::daemon_settings` holds the daemon's

@@ -36,7 +36,6 @@ use x100_core::task::{TaskEvent, TaskState};
 use x100_core::time::{Clock, Timestamp};
 use x100_core::tool::ToolCall;
 
-use crate::branches::Target;
 use crate::ctx::Events;
 
 pub(crate) use catalogue::{END_THE_TURN, ON_MAIN, SET_UP, SET_UP_IMPORTED, SET_UP_READY, Tool};
@@ -68,10 +67,7 @@ pub(crate) struct Ctx<'a> {
     pub homebox: Option<&'a Result<Vec<HomeboxProject>, String>>,
     /// For `deploy`: the caller's worktree holds work the project's main branch does not have yet.
     pub unmerged: bool,
-    /// For `report` and an accepting `review`: the files a chief or a lead changed itself, which
-    /// stop both until it undoes them.
-    pub own_changes: &'a [String],
-    /// For `report`: the page files the caller's work changed against its delegator's branch.
+    /// For `report`: the page files the caller's work changed against main.
     pub pages: &'a [String],
     /// For `request_access`: what the daemon finds at the path now, or why it cannot be granted.
     pub found: Option<&'a Result<x100_core::access::Found, String>>,
@@ -182,14 +178,16 @@ pub(crate) struct NewCodeDir {
     pub slug: String,
 }
 
-/// An accepted task's merge.
+/// An accepted task's landing on main: its merge request's squash merge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct MergePlan {
     pub task: TaskId,
     /// The agent whose acceptance causes it: the delegator, or the CEO for the builder's task.
     pub by: AgentId,
     pub from: AgentId,
-    pub into: Target,
+    /// The builder's own task, which the chief's report closes: its round ends and its accept is
+    /// reflected on.
+    pub builders: bool,
 }
 
 impl MergePlan {
@@ -202,13 +200,13 @@ impl MergePlan {
                 task,
                 by: delegator,
                 from: a.assignee,
-                into: Target::accepting(state, delegator, task),
+                builders: false,
             },
             Party::Builder => MergePlan {
                 task,
                 by: a.assignee,
                 from: a.assignee,
-                into: Target::Main,
+                builders: true,
             },
         })
     }

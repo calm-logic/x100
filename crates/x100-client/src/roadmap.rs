@@ -17,7 +17,7 @@ use x100_core::id::{AgentId, EvidenceId, FileId, SpecDocId, TaskId};
 use x100_core::party::{Actor, Party};
 use x100_core::spec::{SpecKind, SpecPart};
 use x100_core::task::{Level, Outcome, Phase, TaskState};
-use x100_core::task_search::TaskStatus;
+use x100_core::task_search::{Matcher, Numbered, OPEN, TaskFilter, TaskStatus, ancestors};
 
 use crate::words;
 
@@ -156,6 +156,8 @@ pub struct Row {
     /// Its estimated size, 1 to 5, which a list shows next to its priority as a badge such as
     /// "S3". `None` for a task nobody sized.
     pub size: Option<x100_core::size::Size>,
+    /// The filter does not pass it: it is shown for the tasks under it that it does pass.
+    pub context: bool,
 }
 
 /// Every task in the order it was opened, which is what numbers it: the first is `T-001`.
@@ -213,20 +215,52 @@ impl Row {
     }
 }
 
-/// What the builder chose to see: the finished work, and the branches it collapsed. Held by the
-/// interface, per project, for as long as it runs; the log holds none of it.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// What the builder chose to see: the tasks the filter passes, with the tasks they are under for
+/// context, and the branches it collapsed. Held by the interface, per project, for as long as it
+/// runs; the log holds none of it. It opens on the work not yet finished.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Folding {
-    pub finished: bool,
+    pub filter: TaskFilter,
     pub collapsed: BTreeSet<TaskId>,
 }
 
+impl Default for Folding {
+    fn default() -> Self {
+        Folding {
+            filter: TaskFilter::open(),
+            collapsed: BTreeSet::new(),
+        }
+    }
+}
+
 impl Folding {
+    /// Every task, finished or not, under no other condition.
+    pub fn everything() -> Folding {
+        Folding {
+            filter: TaskFilter::default(),
+            collapsed: BTreeSet::new(),
+        }
+    }
+
     /// Collapses an open branch, or opens a collapsed one.
     pub fn toggle(&mut self, task: TaskId) {
         if !self.collapsed.remove(&task) {
             self.collapsed.insert(task);
         }
+    }
+
+    /// Finished work is shown: the filter's statuses take Done, or it names none.
+    pub fn showing_finished(&self) -> bool {
+        self.filter.status.is_empty() || self.filter.status.contains(&TaskStatus::Done)
+    }
+
+    /// Shows every status, or only the work not yet finished.
+    pub fn toggle_finished(&mut self) {
+        self.filter.status = if self.showing_finished() {
+            OPEN.to_vec()
+        } else {
+            Vec::new()
+        };
     }
 }
 
@@ -241,11 +275,27 @@ pub struct Roadmap {
 }
 
 impl Roadmap {
-    /// A task whose branch is finished is left out unless `folding` shows finished work, so a
-    /// finished task with a follow-up open under it stays in sight with it. A collapsed branch
-    /// keeps its row and leaves out what is under it.
+    /// The tasks `folding`'s filter passes, each with the tasks it is under, so a finished task
+    /// with a follow-up open under it stays in sight as context. A collapsed branch keeps its row
+    /// and leaves out what is under it. A filter naming a task or an agent the project lacks
+    /// passes nothing.
     pub fn read(p: &ProjectState, folding: &Folding) -> Roadmap {
         let numbers = task_numbers(p);
+        let mut keep: HashMap<TaskId, bool> = HashMap::new();
+        if let Ok(matcher) = Matcher::new(p, &folding.filter) {
+            for (i, task) in opened_order(p).into_iter().enumerate() {
+                let numbered = Numbered {
+                    number: i + 1,
+                    task,
+                };
+                if matcher.matches(p, numbered) {
+                    keep.insert(task.task.id, true);
+                    for above in ancestors(p, task) {
+                        keep.entry(above).or_insert(false);
+                    }
+                }
+            }
+        }
         let mut needs: HashMap<TaskId, usize> = HashMap::new();
         for w in p.waiting() {
             if let Some(t) = waits_on(p, &w) {
@@ -257,8 +307,9 @@ impl Roadmap {
             folding,
             numbers,
             needs,
+            keep,
             out: Roadmap {
-                showing_finished: folding.finished,
+                showing_finished: folding.showing_finished(),
                 ..Roadmap::default()
             },
         };
@@ -283,6 +334,9 @@ struct Walk<'a> {
     folding: &'a Folding,
     numbers: HashMap<TaskId, usize>,
     needs: HashMap<TaskId, usize>,
+    /// The tasks shown, each `true` when the filter passes it and `false` when it is shown only
+    /// for what is under it.
+    keep: HashMap<TaskId, bool>,
     out: Roadmap,
 }
 
@@ -302,10 +356,13 @@ impl Walk<'_> {
         if rollup.phase == Phase::Done {
             self.out.finished += 1;
         }
-        let shown = drawn && (rollup.phase != Phase::Done || self.folding.finished);
+        let kept = self.keep.get(&id).copied();
+        let shown = drawn && kept.is_some();
         let collapsed = self.folding.collapsed.contains(&id);
         let at = shown.then(|| {
-            self.out.rows.push(self.row(t, depth, &rollup, collapsed));
+            let mut row = self.row(t, depth, &rollup, collapsed);
+            row.context = kept == Some(false);
+            self.out.rows.push(row);
             self.out.rows.len() - 1
         });
         let mut below = 0;
@@ -395,6 +452,7 @@ impl Walk<'_> {
             comments: t.thread.iter().filter(|e| e.comment().is_some()).count(),
             priority: t.priority,
             size: t.size,
+            context: false,
         }
     }
 }

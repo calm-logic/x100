@@ -22,7 +22,6 @@ use x100_core::time::Clock;
 use x100_core::tool::{AgentOutcome, Delegated, Delegatee};
 
 use super::{At, MergePlan, Plan, Refusal, who};
-use crate::branches::{Target, own_changes_words};
 use crate::ctx::Events;
 use crate::gate;
 use crate::ids::new_id;
@@ -307,9 +306,6 @@ pub(super) fn review(at: &At, task: TaskId, verdict: &Verdict) -> Result<Plan, R
         TaskEvent::Reviewed(verdict.clone()),
     )];
     match verdict {
-        Verdict::Accept if !at.ctx.own_changes.is_empty() => {
-            Err(own_changes_words(me, at.ctx.own_changes))
-        }
         Verdict::Accept => Ok(Plan {
             commit: Vec::new(),
             events,
@@ -317,7 +313,7 @@ pub(super) fn review(at: &At, task: TaskId, verdict: &Verdict) -> Result<Plan, R
                 task,
                 by: me,
                 from: assignment.assignee,
-                into: Target::accepting(at.state, me, task),
+                builders: false,
             }),
             ..Plan::default()
         }),
@@ -532,9 +528,6 @@ fn report_with_prefix(
             None => return Err(refusal),
         },
     };
-    if !at.ctx.own_changes.is_empty() {
-        return Err(own_changes_words(me, at.ctx.own_changes));
-    }
     let outcome = match outcome {
         AgentOutcome::Completed => Outcome::Completed,
         AgentOutcome::Failed { reason } => Outcome::Failed(TaskFailure::Assignee {
@@ -542,7 +535,7 @@ fn report_with_prefix(
         }),
     };
     let completed = outcome == Outcome::Completed;
-    // Its report carries its branch up, which must hold the work it accepted.
+    // Its report says what landed on main, which must hold the work it accepted.
     if completed && let Some(t) = at.state.merging_into(me) {
         return Err(merging_words(at.state, t));
     }
@@ -602,7 +595,7 @@ fn report_with_prefix(
                 task,
                 by: me,
                 from: me,
-                into: Target::Main,
+                builders: true,
             });
         }
         Party::Builder => {}
@@ -615,24 +608,24 @@ fn report_with_prefix(
     })
 }
 
-/// Why a report waits for the merge of task `t` into the reporter's branch, and what to do: wait
-/// on the merge, which ends when it lands or goes back, so the turn that waits is not one without
-/// progress and the report carries the work up.
+/// Why a report waits for the landing of task `t` on main, and what to do: wait on it, which
+/// ends when it lands or goes back, so the turn that waits is not one without progress and the
+/// report speaks of work that is on main.
 fn merging_words(state: &ProjectState, t: TaskId) -> String {
     let title = state
         .task(t)
         .map_or(String::new(), |r| r.task.title.clone());
     let stage = state.merge_of(t).map(|v| v.stage());
     let why = match stage {
-        Some(MergeStage::Held) => "its merge waits for the builder's review",
-        Some(MergeStage::Checking) => "the project's check command runs on its merge first",
+        Some(MergeStage::Held) => "its landing waits for the builder's review",
+        Some(MergeStage::Checking) => "the project's check command runs on its landing first",
         Some(MergeStage::CheckStuck) => {
             "its check could not run, and the builder decides whether to run it again"
         }
-        _ => "its merge is still being made",
+        _ => "it is still landing on main",
     };
     format!(
-        "the work of task {t} ({title}), which you accepted, is not in your branch yet: {why}. \
+        "the work of task {t} ({title}), which you accepted, is not on main yet: {why}. \
          Your report would go up without it. `wait` until your inbox says it has landed, \
          then report; if it goes back to its assignee instead, you are told why, and you review \
          its next report as before."
@@ -1105,7 +1098,7 @@ pub(crate) fn merged(
                     InboxItem::Task { task: plan.task },
                 ));
             }
-            if plan.into == Target::Main {
+            if plan.builders {
                 let round_ended = crate::rounds::ended_by_report(state, plan.task);
                 // A round's end is reflected on once its score is in, not twice.
                 let accepted = round_ended.is_empty();

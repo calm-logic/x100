@@ -319,17 +319,9 @@ fn gave_up(failure: &TaskFailure) -> String {
     }
 }
 
-/// Where the merge of `task` goes, in words: "into main", "into Tech's branch".
-fn into(project: &ProjectState, n: &Names, task: x100_core::id::TaskId) -> String {
-    match project
-        .task(task)
-        .and_then(|t| t.state.assignment())
-        .map(|a| a.delegator)
-    {
-        Some(x100_core::party::Party::Builder) => "into main".to_owned(),
-        Some(x100_core::party::Party::Agent(a)) => format!("into {}'s branch", n.agent(a)),
-        None => String::new(),
-    }
+/// Where the merge of `task` goes, in words: "into main", whoever accepted it.
+fn into(_project: &ProjectState, _n: &Names, _task: x100_core::id::TaskId) -> String {
+    "into main".to_owned()
 }
 
 /// How many lines of a stuck check's output its item shows.

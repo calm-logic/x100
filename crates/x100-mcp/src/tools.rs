@@ -21,8 +21,10 @@ pub enum Tool {
     Spec,
     Comment,
     Tasks,
+    TasksOverTime,
     Task,
     SetTaskSize,
+    TaskThroughput,
     MergeDiff,
     ReviewMerge,
     Files,
@@ -46,6 +48,8 @@ pub enum Kind {
     Flag,
     Object,
     List,
+    /// One value, text or a whole number, or a list of them.
+    OneOrMany,
     OneOf(&'static [&'static str]),
 }
 
@@ -398,26 +402,32 @@ pub const TOOLS: &[Spec] = &[
             opt(
                 "query",
                 Kind::Text,
-                "Words that must all appear, ignoring case, in a task's number, id, title, ask, \
-                 comments or linked specs. Any filter lists the matches in opening order instead \
-                 of the roadmap, across every state unless `status` narrows it.",
+                "Words that must all appear, ignoring case, in a task's number, id, title, ask \
+                 (its description), comments or linked specs. Any filter lists the matches in \
+                 opening order instead of the roadmap, across every state unless `status` \
+                 narrows it. The filters are the Tasks view's, and combine.",
             ),
             opt(
                 "status",
-                Kind::List,
+                Kind::OneOrMany,
                 "Only tasks in these states: new_idea, queued, in_progress (its assignee is on it \
                  now), assigned (in progress, nobody on it now), in_review, promoting, done, \
                  discarded.",
             ),
             opt(
                 "assignee",
-                Kind::Text,
-                "Only tasks assigned to this agent, by its id or its role.",
+                Kind::OneOrMany,
+                "Only tasks assigned to one of these agents, each by its id or its role.",
             ),
             opt(
                 "parent",
                 Kind::Text,
                 "Only tasks directly under this task, by its id or number (T-004).",
+            ),
+            opt(
+                "under",
+                Kind::Text,
+                "Only tasks anywhere under this task, by its id or number (T-004).",
             ),
             opt(
                 "spec",
@@ -427,8 +437,28 @@ pub const TOOLS: &[Spec] = &[
             ),
             opt(
                 "priority",
-                Kind::OneOf(&["later", "normal", "urgent"]),
-                "Only tasks with this priority.",
+                Kind::OneOrMany,
+                "Only tasks with one of these priorities: later, normal, urgent.",
+            ),
+            opt(
+                "size",
+                Kind::OneOrMany,
+                "Only tasks of one of these sizes, 1 to 5. A task nobody sized never matches.",
+            ),
+            opt(
+                "level",
+                Kind::OneOrMany,
+                "Only tasks at one of these levels of the tree: epic, story, task.",
+            ),
+            opt(
+                "opened_after",
+                Kind::Number,
+                "Only tasks opened at or after this time, in milliseconds since the Unix epoch.",
+            ),
+            opt(
+                "opened_before",
+                Kind::Number,
+                "Only tasks opened before this time, in milliseconds since the Unix epoch.",
             ),
             opt(
                 "limit",
@@ -467,6 +497,84 @@ pub const TOOLS: &[Spec] = &[
             ),
             req("size", Kind::Number, x100_core::size::GUIDANCE),
             req("why", Kind::Text, "Why, for the task's timeline."),
+        ],
+    },
+    Spec {
+        tool: Tool::TaskThroughput,
+        name: "task_throughput",
+        about: "The project's tasks over time, from its log: for each UTC day or hour, how many \
+                tasks were opened, done and discarded, how many reflections closed, and how many \
+                were open at its end, with totals. Done counts a task once, at its first merge; \
+                reflections are never in done; a reopened task is open again. The filters are the \
+                `tasks` tool's, read at each bucket's end as the Tasks view's chart reads them. \
+                Left out, the range is the project's whole life in days and every task counts. \
+                The CLI's `x100 tasks throughput` gives the same numbers.",
+        params: &[
+            PROJECT,
+            opt(
+                "bucket",
+                Kind::OneOf(&["day", "hour"]),
+                "How long each row is (default day).",
+            ),
+            opt(
+                "from",
+                Kind::Text,
+                "Where the range starts, in UTC: a day as 2026-12-01 or an hour as \
+                 2026-12-01T13:00. The project's first event by default.",
+            ),
+            opt(
+                "to",
+                Kind::Text,
+                "Where it ends, in UTC, covering the whole day or hour it names. Now by default.",
+            ),
+            opt(
+                "query",
+                Kind::Text,
+                "Only tasks whose number, id, title, ask, comments or linked specs hold all these \
+                 words, ignoring case.",
+            ),
+            opt(
+                "status",
+                Kind::OneOrMany,
+                "Only tasks in these states at a bucket's end: new_idea, queued, in_progress, \
+                 assigned, in_review, promoting, done, discarded.",
+            ),
+            opt(
+                "assignee",
+                Kind::OneOrMany,
+                "Only tasks assigned to one of these agents, each by its id or its role.",
+            ),
+            opt(
+                "parent",
+                Kind::Text,
+                "Only tasks directly under this task, by its id or number (T-004).",
+            ),
+            opt(
+                "under",
+                Kind::Text,
+                "Only tasks anywhere under this task, by its id or number (T-004).",
+            ),
+            opt(
+                "spec",
+                Kind::Text,
+                "Only tasks serving this specification: its id, its code (PRD-105), or a heading \
+                 or line item a task links to.",
+            ),
+            opt(
+                "priority",
+                Kind::OneOrMany,
+                "Only tasks with one of these priorities: later, normal, urgent.",
+            ),
+            opt(
+                "size",
+                Kind::OneOrMany,
+                "Only tasks of one of these sizes, 1 to 5.",
+            ),
+            opt(
+                "level",
+                Kind::OneOrMany,
+                "Only tasks at one of these levels of the tree: epic, story, task.",
+            ),
         ],
     },
     Spec {
@@ -568,6 +676,28 @@ pub const TOOLS: &[Spec] = &[
                 "agent",
                 Kind::Text,
                 "The agent's id (agt_...). The chief by default.",
+            ),
+        ],
+    },
+    Spec {
+        tool: Tool::TasksOverTime,
+        name: "tasks_over_time",
+        about: "How many of the project's tasks stood in each status at the end of each bucket \
+                of a range back from now, oldest first: what the Tasks view's chart draws. \
+                Worked out from the log, so it covers the project's whole history.",
+        params: &[
+            PROJECT,
+            opt(
+                "range",
+                Kind::OneOf(&["24h", "7d", "30d", "all"]),
+                "How far back: the last day, week or thirty days, or all since the project \
+                 began (default 7d).",
+            ),
+            opt(
+                "bucket_minutes",
+                Kind::Number,
+                "Minutes each bucket covers. Left out, it follows the range: an hour for 24h, \
+                 six hours for 7d, a day for 30d. At most 400 buckets.",
             ),
         ],
     },
@@ -685,6 +815,11 @@ pub fn schema(spec: &Spec) -> Map<String, Value> {
             Kind::Flag => json!({ "type": "boolean" }),
             Kind::Object => json!({ "type": "object" }),
             Kind::List => json!({ "type": "array", "items": { "type": "string" } }),
+            Kind::OneOrMany => json!({ "anyOf": [
+                { "type": "string" },
+                { "type": "integer", "minimum": 0 },
+                { "type": "array", "items": { "type": ["string", "integer"] } },
+            ] }),
             Kind::OneOf(values) => json!({ "type": "string", "enum": values }),
         };
         s["description"] = Value::from(p.about);
@@ -731,6 +866,10 @@ impl Args {
                 Kind::Flag => v.is_boolean(),
                 Kind::Object => v.is_object() || v.is_string(),
                 Kind::List => v.as_array().is_some_and(|a| a.iter().all(Value::is_string)),
+                Kind::OneOrMany => {
+                    let one = |v: &Value| v.is_string() || v.is_u64();
+                    one(v) || v.as_array().is_some_and(|a| a.iter().all(one))
+                }
                 Kind::OneOf(values) => v.as_str().is_some_and(|s| values.contains(&s)),
             };
             if !fits {
@@ -774,6 +913,19 @@ impl Args {
             .unwrap_or_default()
     }
 
+    /// The arguments among `names` that were given, as they were given.
+    pub fn given(&self, names: &[&str]) -> Map<String, Value> {
+        names
+            .iter()
+            .filter_map(|n| {
+                Some((
+                    (*n).to_owned(),
+                    self.0.get(*n).filter(|v| !v.is_null())?.clone(),
+                ))
+            })
+            .collect()
+    }
+
     /// An object, or the same written as a JSON string, which some clients send.
     pub fn object(&self, name: &str) -> Result<Value, String> {
         match self.0.get(name) {
@@ -793,6 +945,7 @@ fn kind_words(kind: Kind) -> &'static str {
         Kind::Flag => "true or false",
         Kind::Object => "an object",
         Kind::List => "a list of text",
+        Kind::OneOrMany => "a value or a list of values",
         Kind::OneOf(_) => "one of its values",
     }
 }

@@ -436,6 +436,8 @@ fn every_method_is_real_and_listed_here() {
         "skills.list",
         "skills.write",
         "tasks.set_size",
+        "tasks.series",
+        "tasks.times",
         "projects.reflect",
         "projects.set_objective",
         "trials.list",
@@ -454,6 +456,8 @@ fn every_method_is_real_and_listed_here() {
         "projects.revoke_access",
         // Shown through the daemon in `after_merge.rs`.
         "projects.run_after_merge",
+        // Shown through the daemon in x100-mcp's `builder.rs`, with the CLI.
+        "tasks.throughput",
     ];
     let mut named: Vec<&str> = real.to_vec();
     named.sort_unstable();

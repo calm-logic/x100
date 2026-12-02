@@ -526,9 +526,14 @@ async fn builds_itself(
     assert!(pack.contains("THE REPOSITORY'S RULES"), "{pack}");
     assert!(pack.contains(&first_rule), "{pack}");
 
-    // Its change reached its lead's branch with the check's output in its task's thread, and the
-    // merge into main was gated the same way.
-    for title in ["Change and check", "Ship it"] {
+    // Its change landed on main with the check's output in its task's thread. The builder's task,
+    // whose work landed through it, has nothing more to land and nothing to check.
+    assert!(
+        run.checks("Ship it").is_empty(),
+        "the builder's close lands nothing and runs no check"
+    );
+    {
+        let title = "Change and check";
         let runs = run.checks(title);
         let passed = runs
             .iter()

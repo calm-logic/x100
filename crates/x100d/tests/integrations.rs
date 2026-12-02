@@ -644,7 +644,7 @@ async fn remote_repo_toggle_creates_private_repo_once_and_auto_pulls_and_pushes(
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_change_asked_with_its_deploy_is_deployed_only_once_it_is_on_main() {
+async fn a_change_asked_with_its_deploy_is_deployed_once_it_is_on_main() {
     let mut r = Rig::start(Has {
         local: true,
         gh: true,
@@ -667,8 +667,8 @@ async fn a_change_asked_with_its_deploy_is_deployed_only_once_it_is_on_main() {
         .unwrap();
 
     say(&r, &p, "CHANGE AND DEPLOY").await;
-    let refused = ceo_saw(&r, &p, "not on the project's main branch yet").await;
-    assert!(refused.contains("`report` your task first"), "{refused}");
+    // Its lead's accept landed the change on main, so the chief's deploy before its report ships
+    // it; the report's reply says the same.
     let told = ceo_saw(&r, &p, "If the builder asked for a deploy").await;
     assert!(told.contains("call `deploy` now"), "{told}");
     let held = deploy_action(&r, &p, ActionState::Held, &[]).await;

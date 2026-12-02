@@ -354,6 +354,22 @@ impl Desk {
                 .await;
             }
         }
+        // Every accept lands its task on main, so main takes the remote's first, and the push
+        // after the landing goes on from it.
+        if matches!(
+            call,
+            ToolCall::Review {
+                verdict: x100_core::task::Verdict::Accept,
+                ..
+            }
+        ) {
+            crate::integrate::maybe_auto_pull(
+                &ticket.ctx,
+                using.integrations.as_deref(),
+                &using.settings,
+            )
+            .await;
+        }
         let call = filled(&ticket.ctx, &using, call).await;
         let is_wait = matches!(call, ToolCall::Wait { .. });
         let holds = self.holds(using.shared.as_ref(), &ticket.ctx, driver);

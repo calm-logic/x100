@@ -2,15 +2,16 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use x100_core::driver::View;
-use x100_core::event::DaemonEvent;
+use x100_core::event::{DaemonEvent, Envelope, ProjectEvent, Seq};
 use x100_core::id::{DriverId, ProjectId};
 use x100_core::party::Actor;
 use x100_core::settings::DaemonSetting;
+use x100_core::task_history::Series;
 use x100_proto::{
     Done, ErrorCode, GetRoom, LogId, LogPage, MachineRoom, Page, PositionedChunk, PositionedEntry,
-    ReadLog, ReadTerminal, ReadTranscript, ReleaseWindow, RescanHarnesses, Rescanned, RpcError,
-    SetClock, SetDaemonSetting, SetMachineCap, TerminalPage, TranscriptPage, TryHarnessAgain,
-    WindowReleased,
+    ReadLog, ReadTaskSeries, ReadTaskTimes, ReadTerminal, ReadTranscript, ReleaseWindow,
+    RescanHarnesses, Rescanned, RpcError, SetClock, SetDaemonSetting, SetMachineCap,
+    TaskThroughput, TaskTimesList, TerminalPage, TranscriptPage, TryHarnessAgain, WindowReleased,
 };
 use x100_store::ProjectStore;
 
@@ -55,6 +56,113 @@ pub async fn read_log(hub: &Hub, p: ReadLog) -> Result<LogPage, RpcError> {
             LogPage::Project { events }
         }
     })
+}
+
+/// `tasks.throughput`: the project's task throughput, by replaying its log on a blocking thread
+/// as `tasks.series` does.
+pub async fn task_throughput(
+    hub: &Hub,
+    p: TaskThroughput,
+) -> Result<x100_core::task_history::throughput::Throughput, RpcError> {
+    use x100_core::task_history::throughput::{Ask, Error, throughput};
+    let log = project(hub, p.project)?.log;
+    let ask = Ask {
+        range: p.range,
+        now: hub.clock.now(),
+        filter: p.filter,
+    };
+    blocking(move || {
+        let mut events = Events::new(log);
+        let answer = throughput(&mut events, ask).map_err(|e| match e {
+            Error::Range(e) => RpcError::new(ErrorCode::InvalidParams, e.to_string()),
+            Error::Log(m) => RpcError::new(ErrorCode::Rejected, m),
+        });
+        events.done()?;
+        answer
+    })
+    .await
+}
+
+/// `tasks.series`: tasks over time, by replaying the project's log on a blocking thread.
+pub async fn task_series(hub: &Hub, p: ReadTaskSeries) -> Result<Series, RpcError> {
+    let log = project(hub, p.project)?.log;
+    let ask = x100_core::task_history::Ask {
+        range: p.range,
+        bucket: p.bucket_ms.map(Duration::from_millis),
+        until: hub.clock.now(),
+        filter: p.filter,
+    };
+    blocking(move || {
+        let mut events = Events::new(log);
+        let series = x100_core::task_history::series(&mut events, ask)
+            .map_err(|m| RpcError::new(ErrorCode::Rejected, m));
+        events.done()?;
+        series
+    })
+    .await
+}
+
+/// `tasks.times`: each task's times, by replaying the project's log on a blocking thread.
+pub async fn task_times(hub: &Hub, p: ReadTaskTimes) -> Result<TaskTimesList, RpcError> {
+    let log = project(hub, p.project)?.log;
+    let now = hub.clock.now();
+    blocking(move || {
+        let mut events = Events::new(log);
+        let tasks = x100_core::task_history::times(&mut events)
+            .map_err(|m| RpcError::new(ErrorCode::Internal, m));
+        events.done()?;
+        Ok(TaskTimesList { tasks: tasks?, now })
+    })
+    .await
+}
+
+/// A project's whole log in order, read a page at a time so a long log is never held at once.
+/// A read that fails ends it, and [`Events::done`] says so.
+struct Events {
+    log: x100_store::ProjectLog,
+    page: std::vec::IntoIter<Envelope<ProjectEvent>>,
+    after: Option<Seq>,
+    failed: Option<RpcError>,
+}
+
+impl Events {
+    fn new(log: x100_store::ProjectLog) -> Events {
+        Events {
+            log,
+            page: Vec::new().into_iter(),
+            after: None,
+            failed: None,
+        }
+    }
+
+    fn done(self) -> Result<(), RpcError> {
+        self.failed.map_or(Ok(()), Err)
+    }
+}
+
+impl Iterator for Events {
+    type Item = Envelope<ProjectEvent>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if let Some(e) = self.page.next() {
+            self.after = Some(e.seq);
+            return Some(e);
+        }
+        if self.failed.is_some() {
+            return None;
+        }
+        match self.log.read_after(self.after, 5_000) {
+            Ok(page) if page.is_empty() => None,
+            Ok(page) => {
+                self.page = page.into_iter();
+                self.next()
+            }
+            Err(e) => {
+                self.failed = Some(store_error(&e));
+                None
+            }
+        }
+    }
 }
 
 pub async fn read_transcript(hub: &Hub, p: ReadTranscript) -> Result<TranscriptPage, RpcError> {

@@ -6,8 +6,8 @@
 //! (tsk_01M8JJVSTY92NFNZE6SKAFR9BD).
 //!
 //! The chief hands the brief to Tech, Tech to a worker, Page, which writes `shipped.txt`. Each
-//! manager accepts, the merge lands in the accept, and it reports; the work is checked on main by
-//! commit.
+//! manager accepts, the work lands on main in the accept, and it reports; the work is checked on
+//! main by the commit Page's task landed as.
 
 mod common;
 
@@ -131,28 +131,12 @@ async fn a_done_builder_task_has_its_work_on_main_when_waits_are_answered_inside
     })
     .await;
     let dir = env.project_dir("ship");
-    // Page's commit: its branch's last, the one that added the file.
-    let writer = p
-        .agents()
-        .find(|a| a.role == "Page")
-        .expect("Page was formed")
-        .id;
-    let commit = git(
-        &dir,
-        &[
-            "log",
-            "-1",
-            "--format=%H",
-            &p.branches()
-                .find(|b| b.worker == writer)
-                .expect("Page's branch for its task")
-                .name,
-            "--",
-            "shipped.txt",
-        ],
-    )
-    .filter(|c| !c.is_empty())
-    .expect("Page's work is committed on its branch");
+    // Page's task's landing: the one squash commit its accept put on main.
+    let commit = p
+        .task(page)
+        .and_then(|t| t.merged.clone())
+        .expect("Page's task landed")
+        .0;
     assert!(
         matches!(p.task(page).map(|t| &t.state), Some(TaskState::Done(..))),
         "Page's task is done: {:?}",
@@ -165,7 +149,7 @@ async fn a_done_builder_task_has_its_work_on_main_when_waits_are_answered_inside
     assert_eq!(report.outcome, Outcome::Completed);
     assert!(
         git(&dir, &["merge-base", "--is-ancestor", &commit, "main"]).is_some(),
-        "Page's commit {commit} for the brief's Done task is not on main; main is {:?}",
+        "Page's landing {commit} for the brief's Done task is not on main; main is {:?}",
         git(&dir, &["log", "--oneline", "main"])
     );
     assert_eq!(

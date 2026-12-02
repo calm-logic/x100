@@ -25,7 +25,7 @@ use x100_proto::CreateProject;
 
 const SCRIPT: &str = include_str!("../screenshots/review.toml");
 
-/// The merge of the builder's task into main, held for review, with a check before every merge,
+/// The worker's landing on main, held for review, with a check before every merge,
 /// as the terminal interface's review test sets it.
 fn held() -> (Run, Client, ProjectId, TaskId) {
     let run = Run::scripted(SCRIPT);
@@ -83,7 +83,7 @@ fn held() -> (Run, Client, ProjectId, TaskId) {
                 let p = s.projects.get(&project)?;
                 let task = p
                     .tasks()
-                    .find(|t| t.task.title == "Ship the Fernleaf site")?
+                    .find(|t| t.task.title == "Write the page")?
                     .task
                     .id;
                 p.held_actions()
@@ -91,7 +91,7 @@ fn held() -> (Run, Client, ProjectId, TaskId) {
                     .then_some(task)
             })
             .await
-            .expect("the merge into main waits for review");
+            .expect("the worker's landing on main waits for review");
         (project, task)
     });
     run.settle(&client, project);

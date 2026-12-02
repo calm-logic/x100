@@ -464,11 +464,12 @@ impl Tool {
                  saying what is missing or wrong (and optionally a higher `effort`). You can send \
                  a task back across as many internal rounds as needed until the work is complete: \
                  do not accept incomplete or failing work, and for the chief, do not push code or \
-                 test fixes onto the builder when a lead should resolve them. Accepting merges \
-                 the assignee's work into your branch; for the chief or a lead it is refused \
-                 while your working directory holds changes of your own. Returns the task's id, \
-                 and the merge's commit or the conflict that stopped it, in which case the task \
-                 goes back to the assignee."
+                 test fixes onto the builder when a lead should resolve them. The report is the \
+                 task's merge request: accepting approves it and lands the assignee's branch on \
+                 main as one commit for the task (a task with tasks under it has nothing more to \
+                 land: they landed as you accepted them). Returns the task's id, and the landing \
+                 commit or the conflict that stopped it, in which case the task goes back to the \
+                 assignee."
             }
             Tool::Report => {
                 "End a task you were given, as completed or failed, with a summary for whoever \
@@ -477,13 +478,13 @@ impl Tool {
                  components) is refused until it has a recording from `record_evidence` by the \
                  worker that did it, or by an agent under you; if it truly cannot be recorded, \
                  the worker gives `no_evidence` saying why, and its delegator is told. For the \
-                 builder's task, the summary goes to the builder and your work is merged into \
-                 the project's main branch; if a top-level builder task failed into `InReview`, \
-                 the chief can also call `report` on it directly once the work is ready. The \
-                 chief's and a lead's work is what they accepted from their agents: while their \
-                 working directory holds changes of their own, this is refused, and a completed \
-                 report is refused while a task delegated under it is in progress or waits for \
-                 your review (a failed one always goes). Report failed only for a real blocker, \
+                 builder's task, the summary goes to the builder; if a top-level builder task \
+                 failed into `InReview`, the chief can also call `report` on it directly once the \
+                 work is ready. A completed report opens the task's merge request: its branch's \
+                 diff against main, for its delegator to accept (land on main as one commit) or \
+                 send back. A task with tasks under it reports what they landed, and a completed \
+                 report is refused while a task delegated under it is in progress, waits for \
+                 your review or is still landing (a failed one always goes). Report failed only for a real blocker, \
                  never to put work off: tasks past what you may run at once wait in your queue \
                  and are not given to you until a slot frees. This ends your \
                  part in the turn. Returns the task's id."
@@ -532,8 +533,10 @@ impl Tool {
             }
             Tool::SearchTasks => {
                 "Find tasks in any state by words in their number, id, title, ask, comments or \
-                 linked specs, and by status, assignee (an id or a role), parent, spec (an id or \
-                 code such as PRD-105), or priority. Every filter is optional and they combine. \
+                 linked specs, and by status, assignee (ids or roles), parent, any task they are \
+                 under, spec (an id or code such as PRD-105), priority, size, level (epic, story, \
+                 task) or when they were opened. Every filter is optional and they combine; a \
+                 list takes any of its values. The builder's Tasks view filters the same way. \
                  Returns the matches in opening order, each with its stable roadmap number (T-007), \
                  id, title, status, parent and assignee, and how many matched in all. Use it to \
                  check for a duplicate before you raise a task, and to find a planned task's \
@@ -556,8 +559,8 @@ impl Tool {
                 "Chief only. Take up a planned task as the builder's work: one at the top of the \
                  tree that you raised, a follow-up you raised under finished work, or a failed \
                  builder task left in `InReview` that you want to resume. You hold it from then \
-                 on, delegate its parts to your leads, and its report goes to the builder and \
-                 merges into the project's main branch. Returns the task's id."
+                 on, delegate its parts to your leads, whose work lands on main as you accept \
+                 it, and its report goes to the builder. Returns the task's id."
             }
             Tool::Comment => {
                 "Say something in the thread of a task (evidence shares its task's thread) or a \

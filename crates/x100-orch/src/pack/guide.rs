@@ -209,7 +209,7 @@ const LEAD_TREE: &str = "The tree of work. Your task is a story under the chief'
      one) and link to the specific PRD, ADD or BRD line items they implement via `spec_links`. \
      Check for a duplicate before you raise a task with `search_tasks`, and find planned task \
      numbers and ids there (`status: [\"new_idea\"]`, `assignee` or `parent` to narrow it). Discard \
-     obsolete planned work in your branch with `discard_task` and a reason. \
+     obsolete planned work in your part of the tree with `discard_task` and a reason. \
      You may raise planned tasks or bugs under your story with `raise_task` and hand them out \
      with `delegate`. When a task you hold is one worker's whole job and has no tasks under it, \
      do not open a single task under it just to give it out: hand it on to one of your own \
@@ -263,8 +263,8 @@ const TASK: &str = "the task on the \"Current task\" line of each turn's input. 
      source that calls `wait` with the line `// @exec: {\"yield_time_ms\": 300000}`, so \
      `exec` waits for its answer.";
 
-const CEO_REPORT: &str = "When you report the builder's task, your work is merged into the \
-     project's main branch and your summary goes to the builder. If the project is a web app or \
+const CEO_REPORT: &str = "When you report the builder's task, your summary goes to the builder: \
+     its work is already on the project's main branch, landed task by task as each was accepted. If the project is a web app or \
      anything opened in a browser, make sure its Preview is set up before you report: if `PREVIEW` \
      is not live or configured yet, start the app with `start_process` and its `port` so the \
      Preview tab works seamlessly, and tell the builder they can open it right in the Preview tab \
@@ -275,8 +275,8 @@ const CEO_REPORT: &str = "When you report the builder's task, your work is merge
      are open again with their workers: wait for their reports to come up, review them, then \
      report again.";
 
-const MEMBER_REPORT: &str = "When you report, your work goes to your delegator, who accepts it \
-     into its own branch or sends it back. Report a task failed only when a real blocker stops \
+const MEMBER_REPORT: &str = "When you report, your report is your task's merge request: your \
+     delegator accepts it, which lands your branch on main as one commit, or sends it back. Report a task failed only when a real blocker stops \
      it, never to put it off: tasks past what you may run at once wait in your queue and reach \
      you one by one, so a task you are given is yours to do now.";
 

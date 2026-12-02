@@ -8,7 +8,7 @@ use x100_core::fold::ProjectState;
 use x100_core::id::TaskId;
 use x100_core::money::Percent;
 use x100_core::party::Party;
-use x100_core::review::{MergeInto, MergeReview};
+use x100_core::review::MergeReview;
 
 use crate::classify::{self, Classifier, Pending, Subject};
 use crate::command::{self, Reading};
@@ -82,8 +82,8 @@ pub fn assess(state: &ProjectState, action: &Action, workspace: Option<&str>) ->
     match &action.request {
         Request::Tool { call, .. } => ruled(tools::rule(state, action.agent, call, workspace)),
         Request::Merge { task } => {
-            let (m, into) = merge_rule(state, *task);
-            Verdict::Ruled(merge_ruling(state, from_rule(&m), into))
+            let m = merge_rule(state, *task);
+            Verdict::Ruled(merge_ruling(state, from_rule(&m)))
         }
         Request::Command { command, .. } => match command::read(command, workspace) {
             Reading::Matched(m) => ruled(m),
@@ -137,35 +137,29 @@ pub(crate) fn from_rule(m: &Matched) -> Classification {
     }
 }
 
-/// A merge into main is the builder's product changing; a merge between agents' branches is not.
-fn merge_rule(state: &ProjectState, task: TaskId) -> (Matched, MergeInto) {
+/// A delegated task's landing puts its work on main; the builder's task closes on the work its
+/// tasks landed.
+fn merge_rule(state: &ProjectState, task: TaskId) -> Matched {
     let delegator = state
         .task(task)
         .and_then(|t| t.state.assignment().map(|a| a.delegator));
     match delegator {
-        Some(Party::Agent(_)) => (Matched::of(&rule::MERGE_BRANCH), MergeInto::Branch),
-        Some(Party::Builder) => (Matched::of(&rule::MERGE_MAIN), MergeInto::Main),
-        None => (
-            Matched::because(&rule::MERGE_MAIN, "the task is not in the log"),
-            MergeInto::Main,
-        ),
+        Some(Party::Agent(_)) => Matched::of(&rule::MERGE_BRANCH),
+        Some(Party::Builder) => Matched::of(&rule::MERGE_MAIN),
+        None => Matched::because(&rule::MERGE_MAIN, "the task is not in the log"),
     }
 }
 
 /// Whether a merge waits for the builder is the project's review setting's alone (R7): which
 /// merges wait, or, where the builder never chose, what "Ask me about" held before. The rule's
 /// rating is kept for the record. A project that cannot be read holds every merge.
-fn merge_ruling(state: &ProjectState, mut rated: Classification, into: MergeInto) -> Ruling {
+fn merge_ruling(state: &ProjectState, mut rated: Classification) -> Ruling {
     let review = state
         .project()
         .map_or(MergeReview::All, |p| p.settings.merge_review());
-    if review.holds(into) {
-        let which = match into {
-            MergeInto::Main => "a merge into main",
-            MergeInto::Branch => "every merge",
-        };
+    if review.holds() {
         rated.why = format!(
-            "{} The project's setting has {which} wait for your review.",
+            "{} The project's setting has every landing on main wait for your review.",
             rated.why
         );
         Ruling::Hold(rated)

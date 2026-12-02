@@ -1898,6 +1898,150 @@ Errors: not_found, wrong_state, rejected
 {}
 ```
 
+### `tasks.series`
+
+How many of the project's tasks stood in each status at the end of each bucket of a range back from now (`24h`, `7d`, `30d` or `all`, from the project's first event), oldest bucket first: what the Tasks view's chart draws. Worked out by replaying the log, so nothing of it is stored; a status is the one every interface shows, In progress split from Assigned by whether anyone was on the task at the bucket's end. Only the tasks `filter` passes then are counted: the Tasks view's filter, as `search_tasks` reads it, so a status filter keeps the tasks in those statuses at each bucket's end. The bucket follows the range when `bucket_ms` is left out: an hour for a day, six hours for a week, a day for a month, and for all of it the smallest of a minute, five, fifteen, an hour, six hours, a day, a week or thirty days that keeps it to sixty buckets. More than 400 buckets is `rejected`.
+
+Params type `ReadTaskSeries`, result type `x100_core::task_history::Series`.
+
+Errors: not_found, rejected
+
+```json params
+{
+  "bucket_ms": 43200000,
+  "filter": {
+    "assignee": [
+      "Tech"
+    ],
+    "level": [
+      "story"
+    ]
+  },
+  "project": "prj_01M74XBRM00000000000000001",
+  "range": "24h"
+}
+```
+
+```json result
+{
+  "bucket_ms": 43200000,
+  "buckets": [
+    {
+      "counts": [
+        {
+          "status": "new_idea",
+          "tasks": 3
+        }
+      ],
+      "end": 1764504000000,
+      "start": 1764460800000
+    },
+    {
+      "counts": [
+        {
+          "status": "new_idea",
+          "tasks": 1
+        },
+        {
+          "status": "in_progress",
+          "tasks": 1
+        },
+        {
+          "status": "done",
+          "tasks": 1
+        }
+      ],
+      "end": 1764547200000,
+      "start": 1764504000000
+    }
+  ],
+  "range": "24h"
+}
+```
+
+### `tasks.times`
+
+When each of the project's tasks was opened, first started, last reported and finished, in opening order, worked out by replaying the log: what the Tasks view's timeline lays out, and the daemon's time as it answered. A time the task has not reached is null, and `finished` is null again once a finished task is reopened.
+
+Params type `ReadTaskTimes`, result type `TaskTimesList`.
+
+Errors: not_found
+
+```json params
+{
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{
+  "now": 1764547200000,
+  "tasks": [
+    {
+      "finished": null,
+      "opened": 1764460800000,
+      "reported": 1764468000000,
+      "started": 1764461400000,
+      "task": "tsk_01M74XBRM00000000000000005"
+    }
+  ]
+}
+```
+
+### `tasks.throughput`
+
+The project's tasks over time, read from the task events in its log: for each hour or day (UTC) of the range, how many tasks were opened, done (at a task's first merge, once) and discarded, how many reflections closed (never in done), and how many tasks were open at the bucket's end, with totals. It counts the tasks the Tasks view's filter passes at each bucket's end, as `tasks.series` does. The range is widened to whole buckets and defaults to the project's whole life in days. A range that ends before it starts, or of more than 10,000 buckets, is `invalid_params`. The CLI and the builder's MCP server show this answer.
+
+Params type `TaskThroughput`, result type `x100_core::task_history::throughput::Throughput`.
+
+Errors: not_found, rejected
+
+```json params
+{
+  "bucket": "day",
+  "filter": {
+    "under": "T-004"
+  },
+  "from": 1796083200000,
+  "project": "prj_01M74XBRM00000000000000001",
+  "to": 1796256000000
+}
+```
+
+```json result
+{
+  "bucket": "day",
+  "from": 1796083200000,
+  "rows": [
+    {
+      "discarded": 1,
+      "done": 1,
+      "open_at_end": 1,
+      "opened": 4,
+      "reflections_closed": 1,
+      "start": 1796083200000
+    },
+    {
+      "discarded": 2,
+      "done": 2,
+      "open_at_end": 0,
+      "opened": 2,
+      "reflections_closed": 0,
+      "start": 1796169600000
+    }
+  ],
+  "to": 1796256000000,
+  "totals": {
+    "discarded": 3,
+    "done": 3,
+    "open_at_end": 0,
+    "open_at_start": 0,
+    "opened": 6,
+    "reflections_closed": 1
+  }
+}
+```
+
 ### `files.upload`
 
 Uploads a file's bytes (base64 in `data`) and records it. Returns the file with its hash, to attach to a message or a task.

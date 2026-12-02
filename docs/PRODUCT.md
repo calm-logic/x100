@@ -102,7 +102,17 @@ These are the product's behaviour, not suggestions. Other documents cite them by
    rounds as needed until it is finished, or discards a losing competing strategy (`Discard`) without merging,
    which ends the task Discarded, never Done. The
    chief still answers the builder's questions itself, and may read the code and run it to decide. x100 enforces
-   that what the chief writes itself is never merged.
+   that what the chief writes itself is never merged: it works on no task of its own, and only a task's branch
+   lands.
+   **Decided by the owner, 2026-12-01:** every accepted task lands on main. A task is an issue and its children
+   sub-issues; its branch is the feature branch, cut from main; its completed report opens its merge request (the
+   branch's diff against main, the check, the review thread); its delegator's accept, send back and discard are
+   approve, request changes and close. Accepting squashes the branch onto main as one commit, "T-<n>: <title>",
+   the report's summary and "Closes T-<n>". There is no lead branch in between, and a task is Done exactly when
+   its work is on main. A parent (an epic or a story) is reported once its children are Done or Discarded; its
+   review is a real review of what they landed, and a send-back returns it to its assignee, who raises follow-up
+   children and reports it again. A landing that would delete more than a few lines another task landed, or a
+   file another task added, waits for the builder, naming each such task and what would go.
 5. A lead or worker is not started until there is work for it.
 6. Each manager is autonomous inside its budget and effort range, can create manager and non-manager workers under
    it, and can run parallel copies of a single durable worker (`max_concurrency > 1`) across competing tasks in
@@ -415,21 +425,41 @@ Each item is tagged:
   fully completed tasks are out of sight while currently-working and next-planning status tasks are visible,
   collapsable, and drillable (to see the thread/leave comments)". The tab draws the tree with Task, Workers (face
   icons of workers working on each task) and Status columns, and opens on what is in progress and what is planned.
-  A task whose whole branch is finished is folded away behind a filter icon button to the left of the "Task" column
-  header; toggling it shows finished tasks in place in the tree, and a finished task with a follow-up open under it
-  stays in sight with it. Task rows do not have Stop buttons. Any branch collapses and opens, and a collapsed one
+  Finished work is an ordinary status filter: the tab opens with the statuses not yet finished chosen, a
+  finished task with a follow-up open under it stays in sight with it, and clearing the filter shows finished tasks
+  in place in the tree. Task rows do not have Stop buttons. Any branch collapses and opens, and a collapsed one
   keeps its roll-up and says when something under it needs the builder. Clicking a task opens its detail view
   covering the entire panel: what it asks, clickable links to its related specs (jumping straight to the Specs tab),
   its comments with inline attached evidence, recordings and reports in order, and a box to leave a comment. The
   terminal interface shows the same with keys. How each status shows, and the rest of the how, is in
   `ARCHITECTURE.md`, "The roadmap", and is **decided (owner, 2026-11-28)** as built in R6b.
+- **v1** The Tasks tab filters, searches and changes form. **Decided (owner, 2026-12-01).** In the owner's words:
+  "clicking on any table header opens a filter popover (column-specific, minimal design, icon buttons, modern
+  dropdowns) ... once applied, the filter icon appears on the column in a pill that shows filter icon alongside an x
+  to clear", with "a sticky header row above the tasks table ... a search button (left) ... and then a form factor
+  dropdown (right) which is initially 'table' but lets you switch to 'timeline' or 'chart'". There is no filter
+  button. Clicking a column header opens that column's filters: Status (the statuses with their colours), Workers
+  (assignees by role, each with its face), and under Task the level, priority, size, the task work is under, the
+  spec it serves and how recently it was opened. A set filter shows on its header as a pill with an x that clears
+  it, and several columns filter at once; a task kept only for what is under it shows dimmed. The row above the view
+  stays put while the list scrolls: the search button opens a field that filters as it is typed over titles,
+  descriptions and comments (Escape clears it), and the dropdown switches between Table, Timeline and Chart, kept per
+  project while the app runs. In Timeline and Chart the table's header is left out; a filter icon lists every field
+  and opens one's filter, the same as in Table, and the set filters show as pills in the row. The timeline has a lane
+  per worker that folds, its tasks grouped under the tasks they are under, each a bar from when its work started to
+  when it finished, and the work not started after now in the order it will run, urgent first; it scrolls sideways.
+  The chart stacks the tasks the filter passes by the status each had at the end of each bar, over 24 hours, 7 days,
+  30 days or the project's whole life, the bar's length following the range. The agents' `search_tasks` and the
+  builder's MCP `tasks` take the same filter (owner: "give task filter and free-form search functionality to agents
+  in both MCPs"), and MCP `tasks_over_time` reads the chart's numbers.
 - **v1** Only the chief and leads raise tasks (`raise_task`). The builder does not raise tasks directly in the
   desktop app, terminal interface or protocol; the builder communicates through the project chat or comments, and
   the chief or leads organise the work into tasks. Workers do not raise tasks either: their own steps go to
   `update_task`, and bugs or follow-ups they discover go to their lead via `message`, `comment` or their `report`.
 - **v1** Use `search_tasks` with `status: ["new_idea"]` to find a planned task's roadmap number and id, and
-  `search_tasks` again to check for a duplicate before raising one: it filters by words, status, assignee, parent,
-  spec or priority, across every state. `read_task` reads one task in full by id or number. The chief can
+  `search_tasks` again to check for a duplicate before raising one: it filters by words (in the title,
+  description and comments), status, assignees, parent, any task above, spec, priorities, sizes, levels and when a
+  task was opened, across every state, as the Tasks tab does. `read_task` reads one task in full by id or number. The chief can
   call `discard_task` anywhere, and other managers can discard tasks in a branch they hold or
   where they hand out the task. Discard the planned task and its planned descendants with a
   reason. They leave the roadmap, and the reason remains in the Log and task details. Numbers
@@ -447,6 +477,20 @@ Each item is tagged:
   packs, in MCP `tasks` and `task`, and in `read_task` and `search_tasks`; the desktop and terminal badge ("S3") is
   built on the same record. Size is stored with what happened to the task (turns, send-backs, time to Done) so
   routing and staffing can learn from it later; nothing reads it to decide anything yet.
+- **v1** The builder sees the project's **tasks over time** (PRD-119, owner request, 2026-12-01): for each day or
+  hour, in UTC, how many tasks were opened, done and discarded, how many reflections closed, and how many tasks
+  were open at its end, with totals and the count open as the range starts. **Done** counts a task once, at the
+  first merge that finishes it: a task reopened by a Send back and merged again is not counted twice, and the
+  merge of work a lead handed on inside its task is not the task done. **Reflections** close with nothing to
+  merge, so they are counted apart and never in done; they count as opened. **Discarded** counts each discard that
+  ends a task, a planned or queued one discarded or a report discarded at review. A
+  discarded task stays discarded: only a done one is reopened, and a reopened task is open again. The range is widened to whole buckets and is, by default, the project's whole life in days.
+  Nothing new is stored: the series is read from the task events already in the log. The same answer, the
+  daemon's `tasks.throughput`, is in the CLI (`x100 tasks throughput --bucket day|hour --from 2026-12-01 --to
+  2026-12-03`, records or `--json`; `--to` covers the day or hour it names) and the builder's MCP (`task_throughput`,
+  a table). Both take the Tasks view's filters (`--under T-004`, `--assignee`, `--status`, `--level` and the
+  rest), read at each bucket's end as the chart reads them. The desktop Tasks view's chart counts the tasks in each status instead (`tasks.series`, MCP
+  `tasks_over_time`); throughput itself is not charted.
 - **v1** Finished work comes with evidence. **Decided (owner, 2026-11-14).** Evidence items link directly to their
   task and optionally to the comment that posted them. A worker can post a comment with attached evidence and
   `request_review: true` (or attach evidence directly to `report`) in one atomic call so the task owner receives a
@@ -471,7 +515,8 @@ Each item is tagged:
     commented on too, and the comment goes to the agent whose task removed it.
   - **decided (owner, 2026-11-28; R7 round 2)** The chat's card for the chief's report says where its work
     stands: reported and waiting for the builder's review, waiting for its check, its check could not run,
-    merging, sent back, and Done only once it has merged into main.
+    landing, sent back, and Done only once its work is on main. **Decided by the owner, 2026-12-01:** every
+    task's work lands on main as its delegator accepts it, so a merge to review is one task's landing.
   - **decided (owner, 2026-11-28; R7 round 3)** An approval is of the change the builder read. If main
     moves while a merge waits, by a hand commit or another merge landing first, the approved merge is made again
     on it: when it carries the same change, the lines it brings and the three around each unchanged wherever they
@@ -482,7 +527,7 @@ Each item is tagged:
     app and the terminal interface, so its end can be read and any of its rows comments on it. A line past twelve
     rows, such as a minified bundle nobody marked generated, shows those twelve and a row that shows the rest.
 - **v1** The builder's first task is titled in the builder's own words, shortened to fit.
-- **later** Board view, filters, and linking tasks to a map of the product's parts.
+- **later** Board view, and linking tasks to a map of the product's parts.
 
 ### Evidence (folded from Files)
 
@@ -636,8 +681,8 @@ audit; `x100 log --housekeeping` and `--raw` select the same views.
   other servers the builder runs. Settings says so beside the switch. Settings shows the folder for the eval's
   hidden files, which no agent can see, and what the command can rely on: `X100_HIDDEN`, `X100_CHECKOUT` and
   `X100_ROUND`. A refusal from x100 shows beside Set.
-- **v1 (owner, 2026-11-17)** Review before merge: which merges wait for the builder (none, the chief's report on
-  the builder's task, or all), and a check command that must pass before a merge, with its directory, its time
+- **v1 (owner, 2026-11-17)** Review before merge: which merges wait for the builder (none, or every landing on
+  main, which since 2026-12-01 is every task's), and a check command that must pass before a merge, with its directory, its time
   limit and whether it has the network. Only the builder sets either.
   - **decided (owner, 2026-11-28; R7)** Until the builder chooses, which merges wait follows Ask me about
     as it did before: the merge into main at Medium and up, every merge at Every decision. Once chosen, the choice
@@ -646,11 +691,12 @@ audit; `x100 log --housekeeping` and `--raw` select the same views.
     worker itself for a worker's merge, with the end of its output; one that runs past its limit or cannot start
     waits for the builder in the list, with the end of what it printed and Check again.
   - **decided (owner, 2026-11-18)** The check runs before the merge into main, unless the builder chooses "every
-    merge" beside the command, at the cost of one run of the suite per worker's merge. With every merge chosen the
-    worker whose merge fails is told why; by default the chief is, at main, and hands the fix down.
-  - **decided (owner, 2026-11-28; R7 round 2)** A pass on the same files is not run again at the next level
-    up. Checks into different branches run two at a time on the machine, and those into the same branch one after
-    another; a check that holds a merge says since when on its task.
+    merge" beside the command. **Decided by the owner, 2026-12-01:** every task now lands on main, so the check
+    runs before every task's landing, one run of the suite per landing, and the worker whose landing fails it is
+    told why.
+  - **decided (owner, 2026-11-28; R7 round 2)** A pass on the same files is not run again. A project's landings
+    are checked one after another, and two checks run at a time on the machine; a check that holds a landing
+    says since when on its task.
   - **proposed (R12, for the owner to confirm)** The whole of what a check printed, up to 64 MiB, is one of the
     project's files, named under the check in Review and opened in Files, since its end alone can lose the name of
     a test that failed early.

@@ -110,7 +110,6 @@ fn call(
         file_stored: false,
         homebox: None,
         unmerged: false,
-        own_changes: &[],
         pages: &[],
         found: None,
         file_read: None,

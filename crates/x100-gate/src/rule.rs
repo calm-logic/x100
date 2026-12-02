@@ -292,17 +292,17 @@ table! {
 
     MERGE_MAIN = row(
         "merge.main",
-        "the chief's branch into the project's main branch (a task the builder delegated)",
+        "the close of a task the builder delegated, whose work landed on main task by task",
         Merge,
         Medium,
         "Puts work into the main branch, which is the product.",
     );
     MERGE_BRANCH = row(
         "merge.branch",
-        "an agent's branch into the delegator's branch",
+        "a task's branch squashed onto main, on its delegator's accept",
         Merge,
         Low,
-        "Moves work between agents' branches; main is untouched.",
+        "Lands one accepted task's work on main as one commit; the landing guard holds one that deletes other tasks' work.",
     );
 
     // Egress. Rows are tried top to bottom and the first that matches wins; see `egress`. Git

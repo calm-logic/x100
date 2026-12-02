@@ -5,7 +5,7 @@
 use x100_core::comment::{Comment, Said, Target};
 use x100_core::fold::{MergeStage, ProjectState};
 use x100_core::id::{ActionId, FileId, TaskId};
-use x100_core::review::{Carries, CheckRun, FileBody, FileStatus, LineKind, MergeDiff, MergeInto};
+use x100_core::review::{Carries, CheckRun, FileBody, FileStatus, LineKind, MergeDiff};
 use x100_core::task::TaskState;
 
 use crate::words;
@@ -14,7 +14,7 @@ use crate::words;
 /// `None` otherwise. A check's wait says since when it has held the merge.
 pub fn waits(p: &ProjectState, task: TaskId) -> Option<String> {
     let view = p.merge_of(task)?;
-    let into = into_words(p, task, view.into);
+    let into = INTO.to_owned();
     match view.stage() {
         MergeStage::Held => Some(match again(p, task) {
             Some(why) => format!("Waits for your review again to merge {into}: {why}"),
@@ -54,18 +54,9 @@ pub fn again(p: &ProjectState, task: TaskId) -> Option<String> {
     }
 }
 
-/// What task `task`'s merges go into, as a thing: "main", or "Tech's branch".
-pub fn target(p: &ProjectState, task: TaskId) -> String {
-    let into = match p
-        .task(task)
-        .and_then(|t| t.state.assignment())
-        .map(|a| a.delegator)
-    {
-        Some(x100_core::party::Party::Agent(_)) => MergeInto::Branch,
-        _ => MergeInto::Main,
-    };
-    let words = into_words(p, task, into);
-    words.strip_prefix("into ").unwrap_or(&words).to_owned()
+/// What task `task`'s merges go into, as a thing: "main", where every task lands.
+pub fn target(_p: &ProjectState, _task: TaskId) -> String {
+    "main".to_owned()
 }
 
 /// A merge its check holds: "Its check holds the merge into main, since 14:02".
@@ -176,22 +167,8 @@ pub fn card(p: &ProjectState, task: TaskId, seq: x100_core::event::Seq, failed: 
     }
 }
 
-fn into_words(p: &ProjectState, task: TaskId, into: MergeInto) -> String {
-    match into {
-        MergeInto::Main => "into main".to_owned(),
-        MergeInto::Branch => {
-            let who = p
-                .task(task)
-                .and_then(|t| t.state.assignment())
-                .and_then(|a| match a.delegator {
-                    x100_core::party::Party::Agent(d) => p.agent(d).map(|r| r.role.clone()),
-                    x100_core::party::Party::Builder => None,
-                })
-                .unwrap_or_else(|| "its delegator".into());
-            format!("into {who}'s branch")
-        }
-    }
-}
+/// Where every task's work lands, whoever accepted it.
+const INTO: &str = "into main";
 
 /// A run of the check, in words: "`cargo test` passed in 14m 2s".
 pub fn check_words(run: &CheckRun) -> String {
@@ -248,7 +225,7 @@ impl Review {
         let view = p.merge_of(task)?;
         let rec = p.task(task)?;
         let stage = view.stage();
-        let into = into_words(p, task, view.into);
+        let into = INTO.to_owned();
         let status = match stage {
             MergeStage::Held => match again(p, task) {
                 Some(why) => format!("Waits for your review again to merge {into}: {why}"),
@@ -261,7 +238,7 @@ impl Review {
             MergeStage::Preparing | MergeStage::Ruling | MergeStage::Remade => {
                 format!("Being made ready to merge {into}")
             }
-            MergeStage::Landing => format!("Merging {into}"),
+            MergeStage::Landing => "Landing on main".to_owned(),
         };
         let checks = rec
             .thread

@@ -85,6 +85,21 @@ steps = [
   {{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "Site renamed.", no_evidence = "This test has no browser." }} }} }},
 ]
 
+# Its own landing sent back by the builder: it makes the change and reports again.
+[[turn]]
+when = {{ input_contains = "the builder sent the merge back" }}
+repeat = true
+steps = [
+  {{ write = "site.html", content = "{second}" }},
+  {{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "Site renamed.", no_evidence = "This test has no browser." }} }} }},
+]
+
+# Its landing failed a check: the worker leaves it as it is, for the test to read.
+[[turn]]
+when = {{ input_contains = "it is back with you to resolve: the project's check command" }}
+repeat = true
+steps = [{{ text = "Looking at the failure." }}]
+
 [[turn]]
 when = {{ input_contains = "A task for you: Write the site" }}
 repeat = true
@@ -116,12 +131,30 @@ steps = [
   {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "The site is delegated.", done = 10 }} }} }} }},
 ]
 
+# The lead accepts the site, which lands it on main, and reports its own task once it has landed.
+[[turn]]
+when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "The merge was not done" }}
+repeat = true
+steps = [{{ text = "The site is back with its worker." }}]
+
+[[turn]]
+when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "A comment from" }}
+repeat = true
+steps = [{{ text = "Noted." }}]
+
+[[turn]]
+when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "It landed on main." }}
+repeat = true
+steps = [
+  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "The site is built." }} }} }},
+]
+
 [[turn]]
 when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "Site re" }}
 repeat = true
 steps = [
   {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
-  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "The site is built." }} }} }},
+  {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "The site lands.", done = 80 }} }} }} }},
 ]
 
 [[turn]]
@@ -129,8 +162,9 @@ when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "Site written."
 repeat = true
 steps = [
   {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
-  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "The site is built." }} }} }},
+  {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "The site lands.", done = 80 }} }} }} }},
 ]
+
 
 [[turn]]
 when = {{ start_pack_contains = "ROLE: Chief\n", input_contains = "The site is built." }}
@@ -166,7 +200,7 @@ fn check(command: &str, limit: Duration, gates: CheckGates) -> SettingChange {
     }))
 }
 
-/// A check before the merge into main alone: the merges between agents' branches go through.
+/// A check before every landing on main, which is every landing.
 fn check_main(command: &str, limit: Duration) -> SettingChange {
     check(command, limit, CheckGates::Main)
 }
@@ -280,14 +314,26 @@ fn commit_on_main(w: &World, file: &str, body: &str, message: &str) -> String {
     head(w)
 }
 
-async fn held(w: &World) -> TaskId {
-    set(w, SettingChange::MergeReview(Some(MergeReview::Main)));
-    let task = w.send("Ship it").await;
-    w.until("the merge into main is held", |s| {
-        held_action(s, task).is_some()
+/// The worker's task, whose landing on main is the one checked and reviewed, once it is opened.
+async fn site(w: &World) -> TaskId {
+    w.until("the site's task is opened", |s| {
+        s.tasks().any(|t| t.task.title == "Write the site")
     })
     .await;
-    task
+    task(&w.state(), "Write the site")
+}
+
+/// Sends the builder's task and waits until the worker's landing on main is held for review:
+/// every task's work lands on main as it is accepted, so that is the one under review.
+async fn held(w: &World) -> TaskId {
+    set(w, SettingChange::MergeReview(Some(MergeReview::Main)));
+    w.send("Ship it").await;
+    w.until("the site's landing on main is held", |s| {
+        s.tasks()
+            .any(|t| t.task.title == "Write the site" && held_action(s, t.task.id).is_some())
+    })
+    .await;
+    task(&w.state(), "Write the site")
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -530,7 +576,7 @@ async fn a_line_comment_reaches_the_worker_and_its_next_report_carries_the_chang
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_failing_check_stops_the_merge_and_the_chief_is_told_why() {
+async fn a_failing_check_stops_the_landing_and_the_worker_is_told_why() {
     let script = script(FIRST);
     let w = World::new(Setup::new(&script)).await;
     let before = head(&w);
@@ -544,7 +590,8 @@ async fn a_failing_check_stops_the_merge_and_the_chief_is_told_why() {
             Duration::from_secs(60),
         ),
     );
-    let task = w.send("Ship it").await;
+    w.send("Ship it").await;
+    let task = site(&w).await;
     w.until("the check ran and sent the task back", |s| {
         matches!(
             s.task(task).map(|t| &t.state),
@@ -573,10 +620,9 @@ async fn a_failing_check_stops_the_merge_and_the_chief_is_told_why() {
     assert!(run.output.contains("running the suite"));
     assert!(delivered(
         &w,
-        w.ceo,
+        w.agent("Site"),
         |i| matches!(i, InboxItem::Task { task: t } if *t == task)
     ));
-    w.settle().await;
     w.finish().await;
 }
 
@@ -596,7 +642,8 @@ async fn a_checks_whole_output_is_kept_as_a_file_of_the_project_its_end_alone_in
             Duration::from_secs(60),
         ),
     );
-    let task = w.send("Ship it").await;
+    w.send("Ship it").await;
+    let task = site(&w).await;
     w.until("the check ran and sent the task back", |s| {
         s.thread(Target::Task(task))
             .is_some_and(|t| t.iter().any(|e| matches!(&e.said, Said::Check(_))))
@@ -638,16 +685,15 @@ async fn a_checks_whole_output_is_kept_as_a_file_of_the_project_its_end_alone_in
     assert!(whole.contains("number_599 ... ok"));
     assert!(whole.ends_with("the last line\n"));
     w.assert_log_folds();
-    w.settle().await;
     w.finish().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_passing_check_lets_the_merge_through() {
+async fn a_passing_check_lets_the_landing_through() {
     let script = script(FIRST);
     let w = World::new(Setup::new(&script)).await;
     set(&w, SettingChange::MergeReview(Some(MergeReview::None)));
-    // Set as a client that does not say which merges it gates: the merge into main alone.
+    // Set as a client that does not say which merges it gates: every landing on main.
     set(
         &w,
         SettingChange::Check(Some(
@@ -658,31 +704,35 @@ async fn a_passing_check_lets_the_merge_through() {
             .unwrap(),
         )),
     );
-    let task = w.send("Ship it").await;
+    w.send("Ship it").await;
+    let task = site(&w).await;
     w.until("the merge lands", |s| {
         matches!(s.task(task).map(|t| &t.state), Some(TaskState::Done(..)))
     })
     .await;
+    w.until("the builder's task is done", |s| {
+        s.tasks()
+            .filter(|t| t.task.title == "Build the site" || t.task.parent.is_none())
+            .all(|t| matches!(t.state, TaskState::Done(..)))
+    })
+    .await;
     let s = w.state();
-    // The worker's merge into its lead's branch and the lead's into the chief's went unchecked.
-    for title in ["Write the site", "Build the site"] {
-        let t = self::task(&s, title);
-        assert!(
-            matches!(s.task(t).unwrap().state, TaskState::Done(..)),
-            "{title} merged"
-        );
-        assert!(runs(&s, t).is_empty(), "{title}'s merge is not checked");
-    }
+    // The lead's task and the builder's land nothing more, so nothing of theirs is checked.
+    let built = self::task(&s, "Build the site");
+    assert!(
+        runs(&s, built).is_empty(),
+        "nothing to land, nothing to check"
+    );
     let r = runs(&s, task);
-    assert_eq!(r.len(), 1, "checked once, at main");
+    assert_eq!(r.len(), 1, "checked once, at its landing on main");
     let run = r[0].clone();
     assert_eq!(run.outcome, CheckOutcome::Passed);
     assert_eq!(head(&w), run.commit.0, "the checked commit is what landed");
-    // The chief carried on after its report, so it hears of the landing in its inbox.
+    // The lead waited on the landing and hears of it in its inbox.
     assert!(delivered(
         &w,
-        w.ceo,
-        |i| matches!(i, InboxItem::Finished { result, .. } if result.contains("merge is done"))
+        w.agent("Tech"),
+        |i| matches!(i, InboxItem::Finished { result, .. } if result.contains("landed on main"))
     ));
     w.settle().await;
     w.finish().await;
@@ -700,7 +750,8 @@ async fn a_check_that_times_out_or_cannot_start_is_the_builders_and_runs_again_o
             Duration::from_secs(1),
         ),
     );
-    let task = w.send("Ship it").await;
+    w.send("Ship it").await;
+    let task = site(&w).await;
     w.until("the check ran past its limit", |s| {
         stage(s, task) == Some(MergeStage::CheckStuck)
     })
@@ -730,12 +781,8 @@ async fn a_check_that_times_out_or_cannot_start_is_the_builders_and_runs_again_o
         TaskState::Promoting(..)
     ));
     assert!(
-        !delivered(
-            &w,
-            w.ceo,
-            |i| matches!(i, InboxItem::Task { task: t } if *t == task)
-        ),
-        "the chief is not told it as a fault of the work"
+        w.state().task(task).unwrap().returns == 0,
+        "the task does not go back to the worker as a fault of the work"
     );
 
     // Check again runs the same command once more.
@@ -1007,7 +1054,8 @@ async fn a_check_waits_for_the_disk_floor_and_the_build_room_and_starts_once_the
         &w,
         check_main("no-such-program-x100", Duration::from_secs(60)),
     );
-    let task = w.send("Ship it").await;
+    w.send("Ship it").await;
+    let task = site(&w).await;
     w.until("the first command could not start", |s| {
         stage(s, task) == Some(MergeStage::CheckStuck)
     })
@@ -1223,7 +1271,8 @@ async fn a_merge_is_not_started_in_a_pause_and_a_running_check_is_let_end() {
         check_main("sleep 2; echo done", Duration::from_secs(60)),
     );
     let before = head(&w);
-    let task = w.send("Ship it").await;
+    w.send("Ship it").await;
+    let task = site(&w).await;
     w.until("the check is running", |s| {
         stage(s, task) == Some(MergeStage::Checking)
     })
@@ -1316,7 +1365,7 @@ async fn a_merge_that_landed_before_its_record_is_recorded_once_and_not_merged_a
 async fn a_held_merge_whose_worker_is_retired_still_lands_on_approve() {
     let script = script(FIRST);
     let w = World::new(Setup::new(&script)).await;
-    // Every merge waits: the worker's into its lead's branch is the first held.
+    // Every landing waits: the worker's onto main is the first held.
     set(&w, SettingChange::MergeReview(Some(MergeReview::All)));
     w.send("Ship it").await;
     w.until("the worker's merge is held", |s| {
@@ -1330,7 +1379,7 @@ async fn a_held_merge_whose_worker_is_retired_still_lands_on_approve() {
     let (worker, tech) = (agent(&s, "Site"), agent(&s, "Tech"));
     assert!(
         s.holds_work(tech),
-        "a lead with a merge on its way into its branch is at work, so no change retires it"
+        "a lead with an accepted task on its way to main is at work, so no change retires it"
     );
     w.store
         .log
@@ -1352,8 +1401,7 @@ async fn a_held_merge_whose_worker_is_retired_still_lands_on_approve() {
         s.task(written).unwrap().state,
         TaskState::Done(..)
     ));
-    let lead = branch_of(&s, tech);
-    assert!(git(&w.project_dir(), &["ls-tree", "--name-only", &lead]).contains("site.html"));
+    assert!(git(&w.project_dir(), &["ls-tree", "--name-only", "HEAD"]).contains("site.html"));
     w.finish().await;
 }
 
@@ -1401,14 +1449,14 @@ steps = [
 ]
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "The merge is done." }}
+when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "It landed on main." }}
 repeat = true
 steps = [
   {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "The site is built." }} }} }},
 ]
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "did not merge into your branch" }}
+when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "did not land on main" }}
 repeat = true
 steps = [
   {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "The site went back to Site.", done = 50 }} }} }} }},
@@ -1482,7 +1530,7 @@ async fn a_check_on_every_merge_tells_the_worker_why_and_its_lead_waits_for_the_
         ),
     );
     let task = w.send("Ship it").await;
-    w.until("the builder's task is merged into main", |s| {
+    w.until("the builder's task is closed", |s| {
         matches!(s.task(task).map(|t| &t.state), Some(TaskState::Done(..)))
     })
     .await;
@@ -1493,7 +1541,7 @@ async fn a_check_on_every_merge_tells_the_worker_why_and_its_lead_waits_for_the_
     );
     let (worker, tech) = (agent(&s, "Site"), agent(&s, "Tech"));
 
-    // The worker's merge into its lead's branch failed its check, and the worker was told why.
+    // The worker's landing on main failed its check, and the worker was told why.
     let first = &runs(&s, written)[0];
     assert_eq!(first.outcome, CheckOutcome::Failed { exit: Some(3) });
     let back = log_conflict(&w, written);
@@ -1502,7 +1550,7 @@ async fn a_check_on_every_merge_tells_the_worker_why_and_its_lead_waits_for_the_
         "the worker is told the end of the output: {back}"
     );
     assert!(
-        back.contains("merged into the branch of the agent that accepted it"),
+        back.contains("once landed on main, so nothing landed"),
         "{back}"
     );
     assert!(delivered(
@@ -1510,7 +1558,7 @@ async fn a_check_on_every_merge_tells_the_worker_why_and_its_lead_waits_for_the_
         worker,
         |i| matches!(i, InboxItem::Task { task: t } if *t == written)
     ));
-    // Its lead was told the work did not reach its branch, and was never nudged for waiting.
+    // Its lead was told the work did not reach main, and was never nudged for waiting.
     assert!(delivered(
         &w,
         tech,
@@ -1520,7 +1568,7 @@ async fn a_check_on_every_merge_tells_the_worker_why_and_its_lead_waits_for_the_
         !delivered(&w, tech, |i| matches!(i, InboxItem::Nudge { .. })),
         "a lead that waits on a merge is not nudged"
     );
-    // The lead reported only once its branch had the worker's fixed work.
+    // The lead reported only once main had the worker's fixed work.
     let landed = seq_of(&w, written, |e| matches!(e, TaskEvent::Merged { .. }));
     let reported = seq_of(&w, built, |e| matches!(e, TaskEvent::Reported(_)));
     assert!(
@@ -1532,23 +1580,15 @@ async fn a_check_on_every_merge_tells_the_worker_why_and_its_lead_waits_for_the_
         Some(SECOND)
     );
 
-    // The pass on the worker's merge counts for the lead's and the chief's: the same tree.
+    // The fixed work passed; the lead's task and the builder's land nothing more, so nothing of
+    // theirs is checked.
     let fixed = &runs(&s, written)[1];
     assert_eq!(
         (fixed.outcome.clone(), fixed.reused.clone()),
         (CheckOutcome::Passed, None)
     );
     for t in [built, task] {
-        let r = runs(&s, t);
-        assert_eq!(r.len(), 1, "{t} is checked once");
-        assert!(
-            r[0].reused.is_some(),
-            "{t} reuses a pass rather than running"
-        );
-        assert_eq!(
-            r[0].tree, fixed.tree,
-            "{t}'s merge makes the tree that passed"
-        );
+        assert!(runs(&s, t).is_empty(), "{t} has nothing to check");
     }
     w.settle().await;
     w.finish().await;
@@ -1609,7 +1649,7 @@ async fn comment_on(
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_line_reaches_its_writer_through_any_of_its_tasks_merges() {
+async fn a_line_reaches_its_writer_whichever_pass_of_its_task_wrote_it() {
     let script = script_with(FIRST, THIRD, "");
     let w = World::new(Setup::new(&script)).await;
     let task = held(&w).await;
@@ -1635,11 +1675,8 @@ async fn a_line_reaches_its_writer_through_any_of_its_tasks_merges() {
     })
     .await;
     w.settle().await;
-    let s = w.state();
-    for t in [written, self::task(&s, "Build the site")] {
-        assert_eq!(s.task(t).unwrap().merges.len(), 2, "{t} merged twice");
-    }
-    // Line 2 was written in the worker's first pass, line 4 in its second: both are its.
+    // Line 2 was written in the worker's first pass, line 4 in its second: both are its, in the
+    // one squash commit its landing makes.
     for (line, text) in [(2, "<h1>Welcome</h1>"), (4, "<p>Open daily</p>")] {
         let at = comment_on(&w, task, "site.html", line, false, "Why this?").await;
         assert_eq!(at.text, text);
@@ -1738,109 +1775,6 @@ async fn a_comment_on_a_removed_line_reaches_the_agent_whose_task_removed_it() {
         w.state().task(written).unwrap().state,
         TaskState::InProgress(_)
     ));
-    w.finish().await;
-}
-
-/// Two leads, each with a worker that writes a file of its own, and whose merges into the leads'
-/// branches are checked.
-fn two_leads_script() -> String {
-    let lead = |role: &str, task: &str, part: &str| {
-        format!(
-            r#"
-[[turn]]
-when = {{ start_pack_contains = "ROLE: {role}\n", input_contains = "A task for you: {task}" }}
-steps = [
-  {{ call = {{ delegate = {{ to = {{ new_worker = {{ role = "{role} worker", charter = "Writes." }} }}, task = {{ new = {{ title = "Write the {part}", ask = "One file.", attachments = [] }} }}, effort = "low" }} }}, save = "part" }},
-  {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "Delegated.", done = 10 }} }} }} }},
-]
-
-[[turn]]
-when = {{ start_pack_contains = "ROLE: {role}\n", input_contains = "Report on: " }}
-steps = [
-  {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
-  {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "Merging.", done = 80 }} }} }} }},
-]
-
-[[turn]]
-when = {{ input_contains = "A task for you: Write the {part}" }}
-steps = [
-  {{ write = "{part}.txt", content = "The {part}." }},
-  {{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "The {part} is written.", no_evidence = "This test has no browser." }} }} }},
-]
-"#
-        )
-    };
-    format!(
-        r#"
-[harness]
-name = "fake-review"
-
-[[model]]
-model = "fake-long"
-context_window = 200000
-cache_lifetime_secs = 604800
-efforts = ["low", "medium", "high", "max"]
-price = {{ input = 1.0, output = 5.0 }}
-
-[[turn]]
-when = {{ start_pack_contains = "ROLE: Chief\n", input_contains = "Ship it" }}
-steps = [
-  {{ call = {{ form_team = {{ leads = [{{ role = "Tech", charter = "Builds the site.", effort = {{ min = "low", max = "high" }}, budget = 5000000 }}, {{ role = "Copy", charter = "Writes the words.", effort = {{ min = "low", max = "high" }}, budget = 5000000 }}] }} }}, save = "team" }},
-  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Tech}}}}" }}, task = {{ new = {{ title = "Build the site", ask = "One page.", attachments = [] }} }}, effort = "low" }} }}, save = "site" }},
-  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Copy}}}}" }}, task = {{ new = {{ title = "Write the words", ask = "The copy.", attachments = [] }} }}, effort = "low" }} }} }},
-  {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "With the leads.", done = 10 }} }} }} }},
-]
-{tech}
-{copy}
-[[turn]]
-repeat = true
-steps = [{{ text = "noted: {{{{input}}}}" }}]
-"#,
-        tech = lead("Tech", "Build the site", "site"),
-        copy = lead("Copy", "Write the words", "copy"),
-    )
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn checks_of_merges_into_different_branches_run_side_by_side() {
-    let script = two_leads_script();
-    let w = World::new(Setup::new(&script)).await;
-    set(&w, SettingChange::MergeReview(Some(MergeReview::None)));
-    // Each run writes when it starts and ends where the test reads it: the in-process daemon
-    // runs checks without a sandbox.
-    let times = w.dir.path().join("times");
-    std::fs::create_dir_all(&times).unwrap();
-    let command = format!(
-        "f={}/$(ls *.txt); date +%s%N > $f.start; sleep 1.5; date +%s%N > $f.end",
-        times.display()
-    );
-    set(
-        &w,
-        check(&command, Duration::from_secs(60), CheckGates::Every),
-    );
-    w.send("Ship it").await;
-    w.until("both workers' merges have landed", |s| {
-        ["Write the site", "Write the copy"].iter().all(|t| {
-            s.tasks()
-                .any(|r| r.task.title == *t && matches!(r.state, TaskState::Done(..)))
-        })
-    })
-    .await;
-    let read_ns = |name: &str| -> u128 {
-        std::fs::read_to_string(times.join(name))
-            .unwrap_or_else(|e| panic!("{name}: {e}"))
-            .trim()
-            .parse()
-            .unwrap()
-    };
-    let (site, copy) = (
-        (read_ns("site.txt.start"), read_ns("site.txt.end")),
-        (read_ns("copy.txt.start"), read_ns("copy.txt.end")),
-    );
-    assert!(
-        site.0 < copy.1 && copy.0 < site.1,
-        "the two checks overlap in time: site {site:?}, copy {copy:?}"
-    );
     w.finish().await;
 }
 
@@ -2135,8 +2069,6 @@ async fn two_held_merges_approved_in_turn(order: [&str; 2]) {
     let s = w.state();
     let [a, b] = order.map(|t| self::task(&s, t));
     let reviewed_b = candidate(&s, b);
-    let tech = agent(&s, "Tech");
-    let branch = branch_of(&s, tech);
     for t in [a, b] {
         let action = held_action(&w.state(), t).unwrap();
         w.orch
@@ -2158,7 +2090,7 @@ async fn two_held_merges_approved_in_turn(order: [&str; 2]) {
         landed_a.0,
         "{order:?}: the second landed on the first"
     );
-    let files = git(&dir, &["ls-tree", "--name-only", &branch]);
+    let files = git(&dir, &["ls-tree", "--name-only", "HEAD"]);
     assert!(
         files.contains("site.txt") && files.contains("copy.txt"),
         "{files}"
@@ -2179,12 +2111,12 @@ async fn two_held_merges_approved_in_turn(order: [&str; 2]) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn two_held_merges_into_one_branch_approved_site_first_land_one_on_the_other() {
+async fn two_held_landings_approved_site_first_land_one_on_the_other() {
     two_held_merges_approved_in_turn(["Write the site", "Write the copy"]).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn two_held_merges_into_one_branch_approved_copy_first_land_one_on_the_other() {
+async fn two_held_landings_approved_copy_first_land_one_on_the_other() {
     two_held_merges_approved_in_turn(["Write the copy", "Write the site"]).await;
 }
 
@@ -2193,7 +2125,6 @@ async fn a_daemon_stopped_between_the_merge_made_again_and_its_new_hold_holds_it
 {
     let (mut w, task) = held_with_readme().await;
     let first = held_action(&w.state(), task).unwrap();
-    let reviewed = candidate(&w.state(), task);
     let moved = commit_on_main(&w, "README.md", README_ON_MAIN, "Main moves");
     // Approve is in the log, the merge was made again on main as it moved, and the daemon
     // stopped before comparing it with what was approved.
@@ -2205,7 +2136,15 @@ async fn a_daemon_stopped_between_the_merge_made_again_and_its_new_hold_holds_it
     let scratch = w.dir.path().join("remade");
     let at = scratch.display().to_string();
     git(&dir, &["worktree", "add", "-q", "--detach", &at, &moved]);
-    let work = format!("{reviewed}^2");
+    // The task's branch squashed onto main as it moved, as a landing made again is.
+    let work = w
+        .state()
+        .task_branches(task)
+        .next()
+        .expect("the task's branch")
+        .name
+        .clone();
+    git(&scratch, &["merge", "--squash", "-q", &work]);
     git(
         &scratch,
         &[
@@ -2213,12 +2152,10 @@ async fn a_daemon_stopped_between_the_merge_made_again_and_its_new_hold_holds_it
             "user.name=x100",
             "-c",
             "user.email=x100@localhost",
-            "merge",
-            "--no-ff",
+            "commit",
             "-q",
             "-m",
-            "x100: merge",
-            &work,
+            "T-003: Write the site",
         ],
     );
     let again = git(&scratch, &["rev-parse", "HEAD"]).trim().to_owned();
@@ -2344,7 +2281,8 @@ fn accept_reply(w: &World) -> String {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_accept_whose_merge_landed_says_so_and_does_not_say_to_wait() {
-    for check in [None, Some(CheckGates::Main)] {
+    // With no check the landing is made in the accept itself; with one, as below, it is not.
+    for check in [None::<CheckGates>] {
         let script = script(FIRST);
         let w = World::new(Setup::new(&script)).await;
         set(&w, SettingChange::MergeReview(Some(MergeReview::None)));
@@ -2424,7 +2362,8 @@ async fn a_running_check_changed_to(then: Option<&str>) -> (World, TaskId, Strin
             Duration::from_secs(120),
         ),
     );
-    let task = w.send("Ship it").await;
+    w.send("Ship it").await;
+    let task = site(&w).await;
     let old = eventually("the first command runs", || {
         std::fs::read_to_string(&pid)
             .ok()?

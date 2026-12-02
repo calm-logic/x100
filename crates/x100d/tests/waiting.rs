@@ -51,10 +51,34 @@ steps = [
   { call = { set_up_project = { name = "Beta", intent = "Merges and writes.", brief = "BETA: the work." } } },
 ]
 
+# Beta's lead writes a file, so its task lands on main when the chief accepts it, and that
+# landing waits for the builder. The chief reports once it has landed.
 [[turn]]
 when = { input_contains = "A task for you: SCENARIO BETA" }
 steps = [
-  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Beta is done." } } },
+  { call = { form_team = { leads = [{ role = "Tech", charter = "Builds beta.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Beta work", ask = "Write it.", attachments = [] } }, effort = "low" } }, save = "work" },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+]
+
+[[turn]]
+when = { input_contains = "A task for you: Beta work" }
+steps = [
+  { write = "beta.txt", content = "beta" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Beta is built." } } },
+]
+
+[[turn]]
+when = { input_contains = "Beta is built." }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Beta lands.", done = 80 } } } },
+]
+
+[[turn]]
+when = { input_contains = "It landed on main." }
+steps = [
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Beta is done." } } },
 ]
 
 [[turn]]
@@ -135,7 +159,7 @@ async fn each_kind_a_run_makes_is_in_the_list_across_projects_and_leaves_when_ha
     )
     .await;
 
-    // Beta: its chief reports the builder's task, and the merge into main waits for the builder.
+    // Beta: its chief accepts its lead's work, and that landing on main waits for the builder.
     rig.client
         .send_chat(beta, "SCENARIO BETA", vec![], None)
         .await

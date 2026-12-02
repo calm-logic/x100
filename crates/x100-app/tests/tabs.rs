@@ -601,11 +601,8 @@ fn one_task_changing_redraws_its_row_alone() {
     let mut o = script();
     let tasks = o.open::<TasksView>(Tab::Tasks);
     // Finished work shown, so every task has a row.
-    o.click("finished".into());
-    let all = Folding {
-        finished: true,
-        ..Folding::default()
-    };
+    o.click("tasks-pill-clear-status".into());
+    let all = Folding::everything();
     let rows = |vcx: &VisualTestContext| -> Vec<(Row, usize)> {
         vcx.read(|cx| {
             tasks

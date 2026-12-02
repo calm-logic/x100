@@ -8,7 +8,6 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use x100_client::{Client, ClientError, review, words};
 use x100_core::action::Decision;
-use x100_core::capacity::Priority;
 use x100_core::comment::Target;
 use x100_core::control::StopTarget;
 use x100_core::event::{ProjectEvent, Seq};
@@ -19,7 +18,7 @@ use x100_core::id::{
 };
 use x100_core::message::{ChatPick, Route};
 use x100_core::project::SettingChange;
-use x100_core::task_search::{self, TaskFilter, TaskStatus};
+use x100_core::task_search::{self, TaskFilter};
 use x100_core::transcript::Pos;
 use x100_proto::{
     PauseProject, ReadTranscript, ResumeProject, SendChat, Snapshot, StartWorkAgain, StopWork,
@@ -89,6 +88,7 @@ pub async fn call(
             view::task(p, task).ok_or_else(|| format!("no task {task}"))
         }),
         Tool::SetTaskSize => set_task_size(c, a).await,
+        Tool::TaskThroughput => task_throughput(c, a).await,
         Tool::MergeDiff => {
             let id = project(c, a)?;
             let task = read(c, a, |p, _| task_id(p, a.needed("task")))?;
@@ -140,6 +140,21 @@ pub async fn call(
         Tool::Team => read(c, a, |p, d| Ok(view::team(p, d))),
         Tool::Memory => memory(c, a).await,
         Tool::Log => log(c, a).await,
+        Tool::TasksOverTime => {
+            let project = project(c, a)?;
+            let range = serde_json::from_value(json!(a.text("range").unwrap_or("7d")))
+                .map_err(|e| e.to_string())?;
+            let series = c
+                .request(x100_proto::ReadTaskSeries {
+                    project,
+                    range,
+                    bucket_ms: a.number("bucket_minutes").map(|m| m.saturating_mul(60_000)),
+                    filter: TaskFilter::default(),
+                })
+                .await
+                .map_err(failed)?;
+            Ok(view::task_series(&series))
+        }
         Tool::Pause => {
             let project = project(c, a)?;
             c.request(PauseProject { project }).await.map_err(failed)?;
@@ -233,40 +248,40 @@ fn read<T>(
 }
 
 /// The filter the `tasks` arguments name, or `None` when none is given and the roadmap is listed.
+/// The arguments are the shared filter's own fields, read by its own reader.
 fn task_filter(a: &Args) -> Result<Option<TaskFilter>, String> {
-    let given = |name: &str| a.text(name).is_some() || !a.list(name).is_empty();
-    if ![
-        "query", "status", "assignee", "parent", "spec", "priority", "limit",
-    ]
-    .iter()
-    .any(|n| given(n))
-    {
+    let mut given = a.given(&[
+        "query",
+        "status",
+        "assignee",
+        "parent",
+        "under",
+        "spec",
+        "priority",
+        "size",
+        "level",
+        "opened_after",
+        "opened_before",
+        "limit",
+    ]);
+    if given.is_empty() {
         return Ok(None);
     }
-    let status = a
-        .list("status")
-        .iter()
-        .map(|s| {
-            serde_json::from_value::<TaskStatus>(json!(s))
-                .map_err(|_| format!("`{s}` is not a task state"))
-        })
-        .collect::<Result<_, _>>()?;
-    let priority = match a.text("priority") {
-        Some(p) => Some(
-            serde_json::from_value::<Priority>(json!(p))
-                .map_err(|_| format!("`{p}` is not a priority"))?,
-        ),
-        None => None,
-    };
-    Ok(Some(TaskFilter {
-        query: a.text("query").map(str::to_owned),
-        status,
-        assignee: a.text("assignee").map(str::to_owned),
-        parent: a.text("parent").map(str::to_owned),
-        spec: a.text("spec").map(str::to_owned),
-        priority,
-        limit: a.number("limit").map(|n| n as usize),
-    }))
+    // A size may come as text, "3", from clients that send every value as a string.
+    if let Some(size) = given.get_mut("size") {
+        let number = |v: &mut Value| {
+            if let Some(n) = v.as_str().and_then(|s| s.trim().parse::<u64>().ok()) {
+                *v = json!(n);
+            }
+        };
+        match size {
+            Value::Array(all) => all.iter_mut().for_each(number),
+            one => number(one),
+        }
+    }
+    serde_json::from_value(Value::Object(given))
+        .map(Some)
+        .map_err(|e| format!("not a task filter: {e}"))
 }
 
 /// A task by its id or its number, `T-004` or `4`, as the core's search reads them.
@@ -806,6 +821,30 @@ async fn set_task_size(c: &Client, a: &Args) -> Result<String, String> {
     Ok(format!("Set the size of {task} to {}.", size.words()))
 }
 
+/// The daemon's `tasks.throughput` answer, as a table, for the tasks the `tasks` filters pass.
+async fn task_throughput(c: &Client, a: &Args) -> Result<String, String> {
+    use x100_core::task_history::throughput::{Edge, Range, parse_time};
+    let project = project(c, a)?;
+    let range = Range {
+        bucket: a.text("bucket").map(parse).transpose()?.unwrap_or_default(),
+        from: a
+            .text("from")
+            .map(|t| parse_time(t, Edge::From))
+            .transpose()?,
+        to: a.text("to").map(|t| parse_time(t, Edge::To)).transpose()?,
+    };
+    let filter = task_filter(a)?.unwrap_or_default();
+    let t = c
+        .request(x100_proto::TaskThroughput {
+            project,
+            range,
+            filter,
+        })
+        .await
+        .map_err(failed)?;
+    Ok(x100_client::throughput::table(&t))
+}
+
 fn is_text(media_type: &str, data: &[u8]) -> bool {
     let textual = media_type.starts_with("text/")
         || ["json", "xml", "yaml", "toml", "javascript", "x-sh"]
@@ -1218,6 +1257,86 @@ mod tests {
         let args = Args::check(spec, map).expect("valid arguments");
         let filter = task_filter(&args).unwrap().expect("a filter");
         view::found_tasks(p, &task_search::search(p, &filter).unwrap())
+    }
+
+    /// The ids `tasks` lists for `args`, in order.
+    fn listed(p: &ProjectState, args: Value) -> Vec<String> {
+        tasks(p, args)
+            .lines()
+            .filter(|l| l.starts_with("T-"))
+            .map(|l| l.split_whitespace().nth(1).unwrap().to_owned())
+            .collect()
+    }
+
+    fn searched(p: &ProjectState, filter: TaskFilter) -> Vec<String> {
+        task_search::search(p, &filter)
+            .unwrap()
+            .matches
+            .iter()
+            .map(|m| m.task.task.id.to_string())
+            .collect()
+    }
+
+    /// The builder's `tasks` takes the Tasks view's fields, one value alone or a list, and free
+    /// text over the description, and lists what the shared matcher passes.
+    #[test]
+    fn tasks_takes_the_view_s_fields_and_free_text() {
+        use x100_core::task::Level;
+        let (f, p, idle) = project();
+        let stories = listed(&p, json!({ "level": "story" }));
+        assert_eq!(
+            stories,
+            searched(
+                &p,
+                TaskFilter {
+                    level: vec![Level::Story],
+                    ..TaskFilter::default()
+                }
+            )
+        );
+        assert!(stories.contains(&idle.to_string()), "{stories:?}");
+        let research = p.agent(f.research).unwrap().role.clone();
+        let theirs = listed(
+            &p,
+            json!({ "assignee": [research], "under": f.brief.to_string(), "query": "THREE" }),
+        );
+        assert!(theirs.contains(&idle.to_string()), "{theirs:?}");
+        assert_eq!(
+            theirs,
+            searched(
+                &p,
+                TaskFilter {
+                    assignee: vec![research.clone()],
+                    under: Some(f.brief.to_string()),
+                    query: Some("three".into()),
+                    ..TaskFilter::default()
+                }
+            )
+        );
+        assert!(
+            !listed(&p, json!({ "query": "THREE", "level": "epic" })).contains(&idle.to_string()),
+            "the survey is a story"
+        );
+        let sized = listed(&p, json!({ "size": ["1", 2, "3", 4, 5] }));
+        assert_eq!(
+            sized,
+            searched(
+                &p,
+                TaskFilter {
+                    size: (1..=5)
+                        .map(|n| x100_core::size::Size::new(n).unwrap())
+                        .collect(),
+                    ..TaskFilter::default()
+                }
+            ),
+            "a size given as text reads as a number"
+        );
+        let spec = Tool::named("tasks").unwrap();
+        let Value::Object(bad) = json!({ "size": 9 }) else {
+            unreachable!()
+        };
+        let err = task_filter(&Args::check(spec, bad).unwrap()).unwrap_err();
+        assert!(err.contains("not a task filter"), "{err}");
     }
 
     /// The builder's `tasks` filters by the status every interface shows: `assigned` lists the

@@ -329,8 +329,8 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                     party(state, Party::Agent(a.assignee))
                 });
             format!(
-                "The work of a task you accepted did not merge into your branch: {title}\nTask: \
-                 {task}\nIt is back with {with} to resolve, who was told why: {why}\nYour branch \
+                "The work of a task you accepted did not land on main: {title}\nTask: \
+                 {task}\nIt is back with {with} to resolve, who was told why: {why}\nMain \
                  does not have this work. Its next report comes to you: review it then, and do \
                  not report your own task without it."
             )
@@ -703,13 +703,7 @@ fn line_comment_text(
         Target::File(f) => format!("file {f}"),
         Target::SpecItem { .. } | Target::Spec(_) => on.to_string(),
     };
-    let into = match on {
-        Target::Task(t) => match state.merge_of(*t).map(|v| v.into) {
-            Some(x100_core::review::MergeInto::Branch) => "its delegator's branch",
-            _ => "the project's main branch",
-        },
-        Target::File(_) | Target::SpecItem { .. } | Target::Spec(_) => "the project's main branch",
-    };
+    let into = "the project's main branch";
     let (which, did) = match &line.removed {
         Some(_) => ("the removed line", "removed"),
         None => ("line", "wrote"),

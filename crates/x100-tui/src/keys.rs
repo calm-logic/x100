@@ -521,8 +521,7 @@ impl App {
         let id = ui.id;
         match (key.code, selected) {
             (KeyCode::Char('f'), _) => {
-                let folding = self.roadmaps.entry(id).or_default();
-                folding.finished = !folding.finished;
+                self.roadmaps.entry(id).or_default().toggle_finished();
             }
             (KeyCode::Char(' '), Some(t)) => self.roadmaps.entry(id).or_default().toggle(t),
             (KeyCode::Left, Some(t)) => {

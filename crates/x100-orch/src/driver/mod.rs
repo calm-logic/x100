@@ -24,7 +24,7 @@ use x100_core::fold::ProjectState;
 use x100_core::harness::{Blocked, ModelOffer};
 use x100_core::id::{AgentId, DriverId, InboxItemId, TaskId};
 use x100_core::inbox::InboxItem;
-use x100_core::party::{Actor, Party};
+use x100_core::party::Actor;
 use x100_core::terminal::Chunk;
 use x100_core::time::Timestamp;
 use x100_core::transcript::{Entry, Item, TurnEnd as Ended};
@@ -939,59 +939,32 @@ impl Actor_ {
     }
 }
 
-/// Makes sure the agent's worktree is there and its branch holds the latest work of each party
-/// that delegated it a task among `items`, before those items are given to a turn: at a turn's
-/// start, or to a `wait` held open inside one. Blocks.
+/// Makes sure the agent's worktree is there before `items` are given to a turn, at a turn's start
+/// or to a `wait` held open inside one: its task's, which takes main in when the items deliver
+/// the task to it again, or its own, which takes main in each time. Blocks.
 pub(crate) fn ready_for(
     ctx: &ProjectCtx,
     agent: AgentId,
     task: Option<TaskId>,
     items: &[InboxItemId],
 ) -> Result<Ready, String> {
-    let (git, hands_out, home, delegators, task_from) = ctx.store.log.with_state(|s| {
-        let home = match s.project().and_then(|p| p.team.parent(agent)) {
-            Some(parent) => Party::Agent(parent),
-            None => Party::Builder,
-        };
-        let hands_out = branches::hands_out(s, agent);
-        let task_from = task.map(|t| {
-            let from = s
-                .task(t)
-                .and_then(|r| r.state.assignment().map(|a| a.delegator))
-                .unwrap_or(home);
-            let from_task = match from {
-                Party::Agent(d) => branches::branch_task(s, d, t),
-                Party::Builder => None,
-            };
-            (t, from, from_task)
-        });
-        (
-            git_of(s),
-            hands_out,
-            home,
-            branches::delegators(s, agent, items),
-            task_from,
-        )
+    let (git, hands_out, refresh) = ctx.store.log.with_state(|s| {
+        let refresh = task
+            .filter(|t| branches::delivered(s, agent, *t, items))
+            .map(|t| s.task_branches(t).find(|b| b.worker == agent).map(|b| b.id));
+        (git_of(s), branches::hands_out(s, agent), refresh)
     });
-    if let Some((t, from, from_task)) = task_from {
+    if let Some(t) = task {
         return branches::ready_task(
             git.as_ref(),
             &ctx.store.scratch(),
             agent,
             t,
-            from,
-            from_task,
+            refresh,
             &*ctx.clock,
         );
     }
-    branches::ready(
-        git.as_ref(),
-        &ctx.store.scratch(),
-        agent,
-        hands_out,
-        home,
-        &delegators,
-    )
+    branches::ready(git.as_ref(), &ctx.store.scratch(), agent, hands_out)
 }
 
 fn error(detail: String) -> Failure {

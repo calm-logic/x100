@@ -700,7 +700,7 @@ fn head_split(
         if let Some(into) = git.and_then(|g| branches::merge_target(g, state, agent, t.task.id)) {
             let _ = writeln!(
                 init,
-                "Your work on it merges into `{into}` when accepted. In your working directory, \
+                "Your work on it lands on `{into}` as one commit when accepted. In your working directory, \
                  `git diff --stat {into}...HEAD` lists what you changed and \
                  `git diff {into}...HEAD -- <path>` shows one file."
             );

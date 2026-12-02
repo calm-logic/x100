@@ -2,6 +2,7 @@
 //! way in.
 #![allow(dead_code)]
 
+pub mod binary;
 pub mod real;
 
 // One rule for every package that starts a daemon: see the file.

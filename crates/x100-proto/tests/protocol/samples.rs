@@ -671,6 +671,112 @@ pub fn samples() -> Vec<Sample> {
             Done {},
         ),
         s(
+            ReadTaskSeries {
+                project: prj,
+                range: x100_core::task_history::Range::Day,
+                bucket_ms: Some(12 * 3_600_000),
+                filter: x100_core::task_search::TaskFilter {
+                    assignee: vec!["Tech".into()],
+                    level: vec![x100_core::task::Level::Story],
+                    ..Default::default()
+                },
+            },
+            x100_core::task_history::Series {
+                range: x100_core::task_history::Range::Day,
+                bucket_ms: 12 * 3_600_000,
+                buckets: vec![
+                    x100_core::task_history::Bucket {
+                        start: Timestamp::from_millis(1_764_460_800_000),
+                        end: Timestamp::from_millis(1_764_504_000_000),
+                        counts: vec![x100_core::task_history::Count {
+                            status: x100_core::task_search::TaskStatus::NewIdea,
+                            tasks: 3,
+                        }],
+                    },
+                    x100_core::task_history::Bucket {
+                        start: Timestamp::from_millis(1_764_504_000_000),
+                        end: Timestamp::from_millis(1_764_547_200_000),
+                        counts: vec![
+                            x100_core::task_history::Count {
+                                status: x100_core::task_search::TaskStatus::NewIdea,
+                                tasks: 1,
+                            },
+                            x100_core::task_history::Count {
+                                status: x100_core::task_search::TaskStatus::InProgress,
+                                tasks: 1,
+                            },
+                            x100_core::task_history::Count {
+                                status: x100_core::task_search::TaskStatus::Done,
+                                tasks: 1,
+                            },
+                        ],
+                    },
+                ],
+            },
+        ),
+        s(
+            ReadTaskTimes { project: prj },
+            TaskTimesList {
+                tasks: vec![x100_core::task_history::TaskTimes {
+                    task: tsk,
+                    opened: Timestamp::from_millis(1_764_460_800_000),
+                    started: Some(Timestamp::from_millis(1_764_461_400_000)),
+                    reported: Some(Timestamp::from_millis(1_764_468_000_000)),
+                    finished: None,
+                }],
+                now: Timestamp::from_millis(1_764_547_200_000),
+            },
+        ),
+        s(
+            TaskThroughput {
+                project: prj,
+                range: x100_core::task_history::throughput::Range {
+                    bucket: x100_core::task_history::throughput::Bucket::Day,
+                    from: Some(Timestamp::from_millis(1_796_083_200_000)),
+                    to: Some(Timestamp::from_millis(1_796_256_000_000)),
+                },
+                filter: x100_core::task_search::TaskFilter {
+                    under: Some("T-004".into()),
+                    ..Default::default()
+                },
+            },
+            {
+                use x100_core::task_history::throughput::{Bucket, Row, Throughput, Totals};
+                let day = |n: u64| Timestamp::from_millis(1_796_083_200_000 + n * 86_400_000);
+                Throughput {
+                    bucket: Bucket::Day,
+                    from: day(0),
+                    to: day(2),
+                    rows: vec![
+                        Row {
+                            start: day(0),
+                            opened: 4,
+                            done: 1,
+                            discarded: 1,
+                            reflections_closed: 1,
+                            open_at_end: 1,
+                        },
+                        Row {
+                            start: day(1),
+                            opened: 2,
+                            done: 2,
+                            discarded: 2,
+                            reflections_closed: 0,
+                            open_at_end: 0,
+                        },
+                    ],
+                    totals: Totals {
+                        opened: 6,
+                        done: 3,
+                        discarded: 3,
+                        reflections_closed: 1,
+                        open_at_start: 0,
+                        open_at_end: 0,
+                    },
+                }
+            },
+        ),
+        s(
             UploadFile {
                 project: prj,
                 name: "sketch.png".into(),

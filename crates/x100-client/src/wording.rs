@@ -425,11 +425,14 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             n.agent(*agent),
             path.display()
         ),
-        P::BranchRefreshed { agent, from, .. } => format!(
-            "Brought {}'s branch up to date with {}'s work",
-            n.agent(*agent),
-            n.party(*from)
-        ),
+        P::BranchRefreshed { agent, from, .. } => match from {
+            Party::Builder => format!("Brought main into {}'s branch", n.agent(*agent)),
+            Party::Agent(_) => format!(
+                "Brought {}'s branch up to date with {}'s work",
+                n.agent(*agent),
+                n.party(*from)
+            ),
+        },
         P::OneOffCalled(c) => one_off(n, c),
         P::ChiefRated(r) => rating(n, r),
         P::Charged(c) => format!(

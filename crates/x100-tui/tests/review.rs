@@ -1,12 +1,12 @@
 //! Review before merge (R7) in the terminal, against a real daemon on the fake harness: Settings
 //! sets which merges wait and the check command by their keys, into main only until the builder
-//! chooses every merge; the merge into main waits in the list of what needs the builder, and
+//! chooses every merge; the worker's landing on main waits in the list of what needs the builder, and
 //! Enter opens its review, with the check that passed and the file with the whole of its output,
 //! the generated lockfile named and not shown, and the page's lines; `c` comments on a line,
 //! which the worker that wrote it answers; `b` sends the merge back, and the work comes back up
 //! to a new merge whose diff has the line changed and the comment on its earlier version; main
-//! moves under it, so `a` lands nothing and it waits for review again, in the review, the chat's
-//! card and the list; `a` on the merge made again lands it.
+//! moves under it, so `a` lands nothing and it waits for review again, in the review and the
+//! list; `a` on the merge made again lands it, and the builder's task is then done.
 
 mod common;
 
@@ -25,9 +25,10 @@ use x100_tui::remember::Remember;
 
 const SCRIPT: &str = include_str!("../../x100-app/screenshots/review.toml");
 
-fn builders_task(p: &ProjectState) -> Option<TaskId> {
+/// The worker's task, whose landing on main is the one reviewed.
+fn workers_task(p: &ProjectState) -> Option<TaskId> {
     p.tasks()
-        .find(|t| t.task.title == "Ship the Fernleaf site")
+        .find(|t| t.task.title == "Write the page")
         .map(|t| t.task.id)
 }
 
@@ -117,16 +118,10 @@ fn a_merge_is_reviewed_commented_on_sent_back_and_approved_in_the_terminal() {
         .rt
         .block_on(client.wait_for(WAIT * 2, |s| {
             let p = s.projects.get(&project)?;
-            let task = builders_task(p)?;
+            let task = workers_task(p)?;
             held(p, task).then_some(task)
         }))
-        .expect("the merge into main waits for review");
-
-    // The chat's card says the report waits for review, not that it is done.
-    screen.tui.app.set_tab(Tab::Chat);
-    screen.wait_for("the report waits for review in the chat", |t| {
-        t.contains("reported · waits for your review")
-    });
+        .expect("the worker's landing on main waits for review");
 
     // The list, and the review from it.
     screen.ctrl('w');
@@ -137,10 +132,7 @@ fn a_merge_is_reviewed_commented_on_sent_back_and_approved_in_the_terminal() {
     let review = screen.wait_for("the review's diff is read", |t| {
         t.contains("site.html") && t.contains("<h1>Fernleaf</h1>")
     });
-    assert!(
-        review.contains("Review · Ship the Fernleaf site"),
-        "{review}"
-    );
+    assert!(review.contains("Review · Write the page"), "{review}");
     assert!(
         review.contains("Waits for your review to merge into main"),
         "{review}"
@@ -326,10 +318,6 @@ fn a_merge_is_reviewed_commented_on_sent_back_and_approved_in_the_terminal() {
     });
     assert!(!held_again.contains("style.css"), "{held_again}");
     screen.press(KeyCode::Esc);
-    screen.tui.app.set_tab(Tab::Chat);
-    screen.wait_for("the card says it waits for review again", |t| {
-        t.contains("reported · waits for your review again: main moved")
-    });
     screen.ctrl('w');
     let list = screen.wait_for("the merge is listed again", |t| {
         t.contains("waits for your review again to merge into main")
@@ -354,12 +342,9 @@ fn a_merge_is_reviewed_commented_on_sent_back_and_approved_in_the_terminal() {
         t.contains("not waiting any more")
     });
     screen.press(KeyCode::Esc);
+    // Once the page is on main, Tech reports and the chief closes the builder's task.
     screen.tui.app.set_tab(Tab::Chat);
-    let chat = screen.wait_for("the report is done once merged", |t| {
+    screen.wait_for("the builder's task is done once its work is on main", |t| {
         t.contains("Fernleaf site\u{201d}, done")
     });
-    assert!(
-        chat.contains("sent back"),
-        "the first report was sent back: {chat}"
-    );
 }

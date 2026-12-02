@@ -8,7 +8,7 @@ use x100_core::driver::Purpose;
 use x100_core::event::ProjectEvent;
 use x100_core::id::{ActionId, DriverId};
 use x100_core::settings::DaemonSettings;
-use x100_core::task::{TaskEvent, Verdict};
+use x100_core::task::TaskEvent;
 use x100_core::tool::{AgentOutcome, ToolCall};
 use x100_gate::Ruling;
 use x100_integrations::Integrations;
@@ -128,22 +128,10 @@ pub(super) fn plan(
             on: x100_core::comment::Target::Task(task),
             request_review: true,
             ..
-        } => {
-            let found = w.read(|s| {
-                let delegator = s.task(*task)?.state.assignment()?.delegator;
-                let theirs = match delegator {
-                    x100_core::party::Party::Agent(d) => branches::branch_task(s, d, *task),
-                    x100_core::party::Party::Builder => None,
-                };
-                Some((git_of(s)?, delegator, theirs))
-            });
-            match found {
-                Some((git, delegator, theirs)) => {
-                    branches::pages(&git, action.agent, Some(*task), delegator, theirs)?
-                }
-                None => Vec::new(),
-            }
-        }
+        } => match w.read(git_of) {
+            Some(git) => branches::pages(&git, action.agent, Some(*task))?,
+            None => Vec::new(),
+        },
         _ => Vec::new(),
     };
     // A deploy ships main, so work of the caller's that is not on main yet would not go out.
@@ -154,29 +142,6 @@ pub(super) fn plan(
             .transpose()?
             .unwrap_or(false),
         _ => false,
-    };
-    // The calls that move a delegation-only agent's work, which its own changes must not ride on.
-    let own_changes = match call {
-        ToolCall::Report { .. }
-        | ToolCall::Comment {
-            request_review: true,
-            ..
-        }
-        | ToolCall::Review {
-            verdict: Verdict::Accept,
-            ..
-        } => {
-            let (git, hands_out) = w.read(|s| (git_of(s), branches::hands_out(s, action.agent)));
-            match git {
-                Some(git) if hands_out => branches::own_changes(&git, action.agent)?,
-                Some(git) => {
-                    branches::clear_stale_settled(&git, action.agent)?;
-                    Vec::new()
-                }
-                None => Vec::new(),
-            }
-        }
-        _ => Vec::new(),
     };
     // Where a requested path leads now, looked at again on Approve, since it could have moved.
     let found = match call {
@@ -209,7 +174,6 @@ pub(super) fn plan(
             file_stored,
             homebox: using.homebox.as_ref(),
             unmerged,
-            own_changes: &own_changes,
             pages: &pages,
             found: found.as_ref(),
             file_read: file_read.as_ref(),
@@ -339,15 +303,10 @@ pub(super) fn execute(
                     Ok(None) => {}
                     Err(e) => return fail(head, e),
                 }
-            } else {
-                if !w.read(|s| branches::hands_out(s, *commit_agent))
-                    && let Err(e) = branches::clear_stale_settled(g, *commit_agent)
-                {
-                    return fail(head, e);
-                }
-                if let Err(e) = branches::commit(g, *commit_agent) {
-                    return fail(head, e);
-                }
+            } else if !w.read(|s| branches::hands_out(s, *commit_agent))
+                && let Err(e) = branches::commit(g, *commit_agent)
+            {
+                return fail(head, e);
             }
         }
     }
@@ -463,16 +422,15 @@ pub(super) fn execute(
             append(w, head)?;
             let (merged, next) =
                 crate::merging::advance(ctx, w, merge.task, crate::merging::Tell::InReply);
-            let landed_main = merge.into == branches::Target::Main
-                && merged.iter().any(|(_, e)| {
-                    matches!(
-                        e,
-                        ProjectEvent::Task {
-                            event: TaskEvent::Merged { .. },
-                            ..
-                        }
-                    )
-                });
+            let landed_main = merged.iter().any(|(_, e)| {
+                matches!(
+                    e,
+                    ProjectEvent::Task {
+                        event: TaskEvent::Merged { .. },
+                        ..
+                    }
+                )
+            });
             own.extend(merged.into_iter().map(|(_, e)| e));
             if landed_main {
                 crate::integrate::spawn_auto_push(
@@ -513,9 +471,9 @@ pub(super) fn execute(
 
 /// Told to an agent whose accept made a merge the project's check command must pass first, which
 /// takes time: it hears in its inbox once it has, and waits for that before it reports.
-const CHECKING: &str = "The project's check command runs on the merge before it lands; you are \
-     told in your inbox when it has passed and the merge is done, or why not. Your branch does not \
-     have this work until then: to report on it, first `wait` until your inbox says so.";
+const CHECKING: &str = "The project's check command runs on the landing before it reaches main; \
+     you are told in your inbox when it has passed and the work is on main, or why not. Main does \
+     not have this work until then: to report on it, first `wait` until your inbox says so.";
 
 /// `reply` with `note` added, as a field of its JSON or a line after it.
 fn with_note(reply: &str, note: &str) -> String {

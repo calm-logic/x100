@@ -15,36 +15,26 @@ use crate::action::AskMeAbout;
 use crate::git::CommitId;
 use crate::id::{FileId, TaskId};
 
-/// Which merges wait for the builder's review. The builder's setting alone.
+/// Which landings wait for the builder's review. The builder's setting alone. Since every
+/// accepted task lands on main (owner, 2026-12-01), a landing on main is every landing, so
+/// `Main` and `All` hold the same: each task's merge request waits for the builder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MergeReview {
-    /// No merge waits: each lands once its check, if one applies, passes.
+    /// No landing waits: each lands once its check, if one applies, passes.
     None,
-    /// The chief's report on the builder's task: the merge into the project's main branch.
+    /// Every landing on main.
     Main,
-    /// Every merge: a worker's branch into its lead's, a lead's into the chief's, and the chief's
-    /// into main.
+    /// Every landing.
     All,
 }
 
-/// Where a merge goes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MergeInto {
-    /// The project's main branch: the chief's report on a task of the builder's.
-    Main,
-    /// The branch of the agent that delegated the task.
-    Branch,
-}
-
 impl MergeReview {
-    /// Whether a merge into `into` waits for the builder.
-    pub fn holds(self, into: MergeInto) -> bool {
+    /// Whether a landing waits for the builder.
+    pub fn holds(self) -> bool {
         match self {
             MergeReview::None => false,
-            MergeReview::Main => into == MergeInto::Main,
-            MergeReview::All => true,
+            MergeReview::Main | MergeReview::All => true,
         }
     }
 
@@ -103,25 +93,25 @@ pub struct CheckCommand {
     pub gates: CheckGates,
 }
 
-/// Which merges the check command gates. The builder's, with the command.
+/// Which landings the check command gates. The builder's, with the command. Since every
+/// accepted task lands on main (owner, 2026-12-01), both gate every landing: the check runs once
+/// per task's landing, where under the owner's default of 2026-11-18 it ran once per piece of the
+/// builder's work.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CheckGates {
-    /// Before any merge: a worker's branch into its lead's, a lead's into the chief's, and the
-    /// chief's into main. The builder's to choose, at the cost of a run per worker's merge.
+    /// Before every landing.
     Every,
-    /// Before the merge into main alone, so a long suite runs once per piece of the builder's work
-    /// rather than once per worker. The default, by the owner's decision of 2026-11-18.
+    /// Before every landing on main, which is every landing.
     #[default]
     Main,
 }
 
 impl CheckGates {
-    /// Whether the check runs before a merge into `into`.
-    pub fn covers(self, into: MergeInto) -> bool {
+    /// Whether the check runs before a landing: always, as every landing is on main.
+    pub fn covers(self) -> bool {
         match self {
-            CheckGates::Every => true,
-            CheckGates::Main => into == MergeInto::Main,
+            CheckGates::Every | CheckGates::Main => true,
         }
     }
 }
@@ -544,41 +534,34 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_level_reads_as_the_merges_it_held_before_r7() {
+    fn each_level_reads_as_whether_a_landing_on_main_waits() {
         use AskMeAbout as L;
-        use MergeInto::{Branch, Main};
-        // (level, into main held, into a branch held), as the gate's rows and levels held them.
         let table = [
-            (L::Nothing, false, false),
-            (L::HighRiskOnly, false, false),
-            (L::MediumAndUp, true, false),
-            (L::EveryDecision, true, true),
+            (L::Nothing, false),
+            (L::HighRiskOnly, false),
+            (L::MediumAndUp, true),
+            (L::EveryDecision, true),
         ];
-        for (level, main, branch) in table {
+        for (level, held) in table {
             let review = Review::default().merges_in_force(level);
-            assert_eq!(review.holds(Main), main, "{level:?} into main");
-            assert_eq!(review.holds(Branch), branch, "{level:?} into a branch");
+            assert_eq!(review.holds(), held, "{level:?}");
         }
     }
 
     #[test]
-    fn the_check_gates_merges_into_main_unless_the_builder_chose_every_merge() {
-        use MergeInto::{Branch, Main};
-        // (the setting as stored, into main checked, into a branch checked). A command stored
-        // without the setting gates the merge into main alone, as the owner decided.
+    fn the_check_gates_every_landing_whatever_the_setting_stored() {
+        // Every landing is on main, so each setting as stored gates it.
         let stored = |gates: &str| {
             let json =
                 format!(r#"{{"command":"cargo test","limit":{{"secs":60,"nanos":0}}{gates}}}"#);
             serde_json::from_str::<CheckCommand>(&json).unwrap().gates
         };
-        let table = [
-            (stored(""), true, false),
-            (stored(r#","gates":"main""#), true, false),
-            (stored(r#","gates":"every""#), true, true),
-        ];
-        for (gates, main, branch) in table {
-            assert_eq!(gates.covers(Main), main, "{gates:?} into main");
-            assert_eq!(gates.covers(Branch), branch, "{gates:?} into a branch");
+        for gates in [
+            stored(""),
+            stored(r#","gates":"main""#),
+            stored(r#","gates":"every""#),
+        ] {
+            assert!(gates.covers(), "{gates:?}");
         }
         // The choice is written even when it is the default, so a log keeps what it was set
         // with if the default changes again.

@@ -552,7 +552,12 @@ fn a_merge_made_again_carries_the_same_change_only_when_its_patch_is_the_same() 
     sh(&work, &["commit", "-q", "-m", "the work"]);
     let scratch = tempfile::tempdir().unwrap();
     let made = |name: &str| match git
-        .prepare_merge("main", "x100/w", &scratch.path().join(name))
+        .prepare_merge(
+            "main",
+            "x100/w",
+            &scratch.path().join(name),
+            "T-001: the work",
+        )
         .unwrap()
     {
         Prepared::Ready { commit, base } => Ok((git.change_id(&base, &commit).unwrap(), base)),

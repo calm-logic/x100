@@ -819,7 +819,7 @@ pub fn read(path: &Path) -> Option<String> {
 
 /// What `agent` wrote into the project itself, as git sees it: files changed in its worktrees,
 /// its own and each of its tasks', and commits on its branches that are not merges and are on no
-/// worker's branch. Empty for an agent that handed all of its work out.
+/// worker's branch and not on main. Empty for an agent that handed all of its work out.
 pub fn written_by_itself(project: &Path, s: &ProjectState, agent: AgentId) -> Vec<String> {
     let git = |dir: &Path, args: &[&str]| {
         let out = std::process::Command::new("git")
@@ -886,6 +886,9 @@ pub fn written_by_itself(project: &Path, s: &ProjectState, agent: AgentId) -> Ve
     args.extend(mine.into_iter().map(|(b, _)| b));
     args.push("--not".into());
     args.extend(workers);
+    // What is on main came through landings: a branch that took main in holds their squash
+    // commits, which its agent did not write.
+    args.push("HEAD".into());
     // The commit the project began from, which no agent wrote.
     args.extend(
         git(project, &["rev-list", "--max-parents=0", "HEAD"])

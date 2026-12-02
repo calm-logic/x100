@@ -1,8 +1,8 @@
 //! A worker that runs one task at a time, on the fake harness, real git and the real store. Tech
 //! gives Coder, which has one slot, Feature A and then Feature B. Coder works on each in a
-//! worktree and on a branch of its own, one after the other, and each accept merges only its own
-//! task's commits, read by commit from git and the log's commit records, whichever merge lands
-//! first, and a task delegated while the slot is taken waits in Coder's queue. A done task's
+//! worktree and on a branch of its own, one after the other, and each accept lands only its own
+//! task's work on main as one commit, whichever lands first, and a task delegated while the slot
+//! is taken waits in Coder's queue. A done task's
 //! worktree goes once no driver works in it. A daemon that stops mid-task
 //! takes each open task up again by itself, and a first start on an earlier build's layout, one
 //! branch per agent, carries the agent's uncommitted work into its open task's branch.
@@ -128,25 +128,6 @@ fn is_in(dir: &Path, commit: &str, rev: &str) -> bool {
         .success()
 }
 
-/// Where the branch a merge landed on was before it: the entry before `merge` in the reflog of
-/// the first `x100/` branch that `merge` moved.
-fn before(dir: &Path, merge: &str) -> String {
-    let refs = git(
-        dir,
-        &["for-each-ref", "--format=%(refname)", "refs/heads/x100"],
-    );
-    for r in refs.lines() {
-        let moves = git(dir, &["log", "-g", "--format=%H", r]);
-        let moves: Vec<&str> = moves.lines().collect();
-        if let Some(at) = moves.iter().position(|h| *h == merge)
-            && let Some(was) = moves.get(at + 1)
-        {
-            return (*was).to_owned();
-        }
-    }
-    panic!("no branch's reflog has the merge {merge}")
-}
-
 /// An agent's drivers in the order they started.
 fn drivers_of(s: &ProjectState, agent: AgentId) -> Vec<&x100_core::fold::DriverRecord> {
     s.agent(agent)
@@ -234,27 +215,25 @@ fn each_merge_carries_its_own_task(w: &World, coder: AgentId, merges: &[(TaskId,
             on.name
         );
     }
-    let task_of = |hash: &str| {
-        commits
-            .iter()
-            .find(|c| c.hash.0 == hash)
-            .and_then(|c| c.task)
-    };
-    assert_eq!(merges.len(), 2, "one merge for each task: {merges:?}");
+    assert_eq!(merges.len(), 2, "one landing for each task: {merges:?}");
+    let file = |t: TaskId| if t == a { "a.txt" } else { "b.txt" };
     for (task, merge) in merges {
-        let was = before(&dir, &merge.0);
-        let carried = git(&dir, &["rev-list", &format!("{was}..{}", merge.0)]);
-        let tasks: BTreeSet<TaskId> = carried.lines().filter_map(task_of).collect();
+        let parents = git(&dir, &["rev-list", "--parents", "-n", "1", &merge.0]);
         assert_eq!(
-            tasks,
-            BTreeSet::from([*task]),
-            "the merge of {task} ({}) carries the commits of {tasks:?}",
+            parents.split(' ').count(),
+            2,
+            "one squash commit for {task}"
+        );
+        let changed = git(&dir, &["show", "--name-only", "--format=", &merge.0]);
+        assert_eq!(
+            changed,
+            file(*task),
+            "the landing of {task} ({}) carries its own file alone",
             merge.0
         );
     }
-    // The other task's file is not in a merge until its own merge brings it.
+    // The other task's file is not on main until its own landing brings it.
     let (first, second) = (&merges[0], &merges[1]);
-    let file = |t: TaskId| if t == a { "a.txt" } else { "b.txt" };
     let listed = git(&dir, &["ls-tree", "--name-only", &first.1.0]);
     assert!(listed.lines().any(|f| f == file(first.0)), "{listed}");
     assert!(
@@ -264,7 +243,7 @@ fn each_merge_carries_its_own_task(w: &World, coder: AgentId, merges: &[(TaskId,
     );
     assert!(
         is_in(&dir, &first.1.0, &second.1.0),
-        "both land on one branch"
+        "both land on main, one on the other"
     );
 }
 
@@ -275,7 +254,7 @@ async fn two_tasks_in_turn(
     let script = script(b_priority, first);
     let w = World::new(Setup::new(&script)).await;
     w.send("Ship two features").await;
-    w.until("both features are merged into Tech's branch", |s| {
+    w.until("both features have landed on main", |s| {
         done(s, "Feature A") && done(s, "Feature B")
     })
     .await;

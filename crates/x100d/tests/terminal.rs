@@ -477,7 +477,7 @@ fn codex_replies(task: TaskId) -> Vec<Reply> {
     vec![
         // A file outside the worktree, which x100's sandbox lets nobody write, and one in it,
         // which the model writes without asking with Codex's own tool. The chief's own file
-        // stops its report until it deletes it.
+        // never lands; it deletes it anyway.
         patch("../escaped.md"),
         patch("todo.md"),
         exec(format!(
@@ -501,14 +501,8 @@ async fn a_brief_runs_on_codexs_terminal_and_is_followed_live() {
         !worktree.join("../escaped.md").exists(),
         "a write left the worktree"
     );
-    // The chief wrote todo.md itself with Codex's patch tool, so its first report was refused
-    // and the file never reached the project's main branch.
-    let refused = r.provider.requests().iter().any(|q| {
-        q.body["input"]
-            .to_string()
-            .contains("you changed these files yourself: todo.md")
-    });
-    assert!(refused, "the chief was told its own file stops its report");
+    // The chief wrote todo.md itself with Codex's patch tool; nothing in its worktree lands, so
+    // the file never reached the project's main branch.
     assert!(!worktree.join("todo.md").exists(), "the chief deleted it");
     assert!(
         !r.projects_root().join(NAME.1).join("todo.md").exists(),

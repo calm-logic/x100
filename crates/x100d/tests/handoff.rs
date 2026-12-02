@@ -37,7 +37,7 @@ use x100_core::transcript::Item;
 use x100_proto::{ErrorCode, ReplaceDriver};
 
 /// The chief's task done by a driver that took over, as the scenario's word says. A file the first
-/// driver wrote is the chief's own change, which would stop the report, so it is undone first.
+/// driver wrote stays in the chief's worktree, which nothing lands from.
 fn finished_after_takeover(word: &str) -> String {
     format!(
         r#"
@@ -45,22 +45,20 @@ fn finished_after_takeover(word: &str) -> String {
 when = {{ start_pack_contains = "You take over", input_contains = "A task for you: SCENARIO {word}" }}
 repeat = true
 steps = [
-  {{ run = "git reset -q --hard refs/x100/settled/{{{{pack:Your id}}}} && git clean -qfd" }},
   {{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "{word} finished after the takeover." }} }} }},
 ]
 "#
     )
 }
 
-/// Helper's report, read by the driver that took over: the chief undoes the first driver's file,
-/// accepts the help and reports the task, since a report waits for the work delegated under it.
+/// Helper's report, read by the driver that took over: the chief accepts the help and reports the
+/// task, since a report waits for the work delegated under it.
 /// Listed before the takeover's own turn, which it would otherwise match too.
 const HELPED: &str = r#"
 [[turn]]
 when = { start_pack_contains = "You take over", input_contains = "Helped." }
 repeat = true
 steps = [
-  { run = "git reset -q --hard refs/x100/settled/{{pack:Your id}} && git clean -qfd" },
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "KILL finished after the takeover." } } },
 ]

@@ -5,6 +5,67 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **The builder can ask how many tasks were opened, done and discarded per day or hour (2026-12-02, PRD-119,
+  ADD-38 proposed).** The throughput query, which the builder wanted to track throughput where the Tasks view's
+  chart counts statuses.
+  - `x100_core::task_history::throughput` replays the log through the project's own fold, as `tasks.series` does,
+    and stores nothing, so no event changes shape and there is no migration. Done counts at the first merge that
+    finishes a task, once, and the merge of work a lead handed on inside its task is not the task done. A
+    reflection closed with no merge counts apart and never in done. Each discard that ends a task counts; since
+    6ed6be40 a discarded task is never reopened. Rows are `{start, opened, done, discarded, reflections_closed,
+    open_at_end}` for UTC hours or days, with totals and `open_at_start`.
+  - It takes the Tasks view's one filter (`TaskFilter`, read through the same `Matcher` as `tasks.series` and
+    `search_tasks`) at each bucket's end, so `--under T-004` counts one epic's flow.
+  - The daemon answers `tasks.throughput` (PROTOCOL.md updated). The CLI's `x100 tasks throughput --bucket
+    day|hour --from --to [--json]` with the filter's flags and the builder MCP's `task_throughput` with the
+    `tasks` tool's filters print the same answer through `x100_client::throughput`.
+  - Checked on 8062e1ab plus the follow-up (Linux/WSL2, `X100_SKIP=browser,containers`, `--show-output`):
+    `cargo fmt --check`, `cargo build --workspace` and `cargo clippy --workspace --all-targets -D warnings`
+    clean. `cargo test --workspace --no-fail-fast`: 1,757 passed, 7 failed, 19 ignored, 39 SKIPPED and not run
+    (19 need a browser, 20 a container runtime). Six failures are this sandbox's network (bubblewrap
+    `contained`, `the_network_is_there_only_when_asked_for`, `a_served_port_is_reachable_on_the_hosts_loopback_only`;
+    x100d `expose` x2; `objective` `an_eval_given_the_network…`). The seventh, x100-orch `merge_review`
+    `a_daemon_stopped_between_the_merge_made_again…`, fails with "Committer identity unknown" because the sandbox
+    has no global git identity, and passes alone with `GIT_COMMITTER_NAME`/`EMAIL` set. After boxing the CLI's
+    filter for Clippy: x100-tui, -mcp, -proto and -client 195 passed, 1 failed, 1 ignored, none skipped; the
+    failure, x100-tui `reshape` `the_setting_is_turned_on_in_settings…`, is a race in that test (Research may be
+    at work when it reads the Team view, so "x reverts it." is not yet shown); it passed in the workspace run
+    and 3 times alone. The new tests: the module's 9 (filter and Fernleaf log among them), the CLI parser's,
+    and `x100-mcp` `task_throughput_counts_first_merges_and_reflections_apart_over_mcp_and_the_cli`, a round trip
+    through a real daemon comparing the request, the MCP table, MCP and CLI filters, and the CLI's records and
+    JSON. Run by hand on the restored Fernleaf fixture (f0f19865): 12 opened, 12 done, by day and hour, and 4
+    under "Build the site". Not verified on macOS.
+- **Every accepted task lands on main as one squash commit (2026-12-01, branch `feat/direct-to-main`; decided
+  by the owner, [ARCHITECTURE.md](ARCHITECTURE.md#landing-on-main)).** A delegator's accept squashes the task's
+  own branch onto main, "T-<n>: <title>", the report's summary, "Closes T-<n>", the assignee as co-author. There
+  is no lead branch, no chief's branch work passes through and no settled ref; a task's branch starts from main
+  and takes main in when the task comes back to its agent. A parent's report is a real review of what its
+  children landed; accepting it lands nothing more, and a send-back returns it for follow-up children.
+  - The landing guard (`x100-orch` `guard.rs`): a landing that deletes more than five lines another task landed
+    (edits not counted: a hunk deletes only what it removes beyond what it adds), or a file another task added,
+    is held for the builder, naming each task, its landing commit and what would go, and quoting the task's own
+    words where its ask or report says it removes work. Attribution is blame along main's first parents, then
+    the log's `Merged` events or the commit's "Closes T-<n>" line.
+  - Review and check settings: every landing is on main, so "into main" and "every merge" both hold and check
+    every task's landing; a close that lands nothing is never held. Under lead branches the default check ran
+    once per piece of the builder's work; it now runs once per task (the owner may want to revisit that cost).
+  - Removed: lead branches as targets (`branches::Target`, `branch_task`, `Unbranched`, `ready_unbranched`),
+    the settled ref and the chief's own-changes refusal, refreshes from a delegator's branch, `MergeInto`, and
+    the per-branch check lanes (one lane per project). Kept: per-task branches, checkpoints, `adopt`.
+  - Stored shapes: unchanged. `BranchRefreshed` keeps its fields, with `from` the builder for main; no fixture
+    replaced, no log migration.
+  - Transition (`x100_orch::land_accepted`, example `land_accepted`): lands, through the guard, each task with
+    accepted work not on main (Done, or handed back to its hander), trying the worker's branch and then the
+    hander's, and lists the rest. Run once with the daemon stopped; delete it in the next change. Dry run on
+    2026-12-02 against a clone of the project at main 50eafbb2, the log read-only: 2 tasks have accepted work off
+    main, T-084 and T-239, both listed (each branch conflicts with main); 177 accepted landings are on main.
+  - Checked (branch `feat/direct-to-main`, Linux/WSL2; not verified on macOS): `x100-orch`
+    `tests/direct_to_main.rs` (5) and `tests/transition.rs`; the five new tests fail on main 09887fb6 (nothing
+    reaches main, the drop is not held). `cargo test --workspace`: 1721 passed, 2 failed, 19 ignored, none
+    skipped; the two failures, `evidence` `a_page_is_reported_only_with_its_recording…` (on the known-flaky
+    list) and `one_slot_tasks` `an_urgent_task_waits…` (a worktree-removal timing assertion), passed on rerun
+    (3 of 3 and 5 of 5). Clippy and fmt clean.
+
 - **A test's socket under an agent's worktree fits (2026-12-01, branch `fix/short-worktree-paths` from main at
   f36639e4).** Worktrees were named by whole ids: a worker's task worktree was 61 characters, and a socket at
   `<worktree>/target/tmp/.tmpXXXXXX/data/x100d.sock` in a project at `/home/ant/code/x100` was 135 bytes, over the

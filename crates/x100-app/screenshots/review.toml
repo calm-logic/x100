@@ -5,11 +5,11 @@
 # merges wait and set a check command first. On "Go ahead" it forms Tech, which has a worker,
 # Site, write the page, a stylesheet, a lockfile and a script on one line of 3,500 characters with
 # no space, as a bundle a tool wrote, and rewrite the README, which on a project started in a
-# folder that has one drops a line. Tech accepts the worker's report, waits on
-# its merge into its branch, and reports; the chief accepts Tech's and reports the builder's
-# task, whose merge into main is the one reviewed. Site
-# answers a comment on a line it wrote, and when the builder sends the merge back with that
-# comment, it renames the farm and reports again, and the work comes back up to a new merge.
+# folder that has one drops a line. Tech accepts the worker's report, which lands it on main and
+# is the landing reviewed, waits on it, and reports once it is on main; the chief accepts Tech's
+# and reports the builder's task. Site answers a comment on a line it wrote, and when the builder
+# sends the landing back with that comment, it renames the farm and reports again, and Tech's
+# accept makes a new landing to review.
 #
 # Read by the terminal interface's review test, and by capture-review.sh.
 
@@ -48,6 +48,14 @@ when = { input_contains = "A comment from the builder on line" }
 repeat = true
 steps = [
   { call = { comment = { on = "{{input:On}}", body = "Agreed: I will name the farm in full.", in_reply_to = "{{input:Comment}}" } } },
+]
+
+[[turn]]
+when = { input_contains = "the builder sent the merge back" }
+repeat = true
+steps = [
+  { write = "site.html", content = "<!doctype html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <title>Fernleaf Farms</title>\n  <link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n  <h1>Fernleaf Farms</h1>\n  <p>Vegetables from the valley, every Saturday, picked that morning and carried down the hill to the market by the river.</p>\n  <a href=\"#waitlist\">Join the waitlist</a>\n</body>\n</html>\n" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The farm is named in full.", no_evidence = "The fake harness has no browser." } } },
 ]
 
 [[turn]]
@@ -92,8 +100,8 @@ steps = [
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The page is with Site.", done = 10 } } } },
 ]
 
-# Tech accepts a report and waits on its merge into its branch, which the check may hold, then
-# reports once the work is in its branch.
+# Tech accepts a report, which lands it on main once the check and the builder let it, waits on
+# the landing, and reports once the work is on main.
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A report on" }
 repeat = true
@@ -103,14 +111,14 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "The merge is done." }
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "It landed on main." }
 repeat = true
 steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The site is built." } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "did not merge into your branch" }
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "did not land on main" }
 repeat = true
 steps = [
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The page went back to Site.", done = 50 } } } },

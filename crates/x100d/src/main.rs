@@ -12,6 +12,10 @@ use x100d::{Config, Daemon, Ended};
 
 fn main() -> ExitCode {
     let mut args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    if args.first().is_some_and(|a| a == "build-id") {
+        println!("{}", x100_proto::BUILD);
+        return ExitCode::SUCCESS;
+    }
     if args.first().is_some_and(|a| a == "relay") {
         args.remove(0);
         return relay(args);

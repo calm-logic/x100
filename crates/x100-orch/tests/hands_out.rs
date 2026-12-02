@@ -1,13 +1,13 @@
-//! The chief and the leads hand all of the work out, the chief only to its leads. A chief that
-//! tries to start a worker is told to form a lead, and the work reaches main through it. One that
-//! writes files itself, or commits them with git, has its report and its accepts refused, its
-//! agents start without those files, and none of them reach main; once it undoes them as the
-//! refusal says, its workers' work goes up. In-process, on the fake harness and the fake clock.
+//! The chief hands all of the work out. One that writes files itself, or commits them with git,
+//! lands none of them: it works on no task of its own and only a task's branch lands on main, so
+//! its agents start from main without those files and only their work reaches main. A lead may
+//! change files on a task it holds, which land as any task's do. In-process, on the fake harness
+//! and the fake clock.
 
 mod common;
 
 use common::*;
-use x100_core::action::{ActionState, Request};
+use x100_core::action::Request;
 use x100_core::event::ProjectEvent;
 use x100_core::id::AgentId;
 use x100_core::task::TaskState;
@@ -24,15 +24,13 @@ cache_lifetime_secs = 604800
 efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
-# The chief writes a file and commits it, as a model might, and reports: refused. It hands the
-# page to a Tech lead and waits, its own commit still on its branch while Tech and its worker
-# start.
+# The chief writes a file and commits it, as a model might. It hands the page to a Tech lead and
+# waits, its own commit still on its branch while Tech and its worker start.
 [[turn]]
 when = { input_contains = "Make the page" }
 steps = [
   { write = "own.txt", content = "the chief's own" },
   { run = "git add -A && git -c user.name=chief -c user.email=chief@x100 commit -qm 'my own'" },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Made it myself." } } },
   { call = { form_team = { leads = [{ role = "Tech", charter = "Tech.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the page", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "page" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The page is with Tech.", done = 20 } } } },
@@ -60,11 +58,9 @@ steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The page is built." } } },
 ]
 
-# It undoes its own change as the refusal said, then accepts and reports.
 [[turn]]
 when = { input_contains = "The page is built." }
 steps = [
-  { run = "git reset -q --hard refs/x100/settled/{{pack:Your id}} && git clean -qfd" },
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The page is made." } } },
 ]
@@ -162,45 +158,24 @@ fn refusals(w: &World, agent: AgentId, tool: &str) -> Vec<Option<String>> {
         .collect()
 }
 
-/// Waits until the agent `role`, or the chief for `None`, has had a `tool` call carried out or
-/// refused. A run whose first report goes through never settles, so the tests look at the first
-/// ruling before they wait for the rest.
-async fn first_ruling(w: &World, role: Option<&str>, tool: &str) {
-    w.until(&format!("a first {tool} by {role:?} is ruled on"), |s| {
-        let who = match role {
-            Some(role) => s.agents().find(|a| a.role == role).map(|a| a.id),
-            None => s.project().map(|p| p.ceo),
-        };
-        s.actions().any(|a| {
-            Some(a.action.agent) == who
-                && is_call(&a.action.request, tool)
-                && matches!(a.state, ActionState::CarriedOut | ActionState::Failed)
-        })
-    })
-    .await;
-}
-
 #[tokio::test(flavor = "multi_thread")]
-async fn a_chief_that_writes_files_itself_cannot_report_them() {
+async fn a_chiefs_own_files_and_commits_never_reach_main() {
     let w = World::new(Setup::new(SCRIPT)).await;
     let task = w.send("Make the page").await;
-    first_ruling(&w, None, "report").await;
-    let chief = w.state().project().unwrap().ceo;
-    let refused = refusals(&w, chief, "report")[0].clone();
-    let refused = refused.expect("the first report is refused");
-    assert!(
-        refused.contains("you changed these files yourself: own.txt"),
-        "{refused}"
-    );
-    w.settle().await;
+    w.until("the builder's task is done", |s| {
+        matches!(s.task(task).unwrap().state, TaskState::Done(..))
+    })
+    .await;
     let s = w.state();
+    let chief = s.project().unwrap().ceo;
     let page = agent(&s, "Page");
+    assert!(
+        refusals(&w, chief, "report").iter().all(Option::is_none),
+        "nothing the chief did itself stops its report: it lands nothing"
+    );
 
-    let reports = refusals(&w, chief, "report");
-    assert_eq!(reports.len(), 2, "{reports:?}");
-    assert_eq!(reports[1], None, "the report after the undo goes through");
-
-    // The worker started without the chief's committed file, and only its work is on main.
+    // The worker started from main, without the chief's committed file, and only its work is on
+    // main.
     let branch = s
         .branches()
         .find(|b| b.worker == page)
@@ -216,15 +191,20 @@ async fn a_chief_that_writes_files_itself_cannot_report_them() {
     assert!(shown.status.success(), "the worker listed its files");
     let seen = String::from_utf8(shown.stdout).unwrap();
     assert!(!seen.contains("own.txt"), "the worker got {seen}");
-    assert!(matches!(s.task(task).unwrap().state, TaskState::Done(..)));
     assert_eq!(
         read(&w.project_dir().join("page.html")).as_deref(),
         Some("<h1>Page</h1>")
     );
     assert!(read(&w.project_dir().join("own.txt")).is_none());
-    assert_eq!(
-        written_by_itself(&w.project_dir(), &s, chief),
-        Vec::<String>::new()
+    let by_chief = std::process::Command::new("git")
+        .arg("-C")
+        .arg(w.project_dir())
+        .args(["log", "--format=%s", "--author=chief", "HEAD"])
+        .output()
+        .unwrap();
+    assert!(
+        by_chief.stdout.is_empty(),
+        "the chief's commit is not on main"
     );
     w.finish().await;
 }
@@ -279,159 +259,6 @@ async fn a_chief_can_start_workers_directly_and_non_managers_cannot_delegate() {
     assert_eq!(
         read(&w.project_dir().join("list.js")).as_deref(),
         Some("export const items = [];")
-    );
-    w.finish().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_lead_with_a_legacy_settled_ref_is_not_blocked_after_another_leads_merge() {
-    // Reproduces a lead created under an earlier build (which left `refs/x100/settled/<lead>` in
-    // git) receiving a sibling lead's merged files when refreshed from Chief: Tech must not have
-    // Design's accepted logo files flagged as Tech's own edits when accepting or reporting work.
-    const SIBLING_SCRIPT: &str = r#"
-[harness]
-name = "fake-sibling-settled"
-
-[[model]]
-model = "fake-one"
-context_window = 200000
-cache_lifetime_secs = 604800
-efforts = ["low", "medium", "high", "max"]
-price = { input = 1.0, output = 5.0 }
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Init team" }
-steps = [
-  { call = { form_team = { leads = [
-      { role = "Tech", charter = "Builds features.", effort = { min = "low", max = "high" }, budget = 5000000 },
-      { role = "Design", charter = "Designs brand assets.", effort = { min = "low", max = "high" }, budget = 5000000 },
-    ] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Scaffold app", ask = "Init.", attachments = [] } }, effort = "low" } }, save = "init" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Scaffolding.", done = 20 } } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Scaffold app" }
-steps = [
-  { write = "app.ts", content = "export const app = true;\n" },
-  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Scaffolded." } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Scaffolded." }
-steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Team ready." } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Ship logo" }
-steps = [
-  { call = { delegate = { to = { child = "{{pack:Lead Design}}" }, task = { new = { title = "Create logo", ask = "Add logo.svg.", attachments = [] } }, effort = "low" } }, save = "logo" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Logo with Design.", done = 20 } } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Design\n", input_contains = "A task for you: Create logo" }
-steps = [
-  { write = "logo.svg", content = "<svg></svg>\n" },
-  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Logo created." } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Logo created." }
-steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Logo merged." } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Build challenge questions" }
-steps = [
-  { call = { delegate = { to = { child = "{{pack:Lead Tech}}" }, task = { new = { title = "Challenge questions", ask = "Write questions.", attachments = [] } }, effort = "low" } }, save = "q" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 20 } } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Challenge questions" }
-steps = [
-  { call = { delegate = { to = { new_worker = { role = "Writer", charter = "Writes questions." } }, task = { new = { title = "Write questions", ask = "Draft questions.ts.", attachments = [] } }, effort = "low" } }, save = "w" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Writer.", done = 20 } } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Writer\n", input_contains = "A task for you: Write questions" }
-steps = [
-  { write = "questions.ts", content = "export const questions = ['Q1'];\n" },
-  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Questions written." } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Questions written." }
-steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Challenge questions ready." } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Challenge questions ready." }
-steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Challenge questions shipped." } } },
-]
-"#;
-
-    let w = World::new(Setup::new(SIBLING_SCRIPT)).await;
-    let init = w.send("Init team").await;
-    w.until("init task done", |s| {
-        matches!(s.task(init).map(|t| &t.state), Some(TaskState::Done(..)))
-    })
-    .await;
-    w.settle().await;
-
-    // Plant a legacy settled ref on Tech (as an earlier build where leads were `hands_out` did).
-    let tech = agent(&w.state(), "Tech");
-    let git = x100_store::Git::new(w.project_dir());
-    // Leads work on branches of their own per task now, so the ref points where main is.
-    let tech_head = git.resolve("HEAD").unwrap();
-    let legacy_ref = format!("refs/x100/settled/{tech}");
-    git.set_ref(&legacy_ref, &tech_head).unwrap();
-    assert!(git.resolve(&legacy_ref).is_ok());
-
-    // Design lands logo.svg into Chief and main while Tech still has the legacy settled ref.
-    let logo = w.send("Ship logo").await;
-    w.until("logo task done", |s| {
-        matches!(s.task(logo).map(|t| &t.state), Some(TaskState::Done(..)))
-    })
-    .await;
-    w.settle().await;
-    assert!(read(&w.project_dir().join("logo.svg")).is_some());
-
-    // Chief delegates new work to Tech: Tech's branch refreshes from Chief (pulling logo.svg),
-    // clears its stale settled ref, accepts Writer's work, and ships cleanly without refusal.
-    let questions = w.send("Build challenge questions").await;
-    w.until("challenge questions task done", |s| {
-        matches!(
-            s.task(questions).map(|t| &t.state),
-            Some(TaskState::Done(..))
-        )
-    })
-    .await;
-    w.settle().await;
-
-    assert!(
-        git.resolve(&legacy_ref).is_err(),
-        "stale settled ref on lead was cleared"
-    );
-    assert_eq!(refusals(&w, tech, "review"), vec![None]);
-    assert_eq!(refusals(&w, tech, "report"), vec![None, None]);
-    assert_eq!(
-        read(&w.project_dir().join("logo.svg")).as_deref(),
-        Some("<svg></svg>\n")
-    );
-    assert_eq!(
-        read(&w.project_dir().join("questions.ts")).as_deref(),
-        Some("export const questions = ['Q1'];\n")
     );
     w.finish().await;
 }

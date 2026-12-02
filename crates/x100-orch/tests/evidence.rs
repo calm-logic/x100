@@ -244,7 +244,8 @@ steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Done.", no_evidence = "The recorder failed." } } },
 ]
 
-# Tech and the chief give no reason of their own: the worker's holds for their reports too.
+# The page lands on main with the worker's reason; Tech's and the chief's tasks change no page
+# against main, so their reports need none.
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "No evidence" }
 steps = [
@@ -253,7 +254,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "No evidence" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Done, unrecorded." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Done, unrecorded." } } },
@@ -299,16 +300,19 @@ steps = [{ text = "noted" }]
         .unwrap()
         .task
         .id;
-    for task in [page_task, feature, brief] {
+    match &s.task(page_task).unwrap().state {
+        TaskState::Done(_, r) => assert_eq!(
+            r.shown,
+            Shown::Missing {
+                pages: vec!["index.html".into()],
+                why: "The recorder failed.".into(),
+            }
+        ),
+        other => panic!("{other:?}"),
+    }
+    for task in [feature, brief] {
         match &s.task(task).unwrap().state {
-            TaskState::Done(_, r) => assert_eq!(
-                r.shown,
-                Shown::Missing {
-                    pages: vec!["index.html".into()],
-                    why: "The recorder failed.".into(),
-                },
-                "{task}"
-            ),
+            TaskState::Done(_, r) => assert_eq!(r.shown, Shown::Nothing, "{task}"),
             other => panic!("{other:?}"),
         }
     }

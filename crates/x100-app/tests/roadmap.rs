@@ -13,16 +13,20 @@ use common::*;
 use gpui::{Entity, VisualTestContext, WindowHandle};
 use x100_app::shell::Shell;
 use x100_app::tabs::{MainPanel, Tab};
-use x100_app::tasks::TasksView;
+use x100_app::tasks::{Menu, TasksView};
 use x100_app::thread::ThreadView;
 use x100_client::Client;
 use x100_client::roadmap::{Folding, Roadmap, Row, Status, What, Who};
+use x100_client::task_view::{Column, Field, Form};
 use x100_core::comment::{Said, Target};
 use x100_core::control::StopTarget;
 use x100_core::fold::ProjectState;
 use x100_core::id::{ProjectId, TaskId};
 use x100_core::party::Party;
 use x100_core::task::{Phase, TaskState};
+use x100_core::task_history::Range;
+use x100_core::task_search::TaskFilter;
+use x100_core::time::Timestamp;
 use x100_proto::CreateProject;
 
 const SCRIPT: &str = include_str!("../screenshots/roadmap.toml");
@@ -198,10 +202,15 @@ fn the_tab_shows_work_in_progress_and_planned_and_finished_work_only_once_opened
         titles(&shown)
     );
     assert_eq!(
-        o.vcx
-            .read(|cx| tasks.read(cx).finished_words().map(str::to_owned)),
-        Some("2 finished, folded away".to_owned()),
+        Roadmap::read(&o.state(), &Folding::default())
+            .finished_words()
+            .as_deref(),
+        Some("2 finished, folded away"),
         "the landing page's own step, and the copy accepted as failed"
+    );
+    assert!(
+        bounds(&mut o.vcx, "tasks-pill-status").is_some(),
+        "the work not finished is a status filter, shown on its column"
     );
     let epic = &shown[0];
     assert_eq!(
@@ -214,7 +223,7 @@ fn the_tab_shows_work_in_progress_and_planned_and_finished_work_only_once_opened
         "the stopped Deploy, and the Waitlist form reported failed and not yet reviewed"
     );
 
-    o.click("finished".into());
+    o.click("tasks-pill-clear-status".into());
     pump_until(&mut o.vcx, "the finished work shows in place", |vcx| {
         titles(&rows(vcx, &tasks))
             == owned(&[
@@ -229,7 +238,9 @@ fn the_tab_shows_work_in_progress_and_planned_and_finished_work_only_once_opened
                 (0, "Reviews", Status::NewIdea),
             ])
     });
-    o.click("finished".into());
+    assert!(bounds(&mut o.vcx, "tasks-pill-status").is_none());
+    o.vcx
+        .update(|_, cx| tasks.update(cx, |t, cx| t.toggle_finished(cx)));
     pump_until(&mut o.vcx, "and folds away again", |vcx| {
         titles(&rows(vcx, &tasks)) == owned(&FOLDED)
     });
@@ -684,11 +695,12 @@ fn task_rows_have_no_stop_button_show_their_workers_and_open_over_the_whole_pane
         titles(&rows(vcx, &tasks)) == owned(&FOLDED)
     });
 
-    // No Stop buttons on task rows, no top "X finished, folded away" row, funnel filter icon
-    // present, and Workers column displays worker icons.
+    // No Stop buttons on task rows, no top "X finished, folded away" row, no filter button (the
+    // column headers filter), and Workers column displays worker icons.
     let shown_rows = rows(&o.vcx, &tasks);
     assert!(bounds(&mut o.vcx, "finished-count").is_none());
-    assert!(bounds(&mut o.vcx, "finished").is_some());
+    assert!(bounds(&mut o.vcx, "finished").is_none());
+    assert!(bounds(&mut o.vcx, "tasks-head-status").is_some());
     for r in &shown_rows {
         assert!(
             bounds(&mut o.vcx, leak(format!("stop-task-{}", r.number))).is_none(),
@@ -725,5 +737,217 @@ fn task_rows_have_no_stop_button_show_their_workers_and_open_over_the_whole_pane
     o.click("thread-close".into());
     pump_until(&mut o.vcx, "back to task list", |vcx| {
         bounds(vcx, leak(format!("task-row-{}", epic.number))).is_some()
+    });
+}
+
+fn filter_of(vcx: &VisualTestContext, tasks: &Entity<TasksView>) -> TaskFilter {
+    vcx.read(|cx| tasks.read(cx).filter().clone())
+}
+
+/// A column header opens its filters; a choice applies at once and shows as a pill on the column,
+/// whose x clears it. Two columns filter at once.
+#[test]
+fn a_column_header_filters_and_its_pill_clears_the_filter() {
+    let mut o = shop();
+    let tasks = o.open::<TasksView>(Tab::Tasks);
+    pump_until(&mut o.vcx, "the roadmap is drawn", |vcx| {
+        titles(&rows(vcx, &tasks)) == owned(&FOLDED)
+    });
+    assert!(bounds(&mut o.vcx, "tasks-pill-workers").is_none());
+    o.click("tasks-head-workers".into());
+    pump_until(&mut o.vcx, "the Workers popover opens", |vcx| {
+        bounds(vcx, "tasks-menu-assignee").is_some()
+    });
+    assert_eq!(
+        o.vcx.read(|cx| tasks.read(cx).menu()),
+        Some(Menu::Column(Column::Workers))
+    );
+    let state = o.state();
+    let deploy = state.task(task(&state, "Deploy")).unwrap();
+    let role = state
+        .agent(deploy.state.assignment().unwrap().assignee)
+        .unwrap()
+        .role
+        .clone();
+    let choices = Field::Assignee.choices(&state, &TaskFilter::default(), Timestamp::EPOCH);
+    let at = choices.iter().position(|c| c.label == role).unwrap();
+    o.click(format!("tasks-choice-assignee-{at}"));
+    pump_until(&mut o.vcx, "only the role's tasks are listed", |vcx| {
+        let shown = rows(vcx, &tasks);
+        !shown.is_empty()
+            && shown.iter().filter(|r| !r.context).all(|r| {
+                state
+                    .task(r.id)
+                    .and_then(|t| t.state.assignment())
+                    .and_then(|a| state.agent(a.assignee))
+                    .is_some_and(|a| a.role == role)
+            })
+            && shown.len() < FOLDED.len()
+    });
+    assert_eq!(filter_of(&o.vcx, &tasks).assignee, vec![role.clone()]);
+    assert!(bounds(&mut o.vcx, "tasks-pill-workers").is_some());
+    assert!(
+        bounds(&mut o.vcx, "tasks-pill-status").is_some(),
+        "two columns filter at once, each with its pill"
+    );
+    o.click(format!("tasks-choice-assignee-{at}"));
+    pump_until(&mut o.vcx, "a second click turns it off", |vcx| {
+        titles(&rows(vcx, &tasks)) == owned(&FOLDED)
+    });
+    o.click(format!("tasks-choice-assignee-{at}"));
+    o.vcx
+        .update(|_, cx| tasks.update(cx, |t, cx| t.close_menu(cx)));
+    pump_until(&mut o.vcx, "the popover closes", |vcx| {
+        bounds(vcx, "tasks-menu-assignee").is_none()
+    });
+    o.click("tasks-pill-clear-workers".into());
+    pump_until(&mut o.vcx, "the pill's x clears the column", |vcx| {
+        titles(&rows(vcx, &tasks)) == owned(&FOLDED)
+    });
+    assert!(filter_of(&o.vcx, &tasks).assignee.is_empty());
+    assert!(bounds(&mut o.vcx, "tasks-pill-workers").is_none());
+}
+
+/// The search button opens a field that filters as it is typed in, over titles, descriptions and
+/// comments, keeping the tasks above a match as context; Escape clears it.
+#[test]
+fn search_filters_the_rows_as_it_is_typed_and_escape_clears_it() {
+    let mut o = shop();
+    let tasks = o.open::<TasksView>(Tab::Tasks);
+    pump_until(&mut o.vcx, "the roadmap is drawn", |vcx| {
+        titles(&rows(vcx, &tasks)) == owned(&FOLDED)
+    });
+    o.click("tasks-search".into());
+    pump_until(&mut o.vcx, "the search field opens", |vcx| {
+        bounds(vcx, "tasks-search-field").is_some()
+    });
+    o.vcx.simulate_input("NEWSLETTER");
+    pump_until(&mut o.vcx, "only the match and what it is under", |vcx| {
+        titles(&rows(vcx, &tasks))
+            == owned(&[
+                (0, "Launch the Fernleaf shop", Status::InProgress),
+                (1, "Landing page", Status::Done),
+                (2, "Add a newsletter link", Status::NewIdea),
+            ])
+    });
+    let shown = rows(&o.vcx, &tasks);
+    assert_eq!(
+        shown.iter().map(|r| r.context).collect::<Vec<_>>(),
+        vec![true, true, false],
+        "the epic and the story are context"
+    );
+    assert_eq!(
+        filter_of(&o.vcx, &tasks).query.as_deref(),
+        Some("NEWSLETTER")
+    );
+    o.vcx.simulate_keystrokes("escape");
+    pump_until(&mut o.vcx, "Escape clears the search", |vcx| {
+        titles(&rows(vcx, &tasks)) == owned(&FOLDED) && bounds(vcx, "tasks-search-field").is_none()
+    });
+    assert_eq!(filter_of(&o.vcx, &tasks).query, None);
+}
+
+/// Timeline and Chart leave out the table's header; a filter icon in the row above lists every
+/// field and opens one's filter, and the filters set show there as pills.
+#[test]
+fn timeline_and_chart_hide_the_header_and_filter_from_the_icon() {
+    let mut o = shop();
+    let tasks = o.open::<TasksView>(Tab::Tasks);
+    pump_until(&mut o.vcx, "the roadmap is drawn", |vcx| {
+        titles(&rows(vcx, &tasks)) == owned(&FOLDED)
+    });
+    assert!(bounds(&mut o.vcx, "tasks-header").is_some());
+    assert!(bounds(&mut o.vcx, "tasks-filter").is_none());
+    o.click("tasks-form".into());
+    pump_until(&mut o.vcx, "the form dropdown opens", |vcx| {
+        bounds(vcx, "tasks-form-timeline").is_some()
+    });
+    o.click("tasks-form-timeline".into());
+    pump_until(&mut o.vcx, "the timeline is drawn", |vcx| {
+        bounds(vcx, "timeline").is_some() && bounds(vcx, "tasks-header").is_none()
+    });
+    assert_eq!(o.vcx.read(|cx| tasks.read(cx).form()), Form::Timeline);
+    assert!(bounds(&mut o.vcx, "tasks-filter").is_some());
+    assert!(
+        bounds(&mut o.vcx, "tasks-pill-status").is_some(),
+        "the status filter the view opened with is a pill in the row"
+    );
+    let lanes: Vec<String> = o.vcx.read(|cx| {
+        tasks
+            .read(cx)
+            .timeline()
+            .unwrap()
+            .lanes
+            .iter()
+            .map(|l| l.name.clone())
+            .collect()
+    });
+    assert!(lanes.len() >= 2, "a lane per worker: {lanes:?}");
+    o.click("tasks-filter".into());
+    pump_until(&mut o.vcx, "the list of fields opens", |vcx| {
+        bounds(vcx, "tasks-field-status").is_some() && bounds(vcx, "tasks-field-opened").is_some()
+    });
+    o.click("tasks-field-level".into());
+    pump_until(&mut o.vcx, "the level's filter opens", |vcx| {
+        bounds(vcx, "tasks-menu-level").is_some()
+    });
+    o.click("tasks-choice-level-0".into());
+    pump_until(&mut o.vcx, "only epics are laid out", |vcx| {
+        vcx.read(|cx| {
+            tasks.read(cx).timeline().is_some_and(|tl| {
+                tl.lanes
+                    .iter()
+                    .flat_map(|l| &l.lines)
+                    .filter(|l| l.bar.is_some())
+                    .all(|l| l.depth == 0)
+            })
+        }) && bounds(vcx, "tasks-pill-level").is_some()
+    });
+    o.vcx
+        .update(|_, cx| tasks.update(cx, |t, cx| t.close_menu(cx)));
+    o.click("tasks-pill-clear-level".into());
+    pump_until(&mut o.vcx, "the level's pill clears it", |vcx| {
+        bounds(vcx, "tasks-pill-level").is_none()
+    });
+
+    o.click("tasks-form".into());
+    pump_until(&mut o.vcx, "the form dropdown opens", |vcx| {
+        bounds(vcx, "tasks-form-chart").is_some()
+    });
+    o.click("tasks-form-chart".into());
+    pump_until(&mut o.vcx, "the chart is drawn", |vcx| {
+        bounds(vcx, "chart-plot").is_some() && bounds(vcx, "tasks-header").is_none()
+    });
+    assert!(bounds(&mut o.vcx, "tasks-filter").is_some());
+    o.click("chart-range-24h".into());
+    pump_until(&mut o.vcx, "the range is a day in hours", |vcx| {
+        vcx.read(|cx| {
+            tasks
+                .read(cx)
+                .series()
+                .and_then(|s| s.as_ref().ok())
+                .is_some_and(|s| s.range == Range::Day && s.buckets.len() == 24)
+        })
+    });
+    let open_now = o.vcx.read(|cx| {
+        let s = tasks.read(cx).series().unwrap().as_ref().unwrap().clone();
+        s.buckets.last().unwrap().total()
+    });
+    let open = Roadmap::read(&o.state(), &Folding::default())
+        .rows
+        .iter()
+        .filter(|r| !r.context)
+        .count();
+    assert_eq!(
+        open_now as usize, open,
+        "the last bar counts what the view's filter passes now"
+    );
+    o.click("tasks-form".into());
+    pump_until(&mut o.vcx, "the form dropdown opens", |vcx| {
+        bounds(vcx, "tasks-form-table").is_some()
+    });
+    o.click("tasks-form-table".into());
+    pump_until(&mut o.vcx, "the table comes back with its header", |vcx| {
+        bounds(vcx, "tasks-header").is_some() && bounds(vcx, "tasks-filter").is_none()
     });
 }

@@ -366,6 +366,28 @@ pub async fn run(client: Client, command: Command, remember: &Remember) -> Resul
             });
             rows.iter().try_for_each(|r| out(r))
         }
+        Command::TasksThroughput {
+            project,
+            range,
+            filter,
+            json,
+        } => {
+            let project = project_for(&client, project, remember)?;
+            let t = client
+                .request(x100_proto::TaskThroughput {
+                    project,
+                    range,
+                    filter: *filter,
+                })
+                .await?;
+            if json {
+                let text = serde_json::to_string(&t).map_err(|e| Stop::Failed(e.to_string()))?;
+                return out(&text);
+            }
+            x100_client::throughput::records(&t)
+                .iter()
+                .try_for_each(|r| out(r))
+        }
         Command::Waiting => {
             let rows = client.with_state(|s| {
                 x100_client::waiting::Across::default()
