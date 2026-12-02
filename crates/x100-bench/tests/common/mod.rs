@@ -8,7 +8,6 @@ pub mod available;
 pub mod numbers;
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::Duration;
 
 use x100_bench::arm::Arm;
@@ -21,23 +20,22 @@ pub const TASK: &str = concat!(
     "/../../bench/tasks/product-build"
 );
 
-/// The daemon's programs, built by this workspace beside this package's own. A test of this
-/// package cannot name another package's binary, so they are built if missing.
+// A workspace binary beside the test executable, with a build-id check for x100d: see the file.
+#[path = "../../../x100d/tests/common/binary.rs"]
+mod binary_helper;
+
+/// The daemon's programs, from beside this package's own binary. Panics with a clear message if
+/// x100d is missing or was built from different sources than this test.
 pub fn programs() -> Programs {
     let bench = PathBuf::from(env!("CARGO_BIN_EXE_x100-bench"));
     let dir = bench.parent().expect("target/<profile>").to_path_buf();
     let programs = Programs::in_dir(&dir, bench);
-    if !programs.x100d.exists()
-        || !programs.fake_harness.exists()
-        || !programs.sandbox_helper.exists()
-    {
-        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
-        let status = Command::new(cargo)
-            .args(["build", "-p", "x100d", "--bins"])
-            .status()
-            .expect("cargo runs");
-        assert!(status.success(), "building x100d failed");
-    }
+    assert!(
+        programs.fake_harness.exists() && programs.sandbox_helper.exists(),
+        "x100d programs not found in {}: run `cargo build -p x100d`",
+        dir.display()
+    );
+    binary_helper::binary_in_dir(&dir, "x100d");
     programs
 }
 

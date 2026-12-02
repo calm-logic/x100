@@ -72,13 +72,14 @@ repeat = true
 steps = [{ text = "noted" }]
 "##;
 
-/// A binary of the workspace's, beside the test's own executable, built if missing: a test of
-/// this package cannot name another package's binary.
+// A workspace binary beside the test executable, with a build-id check for x100d: see the file.
+#[path = "../../x100d/tests/common/binary.rs"]
+mod binary_helper;
 fn binary(name: &str) -> PathBuf {
-    binary_of(name, "x100d")
+    binary_helper::binary(name)
 }
 
-/// The program `name` of package `package`, built first if this build has none yet.
+/// A workspace binary beside the test executable for a non-x100d package. Panics if not found.
 fn binary_of(name: &str, package: &str) -> PathBuf {
     let exe = std::env::current_exe().expect("the test's path");
     let dir = exe
@@ -86,14 +87,11 @@ fn binary_of(name: &str, package: &str) -> PathBuf {
         .and_then(Path::parent)
         .expect("target/<profile>/deps");
     let path = dir.join(name);
-    if !path.exists() {
-        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
-        let status = Command::new(cargo)
-            .args(["build", "-p", package, "--bins"])
-            .status()
-            .expect("cargo runs");
-        assert!(status.success(), "building {package} failed");
-    }
+    assert!(
+        path.exists(),
+        "{name} binary not found in {}: run `cargo build -p {package}`",
+        dir.display()
+    );
     path
 }
 
