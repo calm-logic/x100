@@ -393,13 +393,10 @@ pub(crate) fn adopt(git: &Git, state: &ProjectState, clock: &dyn Clock) -> Vec<P
         let held: Vec<TaskId> = state
             .tasks()
             .filter(|t| {
-                matches!(
-                    t.state,
-                    TaskState::InProgress(_) | TaskState::InReview(..)
-                ) && t
-                    .state
-                    .assignment()
-                    .is_some_and(|x| x.chain().any(|h| h.assignee == a.id))
+                matches!(t.state, TaskState::InProgress(_) | TaskState::InReview(..))
+                    && t.state
+                        .assignment()
+                        .is_some_and(|x| x.chain().any(|h| h.assignee == a.id))
             })
             .map(|t| t.task.id)
             .filter(|t| {

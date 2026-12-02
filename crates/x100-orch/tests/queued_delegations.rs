@@ -124,12 +124,7 @@ fn features(s: &ProjectState) -> [TaskId; 3] {
 fn reported(s: &ProjectState, title: &str) -> bool {
     task_titled(s, title)
         .and_then(|t| s.task(t))
-        .is_some_and(|t| {
-            matches!(
-                t.state,
-                TaskState::InReview(..) | TaskState::Done(..)
-            )
-        })
+        .is_some_and(|t| matches!(t.state, TaskState::InReview(..) | TaskState::Done(..)))
 }
 
 fn state_of(s: &ProjectState, task: TaskId) -> &'static str {
@@ -429,7 +424,12 @@ async fn a_leads_own_task_with_nothing_under_it_takes_its_one_in_progress() {
         task_titled(&s, "Second for Tech").unwrap(),
     );
     let log = w.log();
-    assert_eq!(delivered_tasks(&log, tech), [one], "{:?}", delivered_tasks(&log, tech));
+    assert_eq!(
+        delivered_tasks(&log, tech),
+        [one],
+        "{:?}",
+        delivered_tasks(&log, tech)
+    );
     assert!(matches!(s.task(two).unwrap().state, TaskState::Pending(_)));
     assert!(promotions(&log, two).is_empty());
     assert_eq!(s.slots(tech).map(|x| (x.active, x.queued)), Some((1, 1)));

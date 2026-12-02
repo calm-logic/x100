@@ -70,7 +70,11 @@ impl Log {
                     spec_ids: vec![],
                     codebases: vec![],
                 },
-                opening: Opening::Delegated(Assignment::new(Party::Agent(tech), backend, Effort::Low)),
+                opening: Opening::Delegated(Assignment::new(
+                    Party::Agent(tech),
+                    backend,
+                    Effort::Low,
+                )),
             },
         );
         if !priority.is_normal() {
@@ -103,7 +107,10 @@ fn the_scheduler_starts_pending_work_by_priority_then_age_within_one_in_progress
     // three In review, not its one In progress.
     let api = log.state.task(f.api).unwrap();
     assert_eq!(api.state.worked_by(), Some(backend));
-    assert!(matches!(api.state.review(), Some(ReviewState::ChangesRequested(_))));
+    assert!(matches!(
+        api.state.review(),
+        Some(ReviewState::ChangesRequested(_))
+    ));
     assert_eq!(
         log.state.slots(backend).unwrap().words(),
         "0 of 1 in progress, 1 of 3 in review"
@@ -114,7 +121,10 @@ fn the_scheduler_starts_pending_work_by_priority_then_age_within_one_in_progress
     let urgent = log.queue(0x53, "Urgent", tech, backend, Priority::Urgent);
     let second = log.queue(0x54, "Second", tech, backend, Priority::Normal);
     for t in [first, later, urgent, second] {
-        assert!(matches!(log.state.task(t).unwrap().state, TaskState::Pending(_)));
+        assert!(matches!(
+            log.state.task(t).unwrap().state,
+            TaskState::Pending(_)
+        ));
     }
     assert_eq!(log.state.queue(backend), [urgent, first, second, later]);
     assert_eq!(
@@ -127,14 +137,26 @@ fn the_scheduler_starts_pending_work_by_priority_then_age_within_one_in_progress
     log.task(Actor::Daemon, urgent, TaskEvent::Scheduled);
     // Started on, still Pending until Backend starts it, it takes the room.
     assert!(log.state.promotions().is_empty());
-    assert!(matches!(log.state.task(urgent).unwrap().state, TaskState::Pending(_)));
-    assert!(log.state.agent(backend).unwrap().open_tasks.contains(&urgent));
+    assert!(matches!(
+        log.state.task(urgent).unwrap().state,
+        TaskState::Pending(_)
+    ));
+    assert!(
+        log.state
+            .agent(backend)
+            .unwrap()
+            .open_tasks
+            .contains(&urgent)
+    );
     assert_eq!(
         log.state.slots(backend).unwrap().words(),
         "1 of 1 in progress, 1 of 3 in review, 3 pending"
     );
     log.task(Actor::Agent(backend), urgent, TaskEvent::Started);
-    assert!(matches!(log.state.task(urgent).unwrap().state, TaskState::InProgress(_)));
+    assert!(matches!(
+        log.state.task(urgent).unwrap().state,
+        TaskState::InProgress(_)
+    ));
     assert!(log.state.promotions().is_empty(), "its one In progress");
 
     // Its report is In review, two of three: there is room for the next.
@@ -159,7 +181,10 @@ fn the_scheduler_starts_pending_work_by_priority_then_age_within_one_in_progress
         urgent,
         TaskEvent::Reviewed(Verdict::Accept),
     );
-    assert!(log.state.promotions().is_empty(), "approved is still In review");
+    assert!(
+        log.state.promotions().is_empty(),
+        "approved is still In review"
+    );
     log.task(
         Actor::Daemon,
         urgent,

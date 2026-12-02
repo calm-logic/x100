@@ -73,9 +73,7 @@ impl Status {
             Status::InReview { review, .. } => match review {
                 ReviewState::Requested => "In review \u{b7} review requested",
                 ReviewState::Approved => "In review \u{b7} approved",
-                ReviewState::ChangesRequested(By::Reviewer) => {
-                    "In review \u{b7} changes requested"
-                }
+                ReviewState::ChangesRequested(By::Reviewer) => "In review \u{b7} changes requested",
                 ReviewState::ChangesRequested(By::Builder) => {
                     "In review \u{b7} changes requested by the builder"
                 }

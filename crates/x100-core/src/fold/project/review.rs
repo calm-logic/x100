@@ -236,11 +236,7 @@ impl ProjectState {
     /// Tasks approved and merging, in the order they were opened: the merges the daemon carries on
     /// when a project is attached or resumed.
     pub fn promoting(&self) -> Vec<TaskId> {
-        let mut out: Vec<_> = self
-            .tasks
-            .values()
-            .filter(|t| t.state.approved())
-            .collect();
+        let mut out: Vec<_> = self.tasks.values().filter(|t| t.state.approved()).collect();
         out.sort_by_key(|t| t.seq);
         out.into_iter().map(|t| t.task.id).collect()
     }

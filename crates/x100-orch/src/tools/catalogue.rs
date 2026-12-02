@@ -105,7 +105,7 @@ pub(crate) const ON_MAIN: &str = "Your work is on the project's main branch now.
      inbox.";
 
 impl Tool {
-    pub const ALL: [Tool; 62] = [
+    pub const ALL: [Tool; 63] = [
         Tool::Delegate,
         Tool::Review,
         Tool::Report,

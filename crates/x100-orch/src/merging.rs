@@ -182,7 +182,17 @@ fn step(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> Step {
                         gate::finished(action.id, Some(why.into())),
                     ])
                 }
-                Err(why) => Step::Last(w.read(|s| back(s, clock, &plan, Some(&action), why, tell, ChangesBy::Conflict))),
+                Err(why) => Step::Last(w.read(|s| {
+                    back(
+                        s,
+                        clock,
+                        &plan,
+                        Some(&action),
+                        why,
+                        tell,
+                        ChangesBy::Conflict,
+                    )
+                })),
             }
         }
         MergeStage::Checking => {
@@ -193,18 +203,34 @@ fn step(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> Step {
                 Ok(true) => {}
                 Ok(false) => return prepare(ctx, w, &git, &plan, action.as_ref(), tell),
                 Err(why) => {
-                    return Step::Last(
-                        w.read(|s| back(s, clock, &plan, action.as_ref(), why, tell, ChangesBy::Conflict)),
-                    );
+                    return Step::Last(w.read(|s| {
+                        back(
+                            s,
+                            clock,
+                            &plan,
+                            action.as_ref(),
+                            why,
+                            tell,
+                            ChangesBy::Conflict,
+                        )
+                    }));
                 }
             }
             let tree = match git.tree_of(&commit) {
                 Ok(t) => t,
                 Err(e) => {
                     let why = format!("could not read the merge made ready: {e}");
-                    return Step::Last(
-                        w.read(|s| back(s, clock, &plan, action.as_ref(), why, tell, ChangesBy::Conflict)),
-                    );
+                    return Step::Last(w.read(|s| {
+                        back(
+                            s,
+                            clock,
+                            &plan,
+                            action.as_ref(),
+                            why,
+                            tell,
+                            ChangesBy::Conflict,
+                        )
+                    }));
                 }
             };
             // The same files passed before, under the same command: the pass counts again.
@@ -233,7 +259,11 @@ fn step(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> Step {
             match fresh(&commit) {
                 Ok(true) => {}
                 Ok(false) => return prepare(ctx, w, &git, &plan, None, tell),
-                Err(why) => return Step::Last(w.read(|s| back(s, clock, &plan, None, why, tell, ChangesBy::Conflict))),
+                Err(why) => {
+                    return Step::Last(
+                        w.read(|s| back(s, clock, &plan, None, why, tell, ChangesBy::Conflict)),
+                    );
+                }
             }
             let merge = Action {
                 id: new_id(clock, ActionId::new),
@@ -243,7 +273,11 @@ fn step(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> Step {
             let ruling = w.read(|s| gate::rule(s, &merge));
             let ruling = match guarded(&git, w, task, &commit, ruling) {
                 Ok(r) => r,
-                Err(why) => return Step::Last(w.read(|s| back(s, clock, &plan, None, why, tell, ChangesBy::Conflict))),
+                Err(why) => {
+                    return Step::Last(
+                        w.read(|s| back(s, clock, &plan, None, why, tell, ChangesBy::Conflict)),
+                    );
+                }
             };
             Step::Append(gate::proposed(&merge, &ruling))
         }
@@ -280,7 +314,17 @@ fn step(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> Step {
                 }
                 // Made again on the target as it is now; its check runs again on the new files.
                 Ok(Landed::Moved { .. }) => prepare(ctx, w, &git, &plan, Some(&action), tell),
-                Err(why) => Step::Last(w.read(|s| back(s, clock, &plan, Some(&action), why, tell, ChangesBy::Conflict))),
+                Err(why) => Step::Last(w.read(|s| {
+                    back(
+                        s,
+                        clock,
+                        &plan,
+                        Some(&action),
+                        why,
+                        tell,
+                        ChangesBy::Conflict,
+                    )
+                })),
             }
         }
     }
@@ -440,7 +484,9 @@ fn prepare(
             };
             back(s, clock, plan, action, detail, tell, by)
         })),
-        Err(why) => Step::Last(w.read(|s| back(s, clock, plan, action, why, tell, ChangesBy::Conflict))),
+        Err(why) => {
+            Step::Last(w.read(|s| back(s, clock, plan, action, why, tell, ChangesBy::Conflict)))
+        }
     }
 }
 
@@ -509,7 +555,11 @@ fn told_held(
         s.action(action.id)
             .is_some_and(|a| a.state == ActionState::Approved)
     });
-    if held { told(w, action, result, tell) } else { None }
+    if held {
+        told(w, action, result, tell)
+    } else {
+        None
+    }
 }
 
 /// The words for the agent whose accept caused the merge, when it hears in its inbox.

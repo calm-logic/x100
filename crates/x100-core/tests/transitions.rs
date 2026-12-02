@@ -606,9 +606,9 @@ fn the_builders_work_starts_at_once_and_an_agents_is_pending() {
     );
 }
 
-/// A task its assignee hands on goes to the new assignee Pending, with the old assignment kept,
-/// and the work coming back, merged or cancelled, puts it back with the agent that handed it, not
-/// Done.
+/// A task its assignee hands on goes to the new assignee Pending, with the old assignment kept.
+/// Its merge makes it Done, reviewed once by the agent that handed it on; cancelled, it is back
+/// with that agent to do itself.
 #[test]
 fn a_task_handed_on_comes_back_to_whoever_handed_it() {
     use TaskEvent as E;
@@ -654,8 +654,7 @@ fn a_task_handed_on_comes_back_to_whoever_handed_it() {
     // Only its assignee hands a task on: a delegation by anyone else is no event of this task.
     let by_other = Assignment::new(Party::Agent(chief), worker, Effort::Low);
     assert!(task::next(&in_progress, &E::Delegated(by_other)).is_err());
-    // The worker starts it; its report goes to the lead, and its merge puts the task back with
-    // the lead.
+    // The worker starts it, and its report goes to the lead.
     let started = task::next(&S::Pending(handed.clone()), &E::Started).unwrap();
     let reported = task::next(&started, &E::Reported(done.clone())).unwrap();
     assert_eq!(
@@ -666,7 +665,11 @@ fn a_task_handed_on_comes_back_to_whoever_handed_it() {
     let merged = E::Merged {
         commit: CommitId("abc".into()),
     };
-    assert_eq!(task::next(&approved, &merged), Ok(in_progress.clone()));
+    // Merged, it is Done: the lead that handed it on reviewed it, and the chief does not.
+    assert_eq!(
+        task::next(&approved, &merged),
+        Ok(S::Done(handed.clone(), done.clone()))
+    );
     let discard = E::Reviewed(Verdict::Discard {
         reason: "Not this way.".into(),
     });
@@ -679,7 +682,8 @@ fn a_task_handed_on_comes_back_to_whoever_handed_it() {
         task::next(&S::Pending(handed), &cancelled),
         Ok(in_progress.clone())
     );
-    // Back with the lead, its own report goes to the chief, and its merge ends the task.
+    // Back with the lead after a cancel at review, its own report goes to the chief, and its
+    // merge ends the task.
     let reported = task::next(&in_progress, &E::Reported(done.clone())).unwrap();
     let approved = task::next(&reported, &E::Reviewed(Verdict::Accept)).unwrap();
     assert_eq!(task::next(&approved, &merged), Ok(S::Done(held, done)));

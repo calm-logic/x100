@@ -220,7 +220,10 @@ pub(super) fn reassign(at: &At, task: TaskId, to: AgentId) -> Result<Plan, Refus
         ));
     }
     if a.assignee == to {
-        return Err(format!("task {task} is already {}'s", who(at.state, Party::Agent(to))));
+        return Err(format!(
+            "task {task} is already {}'s",
+            who(at.state, Party::Agent(to))
+        ));
     }
     at.live_agent(to)?;
     if !at.is_ceo() && !at.is_my_child(to) {

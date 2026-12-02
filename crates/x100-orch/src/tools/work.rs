@@ -1097,33 +1097,28 @@ pub(crate) fn merged(
                 ),
                 gate::finished(merge, None),
             ];
-            // Only the branch merged: a task handed on has its holder's too, which goes on.
+            // The task is Done, a task handed on included: the agent that handed it on reviewed
+            // it, and nobody above reviews it again. Every branch of the task is done with.
             for b in state
                 .task_branches(plan.task)
-                .filter(|b| b.worker == plan.from)
+                .filter(|b| b.status == x100_core::codebase::BranchStatus::Active)
             {
                 events.push((
                     Actor::Daemon,
                     ProjectEvent::BranchUpdated {
                         branch: b.id,
-                        head: commit.clone(),
+                        head: if b.worker == plan.from {
+                            commit.clone()
+                        } else {
+                            b.head.clone()
+                        },
                         status: Some(x100_core::codebase::BranchStatus::Merged),
                     },
                 ));
             }
-            // A task handed on is back with the agent that handed it, to report it in turn.
-            if let Some(from) = state
-                .task(plan.task)
-                .and_then(|t| t.state.assignment())
-                .and_then(|a| a.handed_from.as_deref())
-            {
-                events.push(deliver(
-                    clock,
-                    from.assignee,
-                    InboxItem::Task { task: plan.task },
-                ));
-            } else if let Some((parent, holder)) = last_child_in(state, plan.task) {
-                // Nobody else is woken by a merge: the worker sees it at its next turn.
+            // Nobody is woken by a merge but the holder of the parent whose last open task it
+            // was: the worker and the levels above see it at their next turn.
+            if let Some((parent, holder)) = last_child_in(state, plan.task) {
                 events.push(deliver(clock, holder, InboxItem::Task { task: parent }));
             }
             if plan.builders {

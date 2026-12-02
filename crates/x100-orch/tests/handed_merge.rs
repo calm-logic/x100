@@ -1,14 +1,17 @@
-//! A failed merge of a task handed on whole (T-064), on the fake harness, real git and the real
-//! store. The chief gives Tech a task, Tech hands it on whole to Coder, and the check fails
-//! Coder's first merge. Each agent is told what is its to do: Tech that the task is back with Coder
-//! to resolve, Coder that it is back with it to resolve. Coder's fix merges, the task is back with
-//! Tech to report, and no item of Coder's, read after that, tells Coder the task is its to report.
+//! A task handed on whole (T-064, T-128), on the fake harness, real git and the real store. The
+//! chief gives Tech a task, Tech hands it on whole to Coder, and the check fails Coder's first
+//! merge. Each agent is told what is its to do: Tech that the task is back with Coder to resolve,
+//! Coder that it is back with it to resolve, and the task stays In review with changes requested.
+//! Coder's fix merges once, and the task is Done: Tech, which handed it on, reviewed it, and
+//! nobody above Tech is asked to review it again (T-128 was merged three times for one commit
+//! before this, 2026-12-02).
 
 mod common;
 
 use std::time::Duration;
 
 use common::*;
+use x100_core::agent::AgentEvent;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, TaskId};
@@ -16,7 +19,7 @@ use x100_core::inbox::InboxItem;
 use x100_core::party::Actor;
 use x100_core::project::SettingChange;
 use x100_core::review::{CheckCommand, CheckGates, MergeReview};
-use x100_core::task::TaskState;
+use x100_core::task::{ChangesBy, ReviewState, TaskEvent, TaskState};
 
 const SCRIPT: &str = r#"
 [harness]
@@ -30,27 +33,11 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A report on Ship the marker" }
-steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { wait = { on = { merge = "{{input:Report on}}" }, task = "{{input:Current task}}", progress = { note = "Merging Tech's marker.", done = 90 } } } },
-]
-
-[[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Ship it" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Ship the marker", ask = "Ship the marker.", attachments = [] } }, effort = "medium" } }, save = "marker" },
   { call = { wait = { on = { report = "{{marker.task}}" }, task = "{{input:Current task}}", progress = { note = "Tech ships it.", done = 10 } } } },
-]
-
-# Back with Tech once Coder's work merged: Tech reports it, after a pause in which the test reads
-# every item as it would be read then.
-[[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "it is back with you: when it is done" }
-steps = [
-  { sleep_ms = 1500 },
-  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Tech ships the marker." } } },
 ]
 
 [[turn]]
@@ -131,7 +118,7 @@ fn read(s: &ProjectState, agent: AgentId, task: TaskId) -> Vec<String> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_failed_merge_of_a_handed_on_task_tells_each_agent_what_is_its_to_do() {
+async fn a_handed_on_task_is_reviewed_once_by_whoever_handed_it_on_and_lands_once() {
     let mut setup = Setup::new(SCRIPT);
     setup.serial = false;
     let w = World::new(setup).await;
@@ -148,19 +135,25 @@ async fn a_failed_merge_of_a_handed_on_task_tells_each_agent_what_is_its_to_do()
     );
     w.send("Ship it").await;
 
-    // The check failed Coder's first merge: the task is back with Coder.
+    // The check failed Coder's first merge: changes are requested of Coder.
     w.until("Coder's first merge failed", |s| {
         task_titled(s, "Ship the marker").is_some_and(|t| {
             let r = s.task(t).unwrap();
             r.conflict.is_some()
-                && matches!(&r.state, TaskState::InProgress(a)
-                    if s.agent(a.assignee).is_some_and(|c| c.role == "Coder"))
+                && r.state
+                    .worked_by()
+                    .is_some_and(|a| s.agent(a).is_some_and(|c| c.role == "Coder"))
         })
     })
     .await;
     let s = w.state();
     let marker = task_titled(&s, "Ship the marker").unwrap();
-    let (tech, coder) = (agent(&s, "Tech"), agent(&s, "Coder"));
+    assert_eq!(
+        s.task(marker).unwrap().state.review(),
+        Some(ReviewState::ChangesRequested(ChangesBy::Check)),
+        "it stays In review"
+    );
+    let (ceo, tech, coder) = (agent(&s, "Chief"), agent(&s, "Tech"), agent(&s, "Coder"));
     let techs = read(&s, tech, marker).join("\n");
     assert!(
         techs.contains(&format!("It is back with {coder} (Coder) to resolve")),
@@ -168,42 +161,54 @@ async fn a_failed_merge_of_a_handed_on_task_tells_each_agent_what_is_its_to_do()
     );
     let coders = read(&s, coder, marker).join("\n");
     assert!(
-        coders.contains("back with you to resolve") && !coders.contains("You handed it to"),
+        coders.contains("check failed: your turn") && !coders.contains("You handed it to"),
         "Coder is told it is back with it to resolve: {coders}"
     );
 
-    // Coder's fix merged: the task is back with Tech, which reports it.
-    w.until("the task is back with Tech", |s| {
-        matches!(&s.task(marker).unwrap().state, TaskState::InProgress(a) if a.assignee == tech)
+    // Coder's fix merges, and the task is Done with it.
+    w.until("the task is Done", |s| {
+        matches!(s.task(marker).unwrap().state, TaskState::Done(..))
     })
     .await;
+    w.settle().await;
     let s = w.state();
-    // A task item of Coder's read now, as one Coder had not read yet when the task moved on would
-    // be: the conflict notice the daemon sent it, say.
+    let log = w.log();
+    let merged: Vec<_> = log
+        .iter()
+        .filter(|e| {
+            matches!(&e.event, ProjectEvent::Task { task, event: TaskEvent::Merged { .. } }
+                if *task == marker)
+        })
+        .collect();
+    assert_eq!(merged.len(), 1, "it lands once: {merged:?}");
+    let reports = log
+        .iter()
+        .filter(|e| {
+            matches!(&e.event, ProjectEvent::Task { task, event: TaskEvent::Reported(_) }
+                if *task == marker)
+        })
+        .count();
+    assert_eq!(reports, 2, "Coder's two reports, and none of Tech's");
+    // Nobody above Tech, its reviewer, is asked to review it.
+    let asked_above = log.iter().any(|e| {
+        matches!(&e.event, ProjectEvent::Agent {
+            agent,
+            event: AgentEvent::Delivered { what: InboxItem::Report { task }, .. },
+        } if *agent == ceo && *task == marker)
+    });
+    assert!(!asked_above, "the chief is asked to review nothing");
+    assert!(
+        !s.task(marker)
+            .unwrap()
+            .thread
+            .iter()
+            .any(|e| matches!(&e.said, x100_core::comment::Said::Report { by, .. } if *by == tech))
+    );
+    // A task item of Coder's read now tells it nothing is its to do.
     let told = x100_orch::pack::describe(&s, coder, &InboxItem::Task { task: marker });
     assert!(
-        !told.contains("You handed it to") && !told.contains("back with you"),
-        "Coder reads the task as if it were its own to report: {told}"
-    );
-    assert!(
-        told.contains(&format!(
-            "It is no longer with you: it is with {tech} (Tech) now"
-        )),
+        !told.contains("You handed it to") && !told.contains("your turn"),
         "{told}"
     );
-    let techs = read(&s, tech, marker).join("\n");
-    assert!(
-        techs.contains(&format!(
-            "You handed it to {coder} (Coder), who reported on it, and it is back with you"
-        )),
-        "{techs}"
-    );
-    w.until("the chief accepted Tech's report", |s| {
-        matches!(
-            s.task(marker).unwrap().state,
-            TaskState::InReview(_, _, x100_core::task::ReviewState::Approved) | TaskState::Done(..)
-        )
-    })
-    .await;
     w.finish().await;
 }

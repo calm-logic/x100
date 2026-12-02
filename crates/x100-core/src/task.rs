@@ -265,9 +265,7 @@ pub enum Verdict {
     },
     /// Close the task without merging its branch: it is Cancelled (for example, a losing
     /// strategy in a parallel swarm run, or a duplicate).
-    Discard {
-        reason: String,
-    },
+    Discard { reason: String },
 }
 
 /// Why changes were requested on a task In review: the worker's turn either way.
@@ -520,9 +518,11 @@ impl TaskEvent {
 /// and its report when it had one. `Reassigned` gives it to another agent with its status kept.
 ///
 /// In progress → Pending when its assignee hands it on to one of its own agents, delegating it
-/// again: the new assignment keeps the old one in [`Assignment::handed_from`]. A handed task's
-/// merge, or its cancel, ends that assignment and not the task: it is In progress again under the
-/// one it was handed on from, with the agent that handed it.
+/// again: the new assignment keeps the old one in [`Assignment::handed_from`], and the agent that
+/// handed it on is its reviewer. Its merge makes it Done: nobody above that reviewer reviews it
+/// again (2026-12-02, after T-128 was merged three times). Its cancel ends only the hand-over:
+/// it is In progress again under the assignment it was handed on from, with the agent that
+/// handed it, to do itself.
 pub fn next(state: &TaskState, event: &TaskEvent) -> Result<TaskState, Rejected> {
     use TaskEvent as E;
     use TaskState as S;
@@ -579,9 +579,7 @@ pub fn next(state: &TaskState, event: &TaskEvent) -> Result<TaskState, Rejected>
         (S::InProgress(a), E::Reported(r)) => {
             Some(S::InReview(a.clone(), r.clone(), ReviewState::Requested))
         }
-        (S::InProgress(a), E::Cancelled { .. }) => {
-            Some(ended(a, &|a| S::Cancelled(Some(a), None)))
-        }
+        (S::InProgress(a), E::Cancelled { .. }) => Some(ended(a, &|a| S::Cancelled(Some(a), None))),
         (S::InReview(a, r, rs), _) if unchanged => Some(S::InReview(a.clone(), r.clone(), *rs)),
         (S::InReview(a, r, rs), E::Reassigned { assignee }) => {
             Some(S::InReview(to(a, *assignee), r.clone(), *rs))
@@ -616,13 +614,16 @@ pub fn next(state: &TaskState, event: &TaskEvent) -> Result<TaskState, Rejected>
         (S::InReview(a, _, ReviewState::ChangesRequested(_)), E::Reported(r)) => {
             Some(S::InReview(a.clone(), r.clone(), ReviewState::Requested))
         }
+        // Whoever handed it on reviewed it: once merged it is Done, and nobody above reviews it
+        // again.
         (S::InReview(a, r, ReviewState::Approved), E::Merged { .. }) => {
-            let r = r.clone();
-            Some(ended(a, &move |a| S::Done(a, r.clone())))
+            Some(S::Done(a.clone(), r.clone()))
         }
-        (S::InReview(a, r, ReviewState::Approved), E::MergeFailed { by, .. }) => Some(
-            S::InReview(a.clone(), r.clone(), ReviewState::ChangesRequested(*by)),
-        ),
+        (S::InReview(a, r, ReviewState::Approved), E::MergeFailed { by, .. }) => Some(S::InReview(
+            a.clone(),
+            r.clone(),
+            ReviewState::ChangesRequested(*by),
+        )),
         (S::Done(a, _), E::Reopened { .. }) => Some(S::InProgress(a.clone())),
         _ => None,
     };

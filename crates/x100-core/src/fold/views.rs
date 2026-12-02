@@ -18,8 +18,8 @@ use crate::ledger::{Budgets, Payer};
 use crate::memory::SkillScope;
 use crate::message::Route;
 use crate::money::{Money, Percent, Usage};
-use crate::spec::SpecKind;
 use crate::party::Party;
+use crate::spec::SpecKind;
 use crate::task::{ReviewState, TaskState};
 use crate::trial::TrialChange;
 
@@ -69,7 +69,10 @@ impl Slots {
     pub fn words(&self) -> String {
         let mut words = format!("{} of {} in progress", self.active, self.max);
         if self.reviewing > 0 {
-            words.push_str(&format!(", {} of {IN_REVIEW_LIMIT} in review", self.reviewing));
+            words.push_str(&format!(
+                ", {} of {IN_REVIEW_LIMIT} in review",
+                self.reviewing
+            ));
         }
         if self.stopped > 0 {
             words.push_str(&format!(", {} stopped", self.stopped));

@@ -1024,11 +1024,9 @@ fn since_review(state: &ProjectState, reader: AgentId, t: &x100_core::fold::Task
         .iter()
         .filter(|e| from.is_none_or(|f| e.seq > f))
         .filter_map(|e| match &e.said {
-            Said::Comment(c) if c.by != Party::Agent(reader) => Some(format!(
-                "- {}: {}",
-                party(state, c.by),
-                c.body.trim()
-            )),
+            Said::Comment(c) if c.by != Party::Agent(reader) => {
+                Some(format!("- {}: {}", party(state, c.by), c.body.trim()))
+            }
             Said::Check(run) if !run.outcome.passed() => {
                 Some(format!("- The check `{}` failed.", run.of.command))
             }

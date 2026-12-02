@@ -37,7 +37,10 @@ pub enum StuckWork {
     },
     /// For the chief: tasks Open, with nobody assigned, past the daemon's threshold, in one
     /// batched triage nudge. `since` is when the one waiting longest was opened.
-    Open { tasks: Vec<TaskId>, since: Timestamp },
+    Open {
+        tasks: Vec<TaskId>,
+        since: Timestamp,
+    },
     /// For a task's reviewer: its assignee is gone, retired or stopped by the builder, so the
     /// task waits on nobody. Its status does not change: the reviewer, or the chief, reassigns it.
     Gone {

@@ -491,10 +491,7 @@ impl Model for Takeover {
             ),
             Property::always(
                 "every delegated task ends in a report to its delegator",
-                |m, s: &State| {
-                    !is_terminal(m, s)
-                        || (s.reported && s.task.worked_by().is_none())
-                },
+                |m, s: &State| !is_terminal(m, s) || (s.reported && s.task.worked_by().is_none()),
             ),
             Property::always("every inbox item is handled in the end", |m, s: &State| {
                 !is_terminal(m, s) || s.inbox.is_empty()

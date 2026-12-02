@@ -983,7 +983,7 @@ fn a_lead_hands_a_task_it_holds_with_nothing_under_it_to_its_own_worker() {
     s.state = s.folds(s.f.tech, &report);
     assert!(matches!(
         s.state.task(footer).unwrap().state,
-        TaskState::InReview(ref a, _) if a.delegator == Party::Agent(s.f.ceo)
+        TaskState::InReview(ref a, ..) if a.delegator == Party::Agent(s.f.ceo)
     ));
 }
 
@@ -993,7 +993,7 @@ fn discarding_planned_work_requires_a_manager_with_the_branch() {
     let chief = s.f.ceo;
     s.state = s.folds(chief, &raise("Outside Tech", None, brd(Some("Waitlist"))));
     let outside = opened(&s.state, "Outside Tech");
-    let discard = |task, reason: &str| ToolCall::DiscardTask {
+    let discard = |task, reason: &str| ToolCall::CancelTask {
         task,
         reason: reason.to_owned(),
     };
@@ -1044,7 +1044,7 @@ fn a_planned_parent_cannot_hide_work_that_was_taken_up() {
     // Backend has the API in progress, so the child waits in its queue: still work given out.
     let why = s.refused(
         chief,
-        &ToolCall::DiscardTask {
+        &ToolCall::CancelTask {
             task: parent,
             reason: "Superseded".into(),
         },

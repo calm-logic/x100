@@ -88,9 +88,10 @@ pub(super) fn wait(
     }
     // The note goes on the task while its worker has the turn, and starts one still Pending; one
     // handed on and reported waits on its reviewer.
-    let in_progress = at.state.task(task).is_some_and(|t| {
-        matches!(t.state, TaskState::Pending(_)) || t.state.worked_by().is_some()
-    });
+    let in_progress = at
+        .state
+        .task(task)
+        .is_some_and(|t| matches!(t.state, TaskState::Pending(_)) || t.state.worked_by().is_some());
     let noted = |progress: &Progress| {
         in_progress.then(|| {
             (

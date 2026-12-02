@@ -1082,6 +1082,7 @@ fn a_wait_on_a_merge_that_ended_is_over_at_once_and_one_on_no_merge_is_refused()
             task: reported,
             event: x100_core::task::TaskEvent::MergeFailed {
                 conflict: "site.html conflicts".into(),
+                by: x100_core::task::ChangesBy::Conflict,
             },
         },
     ] {
@@ -1297,9 +1298,7 @@ fn all_in_below(s: &mut Scene, task: TaskId) {
         let rec = s.state.task(t).unwrap();
         below.extend(rec.children.iter().copied());
         let (assignee, delegator) = match &rec.state {
-            TaskState::InProgress(a) | TaskState::InReview(a, _, _) => {
-                (a.assignee, a.delegator)
-            }
+            TaskState::InProgress(a) | TaskState::InReview(a, _, _) => (a.assignee, a.delegator),
             _ => continue,
         };
         let by_delegator = match delegator {
@@ -2061,7 +2060,12 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
     let merging: Vec<TaskId> = s
         .state
         .tasks()
-        .filter(|t| matches!(t.state, TaskState::InReview(_, _, x100_core::task::ReviewState::Approved)))
+        .filter(|t| {
+            matches!(
+                t.state,
+                TaskState::InReview(_, _, x100_core::task::ReviewState::Approved)
+            )
+        })
         .map(|t| t.task.id)
         .collect();
     for task in merging {

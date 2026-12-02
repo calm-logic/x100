@@ -1166,7 +1166,11 @@ steps = [
         .unwrap();
     assert!(matches!(
         w.state().task(built).map(|t| &t.state),
-        Some(TaskState::InReview(_, _, x100_core::task::ReviewState::Approved))
+        Some(TaskState::InReview(
+            _,
+            _,
+            x100_core::task::ReviewState::Approved
+        ))
     ));
     // The schedule falls due in the pause, and a day more passes.
     let due = reflect_job(&w.state()).unwrap();

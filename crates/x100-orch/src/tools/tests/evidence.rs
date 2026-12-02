@@ -56,7 +56,10 @@ fn tech_reports(s: &mut Scene) -> ProjectState {
         },
     );
     for task in [s.f.landing, api] {
-        if matches!(s.state.task(task).unwrap().state, TaskState::InReview(_, _, x100_core::task::ReviewState::Approved)) {
+        if matches!(
+            s.state.task(task).unwrap().state,
+            TaskState::InReview(_, _, x100_core::task::ReviewState::Approved)
+        ) {
             merged(s, task);
         }
     }
@@ -118,9 +121,7 @@ fn evidence_by(s: &mut Scene, agent: AgentId, task: TaskId, id: u128) -> FileId 
 
 fn reported(state: &ProjectState, task: TaskId) -> Shown {
     match &state.task(task).unwrap().state {
-        TaskState::InReview(_, r, _) | TaskState::Done(_, r) => {
-            r.shown.clone()
-        }
+        TaskState::InReview(_, r, _) | TaskState::Done(_, r) => r.shown.clone(),
         other => panic!("not reported: {other:?}"),
     }
 }

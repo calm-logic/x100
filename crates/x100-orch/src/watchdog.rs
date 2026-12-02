@@ -204,7 +204,11 @@ fn candidates(state: &ProjectState, limits: Limits) -> Vec<Candidate> {
                 since: oldest.opened,
             },
             due: oldest.opened + OPEN_TOO_LONG,
-            priority: open.iter().map(|t| t.priority).max().unwrap_or(Priority::Normal),
+            priority: open
+                .iter()
+                .map(|t| t.priority)
+                .max()
+                .unwrap_or(Priority::Normal),
             seq: oldest.seq,
         });
     }

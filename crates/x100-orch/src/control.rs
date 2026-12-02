@@ -93,7 +93,10 @@ pub(crate) fn stop(
     };
     let mut events = vec![(Actor::Builder, ProjectEvent::Stopped(stop.clone()))];
     for task in &tops {
-        if let Some(a) = state.task(*task).map(|t| &t.state).and_then(TaskState::assignment)
+        if let Some(a) = state
+            .task(*task)
+            .map(|t| &t.state)
+            .and_then(TaskState::assignment)
             && let Party::Agent(delegator) = a.delegator
             && !stop.agents.contains(&delegator)
         {

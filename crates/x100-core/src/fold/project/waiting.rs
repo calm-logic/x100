@@ -387,7 +387,8 @@ impl ProjectState {
             });
         }
         for t in self.tasks.values() {
-            let TaskState::InReview(assignment, report, crate::task::ReviewState::Requested) = &t.state
+            let TaskState::InReview(assignment, report, crate::task::ReviewState::Requested) =
+                &t.state
             else {
                 continue;
             };

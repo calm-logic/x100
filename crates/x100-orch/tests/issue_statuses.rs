@@ -17,7 +17,7 @@ use x100_core::id::{AgentId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::party::Actor;
 use x100_core::stuck::StuckWork;
-use x100_core::task::{ChangesBy, ReviewState, TaskEvent, TaskState};
+use x100_core::task::{ChangesBy, ReviewState, TaskState};
 
 const HEAD: &str = r#"
 [harness]
@@ -213,7 +213,11 @@ async fn a_task_goes_forward_from_pending_to_done_through_review_rounds_and_wake
     assert_eq!(actor(seq_of(&x_history, "Scheduled", 0)), Actor::Daemon);
     // R went the same way under Tech, and is Done once Tech's report is accepted.
     let r_states: Vec<String> = history(&log, r).into_iter().map(|(_, _, s)| s).collect();
-    assert_eq!(r_states[..3], ["Pending", "Pending", "InProgress"], "{r_states:?}");
+    assert_eq!(
+        r_states[..3],
+        ["Pending", "Pending", "InProgress"],
+        "{r_states:?}"
+    );
     assert_eq!(r_states.last().map(String::as_str), Some("Done"));
 
     // Coder is told to start X first, when X is Pending: the item that started it on X says so.
@@ -226,7 +230,11 @@ async fn a_task_goes_forward_from_pending_to_done_through_review_rounds_and_wake
     let text = x100_orch::pack::describe(&state_at(&log, first), coder, &item);
     assert!(text.contains("It is Pending: call `start_task`"), "{text}");
     // Once it is In progress, the same item tells it nothing of the kind.
-    let later = x100_orch::pack::describe(&state_at(&log, seq_of(&x_history, "Started", 0)), coder, &item);
+    let later = x100_orch::pack::describe(
+        &state_at(&log, seq_of(&x_history, "Started", 0)),
+        coder,
+        &item,
+    );
     assert!(!later.contains("call `start_task`"), "{later}");
 
     // Changes requested wake Coder, and only that while X is In review: the item it is given
@@ -247,9 +255,9 @@ async fn a_task_goes_forward_from_pending_to_done_through_review_rounds_and_wake
     // only what is new since its last review.
     let to_tech = delivered(&log, tech);
     assert!(
-        !to_tech
-            .iter()
-            .any(|(seq, i)| *seq > sent_back && *seq < rereport && matches!(i, InboxItem::Comment { .. })),
+        !to_tech.iter().any(|(seq, i)| *seq > sent_back
+            && *seq < rereport
+            && matches!(i, InboxItem::Comment { .. })),
         "a comment while reworking wakes nobody: {to_tech:?}"
     );
     let (asked, report_item) = to_tech
@@ -260,7 +268,10 @@ async fn a_task_goes_forward_from_pending_to_done_through_review_rounds_and_wake
     let news = x100_orch::pack::describe(&state_at(&log, asked), tech, &report_item);
     assert!(news.contains("Review requested again: round 2"), "{news}");
     assert!(news.contains("Second note: polishing now."), "{news}");
-    assert!(!news.contains("Polish X."), "its own note is not news to it: {news}");
+    assert!(
+        !news.contains("Polish X."),
+        "its own note is not news to it: {news}"
+    );
 
     // The merge wakes nobody, but Tech, whose last open task under R it was, to report R.
     let merged = seq_of(&x_history, "Merged", 0);
@@ -269,7 +280,11 @@ async fn a_task_goes_forward_from_pending_to_done_through_review_rounds_and_wake
         "the worker sees the merge at its next turn: {to_coder:?}"
     );
     let after: Vec<_> = to_tech.iter().filter(|(seq, _)| *seq >= merged).collect();
-    assert_eq!(after.first().map(|(_, i)| i), Some(&InboxItem::Task { task: r }), "{after:?}");
+    assert_eq!(
+        after.first().map(|(_, i)| i),
+        Some(&InboxItem::Task { task: r }),
+        "{after:?}"
+    );
     let told = x100_orch::pack::describe(&state_at(&log, after[0].0), tech, &after[0].1);
     assert!(told.contains("Every task under it is done"), "{told}");
     w.finish().await;
@@ -343,7 +358,11 @@ async fn parts(then: &str) -> (World, TaskId, TaskId, u64) {
     let s = w.state();
     let (p, q) = (titled(&s, "Part P"), titled(&s, "Part Q"));
     assert!(matches!(s.task(q).unwrap().state, TaskState::Pending(_)));
-    assert_eq!(s.task(q).unwrap().scheduled, None, "Coder has no room for Q");
+    assert_eq!(
+        s.task(q).unwrap().scheduled,
+        None,
+        "Coder has no room for Q"
+    );
     let before = w.log().last().unwrap().seq.0;
     w.clock_to(x100_core::time::Timestamp::from_millis(1_794_390_000_000))
         .await;
@@ -366,15 +385,25 @@ async fn a_cancelled_task_wakes_its_worker_only_if_it_had_started_it() {
     w.settle().await;
     let s = w.state();
     let coder = agent(&s, "Coder");
-    assert!(matches!(s.task(p).unwrap().state, TaskState::Cancelled(Some(_), None)));
-    assert!(matches!(s.task(q).unwrap().state, TaskState::Cancelled(Some(_), None)));
+    assert!(matches!(
+        s.task(p).unwrap().state,
+        TaskState::Cancelled(Some(_), None)
+    ));
+    assert!(matches!(
+        s.task(q).unwrap().state,
+        TaskState::Cancelled(Some(_), None)
+    ));
     let log = w.log();
     let woken: Vec<_> = delivered(&log, coder)
         .into_iter()
         .filter(|(seq, _)| *seq > before)
         .map(|(_, i)| i)
         .collect();
-    assert_eq!(woken, [InboxItem::Task { task: p }], "P was started, Q was Pending");
+    assert_eq!(
+        woken,
+        [InboxItem::Task { task: p }],
+        "P was started, Q was Pending"
+    );
     let told = x100_orch::pack::describe(&s, coder, &woken[0]);
     assert!(told.contains("It was cancelled: Superseded."), "{told}");
     w.finish().await;
@@ -389,9 +418,10 @@ async fn a_reassigned_task_keeps_its_status_and_its_branch_goes_to_the_new_assig
     let s = w.state();
     let (coder, helper) = (agent(&s, "Coder"), agent(&s, "Helper"));
     // Still In progress once it is Helper's; x100 starts Helper on it, which reports it.
-    w.until("Helper reported P", |s| {
-        matches!(&s.task(p).unwrap().state, TaskState::InReview(a, ..) if a.assignee == helper)
-    })
+    w.until(
+        "Helper reported P",
+        |s| matches!(&s.task(p).unwrap().state, TaskState::InReview(a, ..) if a.assignee == helper),
+    )
     .await;
     let s = w.state();
     let log = w.log();
@@ -400,7 +430,10 @@ async fn a_reassigned_task_keeps_its_status_and_its_branch_goes_to_the_new_assig
         .iter()
         .position(|(_, e, _)| e == "Reassigned")
         .expect("P was reassigned");
-    assert_eq!(p_history[at].2, "InProgress", "the status stays: {p_history:?}");
+    assert_eq!(
+        p_history[at].2, "InProgress",
+        "the status stays: {p_history:?}"
+    );
     assert_eq!(p_history[at + 1].1, "Scheduled", "{p_history:?}");
     assert!(
         delivered(&log, helper)
@@ -470,7 +503,10 @@ async fn tasks_open_too_long_reach_the_chief_in_one_batched_nudge() {
     let w = World::new(Setup::new(&format!("{HEAD}{OPEN}"))).await;
     w.send("Some ideas").await;
     w.until("two ideas are Open", |s| {
-        s.tasks().filter(|t| matches!(t.state, TaskState::Open)).count() == 2
+        s.tasks()
+            .filter(|t| matches!(t.state, TaskState::Open))
+            .count()
+            == 2
     })
     .await;
     w.settle().await;

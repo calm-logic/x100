@@ -209,7 +209,9 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
             format!("Cancel {}: {}", title(state, *task), shorten(reason, 120))
         }
         T::ReassignTask { task, to } => {
-            let to = state.agent(*to).map_or_else(|| to.to_string(), |a| a.role.clone());
+            let to = state
+                .agent(*to)
+                .map_or_else(|| to.to_string(), |a| a.role.clone());
             format!("Give {} to {to}", title(state, *task))
         }
         T::StartTask { task } => format!("Start {}", title(state, *task)),

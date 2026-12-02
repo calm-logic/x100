@@ -23,7 +23,7 @@ use x100_core::control::StopTarget;
 use x100_core::fold::ProjectState;
 use x100_core::id::{ProjectId, TaskId};
 use x100_core::party::Party;
-use x100_core::task::{Phase, TaskState};
+use x100_core::task::{Phase, ReviewState, TaskState};
 use x100_core::task_history::Range;
 use x100_core::task_search::TaskFilter;
 use x100_core::time::Timestamp;
@@ -175,11 +175,18 @@ fn owned(rows: &[(usize, &str, Status)]) -> Vec<(usize, String, Status)> {
 const FOLDED: [(usize, &str, Status); 7] = [
     (0, "Launch the Fernleaf shop", Status::InProgress),
     (1, "Landing page", Status::Done),
-    (2, "Add a newsletter link", Status::NewIdea),
-    (1, "Waitlist form", Status::InReview { failed: true }),
+    (2, "Add a newsletter link", Status::Open),
+    (
+        1,
+        "Waitlist form",
+        Status::InReview {
+            review: ReviewState::Requested,
+            failed: true,
+        },
+    ),
     (1, "Deploy", Status::Stopped),
-    (0, "Checkout", Status::NewIdea),
-    (0, "Reviews", Status::NewIdea),
+    (0, "Checkout", Status::Open),
+    (0, "Reviews", Status::Open),
 ];
 
 #[test]
@@ -230,12 +237,19 @@ fn the_tab_shows_work_in_progress_and_planned_and_finished_work_only_once_opened
                 (0, "Launch the Fernleaf shop", Status::InProgress),
                 (1, "Landing page", Status::Done),
                 (2, "Build the landing page", Status::Done),
-                (2, "Add a newsletter link", Status::NewIdea),
-                (1, "Waitlist form", Status::InReview { failed: true }),
+                (2, "Add a newsletter link", Status::Open),
+                (
+                    1,
+                    "Waitlist form",
+                    Status::InReview {
+                        review: ReviewState::Requested,
+                        failed: true,
+                    },
+                ),
                 (1, "Launch copy", Status::Failed),
                 (1, "Deploy", Status::Stopped),
-                (0, "Checkout", Status::NewIdea),
-                (0, "Reviews", Status::NewIdea),
+                (0, "Checkout", Status::Open),
+                (0, "Reviews", Status::Open),
             ])
     });
     assert!(bounds(&mut o.vcx, "tasks-pill-status").is_none());
@@ -267,8 +281,8 @@ fn a_branch_collapses_with_its_roll_up_and_what_needs_the_builder_and_opens_agai
         titles(&rows(vcx, &tasks))
             == owned(&[
                 (0, "Launch the Fernleaf shop", Status::InProgress),
-                (0, "Checkout", Status::NewIdea),
-                (0, "Reviews", Status::NewIdea),
+                (0, "Checkout", Status::Open),
+                (0, "Reviews", Status::Open),
             ])
     });
     let closed = rows(&o.vcx, &tasks);
@@ -827,7 +841,7 @@ fn search_filters_the_rows_as_it_is_typed_and_escape_clears_it() {
             == owned(&[
                 (0, "Launch the Fernleaf shop", Status::InProgress),
                 (1, "Landing page", Status::Done),
-                (2, "Add a newsletter link", Status::NewIdea),
+                (2, "Add a newsletter link", Status::Open),
             ])
     });
     let shown = rows(&o.vcx, &tasks);

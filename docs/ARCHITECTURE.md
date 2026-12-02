@@ -296,10 +296,12 @@ Commits, Merge Requests mirror how a tech org usually works with GitHub (Issues 
 - **Blocked** is a link ("blocked by T-x") shown on Open and Pending tasks, not a status. **Proposed by the
   builder, 2026-12-01:** not built in this change.
 - In progress → Pending when its assignee hands it on whole to one of its own agents (`delegate` with
-  `task: { held }`). The new assignment keeps the one it was handed on from. Once the agent that handed it
-  accepts the work and it is merged, or cancels it, the task is In progress again under that earlier
-  assignment, so the agent that handed it on reports it to whoever gave it the task. Only that last merge
-  ends the task.
+  `task: { held }`). The new assignment keeps the one it was handed on from, and the agent that handed it on
+  is its reviewer. **Decided by the owner, 2026-12-02** (after T-128 went chief → Tech → a worker, landed,
+  and was then reported up and accepted again, three `Merged` events for one commit): its merge makes it
+  Done, and nobody above its reviewer reviews it again; the levels above see it at their next turn. Its
+  cancel at review ends only the hand-over: the task is In progress again with the agent that handed it, to
+  do itself.
 - Done → In progress only when the builder sends back a merge above it with comments on lines it wrote
   (`Reopened`). It is the one way back, and the builder's.
 

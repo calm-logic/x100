@@ -240,14 +240,14 @@ fn each_bucket_stacks_the_tasks_by_the_status_each_had_at_its_end() {
             (-4, vec![]),
             (-2, vec![]),
             (0, vec![]),
-            (2, vec![(NewIdea, 2)]),
+            (2, vec![(Open, 2)]),
             // Delegated at 3 h with nobody on it until 4.5 h.
-            (4, vec![(NewIdea, 2), (Assigned, 1)]),
+            (4, vec![(Open, 2), (Pending, 1)]),
             // Reported at 6 h after being sent back at 5.5 h.
-            (6, vec![(NewIdea, 2), (InReview, 1)]),
+            (6, vec![(Open, 2), (InReview, 1)]),
             // An event at a bucket's very end counts in it.
-            (8, vec![(NewIdea, 1), (Done, 1), (Discarded, 1)]),
-            (10, vec![(NewIdea, 1), (Done, 1), (Discarded, 1)]),
+            (8, vec![(Open, 1), (Done, 1), (Cancelled, 1)]),
+            (10, vec![(Open, 1), (Done, 1), (Cancelled, 1)]),
         ]
     );
     for pair in s.buckets.windows(2) {
@@ -265,8 +265,8 @@ fn a_task_someone_is_on_at_a_bucket_s_end_counts_in_progress() {
     assert_eq!(
         last,
         vec![
-            (5, vec![(NewIdea, 2), (InReview, 1)]),
-            (4, vec![(NewIdea, 2), (Assigned, 1)]),
+            (5, vec![(Open, 2), (InReview, 1)]),
+            (4, vec![(Open, 2), (Pending, 1)]),
         ]
     );
     let at = series(Range::Day, Some(1), 4.75);
@@ -274,7 +274,7 @@ fn a_task_someone_is_on_at_a_bucket_s_end_counts_in_progress() {
         at.buckets.last().unwrap().counts,
         vec![
             task_history::Count {
-                status: NewIdea,
+                status: Open,
                 tasks: 2
             },
             task_history::Count {
@@ -384,7 +384,7 @@ fn a_series_counts_only_the_tasks_the_filter_passes_at_each_end() {
         bars(&form)[7..],
         [
             (2, vec![]),
-            (4, vec![(Assigned, 1)]),
+            (4, vec![(Pending, 1)]),
             (6, vec![(InReview, 1)]),
             (8, vec![(Done, 1)]),
             (10, vec![(Done, 1)]),

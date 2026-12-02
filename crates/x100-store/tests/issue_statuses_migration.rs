@@ -104,10 +104,9 @@ fn every_log_of_the_last_build_reads_after_the_migration_with_each_task_at_its_n
     let mut moved = Vec::new();
     for scenario in scenarios() {
         let name = scenario.file_name().unwrap().to_string_lossy().to_string();
-        let stored: Value = serde_json::from_str(
-            &std::fs::read_to_string(scenario.join(fixture::FACTS)).unwrap(),
-        )
-        .unwrap();
+        let stored: Value =
+            serde_json::from_str(&std::fs::read_to_string(scenario.join(fixture::FACTS)).unwrap())
+                .unwrap();
         let dir = tempfile::tempdir().unwrap();
         let data = dir.path().join("x100");
         std::fs::create_dir_all(&data).unwrap();
@@ -160,8 +159,15 @@ fn every_log_of_the_last_build_reads_after_the_migration_with_each_task_at_its_n
                 if was_state != now_state {
                     moved.push(format!("{was_state} -> {now_state}"));
                 }
-                for field in ["title", "ask", "raised_by", "outcome", "summary", "merged", "parent"]
-                {
+                for field in [
+                    "title",
+                    "ask",
+                    "raised_by",
+                    "outcome",
+                    "summary",
+                    "merged",
+                    "parent",
+                ] {
                     if was[field] != now[field] {
                         failed.push(format!(
                             "{name}: {task}'s {field} was {} and is {}",
@@ -238,8 +244,10 @@ fn the_kinds_no_kept_log_holds_are_rewritten_as_the_new_build_reads_them() {
     let lines: Vec<&str> = std::str::from_utf8(&out.stdout).unwrap().lines().collect();
     assert_eq!(lines.len(), cases.len(), "{}", said(&out));
     for ((_, want), got) in cases.iter().zip(lines) {
-        let (want, got): (Value, Value) =
-            (serde_json::from_str(want).unwrap(), serde_json::from_str(got).unwrap());
+        let (want, got): (Value, Value) = (
+            serde_json::from_str(want).unwrap(),
+            serde_json::from_str(got).unwrap(),
+        );
         assert_eq!(got, want);
     }
     // The task events in their new shape are what this build stores.
@@ -262,9 +270,12 @@ fn a_log_a_daemon_holds_is_refused_and_left_as_it_was() {
     std::fs::create_dir_all(&data).unwrap();
     fixture::restore(&scenario, &data);
     let before: Vec<Vec<Row>> = project_dbs(&data).iter().map(|d| rows(d)).collect();
-    let held = x100_store::open_daemon_log(&data, std::sync::Arc::new(
-        x100_core::time::FakeClock::new(x100_core::time::Timestamp::from_millis(0)),
-    ));
+    let held = x100_store::open_daemon_log(
+        &data,
+        std::sync::Arc::new(x100_core::time::FakeClock::new(
+            x100_core::time::Timestamp::from_millis(0),
+        )),
+    );
     assert!(held.is_ok(), "the daemon's log opens and holds its lock");
     let out = run(&python, &data);
     assert!(!out.status.success(), "{}", said(&out));
