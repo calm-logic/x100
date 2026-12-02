@@ -3,7 +3,7 @@
 //! starts Coder on the first, the others wait Pending with nothing delivered and no branch made,
 //! and Coder is started on each, urgent first and then the one assigned first, as a report frees
 //! its room. A restart loses no Pending task and delivers none twice, a cancelled one is never
-//! started, a lead's own task with nothing under it takes its one In progress, changes requested
+//! started, a lead is started on every task it is given, changes requested
 //! are never held back, and the builder's stop of a task frees its room while a stop of the
 //! worker holds its Pending work. Every assertion reads the log.
 
@@ -375,8 +375,8 @@ async fn a_pending_task_cancelled_frees_nothing_and_is_never_delivered() {
     w.finish().await;
 }
 
-/// A lead's own task with nothing under it takes its one In progress, as a worker's does: its
-/// second task waits Pending. **Proposed by the builder, 2026-12-01.**
+/// A lead holds its task while it waits on the work it gave out, so x100 starts it on every task
+/// it is given. **Proposed by the builder, 2026-12-01.**
 const LEAD: &str = r#"
 [harness]
 name = "fake-queue"
@@ -407,16 +407,17 @@ steps = [
 "#;
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_leads_own_task_with_nothing_under_it_takes_its_one_in_progress() {
+async fn a_lead_given_a_second_task_while_it_holds_one_is_started_on_it() {
     let w = World::new(Setup::new(LEAD)).await;
     w.send("Two for Tech").await;
-    w.until("Tech holds the first", |s| {
-        task_titled(s, "First for Tech")
-            .and_then(|t| s.task(t))
-            .is_some_and(|t| matches!(t.state, TaskState::InProgress(_)))
+    w.until("Tech holds both", |s| {
+        ["First for Tech", "Second for Tech"].iter().all(|t| {
+            task_titled(s, t)
+                .and_then(|t| s.task(t))
+                .is_some_and(|t| matches!(t.state, TaskState::InProgress(_)))
+        })
     })
     .await;
-    w.settle().await;
     let s = w.state();
     let tech = agent(&s, "Tech");
     let (one, two) = (
@@ -424,15 +425,9 @@ async fn a_leads_own_task_with_nothing_under_it_takes_its_one_in_progress() {
         task_titled(&s, "Second for Tech").unwrap(),
     );
     let log = w.log();
-    assert_eq!(
-        delivered_tasks(&log, tech),
-        [one],
-        "{:?}",
-        delivered_tasks(&log, tech)
-    );
-    assert!(matches!(s.task(two).unwrap().state, TaskState::Pending(_)));
-    assert!(promotions(&log, two).is_empty());
-    assert_eq!(s.slots(tech).map(|x| (x.active, x.queued)), Some((1, 1)));
+    promoted_with_its_delivery(&log, tech, one);
+    promoted_with_its_delivery(&log, tech, two);
+    assert_eq!(s.slots(tech).map(|x| x.active), Some(2));
     w.finish().await;
 }
 

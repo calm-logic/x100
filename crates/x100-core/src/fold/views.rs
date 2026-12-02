@@ -88,7 +88,7 @@ impl Slots {
 /// Review rework costs context. **Proposed by the builder, 2026-12-01.**
 pub const IN_REVIEW_LIMIT: u32 = 3;
 
-/// How many reports may wait on a manager's review before x100 starts it on nothing new of its
+/// How many reports may wait on an agent's review before x100 starts it on nothing new of its
 /// own: reviews are woken before new work. **Proposed by the builder, 2026-12-01.**
 pub const REVIEWS_WAITING_LIMIT: u32 = 3;
 
@@ -386,6 +386,15 @@ impl ProjectState {
         Some(slots)
     }
 
+    /// Whether `agent` gives out work: the chief, a lead or a manager worker. Only a worker that
+    /// manages no one is held to its one In progress and three In review.
+    pub fn manages(&self, agent: AgentId) -> bool {
+        !matches!(
+            self.project.as_ref().and_then(|p| p.team.position(agent)),
+            Some(Position::Worker { manager: false, .. })
+        )
+    }
+
     /// How many reports wait on `agent`'s review now.
     pub fn reviews_waiting(&self, agent: AgentId) -> u32 {
         self.tasks
@@ -440,10 +449,10 @@ impl ProjectState {
     }
 
     /// The scheduler's sweep: the tasks x100 starts their assignees on now, each with its
-    /// assignee. For each agent, as many of its Pending tasks, from the head of its queue, as it
-    /// has room for: fewer In progress than its `max_concurrency`, fewer than [`IN_REVIEW_LIMIT`]
-    /// of its own In review, and fewer than [`REVIEWS_WAITING_LIMIT`] reports waiting on its
-    /// review. Nothing goes to an agent the builder stopped. A task given to another agent, In
+    /// assignee. For each worker that manages no one, as many of its Pending tasks, from the head
+    /// of its queue, as it has room for: fewer In progress than its `max_concurrency` and fewer
+    /// than [`IN_REVIEW_LIMIT`] of its own In review. A manager is started on all of them. Nobody
+    /// is started on new work while [`REVIEWS_WAITING_LIMIT`] reports wait on its review. Nothing goes to an agent the builder stopped. A task given to another agent, In
     /// progress or In review, goes to its new assignee whatever its room, since the work is
     /// already under way.
     pub fn promotions(&self) -> Vec<(TaskId, AgentId)> {
@@ -465,7 +474,13 @@ impl ProjectState {
             if a.queued.is_empty() || self.reviews_waiting(a.id) >= REVIEWS_WAITING_LIMIT {
                 continue;
             }
-            let room = self.slots(a.id).map_or(0, |s| s.free() as usize);
+            // A manager holds its tasks while the work it gives out is done below it, so it is
+            // started on every one; a worker that manages no one, as its room allows.
+            let room = if self.manages(a.id) {
+                usize::MAX
+            } else {
+                self.slots(a.id).map_or(0, |s| s.free() as usize)
+            };
             out.extend(
                 self.queue(a.id)
                     .into_iter()

@@ -512,7 +512,8 @@ impl TaskEvent {
 /// and x100 merges it: Merged makes it Done, and a merge that failed (the check, a conflict, main
 /// moving, the builder) is changes requested again. In review → Done when it is closed, for a
 /// reflection, which has nothing to merge. Done → In progress only when the builder sends back a
-/// merge above it with comments on lines it wrote (`Reopened`).
+/// merge above it with comments on lines it wrote (`Reopened`), and so does a task cancelled at
+/// review, which an earlier build ended Done.
 ///
 /// Cancelled from Open, Pending, In progress or In review. A task cancelled keeps its assignment,
 /// and its report when it had one. `Reassigned` gives it to another agent with its status kept.
@@ -625,6 +626,9 @@ pub fn next(state: &TaskState, event: &TaskEvent) -> Result<TaskState, Rejected>
             ReviewState::ChangesRequested(*by),
         )),
         (S::Done(a, _), E::Reopened { .. }) => Some(S::InProgress(a.clone())),
+        // Before 2026-12-01 a report discarded at review ended the task Done, which the builder
+        // could reopen; the same log folds that task Cancelled now, and reopens it the same way.
+        (S::Cancelled(Some(a), Some(_)), E::Reopened { .. }) => Some(S::InProgress(a.clone())),
         _ => None,
     };
     next.ok_or(Rejected {

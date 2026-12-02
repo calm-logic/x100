@@ -210,7 +210,10 @@ impl ProjectState {
             .flat_map(|p| self.ancestry(p))
             .find_map(|t| {
                 let state = &self.tasks.get(&t)?.state;
-                (state.phase() == Phase::Active).then(|| state.assignment().map(|a| a.assignee))?
+                // Its assignee holds a task Pending as much as one under way: it hands out the
+                // work under it.
+                (state.phase() == Phase::Active || matches!(state, TaskState::Pending(_)))
+                    .then(|| state.assignment().map(|a| a.assignee))?
             });
         Some(holder.unwrap_or(chief))
     }

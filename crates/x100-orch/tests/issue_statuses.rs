@@ -555,3 +555,99 @@ fn x100s_reasons_for_changes_read_as_the_board_shows_them() {
     assert!(ReviewState::ChangesRequested(ChangesBy::Rebase).workers_turn());
     assert!(!ReviewState::Requested.workers_turn());
 }
+
+const GIVES_UP: &str = r#"
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Try the impossible" }
+steps = [
+  { call = { report = { task = "{{input:Current task}}", outcome = { failed = { reason = "It cannot be done here." } }, summary = "No way to do it." } } },
+]
+
+[[turn]]
+repeat = true
+steps = [{ text = "Nothing for me here." }]
+"#;
+
+/// The chief's report on the builder's own task stays In review when it failed, and the builder
+/// approves or cancels it from its list (T-265 offered only `stop`).
+async fn chiefs_failed_report() -> (World, TaskId) {
+    let w = World::new(Setup::new(&format!("{HEAD}{GIVES_UP}"))).await;
+    let task = w.send("Try the impossible").await;
+    w.until("the chief reported it failed", |s| {
+        s.task(task).unwrap().state.review() == Some(ReviewState::Requested)
+    })
+    .await;
+    w.settle().await;
+    let s = w.state();
+    let listed = s
+        .waiting()
+        .into_iter()
+        .find(|i| i.key() == x100_core::fold::Key::GaveUp(task))
+        .expect("the failed report waits for the builder");
+    assert_eq!(
+        listed.acts(),
+        [
+            x100_core::fold::Act::Approve,
+            x100_core::fold::Act::Cancel,
+            x100_core::fold::Act::LookAtAgent
+        ]
+    );
+    (w, task)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_builder_cancels_the_chiefs_failed_report() {
+    let (w, task) = chiefs_failed_report().await;
+    let refused = w
+        .orch
+        .review(
+            w.project,
+            task,
+            x100_orch::BuilderVerdict::Cancel {
+                reason: "  ".into(),
+            },
+        )
+        .await;
+    assert!(refused.is_err(), "a cancel says why");
+    w.orch
+        .review(
+            w.project,
+            task,
+            x100_orch::BuilderVerdict::Cancel {
+                reason: "Not worth it.".into(),
+            },
+        )
+        .await
+        .expect("cancelled");
+    let s = w.state();
+    let rec = s.task(task).unwrap();
+    assert!(matches!(rec.state, TaskState::Cancelled(Some(_), Some(_))));
+    assert_eq!(rec.discarded.as_deref(), Some("Not worth it."));
+    assert!(
+        !s.waiting()
+            .iter()
+            .any(|i| i.key() == x100_core::fold::Key::GaveUp(task))
+    );
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_builder_approves_the_chiefs_failed_report_and_it_is_done() {
+    let (w, task) = chiefs_failed_report().await;
+    w.orch
+        .review(w.project, task, x100_orch::BuilderVerdict::Approve)
+        .await
+        .expect("approved");
+    w.until("the task is Done", |s| {
+        matches!(s.task(task).unwrap().state, TaskState::Done(..))
+    })
+    .await;
+    // Approving again is refused: there is nothing left to review.
+    assert!(
+        w.orch
+            .review(w.project, task, x100_orch::BuilderVerdict::Approve)
+            .await
+            .is_err()
+    );
+    w.finish().await;
+}

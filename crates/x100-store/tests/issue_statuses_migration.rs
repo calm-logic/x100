@@ -159,6 +159,9 @@ fn every_log_of_the_last_build_reads_after_the_migration_with_each_task_at_its_n
                 if was_state != now_state {
                     moved.push(format!("{was_state} -> {now_state}"));
                 }
+                // A task sent back, or whose merge failed, was In progress with no report; it is
+                // In review now, with changes requested, and keeps its last report.
+                let kept_report = was_state == "InProgress" && now_state == "InReview";
                 for field in [
                     "title",
                     "ask",
@@ -168,6 +171,9 @@ fn every_log_of_the_last_build_reads_after_the_migration_with_each_task_at_its_n
                     "merged",
                     "parent",
                 ] {
+                    if kept_report && ["outcome", "summary"].contains(&field) {
+                        continue;
+                    }
                     if was[field] != now[field] {
                         failed.push(format!(
                             "{name}: {task}'s {field} was {} and is {}",

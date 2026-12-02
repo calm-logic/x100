@@ -672,6 +672,16 @@ pub fn samples() -> Vec<Sample> {
             Done {},
         ),
         s(
+            ReviewReport {
+                project: prj,
+                task: tsk,
+                verdict: ReportVerdict::Cancel {
+                    reason: "Superseded by the new brief.".into(),
+                },
+            },
+            Done {},
+        ),
+        s(
             ReadTaskSeries {
                 project: prj,
                 range: x100_core::task_history::Range::Day,

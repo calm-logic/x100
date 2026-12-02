@@ -252,12 +252,12 @@ fn status_takes_any_of_the_listed_states() {
     let found = search(
         &log.state,
         TaskFilter {
-            status: vec![TaskStatus::Cancelled, TaskStatus::InProgress],
+            status: vec![TaskStatus::Cancelled, TaskStatus::Pending],
             ..Default::default()
         },
     );
     assert_eq!(numbers(&found), vec![3, 5]);
-    // The delegated task never reached its worker, so nobody is on it: it is not in progress.
+    // The delegated task was never started by its worker: it is Pending, not In progress.
     let on = search(
         &log.state,
         TaskFilter {

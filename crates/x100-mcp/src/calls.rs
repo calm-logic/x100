@@ -88,6 +88,7 @@ pub async fn call(
             view::task(p, task).ok_or_else(|| format!("no task {task}"))
         }),
         Tool::SetTaskSize => set_task_size(c, a).await,
+        Tool::ReviewReport => review_report(c, a).await,
         Tool::MergeDiff => {
             let id = project(c, a)?;
             let task = read(c, a, |p, _| task_id(p, a.needed("task")))?;
@@ -808,6 +809,26 @@ async fn review_merge(c: &Client, a: &Args) -> Result<String, String> {
     }
 }
 
+async fn review_report(c: &Client, a: &Args) -> Result<String, String> {
+    let id = project(c, a)?;
+    let task = read(c, a, |p, _| task_id(p, a.needed("task")))?;
+    let (verdict, done) = match a.needed("verdict") {
+        "approve" => (
+            x100_proto::ReportVerdict::Approve,
+            format!("Approved {task}: what it holds lands, and it is Done."),
+        ),
+        "cancel" => (
+            x100_proto::ReportVerdict::Cancel {
+                reason: a.text("reason").unwrap_or_default().to_owned(),
+            },
+            format!("Cancelled {task}."),
+        ),
+        other => return Err(format!("`verdict` is approve or cancel, not {other}")),
+    };
+    c.review_report(id, task, verdict).await.map_err(failed)?;
+    Ok(done)
+}
+
 async fn set_task_size(c: &Client, a: &Args) -> Result<String, String> {
     let id = project(c, a)?;
     let task = read(c, a, |p, _| task_id(p, a.needed("task")))?;
@@ -1318,33 +1339,40 @@ mod tests {
     /// tasks in progress that nobody is on, and not the one a worker's turn runs on, which
     /// `in_progress` lists.
     #[test]
-    fn tasks_filters_by_assigned_and_in_progress_as_shown() {
+    fn tasks_filters_by_pending_and_in_review_as_shown() {
         let (f, p, idle) = project();
-        let assigned = tasks(&p, json!({ "status": ["assigned"] }));
-        assert!(assigned.contains(&idle.to_string()), "{assigned}");
-        assert!(!assigned.contains(&f.api.to_string()), "{assigned}");
-        for line in assigned.lines().filter(|l| l.starts_with("T-")) {
-            assert!(line.contains("  assigned  "), "{line}");
+        // Assigned and never started by its worker: Pending.
+        let pending = tasks(&p, json!({ "status": ["pending"] }));
+        assert!(pending.contains(&idle.to_string()), "{pending}");
+        assert!(!pending.contains(&f.api.to_string()), "{pending}");
+        for line in pending.lines().filter(|l| l.starts_with("T-")) {
+            assert!(line.contains("  pending  "), "{line}");
         }
-        let in_progress = tasks(&p, json!({ "status": ["in_progress"] }));
-        assert!(in_progress.contains(&f.api.to_string()), "{in_progress}");
-        assert!(!in_progress.contains(&idle.to_string()), "{in_progress}");
-        assert!(view::task(&p, idle).unwrap().contains("Assigned, waiting"));
+        // Sent back, the API stays In review with changes requested.
+        let in_review = tasks(&p, json!({ "status": ["in_review"] }));
+        assert!(in_review.contains(&f.api.to_string()), "{in_review}");
+        assert!(!in_review.contains(&idle.to_string()), "{in_review}");
+        assert!(view::task(&p, idle).unwrap().contains("Pending"));
+        assert!(
+            view::task(&p, f.api)
+                .unwrap()
+                .contains("In review \u{b7} changes requested")
+        );
     }
 
-    /// A report discarded at review shows Discarded, is found under `discarded`, and not under
+    /// A report discarded at review shows Cancelled, is found under `cancelled`, and not under
     /// `done`.
     #[test]
-    fn a_task_discarded_at_review_reads_discarded_and_not_done() {
+    fn a_task_discarded_at_review_reads_cancelled_and_not_done() {
         let (f, p, _) = project();
         let copy = f.copy.to_string();
-        let discarded = tasks(&p, json!({ "status": ["discarded"] }));
-        assert!(discarded.contains(&copy), "{discarded}");
-        let line = discarded.lines().find(|l| l.contains(&copy)).unwrap();
-        assert!(line.contains("  discarded  "), "{line}");
+        let cancelled = tasks(&p, json!({ "status": ["cancelled"] }));
+        assert!(cancelled.contains(&copy), "{cancelled}");
+        let line = cancelled.lines().find(|l| l.contains(&copy)).unwrap();
+        assert!(line.contains("  cancelled  "), "{line}");
         let done = tasks(&p, json!({ "status": ["done"] }));
         assert!(!done.contains(&copy), "{done}");
         let detail = view::task(&p, f.copy).unwrap();
-        assert!(detail.contains("· Discarded ·"), "{detail}");
+        assert!(detail.contains("· Cancelled ·"), "{detail}");
     }
 }

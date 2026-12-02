@@ -271,7 +271,7 @@ fn failed() -> Outcome {
     })
 }
 
-/// Every status: New idea, In progress, Stopped, In review with a failed report, Promoting, Done,
+/// Every status: Open, In progress, Stopped, In review with a failed report, approved, Done,
 /// Failed and accepted, and a finished story with a follow-up open under it.
 fn every_status() -> Log {
     let mut log = Log::new();
@@ -660,7 +660,7 @@ fn a_report_discarded_at_review_shows_discarded_and_is_not_counted_done() {
     let shown = Roadmap::read(&log.state, &Folding::everything());
     let losing = row(&shown, LOSING);
     assert_eq!(losing.status, Status::Cancelled);
-    assert_eq!(losing.status.label(), "Discarded");
+    assert_eq!(losing.status.label(), "Cancelled");
     let thread = Thread::read(&log.state, Target::Task(LOSING)).expect("the task");
     assert_eq!(
         thread.about,
@@ -1288,7 +1288,7 @@ fn a_field_s_choices_toggle_the_shared_filter_and_its_column_clears_it() {
     assert!(Column::Status.is_set(&filter) && !Column::Task.is_set(&filter));
     assert_eq!(
         Field::Status.summary(&log.state, &filter, now),
-        "Status: New idea, In review"
+        "Status: Open, In review"
     );
     let shown = Roadmap::read(
         &log.state,

@@ -567,9 +567,15 @@ fn task_transitions() {
             conflict,
             review(ReviewState::ChangesRequested(ChangesBy::Conflict)),
         ),
-        // The builder's one way back.
+        // The builder's one way back, for work done and for work cancelled at review, which an
+        // earlier build ended Done.
         (
             S::Done(a.clone(), done.clone()),
+            reopened.clone(),
+            S::InProgress(a.clone()),
+        ),
+        (
+            S::Cancelled(Some(a.clone()), Some(done.clone())),
             reopened,
             S::InProgress(a.clone()),
         ),

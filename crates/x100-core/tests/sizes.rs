@@ -98,6 +98,10 @@ impl Log {
             task,
             TaskEvent::Delegated(Assignment::new(delegator, assignee, Effort::Medium)),
         );
+        // An agent's assignee starts what it is given; the builder's work starts at once.
+        if delegator != Party::Builder {
+            self.task_by(Actor::Agent(assignee), task, TaskEvent::Started);
+        }
     }
 
     fn drive(&mut self, driver: DriverId, agent: AgentId) {

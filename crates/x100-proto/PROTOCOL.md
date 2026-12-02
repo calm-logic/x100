@@ -1898,6 +1898,30 @@ Errors: not_found, wrong_state, rejected
 {}
 ```
 
+### `tasks.review`
+
+The builder approves or cancels a report that waits on its review: the chief's report on the builder's own task, which stays In review when it reports the work failed. Approving lands what the task holds, if anything, and the task is Done once it has landed; cancelling closes it Cancelled with the reason. A task whose report waits on anyone else's review, or that is not In review with review requested, is `wrong_state`; a cancel with no reason is `rejected`.
+
+Params type `ReviewReport`, result type `Done`.
+
+Errors: not_found, wrong_state, rejected
+
+```json params
+{
+  "project": "prj_01M74XBRM00000000000000001",
+  "task": "tsk_01M74XBRM00000000000000005",
+  "verdict": {
+    "cancel": {
+      "reason": "Superseded by the new brief."
+    }
+  }
+}
+```
+
+```json result
+{}
+```
+
 ### `tasks.series`
 
 How many of the project's tasks stood in each status at the end of each bucket of a range back from now (`24h`, `7d`, `30d` or `all`, from the project's first event), oldest bucket first: what the Tasks view's chart draws. Worked out by replaying the log, so nothing of it is stored; a status is the one every interface shows, In progress split from Assigned by whether anyone was on the task at the bucket's end. Only the tasks `filter` passes then are counted: the Tasks view's filter, as `search_tasks` reads it, so a status filter keeps the tasks in those statuses at each bucket's end. The bucket follows the range when `bucket_ms` is left out: an hour for a day, six hours for a week, a day for a month, and for all of it the smallest of a minute, five, fifteen, an hour, six hours, a day, a week or thirty days that keeps it to sixty buckets. More than 400 buckets is `rejected`.

@@ -616,6 +616,7 @@ impl ProjectState {
                 rec.merges.push(commit.clone());
             }
             TaskEvent::Reopened { note } => {
+                rec.discarded = None;
                 rec.sent_back = Some(note.clone());
                 rec.returns += 1;
                 rec.done_at = None;

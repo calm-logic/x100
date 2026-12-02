@@ -24,6 +24,7 @@ pub enum Tool {
     TasksOverTime,
     Task,
     SetTaskSize,
+    ReviewReport,
     MergeDiff,
     ReviewMerge,
     Files,
@@ -496,6 +497,32 @@ pub const TOOLS: &[Spec] = &[
             ),
             req("size", Kind::Number, x100_core::size::GUIDANCE),
             req("why", Kind::Text, "Why, for the task's timeline."),
+        ],
+    },
+    Spec {
+        tool: Tool::ReviewReport,
+        name: "review_report",
+        about: "Approve or cancel a report that waits on your review: the chief's report on your \
+                own task, which stays In review when it reports the work failed. `approve` lands \
+                what the task holds, if anything, and it is Done; `cancel` closes it Cancelled \
+                with `reason`. `inbox` lists the reports waiting on you.",
+        params: &[
+            PROJECT,
+            req(
+                "task",
+                Kind::Text,
+                "The task's id (tsk_...) or number (T-004).",
+            ),
+            req(
+                "verdict",
+                Kind::OneOf(&["approve", "cancel"]),
+                "approve, or cancel with a reason.",
+            ),
+            opt(
+                "reason",
+                Kind::Text,
+                "Why it is cancelled: needed to cancel.",
+            ),
         ],
     },
     Spec {

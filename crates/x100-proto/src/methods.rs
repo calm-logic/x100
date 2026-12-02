@@ -394,6 +394,14 @@ methods! {
     /// `set_task_size` tool, and only a task's delegator may.
     ChangeTaskSize, "tasks.set_size", ChangeTaskSize => Done, [NotFound, WrongState, Rejected];
 
+    /// The builder approves or cancels a report that waits on its review: the chief's report on
+    /// the builder's own task, which stays In review when it reports the work failed. Approving
+    /// lands what the task holds, if anything, and the task is Done once it has landed;
+    /// cancelling closes it Cancelled with the reason. A task whose report waits on anyone else's
+    /// review, or that is not In review with review requested, is `wrong_state`; a cancel with
+    /// no reason is `rejected`.
+    ReviewReport, "tasks.review", ReviewReport => Done, [NotFound, WrongState, Rejected];
+
     /// How many of the project's tasks stood in each status at the end of each bucket of a
     /// range back from now (`24h`, `7d`, `30d` or `all`, from the project's first event), oldest
     /// bucket first: what the Tasks view's chart draws. Worked out by replaying the log, so

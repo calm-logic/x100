@@ -338,11 +338,15 @@ room. Chiefs and leads delegate and review.
   `reviewing` counts its own tasks In review, up to `IN_REVIEW_LIMIT` (3). `words()` reads "1 of 1 in progress,
   2 of 3 in review, 1 pending".
 - **Proposed by the builder, 2026-12-01, built, not yet answered by the owner:**
-  - A parent In progress while its children are worked does not count against its 1 In progress, and its own
-    review does not count against the 3: the children's work is the children's. A lead's own coding tasks, with
-    nothing under them, count as a worker's (1 + 3).
-  - A manager is started on no new work of its own while `REVIEWS_WAITING_LIMIT` (3) reports wait on its
-    review: reviews are woken before new work.
+  - Leads, and the chief and manager workers, are started on every task they are given, as before: they hold
+    a task while the work they give out is done below it, and a story just assigned has no children yet to
+    tell it from the lead's own coding. Only a worker that manages no one is held to 1 + 3. In counting a
+    worker's room, a parent In progress or In review while its children are worked does not count. The
+    owner's proposed default, that a lead's own coding tasks count as a worker's (1 + 3), is not built: a
+    scheduler that held a lead's second story until its first had children starved scripted runs of the
+    stories the lead was handing out in one turn.
+  - Nobody is started on new work of its own while `REVIEWS_WAITING_LIMIT` (3) reports wait on its review:
+    reviews are woken before new work.
   - The 3 In review cap only stops starting new work. Asking for review is always allowed.
   - The sweep starts a Pending task as soon as there is room (the owner's "Pending for X minutes" with X = 0); a
     worker given work is woken by the sweep in the append after the assignment.

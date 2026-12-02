@@ -118,10 +118,15 @@ impl Log {
             section: Some("Waitlist".into()),
             item: None,
         });
+        let started = matches!(&opening, Opening::Delegated(a) if !a.starts_at_once());
         self.push(ProjectEvent::TaskOpened {
             task: task(id, parent, serves),
             opening,
         });
+        // An agent's assignee starts what it is given.
+        if started {
+            self.task(id, TaskEvent::Started);
+        }
     }
 
     fn task(&mut self, task: TaskId, event: TaskEvent) {
