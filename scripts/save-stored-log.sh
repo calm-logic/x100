@@ -53,12 +53,12 @@ rating         rating        each_provider_rates_the_first_message
 waiting        waiting       each_kind_a_run_makes_is_in_the_list_across_projects_and_leaves_when_handled
 stop           control       stopping_a_task_ends_its_drivers_keeps_its_work_and_tells_its_delegator
 pause          control       a_paused_project_starts_no_turn_holds_its_timers_and_resumes_where_it_was
-refused        needs_drivers a_refused_key_is_listed_at_once_and_the_chief_whose_wait_ran_out_until_it_reads
+refused        needs_drivers a_refused_key_is_listed_at_once_and_the_chief_waiting_past_its_deadline_until_it_reads
 crashes        needs_drivers a_chief_whose_drivers_failed_three_times_is_listed_until_a_turn_of_its_ends
 reshape        reshape       with_the_setting_on_the_stalls_reflection_adds_a_lead_that_round_four_works_with
 approved       reshape       with_the_setting_off_the_same_change_waits_for_approve_and_gives_the_same_team
 review         review        a_held_merge_shows_its_diff_and_a_line_comment_comes_back_up_the_tree
-check          review        a_failing_check_stops_the_merge_and_the_chief_is_told_why
+check          review        a_failing_check_stops_the_landing_and_the_worker_is_told_why
 check-every    review        a_failing_check_on_a_workers_merge_tells_the_worker_why
 review-again   review        an_approved_merge_made_again_on_a_moved_main_with_another_change_waits_for_review_again
 dogfood        dogfood       a_repository_opens_as_a_project_and_a_worker_builds_tests_and_lands_a_change
