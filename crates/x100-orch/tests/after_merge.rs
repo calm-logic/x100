@@ -192,6 +192,18 @@ fn looks_scheduled(w: &World) -> usize {
         .count()
 }
 
+/// The looks scheduled, once there are `n` or after the usual wait: the project's loop schedules
+/// one after it records the merge, so a count read at once can come before it.
+async fn looks_scheduled_soon(w: &World, n: usize) -> usize {
+    for _ in 0..500 {
+        if looks_scheduled(w) >= n {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    looks_scheduled(w)
+}
+
 /// Sends the builder a task the chief does itself, and waits for its merge into main: the commit
 /// main is at after it.
 async fn merge(w: &World, n: u32) -> CommitId {
@@ -304,7 +316,7 @@ async fn a_merge_into_main_runs_the_command_once_on_the_new_main() {
 
     // Nothing runs until main has been quiet for a while; a look is scheduled for then.
     assert!(starts(&w).is_empty());
-    assert_eq!(looks_scheduled(&w), 1);
+    assert_eq!(looks_scheduled_soon(&w, 1).await, 1);
     let merged_at = w
         .state()
         .project()
