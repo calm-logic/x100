@@ -340,8 +340,7 @@ async fn every_driver_runs_contained_in_its_agents_sandbox() {
     let server = processes_with(&marker);
     assert!(!server.is_empty(), "the server runs");
 
-    // The builder's task, accepted as the chief reports it, merges its lead's worker's work into
-    // the project.
+    // The builder's task is done once its lead's worker's work has landed on main.
     client.send_chat(a, "SHIP", vec![], None).await.unwrap();
     until(&client, a, "the builder's task is done", |p| {
         p.tasks()
@@ -354,17 +353,24 @@ async fn every_driver_runs_contained_in_its_agents_sandbox() {
     .await;
     let main = PathBuf::from(env.project_dir("a"));
     assert_eq!(read(&main.join("shipped.txt")), "shipped");
-    // What the worker committed in its sandbox reached main through the daemon's merges, as a
-    // commit of its own, and its sandbox could not move main itself.
+    // What the worker committed in its sandbox reached main through its task's landing, one
+    // squash commit, and its sandbox could not move main itself; its own commit stays on its
+    // task's branch.
     assert_eq!(read(&main.join("committed.txt")), "committed\n");
-    let log = std::process::Command::new("git")
-        .arg("-C")
-        .arg(&main)
-        .args(["log", "--format=%s"])
-        .output()
-        .unwrap();
-    let log = String::from_utf8_lossy(&log.stdout);
-    assert!(log.contains("committed in the sandbox"), "{log}");
+    let log = |args: &[&str]| {
+        let o = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&main)
+            .args(args)
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&o.stdout).into_owned()
+    };
+    let on_main = log(&["log", "--format=%s"]);
+    assert!(on_main.contains(": Write the file"), "{on_main}");
+    assert!(!on_main.contains("committed in the sandbox"), "{on_main}");
+    let everywhere = log(&["log", "--all", "--format=%s"]);
+    assert!(everywhere.contains("committed in the sandbox"), "{everywhere}");
     // The chief's own files did not reach main: only a task's branch lands, and its sandbox cannot
     // write x100's own refs.
     let said: String = transcript(&client, a, ceo_a)

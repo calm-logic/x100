@@ -1095,11 +1095,16 @@ async fn a_paused_project_starts_no_reflection_and_its_schedule_reflects_once_af
         r#"  { write = "shop.txt", content = "the shop" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Built." } } },"#,
     );
-    assert_ne!(work, WORK);
+    let work = work.replace(
+        r#"  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The shop is built." } } },"#,
+        r#"  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { wait = { on = { merge = "{{input:Report on}}" }, task = "{{input:Current task}}", progress = { note = "The shop lands.", done = 80 } } } },"#,
+    );
+    assert!(!work.contains("summary = \"The shop is built.\""));
     let landed = r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief
-", input_contains = "It landed on main." }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Your wait is over" }
 steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The shop is built." } } },
 ]

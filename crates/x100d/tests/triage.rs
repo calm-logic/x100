@@ -105,11 +105,18 @@ steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Done flaky work." } } },
 ]
 
+# The chief's accept lands Tech's work on main once its check passes; it reports after.
+[[turn]]
+when = { input_contains = "Your wait is over" }
+steps = [
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Merged flaky work." } } },
+]
+
 [[turn]]
 when = { input_contains = "Done flaky work." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Merged flaky work." } } },
+  { call = { wait = { on = { merge = "{{input:Report on}}" }, task = "{{input:Current task}}", progress = { note = "Tech's work lands.", done = 80 } } } },
 ]
 
 [[turn]]
@@ -472,7 +479,7 @@ async fn jev_auto_retries_flaky_merge_check_once_and_lands() {
         .await
         .unwrap();
 
-    // Wait until the builder's task merges cleanly into main on the automatic retry!
+    // Wait until Tech's work lands on main on the automatic retry and the builder's task closes.
     until(
         &r.client,
         project,

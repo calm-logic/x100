@@ -1,19 +1,19 @@
 //! R7's check through the daemon as a child process, on the fake harness, every driver and every
 //! check in a sandbox of its own where this machine can make one. A worker writes a page, its lead
-//! accepts it, and the chief reports the builder's task, whose merge into main is reviewed:
+//! accepts it, and that landing on main is the one reviewed; the chief reports the builder's task
+//! once it is there:
 //!
-//! - held by the project's setting, set through the protocol, the merge's diff (`merges.diff`)
-//!   is the difference `git diff` reads between main and the merge made ready, and main does not
+//! - held by the project's setting, set through the protocol, the landing's diff (`merges.diff`)
+//!   is the difference `git diff` reads between main and the landing made ready, and main does not
 //!   move until Approve, which lands exactly that commit;
 //! - a comment on a line of it (`comments.post` with `at`) reaches the worker that wrote the line,
-//!   which answers; Send back (`merges.send_back`) reopens the worker's task, and its next report
-//!   carries the change up to a new held merge whose diff has the line changed;
-//! - a check command that fails stops the merge, and the chief, whose task it is, is told why with
-//!   the end of the output, which the task's thread keeps. The check runs contained: it cannot
-//!   see the daemon's data;
-//! - with the check before every merge, which the builder chooses over main alone, a failing
-//!   check stops the worker's merge into its lead's branch and the worker is told why; the lead
-//!   waits on the merge, the worker's fix passes, and the work reaches main;
+//!   which answers; Send back (`merges.send_back`) returns the worker's task, and its lead's accept
+//!   of its next report makes a new held landing whose diff has the line changed;
+//! - a check command that fails stops the landing, and the worker is told why with the end of the
+//!   output, which the task's thread keeps. The check runs contained: it cannot see the daemon's
+//!   data;
+//! - with the check before every merge, a failing check stops the worker's landing and the worker
+//!   is told why; the lead waits on the landing, the worker's fix passes, and the work reaches main;
 //! - an approved merge made again on a main that moved, carrying another change than the one
 //!   read, lands nothing and waits for review again, with the new diff, until approved again.
 
@@ -65,10 +65,26 @@ steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Site renamed.", no_evidence = "This test has no browser." } } },
 ]
 
+# Its own landing sent back by the builder: it makes the change and reports again.
+[[turn]]
+when = { input_contains = "the builder sent the merge back" }
+repeat = true
+steps = [
+  { write = "site.html", content = "SECOND" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Site renamed.", no_evidence = "This test has no browser." } } },
+]
+
+# Its landing failed a check: the worker leaves it as it is, for the test to read.
+[[turn]]
+when = { input_contains = "it is back with you to resolve: the project's check command" }
+repeat = true
+steps = [{ text = "Looking at the failure." }]
+
 [[turn]]
 when = { input_contains = "A task for you: Write the site" }
 repeat = true
 steps = [
+  { write = "zone.txt", content = "the delivery zone" },
   { write = "site.html", content = "FIRST" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Site written.", no_evidence = "This test has no browser." } } },
 ]
@@ -102,12 +118,30 @@ steps = [
   { call = { wait = { on = { report = "{{site.task}}" }, task = "{{input:Task}}", progress = { note = "The site is delegated.", done = 10 } } } },
 ]
 
+# The lead accepts the site, which lands it on main, and reports its own task once it has.
+[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Your wait is over" }
+repeat = true
+steps = [
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The site is built." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "The merge was not done" }
+repeat = true
+steps = [{ text = "The site is back with its worker." }]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A comment from" }
+repeat = true
+steps = [{ text = "Noted." }]
+
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A report on" }
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The site is built." } } },
+  { call = { wait = { on = { merge = "{{input:Report on}}" }, task = "{{input:Current task}}", progress = { note = "The site lands.", done = 80 } } } },
 ]
 
 [[turn]]
@@ -144,9 +178,17 @@ fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
+/// The builder's task.
 fn builders_task(p: &ProjectState) -> Option<TaskId> {
     p.tasks()
         .find(|t| t.task.title == "Ship it")
+        .map(|t| t.task.id)
+}
+
+/// The worker's task, whose landing on main is the one checked and reviewed.
+fn workers_task(p: &ProjectState) -> Option<TaskId> {
+    p.tasks()
+        .find(|t| t.task.title == "Write the site")
         .map(|t| t.task.id)
 }
 
@@ -166,7 +208,7 @@ fn dump(client: &Client, project: ProjectId) -> String {
     format!("{tasks:#?}\n{errors:#?}")
 }
 
-/// The builder's task, held for review with its merge made ready.
+/// The worker's task, its landing on main held for review and made ready.
 async fn shipped(client: &Client, project: ProjectId) -> (TaskId, x100_core::id::ActionId) {
     client
         .send_chat(project, "Ship it", vec![], None)
@@ -175,11 +217,11 @@ async fn shipped(client: &Client, project: ProjectId) -> (TaskId, x100_core::id:
     let found = client
         .wait_for(WAIT * 4, |s| {
             let p = s.projects.get(&project)?;
-            let task = builders_task(p)?;
+            let task = workers_task(p)?;
             Some((task, held(p, task)?))
         })
         .await;
-    found.unwrap_or_else(|_| panic!("the merge into main is held\n{}", dump(client, project)))
+    found.unwrap_or_else(|_| panic!("the landing on main is held\n{}", dump(client, project)))
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -256,7 +298,7 @@ async fn a_held_merge_shows_its_diff_and_a_line_comment_comes_back_up_the_tree()
         .await
         .expect("the worker answers on the line");
 
-    // Sent back, the work comes up the tree again as a new merge with the line changed.
+    // Sent back, the worker makes the change and its lead's accept makes a new landing.
     client
         .send_back(project, task, "One change before it ships.")
         .await
@@ -301,7 +343,7 @@ async fn a_held_merge_shows_its_diff_and_a_line_comment_comes_back_up_the_tree()
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_failing_check_stops_the_merge_and_the_chief_is_told_why() {
+async fn a_failing_check_stops_the_landing_and_the_worker_is_told_why() {
     let env = env();
     let mut daemon = env.spawn();
     let client = env.client().await;
@@ -344,7 +386,7 @@ async fn a_failing_check_stops_the_merge_and_the_chief_is_told_why() {
     let (task, why) = client
         .wait_for(WAIT * 4, |s| {
             let p = s.projects.get(&project)?;
-            let task = builders_task(p)?;
+            let task = workers_task(p)?;
             let t = p.task(task)?;
             Some((task, t.conflict.clone()?))
         })
@@ -387,8 +429,8 @@ async fn an_approved_merge_made_again_on_a_moved_main_with_another_change_waits_
     let dir = Path::new(&env.project_dir("fernleaf")).to_path_buf();
     let (task, first) = shipped(&client, project).await;
     let reviewed = client.merge_diff(project, task, 0).await.unwrap().commit;
-    // While the merge waits, the builder commits the same page on main by hand: the merge made
-    // again no longer brings it, which is another change than the one read.
+    // While the landing waits, the builder commits the same page on main by hand: the landing
+    // made again brings only the zone file, which is another change than the one read.
     std::fs::write(dir.join("site.html"), FIRST).unwrap();
     git(&dir, &["add", "site.html"]);
     git(
@@ -488,14 +530,14 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "The merge is done." }
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "It landed on main." }
 repeat = true
 steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The site is built." } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "did not merge into your branch" }
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "did not land on main" }
 repeat = true
 steps = [
   { call = { wait = { on = { report = "{{input:Task}}" }, task = "{{input:Current task}}", progress = { note = "The site went back to Site.", done = 50 } } } },
@@ -673,7 +715,7 @@ steps = [
 ]
 "#;
     let told_done = r#"[[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "The merge is done." }
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "It landed on main." }
 repeat = true
 steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The site is built." } } },
@@ -705,7 +747,7 @@ steps = [
                 told_done,
                 &format!(
                     r#"[[turn]]
-when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "The merge is done." }}
+when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "It landed on main." }}
 steps = [
   {{ call = {{ cancel_job = {{ job = "{{{{never.job}}}}" }} }} }},
   {{ call = {{ wait = {{ on = {{ merge = "{{{{accepted.task}}}}" }}, task = "{{{{input:Current task}}}}", progress = {{ note = "The site is merged.", done = 90 }} }} }} }},
@@ -833,11 +875,6 @@ async fn a_wait_after_the_merge(check: Option<CheckGates>, after_it_lands: bool)
 #[tokio::test(flavor = "multi_thread")]
 async fn a_wait_on_a_merge_that_landed_in_the_accept_is_over_at_once() {
     a_wait_after_the_merge(None, false).await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_wait_on_a_merge_into_a_branch_the_check_does_not_gate_is_over_at_once() {
-    a_wait_after_the_merge(Some(CheckGates::Main), false).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
