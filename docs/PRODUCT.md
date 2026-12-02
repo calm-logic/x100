@@ -203,10 +203,19 @@ Each item is tagged:
   right. A model or effort picked and sent with a message becomes the project's pick for the chief, kept by the
   daemon with the project, not by the app: the chief runs on it for every later turn (follow-up reports, comments
   and handoffs included) until the builder picks something else or Auto. Restarting the app shows the same pick,
-  and the terminal (`x100 send --model/--effort`, `--model auto`) and MCP (`send` `model`/`effort`, `model:
-  "auto"`; `settings` shows it) read and set the same value. The Log says when the pick changes and that the
-  builder changed it. Switching to Auto keeps the picked model while the chief's driver on it is warm; after its
-  warm period the router chooses. (PRD-13, PRD-83.)
+  and MCP (`send` `model`/`effort`, `model: "auto"`; `settings` shows it) reads and sets the same value; the
+  terminal's command line does not set it yet. The Log says when the pick changes and that the builder changed it.
+  Switching to Auto keeps the picked model while the chief's driver on it is warm; after its warm period the
+  router chooses. (PRD-13, PRD-83.)
+- **v1** "Fix subagents", a checkbox at the picker's bottom left, holds every agent of the project to the picked
+  model, so a run can be made on one model alone (a Haiku-only run, say). With it on, every lead, worker and lab
+  driver runs on that model on whichever allowed harness offers it, overriding the router and a task's own list
+  of models, and each keeps its own effort: its range and its task's effort, at the nearest level the model
+  offers when it offers none inside them. If no allowed harness offers the model, the turn waits and says so; it
+  never runs on another model. On Auto the checkbox is off and disabled. The pick carries it, so it is kept with
+  the project and sent with the next message; the picker's button adds "All agents", MCP `send` takes
+  `fix_subagents`, `settings` says "subagents fixed to it", and the Log says a driver was chosen "as subagents
+  are fixed to the chat pick". (Owner, 2026-12-02.)
 - **v1** The chief's messages to the builder are an executive summary: what it did and what it needs, with more
   only when asked or when the builder would clearly need it. This governs its messages to the builder only,
   never its own work or its driver's output. While the chief is working, the chat shows "Working for 3m 0s",

@@ -303,6 +303,14 @@ pub const TOOLS: &[Spec] = &[
                 "Picks the effort the chief runs at, with `model` or alone, kept the same way. \
                  Left out with a model named, the router chooses the effort.",
             ),
+            opt(
+                "fix_subagents",
+                Kind::Flag,
+                "True runs every lead, worker and lab driver of the project on the picked model \
+                 too, each at its own effort, overriding a task's list of models; false lets the \
+                 router choose theirs again. Needs a model picked, now or before. Left out, it \
+                 stays as it is.",
+            ),
         ],
     },
     Spec {

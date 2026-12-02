@@ -281,6 +281,59 @@ async fn the_floors_hold_a_driver_back_while_free_space_looks_low_and_start_it_o
     w.finish().await;
 }
 
+/// A turn queued on the disk floor is decided again on the loop's own beat once the disk frees,
+/// with no driver ending and nothing else happening: seen live, a new project's chief stayed
+/// queued for eleven minutes after the disk had room. Each measure of the room takes a few
+/// milliseconds here, as on a real machine, so the loop's beat for build cleanup always came due
+/// before a recheck made afresh each time round the loop, and the recheck never ran.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_queued_on_the_disk_floor_starts_on_the_next_recheck_once_the_disk_frees() {
+    let script = format!("{KEY}{TURNS}");
+    let mut setup = Setup::new(&script);
+    setup.settings = DaemonSettings {
+        disk_floor: ByteCount::gib(50),
+        ..setup.settings
+    };
+    let w = World::new(setup).await;
+    *w.room_takes.lock().unwrap() = Duration::from_millis(5);
+    let room = |disk| Room {
+        memory_free: ByteCount::gib(8),
+        memory_total: ByteCount::gib(32),
+        disk_free: ByteCount::gib(disk),
+        disk_total: ByteCount::gib(1000),
+    };
+    *w.room.lock().unwrap() = Some(room(13));
+    w.send("Start: floors").await;
+    w.until("the chief waits for disk", |s| {
+        s.agent(s.project().unwrap().ceo).is_some_and(|a| {
+            matches!(&a.state, AgentState::Waiting(Waiting::ForDriver(why))
+                if why.contains(&Incompatible::DiskLow { free: ByteCount::gib(13), floor: ByteCount::gib(50) }))
+        })
+    })
+    .await;
+    // Several beats pass on the floor, so the loop has settled into waiting.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(w.state().drivers().next().is_none(), "no driver started");
+    *w.room.lock().unwrap() = Some(room(128));
+    let freed = std::time::Instant::now();
+    // The recheck is every 50 ms in these tests; a second is twenty of them, for a loaded machine.
+    let limit = Duration::from_secs(1);
+    while w.state().drivers().next().is_none() {
+        assert!(
+            freed.elapsed() < limit,
+            "the chief's turn did not start within {limit:?} of the disk freeing\n{}",
+            w.summary()
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    eprintln!(
+        "the chief's driver started {:?} after the disk freed",
+        freed.elapsed()
+    );
+    w.until("the work is done", |s| done(s, "floors")).await;
+    w.finish().await;
+}
+
 /// Three failures in a row hold the chief: it asks for no driver until something new reaches it,
 /// and word of its own turns failing is not new. Nothing here waits on the wall clock: the test waits for the third driver to have failed
 /// and for the loop to have seen its task end, then sends something new, and reads in the log that

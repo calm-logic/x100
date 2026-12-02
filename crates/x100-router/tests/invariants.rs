@@ -238,8 +238,7 @@ impl Run {
             warm: warm.clone(),
             avoid: Default::default(),
             in_flight: false,
-            model: None,
-            effort: None,
+            pick: Default::default(),
             advisory_effort: None,
             wider_than: None,
         };

@@ -347,8 +347,9 @@ methods! {
     /// without quotes and could be read as a longer path that exists too, is `rejected` naming
     /// why, and the message is not sent. `pick`, the model and effort the builder picked for the
     /// chief, becomes the project's pick (`project.chat_pick`) from this message on, the chief's
-    /// only pin; an empty pick is Auto, and no `pick` leaves it as it is. A model no allowed
-    /// harness offers is `rejected`.
+    /// only pin; an empty pick is Auto, and no `pick` leaves it as it is. With `fix_subagents` and
+    /// a model, every other agent of the project runs on that model too, each at its own effort;
+    /// left out, it is off. A model no allowed harness offers is `rejected`.
     SendChat, "chat.send", SendChat => ChatSent, [NotFound, Rejected];
 
     /// The builder takes back a path given to the project's agents, named as the grant names it.

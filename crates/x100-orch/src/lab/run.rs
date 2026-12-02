@@ -95,8 +95,7 @@ fn choose(
                     warm: None,
                     avoid: Default::default(),
                     in_flight: false,
-                    model: None,
-                    effort: None,
+                    pick: x100_router::pick_for(p, agent, purpose),
                     advisory_effort: None,
                     wider_than: None,
                 };

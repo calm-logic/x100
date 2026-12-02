@@ -57,6 +57,8 @@ struct Setup {
     model: Option<x100_core::harness::ModelName>,
     /// Explicit effort override for this turn (`None` = Auto).
     effort: Option<Effort>,
+    /// `model` is the chat pick's, to which subagents are fixed.
+    fixed: bool,
     /// The models and efforts the lead's task is to run on, in order.
     list: Vec<x100_core::harness::ModelChoice>,
     /// The dear harness's model has this context window instead of the common one.
@@ -89,6 +91,7 @@ fn base() -> Setup {
         compact_at: None,
         model: None,
         effort: None,
+        fixed: false,
         list: vec![],
         dear_window: None,
         wider_than: None,
@@ -201,8 +204,11 @@ fn run(s: &Setup) -> Expect {
         warm,
         avoid: s.avoid.iter().cloned().collect(),
         in_flight: false,
-        model: s.model.clone(),
-        effort: s.effort,
+        pick: x100_router::Pick {
+            model: s.model.clone(),
+            effort: s.effort,
+            fixed: s.fixed,
+        },
         advisory_effort: None,
         wider_than: s.wider_than,
     };
@@ -781,7 +787,52 @@ fn explicit_model_and_effort_override_auto_and_retire_mismatched_warm_driver() {
             model: Some(large().model),
             ..base()
         }),
-        Expect::Waits(vec![Incompatible::NothingAllowed])
+        Expect::Waits(vec![Incompatible::PickNotOffered(large().model)])
+    );
+}
+
+#[test]
+fn a_lead_fixed_to_the_chat_picks_model_runs_on_it_at_its_own_effort() {
+    let fixed = |model: HarnessModel| Setup {
+        model: Some(model.model),
+        fixed: true,
+        ..base()
+    };
+    // Its tier would choose `mid`; fixed to `small`, it runs on `small` at the least effort its
+    // task needs.
+    assert_eq!(run(&fixed(small())), Expect::Start(small(), Low));
+    // Its task's list names `mid`, which the fixed model overrides.
+    assert_eq!(
+        run(&Setup {
+            list: vec![entry(mid(), High)],
+            ..fixed(large())
+        }),
+        Expect::Start(large(), Low)
+    );
+    // Its range is High to Max, which `small` offers nothing in: it runs at `small`'s highest
+    // level rather than wait.
+    assert_eq!(
+        run(&Setup {
+            range: (High, Max),
+            ..fixed(small())
+        }),
+        Expect::Start(small(), Medium)
+    );
+    // Fixed to a model the project allows no harness of, it waits, naming the model.
+    assert_eq!(
+        run(&Setup {
+            allowed: vec![CHEAP],
+            ..fixed(large())
+        }),
+        Expect::Waits(vec![Incompatible::PickNotOffered(large().model)])
+    );
+    // A warm driver on another model is retired for the fixed one.
+    assert_eq!(
+        run(&Setup {
+            warm: Some((mid(), Medium, 10_000)),
+            ..fixed(small())
+        }),
+        Expect::Replace(small(), Low, RetireReason::Unfit(Unfit::NotPicked))
     );
 }
 
@@ -838,8 +889,7 @@ fn legacy_assignments_recover_parent_tier_from_ended_driver_history() {
                 warm: None,
                 avoid: Default::default(),
                 in_flight: false,
-                model: None,
-                effort: None,
+                pick: Default::default(),
                 advisory_effort: None,
                 wider_than: None,
             },
@@ -969,8 +1019,7 @@ fn a_warm_driver_that_has_ended_is_neither_reused_nor_its_room_freed_again() {
         warm: Some(warm.clone()),
         avoid: Default::default(),
         in_flight: false,
-        model: None,
-        effort: None,
+        pick: Default::default(),
         advisory_effort: None,
         wider_than: None,
     };
@@ -1001,7 +1050,10 @@ fn a_warm_driver_that_has_ended_is_neither_reused_nor_its_room_freed_again() {
     // Nor when the turn wants it replaced, which freed its room for the replacement and ran the
     // machine over its cap.
     let replace = Need {
-        effort: Some(High),
+        pick: x100_router::Pick {
+            effort: Some(High),
+            ..Default::default()
+        },
         ..need
     };
     let decided = choose(
@@ -1085,8 +1137,7 @@ impl OneLogin {
                 warm: None,
                 avoid: Default::default(),
                 in_flight: false,
-                model: None,
-                effort: None,
+                pick: Default::default(),
                 advisory_effort: None,
                 wider_than: None,
             },

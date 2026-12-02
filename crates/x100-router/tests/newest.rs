@@ -81,8 +81,7 @@ fn worker_gets(models: Vec<ModelOffer>) -> String {
         warm: None,
         avoid: Default::default(),
         in_flight: false,
-        model: None,
-        effort: None,
+        pick: Default::default(),
         advisory_effort: None,
         wider_than: None,
     };

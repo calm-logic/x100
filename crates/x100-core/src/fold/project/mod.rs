@@ -397,11 +397,19 @@ impl ProjectState {
             }
             ProjectEvent::DriverStarted(d) => {
                 if let Some(range) = project.team.effort(d.agent) {
-                    let picked = project.ceo == d.agent
-                        && project
-                            .chat_pick
-                            .as_ref()
-                            .is_some_and(|c| c.effort == Some(d.effort));
+                    // The builder's pick may hold the chief to an effort outside its range, and
+                    // a turn held to the pick's model to the model's nearest level when it
+                    // offers none inside.
+                    let picked = project.chat_pick.as_ref().is_some_and(|c| {
+                        let chief = project.ceo == d.agent;
+                        let held = match d.chosen {
+                            crate::driver::Chosen::Pick => chief,
+                            crate::driver::Chosen::Fixed => c.fix_subagents,
+                            _ => false,
+                        };
+                        (chief && c.effort == Some(d.effort))
+                            || (held && c.model.as_ref() == Some(&d.model))
+                    });
                     if !range.contains(d.effort) && !picked {
                         return Err(FoldError {
                             seq: e.seq,

@@ -24,7 +24,7 @@
 use std::cmp::Reverse;
 
 use x100_core::capacity::Account;
-use x100_core::driver::Incompatible;
+use x100_core::driver::{Incompatible, Purpose};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::fold::{Project, ProjectState};
 use x100_core::harness::{HarnessModel, Login, ModelName, ModelOffer, Tier};
@@ -102,13 +102,93 @@ pub(crate) fn blended(price: &Price) -> u128 {
     3 * u128::from(price.rates.input.micros()) + u128::from(price.rates.output.micros())
 }
 
-/// The builder's pick in the chat for the chief, which the project keeps until the builder picks
-/// something else or Auto: the model and the effort, each `None` where the router chooses.
-pub fn chat_pick(project: &ProjectState) -> (Option<ModelName>, Option<Effort>) {
-    project
-        .project()
-        .and_then(|p| p.chat_pick.clone())
-        .map_or((None, None), |p| (p.model, p.effort))
+/// What the builder's chat pick holds an agent's turn to: the model and the effort, each `None`
+/// where the router chooses.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Pick {
+    pub model: Option<ModelName>,
+    pub effort: Option<Effort>,
+    /// The model is the chat pick's, which every agent runs on while subagents are fixed to it.
+    /// The agent keeps its own effort, and its task's list of models and tier no longer apply.
+    pub fixed: bool,
+}
+
+impl Pick {
+    /// Whether the builder chose anything for this turn, so the task's list and tier stand aside.
+    pub fn any(&self) -> bool {
+        self.model.is_some() || self.effort.is_some()
+    }
+}
+
+/// What the builder's chat pick, which the project keeps until the builder picks something else
+/// or Auto, holds `agent`'s work to. The chief runs on the whole pick. While subagents are fixed
+/// to it, every other agent, and every lab driver, runs on its model alone: each keeps its own
+/// effort, since the range and the task's effort are what its delegator set for the work.
+pub fn pick_for(project: &ProjectState, agent: AgentId, purpose: Purpose) -> Pick {
+    let Some(p) = project.project() else {
+        return Pick::default();
+    };
+    let Some(pick) = &p.chat_pick else {
+        return Pick::default();
+    };
+    if agent == p.ceo && purpose == Purpose::Work {
+        return Pick {
+            model: pick.model.clone(),
+            effort: pick.effort,
+            fixed: false,
+        };
+    }
+    match pick.fixed_model() {
+        Some(model) => Pick {
+            model: Some(model.clone()),
+            effort: None,
+            fixed: true,
+        },
+        None => Pick::default(),
+    }
+}
+
+/// The levels the project's allowed harnesses offer `model` at, lowest first.
+fn levels_of(world: &World, model: &ModelName) -> Vec<Effort> {
+    let allowed = world.project.project().map(|p| &p.settings.allowed);
+    let mut levels: Vec<Effort> = world
+        .daemon
+        .harnesses()
+        .filter(|h| allowed.is_some_and(|a| a.contains(&h.id)))
+        .flat_map(|h| h.models.iter().filter(|m| m.model == *model))
+        .flat_map(|m| m.levels.iter().map(|(e, _)| *e))
+        .collect();
+    levels.sort();
+    levels.dedup();
+    levels
+}
+
+/// Whether an allowed harness offers `model` at `effort`.
+pub(crate) fn offers(world: &World, model: &ModelName, effort: Effort) -> bool {
+    levels_of(world, model).contains(&effort)
+}
+
+/// The effort a turn held to a picked model runs at when the pick names no effort and the model
+/// offers no level the agent's range admits for its task: the least level that meets the task,
+/// or the model's highest. `None` when the agent's own effort rules can be met. A model is often
+/// offered at one level only, as Claude Code's Haiku is, and a run held to it must not wait on
+/// a range set for other models.
+pub(crate) fn picked_model_effort(
+    world: &World,
+    model: &ModelName,
+    range: EffortRange,
+    needs: Effort,
+) -> Option<Effort> {
+    let levels = levels_of(world, model);
+    if levels.iter().any(|l| range.admits(*l, needs)) {
+        return None;
+    }
+    let needs = range.clamp(needs);
+    levels
+        .iter()
+        .copied()
+        .find(|l| *l >= needs)
+        .or_else(|| levels.last().copied())
 }
 
 /// The effort `agent`'s next turn needs: its current task's, which the delegator set and the

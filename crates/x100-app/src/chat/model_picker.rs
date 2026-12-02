@@ -22,10 +22,13 @@ use crate::session::Session;
 use crate::theme;
 
 /// The builder's model and effort choice for the chief's next turn. Both default to `None` (Auto).
+/// With `fix_subagents`, every other agent of the project runs on the model too; it is off
+/// whenever no model is chosen.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ModelSelection {
     pub model: Option<ModelName>,
     pub effort: Option<Effort>,
+    pub fix_subagents: bool,
 }
 
 /// Which provider family a model belongs to, for the left icon rail.
@@ -224,6 +227,7 @@ impl ModelCatalog {
             return ModelSelection {
                 model: None,
                 effort,
+                fix_subagents: false,
             };
         };
         let Some(opt) = self.find(model) else {
@@ -233,6 +237,7 @@ impl ModelCatalog {
         ModelSelection {
             model: Some(opt.model.clone()),
             effort,
+            fix_subagents: selection.fix_subagents,
         }
     }
 }
@@ -292,10 +297,7 @@ impl ModelPicker {
     }
 
     fn choose_auto(&mut self, cx: &mut Context<Self>) {
-        self.selection = ModelSelection {
-            model: None,
-            effort: None,
-        };
+        self.selection = ModelSelection::default();
         cx.emit(ModelPickEvent::Changed(self.selection.clone()));
         cx.emit(ModelPickEvent::Close);
         cx.notify();
@@ -306,6 +308,7 @@ impl ModelPicker {
         self.selection = ModelSelection {
             model: Some(opt.model.clone()),
             effort,
+            fix_subagents: self.selection.fix_subagents,
         };
         self.rail = Rail::Provider(opt.provider.clone());
         cx.emit(ModelPickEvent::Changed(self.selection.clone()));
@@ -319,11 +322,23 @@ impl ModelPicker {
         cx: &mut Context<Self>,
     ) {
         self.selection = ModelSelection {
+            fix_subagents: self.selection.fix_subagents && target_model.is_some(),
             model: target_model,
             effort,
         };
         cx.emit(ModelPickEvent::Changed(self.selection.clone()));
         cx.emit(ModelPickEvent::Close);
+        cx.notify();
+    }
+
+    /// Fixes every other agent to the chosen model, or lets the router choose theirs again. The
+    /// picker stays open, as the model and effort may still be changed.
+    fn toggle_fix_subagents(&mut self, cx: &mut Context<Self>) {
+        if self.selection.model.is_none() {
+            return;
+        }
+        self.selection.fix_subagents = !self.selection.fix_subagents;
+        cx.emit(ModelPickEvent::Changed(self.selection.clone()));
         cx.notify();
     }
 }
@@ -348,9 +363,14 @@ pub fn trigger_label(selection: &ModelSelection, catalog: &ModelCatalog) -> Stri
             .map(|o| o.label.clone())
             .unwrap_or_else(|| display_model_name(&m.0)),
     };
-    match selection.effort {
+    let base = match selection.effort {
         None => base,
         Some(e) => format!("{base} · {}", effort_label(e)),
+    };
+    if selection.fix_subagents && selection.model.is_some() {
+        format!("{base} · All agents")
+    } else {
+        base
     }
 }
 
@@ -1042,6 +1062,47 @@ impl Render for ModelPicker {
             )
             .child(effort_list);
 
+        // Bottom left: whether every other agent runs on the chosen model too. Auto has no model
+        // to fix them to, so there it is off and cannot be turned on.
+        let can_fix = active_selection.model.is_some();
+        let fixed = can_fix && active_selection.fix_subagents;
+        let tip = if can_fix {
+            "Every lead and worker runs on this model too"
+        } else {
+            "Pick a model first: every lead and worker then runs on it too"
+        };
+        let fix = div()
+            .flex_none()
+            .px(px(10.))
+            .py(px(8.))
+            .border_t_1()
+            .border_color(theme::line())
+            .flex()
+            .child(
+                div()
+                    .id("model-fix-subagents")
+                    .debug_selector(|| "model-fix-subagents".into())
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .when(!can_fix, |d| d.opacity(0.45))
+                    .when(can_fix, |d| {
+                        d.cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_fix_subagents(cx)))
+                    })
+                    .tooltip(move |_, cx| cx.new(|_| crate::widgets::HoverTip(tip.into())).into())
+                    .child(crate::settings::ui::checkbox(
+                        "model-fix-subagents-box",
+                        fixed,
+                    ))
+                    .child(
+                        div()
+                            .text_size(px(theme::SMALL))
+                            .text_color(if can_fix { theme::body() } else { theme::dim() })
+                            .child("Fix subagents"),
+                    ),
+            );
+
         div()
             .id("model-picker-popover")
             .debug_selector(|| "model-picker-popover".into())
@@ -1051,10 +1112,18 @@ impl Render for ModelPicker {
             .rounded(px(10.))
             .bg(rgb(0x141416))
             .flex()
+            .flex_col()
             .overflow_hidden()
-            .child(rail)
-            .child(center)
-            .child(right)
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .child(rail)
+                    .child(center)
+                    .child(right),
+            )
+            .child(fix)
     }
 }
 
@@ -1205,12 +1274,14 @@ mod tests {
         let sanitized = cat.sanitize(&ModelSelection {
             model: Some(ModelName("claude-haiku-5-5".into())),
             effort: Some(Effort::Max),
+            fix_subagents: false,
         });
         assert_eq!(
             sanitized,
             ModelSelection {
                 model: Some(ModelName("claude-haiku-5-5".into())),
                 effort: None,
+                fix_subagents: false,
             }
         );
 
@@ -1218,6 +1289,7 @@ mod tests {
         let sanitized_disallowed = cat.sanitize(&ModelSelection {
             model: Some(ModelName("gpt-6-astra".into())),
             effort: Some(Effort::High),
+            fix_subagents: true,
         });
         assert_eq!(sanitized_disallowed, ModelSelection::default());
     }

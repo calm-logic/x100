@@ -1557,6 +1557,91 @@ async fn a_file_sent_over_mcp_reaches_the_chief_with_its_id() {
     let _ = server.wait().await;
 }
 
+/// `settings` once its chat pick line holds `needle`, the pick having reached the server's state.
+async fn pick_line(mcp: &Mcp, needle: &str) -> String {
+    let until = std::time::Instant::now() + WAIT;
+    loop {
+        let settings = call(mcp, "settings", json!({})).await;
+        let line = settings
+            .lines()
+            .find(|l| l.starts_with("Chat pick for the chief:"))
+            .unwrap_or_else(|| panic!("no chat pick line in\n{settings}"))
+            .to_owned();
+        if line.contains(needle) {
+            return line;
+        }
+        assert!(
+            std::time::Instant::now() < until,
+            "the chat pick never showed {needle}: {line}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// `send` fixes every agent to the chat pick's model with `fix_subagents`, alone or with a model,
+/// and `settings` says so; it needs a model to fix them to.
+#[tokio::test(flavor = "multi_thread")]
+async fn send_fixes_subagents_to_the_chat_pick_and_settings_says_so() {
+    let Session {
+        daemon: _daemon,
+        mut server,
+        mcp,
+    } = session(ECHO).await;
+    let folder = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let dir = folder.path().canonicalize().unwrap();
+    call(
+        &mcp,
+        "new_project",
+        json!({ "dir": dir.display().to_string() }),
+    )
+    .await;
+    let (refused, is_error) = try_call(
+        &mcp,
+        "send",
+        json!({ "message": "Fix them", "fix_subagents": true }),
+    )
+    .await;
+    assert!(is_error && refused.contains("needs a model"), "{refused}");
+
+    call(
+        &mcp,
+        "send",
+        json!({ "message": "Use one model", "model": "fake-one", "fix_subagents": true }),
+    )
+    .await;
+    let line = pick_line(&mcp, "subagents fixed").await;
+    assert!(
+        line.starts_with(
+            "Chat pick for the chief: fake-one at the router's choice of effort, subagents fixed to it"
+        ),
+        "{line}"
+    );
+    // Alone, it changes only the flag; the model stays.
+    call(
+        &mcp,
+        "send",
+        json!({ "message": "Free them", "fix_subagents": false }),
+    )
+    .await;
+    let line = pick_line(&mcp, "effort  change").await;
+    assert!(
+        line.starts_with("Chat pick for the chief: fake-one at the router's choice of effort  "),
+        "{line}"
+    );
+    call(
+        &mcp,
+        "send",
+        json!({ "message": "Fix them again", "fix_subagents": true }),
+    )
+    .await;
+    pick_line(&mcp, "subagents fixed").await;
+    // Auto fixes nothing.
+    call(&mcp, "send", json!({ "message": "Auto", "model": "auto" })).await;
+    pick_line(&mcp, "Auto, the router chooses").await;
+    mcp.cancel().await.unwrap();
+    let _ = server.wait().await;
+}
+
 #[path = "../../x100d/tests/common/until.rs"]
 mod until;
 

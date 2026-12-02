@@ -29,19 +29,31 @@ impl Message {
 /// The model and effort the builder picked in the chat, which the chief's turns run on until the
 /// builder picks something else or Auto. The project keeps it, so every client shows the same.
 /// Either part left `None` is the router's to choose; a pick with neither is Auto, kept as no
-/// pick at all.
+/// pick at all. With `fix_subagents`, every other agent of the project runs on the picked model
+/// too, each at its own effort, so a run can be held to one model.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ChatPick {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<ModelName>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<Effort>,
+    /// Leads, workers and lab drivers run on `model` as well. A log written before the flag
+    /// existed reads as off.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fix_subagents: bool,
 }
 
 impl ChatPick {
-    /// The pick as the project keeps it: `None` for Auto.
-    pub fn normalized(self) -> Option<ChatPick> {
+    /// The pick as the project keeps it: `None` for Auto. Subagents are fixed only to a model,
+    /// so a pick of an effort alone never fixes them.
+    pub fn normalized(mut self) -> Option<ChatPick> {
+        self.fix_subagents &= self.model.is_some();
         (self.model.is_some() || self.effort.is_some()).then_some(self)
+    }
+
+    /// The model every agent of the project runs on, when subagents are fixed to the pick.
+    pub fn fixed_model(&self) -> Option<&ModelName> {
+        self.model.as_ref().filter(|_| self.fix_subagents)
     }
 }
 

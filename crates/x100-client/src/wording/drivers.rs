@@ -19,6 +19,10 @@ pub fn incompatible(n: &Names, why: &Incompatible) -> String {
     match why {
         Incompatible::NoEffortInRange => "no allowed driver offers an effort in its range".into(),
         Incompatible::NothingAllowed => "no harness and model is allowed".into(),
+        Incompatible::PickNotOffered(model) => format!(
+            "no allowed harness offers {}, the model of the chat pick it runs on",
+            model.0
+        ),
         Incompatible::HarnessBlocked(h) => format!(
             "{} cannot be used until you act on it",
             words::harness(n.daemon, *h)

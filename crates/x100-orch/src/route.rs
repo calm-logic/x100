@@ -81,7 +81,7 @@ pub(crate) fn decide(
             let wider_than = too_long
                 .filter(|(on, _)| *on == task)
                 .map(|(_, t)| t.window);
-            let (model, effort) = turn_override(p, agent);
+            let pick = x100_router::pick_for(p, agent, Purpose::Work);
             let decision = shared.daemon.with_state(|d| {
                 let world = World {
                     daemon: d,
@@ -98,8 +98,7 @@ pub(crate) fn decide(
                     warm,
                     avoid,
                     in_flight,
-                    model,
-                    effort,
+                    pick,
                     advisory_effort,
                     wider_than,
                 };
@@ -532,22 +531,6 @@ pub(crate) fn notice(clock: &dyn Clock, body: String) -> (Actor, ProjectEvent) {
     )
 }
 
-/// The builder's pick in the chat, which the chief's turns run on until the builder picks
-/// something else or Auto: the model and the effort, each `None` where the router chooses. No
-/// other agent has one.
-pub(crate) fn turn_override(
-    p: &ProjectState,
-    agent: AgentId,
-) -> (
-    Option<x100_core::harness::ModelName>,
-    Option<x100_core::effort::Effort>,
-) {
-    if p.project().is_some_and(|proj| proj.ceo == agent) {
-        return x100_router::chat_pick(p);
-    }
-    (None, None)
-}
-
 /// Why no driver fits, in words for the builder, each harness by its name as the list names it.
 fn reasons(state: &ProjectState, daemon: &DaemonState, why: &[Incompatible]) -> String {
     let harness = |h: HarnessId| {
@@ -562,6 +545,11 @@ fn reasons(state: &ProjectState, daemon: &DaemonState, why: &[Incompatible]) -> 
                 "nothing offered runs at an effort inside its range that meets its task".into()
             }
             Incompatible::NothingAllowed => "what would fit is not allowed in this project".into(),
+            Incompatible::PickNotOffered(model) => format!(
+                "no harness allowed in this project offers {}, the model the chat pick runs it \
+                 on, so it waits rather than run on another",
+                model.0
+            ),
             Incompatible::HarnessBlocked(h) => format!(
                 "{} cannot be used until the builder acts on it, as the list of what needs the \
                  builder says",

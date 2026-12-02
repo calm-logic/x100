@@ -182,7 +182,7 @@ pub struct SendChat {
     pub in_reply_to: Option<MessageId>,
     /// The builder's pick for the chief, which the project keeps for every later turn of the
     /// chief until it is changed: left out, the pick stays as it is; with neither a model nor an
-    /// effort, it is set back to Auto.
+    /// effort, it is set back to Auto. Its `fix_subagents` holds every other agent to its model.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pick: Option<x100_core::message::ChatPick>,
 }

@@ -499,9 +499,9 @@ pub fn parse_claude_init(json_line: &str) -> Vec<DiscoveredModel> {
             .collect();
         efforts.sort();
         efforts.dedup();
-        if efforts.is_empty() {
-            efforts.push(Effort::Low);
-        }
+        // Left empty when Claude Code names no levels: `enrich` then takes the levels the static
+        // list knows for the model (Claude Code names none for Haiku 5.5, which takes all five),
+        // and only a model x100 does not know falls back to Low.
         out.push(DiscoveredModel {
             id: id.to_owned(),
             efforts,
@@ -634,7 +634,11 @@ fn enrich(provider: HarnessProvider, discovered: Vec<DiscoveredModel>) -> Vec<Mo
                     tier: base.tier,
                     context_window: base.context_window,
                     cache_lifetime: base.cache_lifetime,
-                    levels: d.efforts.into_iter().map(|e| (e, price)).collect(),
+                    levels: if d.efforts.is_empty() {
+                        base.levels.clone()
+                    } else {
+                        d.efforts.into_iter().map(|e| (e, price)).collect()
+                    },
                 }
             } else {
                 let tier = inferred_tier(&d.id);
@@ -645,7 +649,11 @@ fn enrich(provider: HarnessProvider, discovered: Vec<DiscoveredModel>) -> Vec<Mo
                     tier,
                     context_window,
                     cache_lifetime: Duration::from_secs(5 * 60),
-                    levels: d.efforts.into_iter().map(|e| (e, price)).collect(),
+                    levels: if d.efforts.is_empty() {
+                        vec![(Effort::Low, price)]
+                    } else {
+                        d.efforts.into_iter().map(|e| (e, price)).collect()
+                    },
                 }
             }
         })
@@ -763,7 +771,10 @@ mod tests {
             ]
         );
         assert_eq!(parsed[0].efforts, Effort::ALL.to_vec());
-        assert_eq!(parsed[2].efforts, vec![Effort::Low]);
+        assert!(
+            parsed[2].efforts.is_empty(),
+            "no levels named: left to enrich"
+        );
     }
 
     /// Claude Code refused prompts of 231k and 249k tokens to claude-sonnet-4-6 as too long, and
@@ -803,6 +814,30 @@ mod tests {
                 ("claude-opus-5-5", 1_000_000)
             ]
         );
+    }
+
+    /// Claude Code names no effort levels for Haiku 5.5, which takes all five: a known model takes
+    /// the levels the static list gives it, and only a model x100 does not know falls back to Low.
+    #[test]
+    fn a_known_model_discovery_names_no_levels_for_keeps_its_levels_and_an_unknown_one_gets_low() {
+        let offers = enrich(
+            HarnessProvider::ClaudeCode,
+            parse_claude_init(
+                r#"{"type":"control_response","response":{"subtype":"success","request_id":"x100_models","response":{"models":[{"value":"haiku","resolvedModel":"claude-haiku-5-5"},{"value":"claude-mystery-9","resolvedModel":"claude-mystery-9"}]}}}"#,
+            ),
+        );
+        let levels = |id: &str| -> Vec<Effort> {
+            offers
+                .iter()
+                .find(|o| o.model.0 == id)
+                .unwrap()
+                .levels
+                .iter()
+                .map(|(e, _)| *e)
+                .collect()
+        };
+        assert_eq!(levels("claude-haiku-5-5"), Effort::ALL.to_vec());
+        assert_eq!(levels("claude-mystery-9"), vec![Effort::Low]);
     }
 
     #[test]

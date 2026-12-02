@@ -76,6 +76,7 @@ async fn brief_on_a_low_pick(w: &World, body: &str) -> x100_core::id::TaskId {
             ProjectEvent::ChatPickSet(Some(x100_core::message::ChatPick {
                 model: None,
                 effort: Some(Effort::Low),
+                fix_subagents: false,
             })),
         )
         .unwrap();

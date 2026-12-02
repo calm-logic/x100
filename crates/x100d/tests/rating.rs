@@ -695,6 +695,7 @@ async fn each_new_builder_task_is_rated_while_the_picker_is_on_automatic() {
     let pick = ChatPick {
         model: None,
         effort: Some(Max),
+        fix_subagents: false,
     };
     r.client
         .send_chat_with(id, "Build a compiler", vec![], None, Some(pick))

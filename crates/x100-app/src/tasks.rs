@@ -42,6 +42,7 @@ use crate::input::{InputEvent, TextInput};
 use crate::review::{ReviewEvent, ReviewView};
 use crate::session::{Session, SessionEvent};
 use crate::thread::{ThreadEvent, ThreadView};
+use crate::widgets::HoverTip;
 use crate::{face, notice, select, theme, widgets};
 
 pub const ROW_HEIGHT: f32 = 52.;
@@ -82,28 +83,6 @@ pub enum RowEvent {
     Toggle(TaskId),
     /// Open its detail view.
     Open(TaskId),
-}
-
-struct HoverTip(SharedString);
-
-impl Render for HoverTip {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .px(px(9.))
-            .py(px(5.))
-            .rounded(px(7.))
-            .bg(theme::raised())
-            .shadow(vec![BoxShadow {
-                color: gpui::hsla(0., 0., 0., 0.55),
-                offset: point(px(0.), px(4.)),
-                blur_radius: px(14.),
-                spread_radius: px(0.),
-                inset: false,
-            }])
-            .text_size(px(theme::TINY))
-            .text_color(theme::body())
-            .child(self.0.clone())
-    }
 }
 
 /// The funnel: a filter, bright once one is set.
