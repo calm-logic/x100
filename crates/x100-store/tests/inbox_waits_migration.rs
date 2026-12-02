@@ -28,10 +28,7 @@ const SCRIPT: &str = concat!(
 );
 /// The logs as build f0f19865 wrote them, kept as this migration's input: the stored-log fixtures
 /// hold only logs today's build can read.
-const FIXTURES: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/tests/inbox_waits_migration"
-);
+const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/inbox_waits_migration");
 const SCENARIOS: [&str; 3] = ["approved", "check-every", "fernleaf"];
 /// As `stored_logs.rs` has them: defaults the owner changed after f0f19865, which a log that never
 /// set them reads as the new value.
@@ -157,7 +154,10 @@ fn every_wait_takes_the_new_shape_and_each_log_folds_as_its_build_folded() {
         for r in &before {
             old_shapes(&r.3, &mut shapes);
         }
-        assert!(!shapes.is_empty(), "{scenario} holds waits in the old shape");
+        assert!(
+            !shapes.is_empty(),
+            "{scenario} holds waits in the old shape"
+        );
         kinds.extend(shapes);
 
         let refused = fixture::facts(&data);
@@ -169,7 +169,11 @@ fn every_wait_takes_the_new_shape_and_each_log_folds_as_its_build_folded() {
         let first = run(&python, &data);
         assert_eq!(first.status.code(), Some(0), "{}", said(&first));
         let after = rows(&db);
-        assert_eq!(after.len(), before.len(), "{scenario}: no row is added or removed");
+        assert_eq!(
+            after.len(),
+            before.len(),
+            "{scenario}: no row is added or removed"
+        );
         for (b, a) in before.iter().zip(&after) {
             assert_eq!(
                 (b.0, b.1, &b.2),
@@ -180,9 +184,17 @@ fn every_wait_takes_the_new_shape_and_each_log_folds_as_its_build_folded() {
             old_shapes(&b.3, &mut was);
             let mut now = Vec::new();
             old_shapes(&a.3, &mut now);
-            assert!(now.is_empty(), "{scenario}: event {} still has {now:?}", a.0);
+            assert!(
+                now.is_empty(),
+                "{scenario}: event {} still has {now:?}",
+                a.0
+            );
             if was.is_empty() {
-                assert_eq!(a.3, b.3, "{scenario}: event {} is byte for byte as it was", b.0);
+                assert_eq!(
+                    a.3, b.3,
+                    "{scenario}: event {} is byte for byte as it was",
+                    b.0
+                );
                 continue;
             }
             // The row reads in today's type and writes back the same: nothing in it is dropped.
@@ -218,7 +230,11 @@ fn every_wait_takes_the_new_shape_and_each_log_folds_as_its_build_folded() {
         assert!(diff.is_empty(), "{scenario} folds as it did: {diff:#?}");
 
         let backup = db.with_file_name("store.sqlite.pre-inbox-waits");
-        assert_eq!(rows(&backup), before, "{scenario}: the copy keeps the log as it was");
+        assert_eq!(
+            rows(&backup),
+            before,
+            "{scenario}: the copy keeps the log as it was"
+        );
 
         let second = run(&python, &data);
         assert_eq!(second.status.code(), Some(0), "{}", said(&second));
@@ -278,8 +294,16 @@ fn a_wait_that_could_no_longer_happen_arrived_and_one_that_ran_out_stays_expired
     assert_eq!(out.status.code(), Some(0), "{}", said(&out));
     let after = rows(&db);
     let event = |seq: i64| after.iter().find(|r| r.0 == seq).unwrap().3.clone();
-    assert!(event(ended[0]).contains("\"end\":\"arrived\""), "{}", event(ended[0]));
-    assert!(event(ended[1]).contains("\"end\":\"expired\""), "{}", event(ended[1]));
+    assert!(
+        event(ended[0]).contains("\"end\":\"arrived\""),
+        "{}",
+        event(ended[0])
+    );
+    assert!(
+        event(ended[1]).contains("\"end\":\"expired\""),
+        "{}",
+        event(ended[1])
+    );
     assert!(
         fixture::facts(&data).is_ok(),
         "the log reads after the migration"

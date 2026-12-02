@@ -1932,7 +1932,14 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
     let migrations = named(&s.state, "Story migrations");
     s.state = s.settles(tech, &wait(story, "Tech: waiting on Backend."));
     s.state = s.settles(backend, &wait(story, "Backend: waiting on Migrations."));
-    assert_eq!((told(&s.state, ceo), told(&s.state, tech), told(&s.state, backend)), (0, 0, 0));
+    assert_eq!(
+        (
+            told(&s.state, ceo),
+            told(&s.state, tech),
+            told(&s.state, backend)
+        ),
+        (0, 0, 0)
+    );
 
     // Each delegator's note is its own; the task's note is the agent's doing the work.
     s.state = s.settles(
@@ -2117,7 +2124,9 @@ fn a_hand_on_that_names_the_size_the_task_has_is_accepted_and_another_is_refused
         refused.contains("already has size 2 (Simple) from its delegator"),
         "{refused}"
     );
-    let plan = s.call(tech, &hand_on(two)).expect("the same size is accepted");
+    let plan = s
+        .call(tech, &hand_on(two))
+        .expect("the same size is accepted");
     assert!(
         !plan.events.iter().any(|(_, e)| matches!(
             e,
@@ -2131,7 +2140,13 @@ fn a_hand_on_that_names_the_size_the_task_has_is_accepted_and_another_is_refused
     let after = s.settles(tech, &hand_on(two));
     assert_eq!(after.task(story).unwrap().size, Some(two));
     assert_ne!(
-        after.task(story).unwrap().state.assignment().unwrap().assignee,
+        after
+            .task(story)
+            .unwrap()
+            .state
+            .assignment()
+            .unwrap()
+            .assignee,
         tech,
         "handed on"
     );

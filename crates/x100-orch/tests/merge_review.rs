@@ -2385,7 +2385,10 @@ async fn an_accept_whose_merge_landed_says_so_and_does_not_say_to_wait() {
     .await;
     let reply = accept_reply(&w);
     assert!(!reply.contains("\"merged\""), "{reply}");
-    assert!(reply.contains("first `wait` until your inbox says so"), "{reply}");
+    assert!(
+        reply.contains("first `wait` until your inbox says so"),
+        "{reply}"
+    );
     w.settle().await;
     w.finish().await;
 }

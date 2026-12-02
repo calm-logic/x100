@@ -53,14 +53,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A report on First" }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Merging the first.", done = 40 } } } },
-]
-
-# The first merge is done: one.txt is in Tech's branch. The second task goes out. Each entry is
-# used once, in order, so the two waits on a merge are told apart by which came first.
-[[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Your wait is over" }
-steps = [
+  # The first merge lands in the accept: one.txt is in Tech's branch. The second task goes out.
   { call = { delegate = { to = { new_worker = { role = "Second coder", charter = "Writes files." } }, task = { new = { title = "Second", ask = "Write two.txt.", attachments = [] } }, effort = "low" } }, save = "second" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder writes the second.", done = 50 } } } },
 ]
@@ -71,12 +64,7 @@ when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A report on Sec
 steps = [
   { run = "rm one.txt" },
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Merging the second.", done = 70 } } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Your wait is over" }
-steps = [
+  # The second merge lands in the accept too.
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Tech ships both." } } },
 ]
 

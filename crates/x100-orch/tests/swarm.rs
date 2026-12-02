@@ -56,6 +56,7 @@ steps = [
   { call = { delegate = { to = { child = "{{opt.agent}}" }, task = { new = { title = "Strategy A: index scan", ask = "Implement strategy_a.rs and report latency.", attachments = [] } }, effort = "low" } }, save = "a" },
   { call = { delegate = { to = { child = "{{opt.agent}}" }, task = { new = { title = "Strategy B: vectorized hash", ask = "Implement strategy_b.rs and report latency.", attachments = [] } }, effort = "low" } }, save = "b" },
   { call = { delegate = { to = { child = "{{opt.agent}}" }, task = { new = { title = "Strategy C: bloom filter", ask = "Implement strategy_c.rs and report latency.", attachments = [] } }, effort = "low" } }, save = "c" },
+  { call = { schedule = { when = { once = { at = 1794389400000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Time to report the swarm." } } } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Three strategies running concurrently on Optimizer.", done = 30 } } } },
 ]
 
@@ -110,11 +111,10 @@ steps = [
   { call = { update_task = { task = "{{input:Current task}}", progress = { note = "Accepted Strategy B.", done = 85 } } } },
 ]
 
-# Once Tech has reviewed all three reports (in any arrival order under concurrency), a nudge or
-# follow-up turn reports the winning strategy to Chief.
+# Reports that arrive together reach one of the turns above, so Tech wakes itself half an hour on to
+# finish what is left in any arrival order under concurrency, and reports the winner to Chief.
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "ended with your task neither reported nor waited on" }
-repeat = true
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Time to report the swarm." }
 steps = [
   { call = { review = { task = "{{a.task}}", verdict = { discard = { reason = "Slower than vectorized hash (42ms vs 11ms)." } } } } },
   { call = { review = { task = "{{c.task}}", verdict = { discard = { reason = "Slower than vectorized hash (68ms vs 11ms)." } } } } },
@@ -136,6 +136,9 @@ async fn swarm_worker_runs_parallel_strategies_accepts_winner_and_discards_loser
     setup.serial = false;
     let w = World::new(setup).await;
     let epic = w.send("Optimize the query engine").await;
+    w.settle().await;
+    w.clock_to(START + std::time::Duration::from_secs(1800))
+        .await;
     w.settle().await;
 
     let s = w.state();

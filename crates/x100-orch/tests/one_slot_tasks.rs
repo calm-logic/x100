@@ -38,38 +38,24 @@ steps = [
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech ships both features.", done = 10 } } } },
 ]
 
-# Nothing more to do once a merge is over: each waits on a wake far off.
-[[turn]]
-when = { input_contains = "Your wait is over" }
-repeat = true
-steps = [
-  { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Done here.", done = 90 } } } },
-]
 "#;
 
 /// Tech accepts `{F}`, the task Coder finished second, first: it holds the report on `{S}` until
-/// `{F}`'s is in, and accepts `{S}` once `{F}`'s merge has landed. The reports may come in one
-/// turn or two.
+/// `{F}`'s is in, and accepts `{S}` once `{F}`'s merge has landed, which it does in the accept. The
+/// reports may come in one turn or two.
 const REVIEW: &str = r#"
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Coder finished {F}." }
 steps = [
   { call = { review = { task = "{{{f}.task}}", verdict = "accept" } } },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Merging {F}.", done = 50 } } } },
+  { call = { review = { task = "{{{s}.task}}", verdict = "accept" } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Merged {F}, then {S}.", done = 60 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Coder finished {S}." }
 steps = [
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "{S} waits for {F}.", done = 40 } } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Your wait is over" }
-steps = [
-  { call = { review = { task = "{{{s}.task}}", verdict = "accept" } } },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Merging {S}.", done = 60 } } } },
 ]
 "#;
 
@@ -111,11 +97,8 @@ fn script(b_priority: &str, first: &str) -> String {
         .replace("{S}", second)
         .replace("{f}", &first.to_lowercase())
         .replace("{s}", &second.to_lowercase());
-    // Tech's turns on the reports come before the turn that ends every wait.
     format!(
-        "{}{review}{}{}{CODER}",
-        &HEAD[..HEAD.find("# Nothing more").unwrap()],
-        &HEAD[HEAD.find("# Nothing more").unwrap()..],
+        "{HEAD}{review}{}{CODER}",
         DELEGATE.replace("{B}", b_priority)
     )
 }

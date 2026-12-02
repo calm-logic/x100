@@ -319,7 +319,8 @@ pub(crate) fn ended(state: &ProjectState, clock: &dyn Clock, e: Ending) -> Event
             .as_ref()
             .filter(|w| !e.waited && a.waits.is_empty() && w.deadline > clock.now());
         let mut closed: Option<TaskId> = None;
-        let unfinished = unfinished(state, e.agent, e.driver, e.waited).filter(|_| rewait.is_none());
+        let unfinished =
+            unfinished(state, e.agent, e.driver, e.waited).filter(|_| rewait.is_none());
         if let Some(task) = unfinished {
             let turns = nudged(state, e.agent, &e.given, task) + 1;
             if turns >= e.limit {

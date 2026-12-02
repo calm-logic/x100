@@ -94,9 +94,16 @@ steps = [{ text = "Noted the footer." }]
     let ceo = s.agent(w.ceo).unwrap();
     assert_eq!(ceo.state, AgentState::Waiting(Waiting::OnWaits));
     assert_eq!(ceo.waits.values().next().unwrap().deadline, wait.deadline);
-    assert!(!log.iter().any(|e| matches!(&e.event, ProjectEvent::Agent {
-        event: AgentEvent::Delivered { what: InboxItem::Nudge { .. }, .. }, ..
-    })));
+    assert!(!log.iter().any(|e| matches!(
+        &e.event,
+        ProjectEvent::Agent {
+            event: AgentEvent::Delivered {
+                what: InboxItem::Nudge { .. },
+                ..
+            },
+            ..
+        }
+    )));
     w.finish().await;
 }
 
