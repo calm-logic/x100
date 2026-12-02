@@ -150,6 +150,7 @@ steps = [{ text = "I can carry on with the valid question open." }]
                     body: "I discarded the old task.".into(),
                     attachments: vec![],
                     in_reply_to: None,
+                    question: None,
                 }),
             ),
             (

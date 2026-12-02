@@ -574,8 +574,8 @@ impl ProjectState {
     /// The chief's questions to the builder that the builder has not answered, oldest first: what
     /// the list of what waits for the builder shows, one item each, however many are open.
     ///
-    /// A wait on a reply does not make the message a question. A written question stays open
-    /// until the builder replies to it, whether or not the chief waits on it.
+    /// A wait on a reply does not make the message a question. A decision card or a written
+    /// question stays open until the builder replies to it, whether or not the chief waits on it.
     pub fn open_questions(&self) -> impl Iterator<Item = &MessageRecord> {
         let mut open: Vec<MessageId> = Vec::new();
         for e in &self.chat {
