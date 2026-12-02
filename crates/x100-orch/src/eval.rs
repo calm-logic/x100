@@ -514,8 +514,4 @@ pub(crate) async fn score(
     }
 }
 
-/// The last ten characters of an id, as sandboxes are named.
-pub(crate) fn short(id: impl std::fmt::Display) -> String {
-    let s = id.to_string().to_ascii_lowercase();
-    s[s.len().saturating_sub(10)..].to_owned()
-}
+pub(crate) use x100_store::short_id as short;
