@@ -66,7 +66,7 @@ steps = [
   { call = { set_up_project = { name = "Pictures", intent = "The builder's pictures.", brief = "Look at them." } }, save = "setup" },
   { call = { form_team = { leads = [{ role = "Ops", charter = "Looks at pictures.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Ops}}" }, task = { new = { title = "Look at them", ask = "LOOK", attachments = [] } }, effort = "low" } }, save = "look" },
-  { call = { wait = { on = { report = "{{look.task}}" }, task = "{{setup.task}}", progress = { note = "Ops looks.", done = 20 } } } },
+  { call = { wait = { task = "{{setup.task}}", progress = { note = "Ops looks.", done = 20 } } } },
 ]
 
 [[turn]]
@@ -902,14 +902,14 @@ when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Report on: " }
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { wait = { on = { merge = "{{input:Report on}}" }, task = "{{input:Current task}}", progress = { note = "Checked.", done = 80 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Checked.", done = 80 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "did not merge into your branch" }
 repeat = true
 steps = [
-  { call = { wait = { on = { report = "{{input:Task}}" }, task = "{{input:Current task}}", progress = { note = "Back with Site.", done = 50 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Back with Site.", done = 50 } } } },
 ]
 
 [[turn]]
@@ -924,14 +924,14 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the site.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
-  { call = { wait = { on = { report = "{{site.task}}" }, task = "{{input:Task}}", progress = { note = "With Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build the site" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Site", charter = "Writes the site." } }, task = { new = { title = "Write the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
-  { call = { wait = { on = { report = "{{site.task}}" }, task = "{{input:Task}}", progress = { note = "Delegated.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Delegated.", done = 10 } } } },
 ]
 
 [[turn]]

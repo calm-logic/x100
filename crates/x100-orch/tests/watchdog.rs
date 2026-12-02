@@ -42,7 +42,7 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Queue up" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Queue up three features", ask = "Ship A, B and C.", attachments = [] } }, effort = "medium" } }, save = "epic" },
-  { call = { wait = { on = { report = "{{epic.task}}" }, task = "{{input:Current task}}", progress = { note = "Tech has it.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech has it.", done = 10 } } } },
 ]
 
 # Told of stuck work, Tech waits again on a wake far off.
@@ -51,7 +51,7 @@ when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Work under you 
 repeat = true
 steps = [
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Current task}}", progress = { note = "Heard.", done = 40 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Heard.", done = 40 } } } },
 ]
 "#;
 
@@ -67,7 +67,7 @@ steps = [
   { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "Feature C", ask = "Build C.", attachments = [] } }, effort = "low", priority = "{C}" } }, save = "c3" },
   { call = { schedule = { when = { once = { at = 1794394800000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Hire a tester." } } } } },
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Current task}}", progress = { note = "Coder has the features.", done = 30 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder has the features.", done = 30 } } } },
 ]
 
 # Two hours in, Tech makes Tester, with one slot, and gives it D and E.
@@ -78,7 +78,7 @@ steps = [
   { call = { delegate = { to = { child = "{{t.agent}}" }, task = { new = { title = "Feature D", ask = "Test D.", attachments = [] } }, effort = "low" } } },
   { call = { delegate = { to = { child = "{{t.agent}}" }, task = { new = { title = "Feature E", ask = "Test E.", attachments = [] } }, effort = "low" } } },
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Current task}}", progress = { note = "Tester has D and E.", done = 40 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tester has D and E.", done = 40 } } } },
 ]
 "#;
 
@@ -88,14 +88,14 @@ const HOLD: &str = r#"
 when = { start_pack_contains = "ROLE: Coder\n", input_contains = "A task for you: Feature A" }
 steps = [
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Task}}", progress = { note = "A waits.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "A waits.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Tester\n", input_contains = "A task for you: Feature D" }
 steps = [
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Task}}", progress = { note = "D waits.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "D waits.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -126,7 +126,7 @@ when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Report on: " }
 repeat = true
 steps = [
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Current task}}", progress = { note = "Reports are in.", done = 50 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Reports are in.", done = 50 } } } },
 ]
 "#;
 
@@ -154,7 +154,7 @@ repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Current task}}", progress = { note = "Accepted.", done = 50 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Accepted.", done = 50 } } } },
 ]
 "#;
 

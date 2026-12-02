@@ -208,10 +208,9 @@ pub fn header(c: &Ctx, agent: AgentId) -> Vec<Line<'static>> {
 
 /// Waits, inbox and jobs of one agent, from the state.
 pub fn waits(c: &Ctx, agent: AgentId) -> Page {
-    use x100_client::wording::{Names, wait_on};
     let mut page = Page::new();
     let files = Default::default();
-    let n = Names {
+    let n = x100_client::wording::Names {
         project: c.p,
         daemon: c.d,
         files: &files,
@@ -219,15 +218,14 @@ pub fn waits(c: &Ctx, agent: AgentId) -> Page {
     let Some(a) = c.p.agent(agent) else {
         return page;
     };
-    page.heading("Waiting for");
+    page.heading("Waiting");
     if a.waits.is_empty() {
-        page.text("  Nothing.");
+        page.text("  Not waiting.");
     }
     for w in a.waits.values() {
         page.text(format!(
-            "  {} (until {})",
-            wait_on(&n, &w.on),
-            words::moment(w.deadline)
+            "  {}",
+            x100_client::wording::waiting_on_inbox(w.deadline)
         ));
     }
     page.blank().heading("Jobs it scheduled");

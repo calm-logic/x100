@@ -35,7 +35,7 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Ship two featu
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Ship two features", ask = "Ship features A and B.", attachments = [] } }, effort = "medium" } }, save = "epic" },
-  { call = { wait = { on = { report = "{{epic.task}}" }, task = "{{input:Current task}}", progress = { note = "Tech ships both features.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech ships both features.", done = 10 } } } },
 ]
 
 # Nothing more to do once a merge is over: each waits on a wake far off.
@@ -44,7 +44,7 @@ when = { input_contains = "Your wait is over" }
 repeat = true
 steps = [
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Current task}}", progress = { note = "Done here.", done = 90 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Done here.", done = 90 } } } },
 ]
 "#;
 
@@ -56,20 +56,20 @@ const REVIEW: &str = r#"
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Coder finished {F}." }
 steps = [
   { call = { review = { task = "{{{f}.task}}", verdict = "accept" } } },
-  { call = { wait = { on = { merge = "{{{f}.task}}" }, task = "{{input:Current task}}", progress = { note = "Merging {F}.", done = 50 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Merging {F}.", done = 50 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Coder finished {S}." }
 steps = [
-  { call = { wait = { on = { report = "{{{f}.task}}" }, task = "{{input:Current task}}", progress = { note = "{S} waits for {F}.", done = 40 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "{S} waits for {F}.", done = 40 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Your wait is over" }
 steps = [
   { call = { review = { task = "{{{s}.task}}", verdict = "accept" } } },
-  { call = { wait = { on = { merge = "{{{s}.task}}" }, task = "{{input:Current task}}", progress = { note = "Merging {S}.", done = 60 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Merging {S}.", done = 60 } } } },
 ]
 "#;
 
@@ -81,7 +81,7 @@ steps = [
   { call = { create_worker = { role = "Coder", charter = "Writes features, one at a time." } }, save = "c" },
   { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "Feature A", ask = "Build feature A.", attachments = [] } }, effort = "low" } }, save = "a" },
   { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "Feature B", ask = "Build feature B.", attachments = [] } }, effort = "low", priority = "{B}" } }, save = "b" },
-  { call = { wait = { on = { report = "{{a.task}}" }, task = "{{input:Current task}}", progress = { note = "Coder has A and B.", done = 30 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder has A and B.", done = 30 } } } },
 ]
 "#;
 
@@ -454,7 +454,7 @@ when = { start_pack_contains = "You take over", input_contains = "Ship two featu
 repeat = true
 steps = [
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Task}}", progress = { note = "Coder has A.", done = 30 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Coder has A.", done = 30 } } } },
 ]
 
 [[turn]]

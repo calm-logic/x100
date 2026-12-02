@@ -135,7 +135,7 @@ steps = [
   { call = { comment = { on = "{{input:Task}}", body = "Dev needs a look." } } },
   { run = "until [ -e '@GATE@' ]; do sleep 0.02; done" },
   { call = { schedule = { when = { once = { at = @FAR@ } }, does = { wake = { agent = "{{pack:Your id}}", note = "Carry on." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Task}}", progress = { note = "Built half; the rest later.", done = 50 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Built half; the rest later.", done = 50 } } } },
 ]
 "#
     .replace("@AT@", &at)
@@ -246,7 +246,7 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Start: wait" }
 steps = [
   { call = { form_team = { leads = [{ role = "Dev", charter = "Builds.", effort = { min = "low", max = "high" }, budget = 1000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "build", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "build" },
-  { call = { wait = { on = { report = "{{build.task}}" }, deadline = @DEADLINE@, task = "{{input:Current task}}", progress = { note = "Dev builds it.", done = 10 } } } },
+  { call = { wait = { deadline = @DEADLINE@, task = "{{input:Current task}}", progress = { note = "Dev builds it.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -265,7 +265,7 @@ steps = [{ text = "Noted." }]
 when = { start_pack_contains = "ROLE: Dev\n", input_contains = "Build it." }
 steps = [
   { call = { schedule = { when = { once = { at = @FAR@ } }, does = { wake = { agent = "{{pack:Your id}}", note = "Carry on." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Task}}", progress = { note = "Built half; the rest later.", done = 50 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Built half; the rest later.", done = 50 } } } },
 ]
 "#
     .replace("@DEADLINE@", &deadline)

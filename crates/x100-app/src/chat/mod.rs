@@ -696,7 +696,7 @@ mod tests {
     use x100_core::testing::fernleaf;
 
     #[test]
-    fn chat_marks_an_answered_question_and_keeps_a_legacy_status_plain() {
+    fn chat_marks_an_answered_question_and_keeps_a_status_the_chief_waited_after_plain() {
         let mut f = fernleaf();
         for e in &mut f.log {
             if let ProjectEvent::MessageSent(m) = &mut e.event
@@ -710,7 +710,6 @@ mod tests {
         assert_eq!(question.reply, Some(f.answer));
         assert_eq!(Question::of(question), Question::Answered);
         let status = project.message(f.budget_question).unwrap();
-        assert!(status.awaited, "this status has a historical wait");
         assert_eq!(Question::of(status), Question::No);
     }
 }

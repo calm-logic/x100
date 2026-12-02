@@ -550,7 +550,7 @@ steps = [
   {{ call = {{ raise_task = {{ title = "{title}", ask = "{request}", attachments = [], serves = {{ spec = "brd", section = "{section}" }} }} }}, save = "work" }},
   {{ call = {{ start_task = {{ task = "{{{{work.task}}}}" }} }} }},
   {{ call = {{ message = {{ to = "builder", body = "{title}: where do I start?", attachments = [] }} }}, save = "question" }},
-  {{ call = {{ wait = {{ on = {{ reply = {{ message = "{{{{question.message}}}}", from = "builder" }} }}, task = "{{{{work.task}}}}", progress = {{ note = "Asked where to start.", done = 10 }} }} }} }},
+  {{ call = {{ wait = {{ task = "{{{{work.task}}}}", progress = {{ note = "Asked where to start.", done = 10 }} }} }} }},
 ]
 "#
         )

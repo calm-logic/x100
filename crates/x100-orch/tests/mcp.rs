@@ -32,7 +32,7 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Two at once" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "max" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build it", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "job" },
-  { call = { wait = { on = { report = "{{job.task}}" }, task = "{{input:Current task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
 ]
 
 # Anyone else waits on a job of its own, far off, so its driver stays warm.
@@ -40,7 +40,7 @@ steps = [
 repeat = true
 steps = [
   { call = { schedule = { when = { once = { at = 1794423600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Current task}}", progress = { note = "Waiting.", done = 0 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting.", done = 0 } } } },
 ]
 "#;
 
@@ -142,7 +142,6 @@ async fn two_drivers_reach_their_own_tools_over_http_at_once() {
             .call(
                 "wait",
                 json!({
-                    "on": { "report": tech_task },
                     "task": s.current_task(w.ceo).unwrap().task.id,
                     "progress": { "note": "Still waiting on Tech.", "done": 20 },
                 }),

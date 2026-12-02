@@ -404,10 +404,8 @@ pub fn notification(
 mod tests {
     use std::time::Duration;
 
-    use x100_core::party::Party;
     use x100_core::testing::LogBuilder;
     use x100_core::tool::Recipient;
-    use x100_core::wait::WaitOn;
 
     use super::question_answered;
 
@@ -426,11 +424,7 @@ mod tests {
         let mut newer = None;
         b.turn(chief, 1_000, |b| {
             let q = b.message(chief, Recipient::Builder, "And the colour?", None);
-            let on = WaitOn::Reply {
-                message: q,
-                from: Party::Builder,
-            };
-            b.wait(chief, f.brief, on, "Two questions open.", 60);
+            b.wait(chief, f.brief, "Two questions open.", 60);
             newer = Some(q);
         });
         let (older, newer) = (f.budget_question, newer.unwrap());

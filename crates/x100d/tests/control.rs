@@ -54,7 +54,7 @@ when = { input_contains = "A task for you: SCENARIO STOP" }
 steps = [
   { call = { form_team = { leads = [{ role = "Site", charter = "Runs the site.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Site}}" }, task = { new = { title = "Site work", ask = "Both parts.", attachments = [] } }, effort = "low" } }, save = "site" },
-  { call = { wait = { on = { report = "{{site.task}}" }, task = "{{input:Task}}", progress = { note = "Waiting on Site.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Waiting on Site.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -62,14 +62,14 @@ when = { input_contains = "A task for you: Site work" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Part B", charter = "Builds part B." } }, task = { new = { title = "Part B", ask = "Build part B.", attachments = [] } }, effort = "low" } }, save = "b" },
   { call = { delegate = { to = { new_worker = { role = "Part A", charter = "Builds part A." } }, task = { new = { title = "Part A", ask = "Build part A.", attachments = [] } }, effort = "low" } }, save = "a" },
-  { call = { wait = { on = { report = "{{a.task}}" }, task = "{{input:Task}}", progress = { note = "Waiting on part A.", done = 20 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Waiting on part A.", done = 20 } } } },
 ]
 
 [[turn]]
 when = { input_contains = "A task for you: Part B" }
 steps = [
   { call = { schedule = { when = { once = { at = 1795000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Task}}", progress = { note = "Waiting for later.", done = 5 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Waiting for later.", done = 5 } } } },
 ]
 
 [[turn]]
@@ -90,7 +90,7 @@ steps = [
 when = { input_contains = "The builder stopped a task you delegated" }
 repeat = true
 steps = [
-  { call = { wait = { on = { report = "{{input:Task}}" }, task = "{{input:Current task}}", progress = { note = "Site work is stopped.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Site work is stopped.", done = 10 } } } },
 ]
 "#;
 
@@ -438,14 +438,14 @@ steps = [
   { call = { form_team = { leads = [{ role = "Timers", charter = "Keeps time.", effort = { min = "low", max = "high" }, budget = 2000000 }, { role = "Checker", charter = "Checks.", effort = { min = "low", max = "high" }, budget = 2000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Timers}}" }, task = { new = { title = "Timed work", ask = "Wake in an hour.", attachments = [] } }, effort = "low" } }, save = "timed" },
   { call = { schedule = { when = { every = { first = 1794007200000, every = { secs = 7200, nanos = 0 } } }, does = { delegate = { to = "{{team.Checker}}", title = "Check", ask = "Check.", effort = "low" } } } } },
-  { call = { wait = { on = { report = "{{timed.task}}" }, task = "{{input:Task}}", progress = { note = "Waiting on Timers.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Waiting on Timers.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { input_contains = "A task for you: Timed work" }
 steps = [
   { call = { schedule = { when = { once = { at = 1794003600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "WAKE-NOTE" } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Task}}", progress = { note = "Waiting an hour.", done = 5 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Waiting an hour.", done = 5 } } } },
 ]
 
 [[turn]]
@@ -468,7 +468,7 @@ when = { input_contains = "WHILE PAUSED" }
 repeat = true
 steps = [
   { call = { message = { to = "builder", body = "Heard you, after the pause.", attachments = [] } } },
-  { call = { wait = { on = { reply = { message = "{{input:Message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Answered.", done = 20 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Answered.", done = 20 } } } },
 ]
 
 [[turn]]

@@ -35,14 +35,14 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Ship the page", ask = "Ship shipped.txt.", attachments = [] } }, effort = "low" } }, save = "story" },
-  { call = { wait = { on = { report = "{{story.task}}" }, task = "{{input:Current task}}", progress = { note = "Tech ships it.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech ships it.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A report on Ship the page" }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { wait = { on = { merge = "{{input:Report on}}" }, task = "{{input:Current task}}", progress = { note = "Merging Tech's work.", done = 80 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Merging Tech's work.", done = 80 } } } },
 ]
 
 [[turn]]
@@ -55,7 +55,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Ship the page" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Page", charter = "Writes the page." } }, task = { new = { title = "Write the page", ask = "Write shipped.txt.", attachments = [] } }, effort = "low" } }, save = "page" },
-  { call = { wait = { on = { report = "{{page.task}}" }, task = "{{input:Current task}}", progress = { note = "Page writes it.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Page writes it.", done = 10 } } } },
 ]
 
 # Tech reads the report that answered its wait and ends its turn there.
@@ -68,7 +68,7 @@ steps = [{ text = "Waiting on the page." }]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "neither reported nor waited on" }
 steps = [
   { call = { review = { task = "{{page.task}}", verdict = "accept" } } },
-  { call = { wait = { on = { merge = "{{page.task}}" }, task = "{{input:Task}}", progress = { note = "Merging Page's work.", done = 80 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Merging Page's work.", done = 80 } } } },
 ]
 
 [[turn]]

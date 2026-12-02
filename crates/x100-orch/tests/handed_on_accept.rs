@@ -40,7 +40,7 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Ship two featu
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Ship two features", ask = "Ship features A and B.", attachments = [] } }, effort = "medium" } }, save = "epic" },
-  { call = { wait = { on = { report = "{{epic.task}}" }, task = "{{input:Current task}}", progress = { note = "Tech ships both features.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech ships both features.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -49,7 +49,7 @@ steps = [
   { call = { create_worker = { role = "Platform", charter = "Runs features, two at once.", manager = true, max_concurrency = 2 } }, save = "p" },
   { call = { delegate = { to = { child = "{{p.agent}}" }, task = { new = { title = "Feature A", ask = "Build feature A.", attachments = [] } }, effort = "low" } } },
   { call = { delegate = { to = { child = "{{p.agent}}" }, task = { new = { title = "Feature B", ask = "Build feature B.", attachments = [] } }, effort = "low" } }, save = "b" },
-  { call = { wait = { on = { report = "{{b.task}}" }, task = "{{input:Current task}}", progress = { note = "Platform has A and B.", done = 20 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Platform has A and B.", done = 20 } } } },
 ]
 
 # B is back with Platform once Finisher's work merged: Platform reports it to Tech. Before the
@@ -69,7 +69,7 @@ steps = [
   { call = { create_worker = { role = "Coder", charter = "Writes parts." } }, save = "c" },
   { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "Part", ask = "Write the part.", attachments = [] } }, effort = "low" } } },
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Task}}", progress = { note = "Keeping A.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Keeping A.", done = 10 } } } },
 ]
 
 # Platform hands B on whole.
@@ -78,7 +78,7 @@ when = { start_pack_contains = "ROLE: Platform\n", input_contains = "A task for 
 steps = [
   { call = { create_worker = { role = "Finisher", charter = "Finishes features." } }, save = "f" },
   { call = { delegate = { to = { child = "{{f.agent}}" }, task = { held = "{{input:Task}}" }, effort = "low" } } },
-  { call = { wait = { on = { report = "{{input:Task}}" }, task = "{{input:Task}}", progress = { note = "Finisher has B.", done = 30 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Finisher has B.", done = 30 } } } },
 ]
 
 [[turn]]
@@ -86,7 +86,7 @@ when = { start_pack_contains = "ROLE: Platform\n", input_contains = "Coder wrote
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { wait = { on = { merge = "{{input:Report on}}" }, task = "{{input:Current task}}", progress = { note = "Merging the part.", done = 50 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Merging the part.", done = 50 } } } },
 ]
 
 [[turn]]
@@ -94,7 +94,7 @@ when = { start_pack_contains = "ROLE: Platform\n", input_contains = "Finisher fi
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { wait = { on = { merge = "{{input:Report on}}" }, task = "{{input:Report on}}", progress = { note = "Merging B.", done = 70 } } } },
+  { call = { wait = { task = "{{input:Report on}}", progress = { note = "Merging B.", done = 70 } } } },
 ]
 
 [[turn]]
@@ -102,7 +102,7 @@ when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Platform ships 
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { wait = { on = { merge = "{{input:Report on}}" }, task = "{{input:Current task}}", progress = { note = "Merging B.", done = 80 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Merging B.", done = 80 } } } },
 ]
 
 # Coder and Finisher wait for the clock, so the test can make the log the earlier build's first.
@@ -110,7 +110,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Finisher\n", input_contains = "A task for you: Feature B" }
 steps = [
   { call = { schedule = { when = { once = { at = 1794394800000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Finish B now." } } } }, save = "go" },
-  { call = { wait = { on = { job = "{{go.job}}" }, task = "{{input:Task}}", progress = { note = "Waiting to finish.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Waiting to finish.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -124,7 +124,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Coder\n", input_contains = "A task for you: Part" }
 steps = [
   { call = { schedule = { when = { once = { at = 1794391200000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Write the part now." } } } }, save = "go" },
-  { call = { wait = { on = { job = "{{go.job}}" }, task = "{{input:Task}}", progress = { note = "Waiting to write.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Waiting to write.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -140,7 +140,7 @@ when = { input_contains = "Your wait is over" }
 repeat = true
 steps = [
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Current task}}", progress = { note = "Done here.", done = 90 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Done here.", done = 90 } } } },
 ]
 "#;
 

@@ -42,7 +42,7 @@ steps = [
   { call = { upsert_environment = { name = "staging-homebox", kind = { homebox = { instance = "https://hb.example", project_id = "hb_1", project_name = "query-engine", environment = "staging" } }, purpose = "staging", url = "https://staging.hb.example", status = "active" } }, save = "env_hb" },
   { call = { form_team = { leads = [{ role = "Tech", charter = "Runs performance engineering.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Optimize query engine", ask = "Benchmark three strategies in parallel and land the fastest.", attachments = [], spec_ids = ["{{lat.spec}}"] } }, effort = "medium" } }, save = "opt" },
-  { call = { wait = { on = { report = "{{opt.task}}" }, task = "{{input:Current task}}", progress = { note = "Specs and environments recorded; Tech is running strategy swarm.", done = 20 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Specs and environments recorded; Tech is running strategy swarm.", done = 20 } } } },
 ]
 
 # Tech attempts a non-chief spec write (refused), creates one durable Optimizer worker with
@@ -56,7 +56,7 @@ steps = [
   { call = { delegate = { to = { child = "{{opt.agent}}" }, task = { new = { title = "Strategy A: index scan", ask = "Implement strategy_a.rs and report latency.", attachments = [] } }, effort = "low" } }, save = "a" },
   { call = { delegate = { to = { child = "{{opt.agent}}" }, task = { new = { title = "Strategy B: vectorized hash", ask = "Implement strategy_b.rs and report latency.", attachments = [] } }, effort = "low" } }, save = "b" },
   { call = { delegate = { to = { child = "{{opt.agent}}" }, task = { new = { title = "Strategy C: bloom filter", ask = "Implement strategy_c.rs and report latency.", attachments = [] } }, effort = "low" } }, save = "c" },
-  { call = { wait = { on = { report = "{{b.task}}" }, task = "{{input:Current task}}", progress = { note = "Three strategies running concurrently on Optimizer.", done = 30 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Three strategies running concurrently on Optimizer.", done = 30 } } } },
 ]
 
 # Three concurrent copies of Optimizer, each in its own branch and sandbox.

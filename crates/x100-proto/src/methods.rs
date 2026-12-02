@@ -446,7 +446,7 @@ methods! {
     /// stuck past the daemon's thresholds, each piece with since when, most urgent first.
     ReadInbox, "agents.inbox", ReadInbox => Inbox, [NotFound];
 
-    /// What an agent is waiting for, each with its deadline.
+    /// The agent's wait on its inbox, if it has one, with its deadline.
     ReadWaits, "agents.waits", ReadWaits => Waits, [NotFound];
 
     /// Stops a driver. Its work is handed to another.

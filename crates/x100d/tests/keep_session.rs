@@ -44,7 +44,7 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build it", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "story" },
-  { call = { wait = { on = { report = "{{story.task}}" }, task = "{{input:Current task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -66,14 +66,14 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Steer me", ask = "Work.", attachments = [] } }, effort = "low" } }, save = "story" },
-  { call = { wait = { on = { report = "{{story.task}}" }, task = "{{input:Current task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "READY FOR A STEER" }
 steps = [
   { call = { comment = { on = "{{story.task}}", body = "STEER THIS WAY" } } },
-  { call = { wait = { on = { report = "{{story.task}}" }, task = "{{input:Current task}}", progress = { note = "Steered Tech.", done = 20 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Steered Tech.", done = 20 } } } },
 ]
 
 [[turn]]
@@ -91,14 +91,14 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Stop me", ask = "Work.", attachments = [] } }, effort = "low" } }, save = "story" },
-  { call = { wait = { on = { report = "{{story.task}}" }, task = "{{input:Current task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "READY TO BE STOPPED" }
 steps = [
   { call = { comment = { on = "{{story.task}}", body = "STOP NOW", stop = true } } },
-  { call = { wait = { on = { report = "{{story.task}}" }, task = "{{input:Current task}}", progress = { note = "Stopped Tech.", done = 20 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Stopped Tech.", done = 20 } } } },
 ]
 
 [[turn]]
@@ -106,7 +106,7 @@ when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you:
 steps = [
   { call = { schedule = { when = { once = { at = 4102444800000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
   { call = { comment = { on = "{{input:Task}}", body = "READY TO BE STOPPED" } } },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Task}}", progress = { note = "Waiting.", done = 30 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Waiting.", done = 30 } } } },
 ]
 
 [[turn]]
@@ -122,15 +122,15 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Bound me", ask = "Work.", attachments = [] } }, effort = "low" } }, save = "story" },
-  { call = { wait = { on = { report = "{{story.task}}" }, task = "{{input:Current task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Bound me" }
 steps = [
   { call = { schedule = { when = { once = { at = 4102444800000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Task}}", progress = { note = "First wait.", done = 30 } } } },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Task}}", progress = { note = "Second wait.", done = 30 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "First wait.", done = 30 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Second wait.", done = 30 } } } },
 ]
 
 [[turn]]
@@ -145,7 +145,7 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { held = "{{input:Current task}}" }, effort = "low" } } },
-  { call = { wait = { on = { report = "{{input:Current task}}" }, task = "{{input:Current task}}", progress = { note = "Handed on to Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Handed on to Tech.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -160,7 +160,7 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Idle about", ask = "Work.", attachments = [] } }, effort = "low" } }, save = "story" },
-  { call = { wait = { on = { report = "{{story.task}}" }, task = "{{input:Current task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -175,7 +175,7 @@ steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Fill me", ask = "Work.", attachments = [] } }, effort = "low" } }, save = "story" },
   { context = 120000 },
-  { call = { wait = { on = { report = "{{story.task}}" }, task = "{{input:Current task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
 ]
 
 [[turn]]

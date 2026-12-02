@@ -56,7 +56,7 @@ steps = [
       { role = "Beta", charter = "Builds.", effort = { min = "low", max = "high" }, budget = 1000000 },
   ] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Alpha}}" }, task = { new = { title = "alpha-work", ask = "Build.", attachments = [] } }, effort = "low" } }, save = "a" },
-  { call = { wait = { on = { report = "{{a.task}}" }, task = "{{input:Current task}}", progress = { note = "Alpha builds.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Alpha builds.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -64,7 +64,7 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Report on: " }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { delegate = { to = { child = "{{team.Beta}}" }, task = { new = { title = "beta-work", ask = "Build.", attachments = [] } }, effort = "low" } }, save = "b" },
-  { call = { wait = { on = { report = "{{b.task}}" }, task = "{{input:Current task}}", progress = { note = "Beta builds.", done = 50 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Beta builds.", done = 50 } } } },
 ]
 
 [[turn]]

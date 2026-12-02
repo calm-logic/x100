@@ -43,7 +43,7 @@ fn tool(n: &Names, call: &ToolCall) -> String {
             Recipient::Agent(a) => format!("message {}", n.agent(*a)),
             Recipient::Builder => "message the builder".into(),
         },
-        ToolCall::Wait { .. } => "wait".into(),
+        ToolCall::Wait { .. } => "wait on its inbox".into(),
         ToolCall::Schedule { .. } => "schedule a job".into(),
         ToolCall::CancelJob { job } => format!("cancel {}", n.job(*job)),
         ToolCall::RaiseTask { title, .. } => format!("raise the task {}", quote(title)),

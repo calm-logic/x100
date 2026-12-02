@@ -113,8 +113,8 @@ pub(crate) fn routine_ended(
 pub(crate) fn held_words(action: ActionId, why: &str, again: &str) -> String {
     format!(
         "x100 is holding this for the builder's decision, as action {action}: {why} Nothing was \
-         done. You may wait on the decision on action {action}, or carry on with other work; the \
-         decision reaches you either way. {again}"
+         done. The decision on action {action} reaches your inbox: `wait` for it, or carry on with \
+         other work. {again}"
     )
 }
 

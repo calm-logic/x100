@@ -38,7 +38,7 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Ship it" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Ship both", ask = "Ship both files.", attachments = [] } }, effort = "medium" } }, save = "both" },
-  { call = { wait = { on = { report = "{{both.task}}" }, task = "{{input:Current task}}", progress = { note = "Tech ships both.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech ships both.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -46,14 +46,14 @@ when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you:
 steps = [
   { call = { create_worker = { role = "Coder", charter = "Writes files.", manager = false } }, save = "c" },
   { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "First", ask = "Write one.txt.", attachments = [] } }, effort = "low" } }, save = "first" },
-  { call = { wait = { on = { report = "{{first.task}}" }, task = "{{input:Task}}", progress = { note = "Coder writes the first.", done = 20 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Coder writes the first.", done = 20 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A report on First" }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { wait = { on = { merge = "{{input:Report on}}" }, task = "{{input:Current task}}", progress = { note = "Merging the first.", done = 40 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Merging the first.", done = 40 } } } },
 ]
 
 # The first merge is done: one.txt is in Tech's branch. The second task goes out. Each entry is
@@ -62,7 +62,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Your wait is over" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Second coder", charter = "Writes files." } }, task = { new = { title = "Second", ask = "Write two.txt.", attachments = [] } }, effort = "low" } }, save = "second" },
-  { call = { wait = { on = { report = "{{second.task}}" }, task = "{{input:Current task}}", progress = { note = "Coder writes the second.", done = 50 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder writes the second.", done = 50 } } } },
 ]
 
 # Tech's files go back to before the first merge, uncommitted, and it accepts the second.
@@ -71,7 +71,7 @@ when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A report on Sec
 steps = [
   { run = "rm one.txt" },
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { wait = { on = { merge = "{{input:Report on}}" }, task = "{{input:Current task}}", progress = { note = "Merging the second.", done = 70 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Merging the second.", done = 70 } } } },
 ]
 
 [[turn]]
@@ -98,7 +98,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A report on Ship both" }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { wait = { on = { merge = "{{input:Report on}}" }, task = "{{input:Current task}}", progress = { note = "Merging.", done = 90 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Merging.", done = 90 } } } },
 ]
 
 # Anything else: wait on a wake far off, so nothing else moves.
@@ -106,7 +106,7 @@ steps = [
 repeat = true
 steps = [
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Current task}}", progress = { note = "Waiting.", done = 95 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting.", done = 95 } } } },
 ]
 "#;
 

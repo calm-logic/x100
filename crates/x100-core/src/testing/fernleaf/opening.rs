@@ -21,7 +21,6 @@ use crate::team::LeadSpec;
 use crate::testing::{CLAUDE, CODEX, LogBuilder, gpt, opus, sonnet};
 use crate::tool::{JobRequest, Recipient, ToolCall};
 use crate::trial::TrialChange;
-use crate::wait::WaitOn;
 
 /// What the rest of the scenario needs from its opening.
 pub(super) struct Opening {
@@ -243,14 +242,9 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
             "Forest greens or ocean blues?",
             None,
         );
-        let on = WaitOn::Reply {
-            message: question,
-            from: Party::Builder,
-        };
         b.wait(
             dc,
             brief,
-            on,
             "BRD drafted, team formed. Waiting on the palette.",
             15,
         );
@@ -287,13 +281,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
             "From the sketch.",
             Effort::High,
         );
-        b.wait(
-            dt,
-            site,
-            WaitOn::Report(landing),
-            "API and landing page delegated.",
-            10,
-        );
+        b.wait(dt, site, "API and landing page delegated.", 10);
     });
 
     // Product starts Research and asks Tech directly.
@@ -318,17 +306,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
             "Which framework is the site on?",
             None,
         );
-        let on = WaitOn::Reply {
-            message: lead_question,
-            from: Party::Agent(tech),
-        };
-        b.wait(
-            dp,
-            prd,
-            on,
-            "Outline done; waiting on Tech for the stack.",
-            20,
-        );
+        b.wait(dp, prd, "Outline done; waiting on Tech for the stack.", 20);
     });
     b.turn(dt, 60_000, |b| {
         b.message(
@@ -337,13 +315,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
             "Astro with Tailwind.",
             Some(lead_question),
         );
-        b.wait(
-            dt,
-            site,
-            WaitOn::Report(api),
-            "Waiting on Backend and Frontend.",
-            10,
-        );
+        b.wait(dt, site, "Waiting on Backend and Frontend.", 10);
     });
     b.turn(dp, 90_000, |b| {
         b.write_spec(
@@ -352,13 +324,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
             SpecStatus::Draft,
             "# PRD\nWaitlist, plant grid.",
         );
-        b.wait(
-            dp,
-            prd,
-            WaitOn::Report(competitors),
-            "PRD drafted; waiting on research.",
-            50,
-        );
+        b.wait(dp, prd, "PRD drafted; waiting on research.", 50);
     });
 
     // The builder answers. The CEO approves the BRD, starts Marketing and schedules smoke tests.
@@ -391,13 +357,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
             effort: Effort::Low,
         };
         smoke_job = b.schedule(dc, when, does);
-        b.wait(
-            dc,
-            brief,
-            WaitOn::Report(site),
-            "BRD approved; smoke tests daily.",
-            30,
-        );
+        b.wait(dc, brief, "BRD approved; smoke tests daily.", 30);
     });
 
     // Research waits on a job of its own, across its driver's warm period.
@@ -419,13 +379,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
             note: "Pricing pages update at noon; look again.".into(),
         };
         recheck_job = b.schedule(dr, when, does);
-        b.wait(
-            dr,
-            competitors,
-            WaitOn::Job(recheck_job),
-            "Three found; pricing to recheck.",
-            70,
-        );
+        b.wait(dr, competitors, "Three found; pricing to recheck.", 70);
     });
     b.warm_period_ends(dr, 5 * MINUTE);
     b.advance(60 * MINUTE);
@@ -462,13 +416,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
             body: "Check three widths.".into(),
         };
         discarded_trial = b.trial(dc, frontend, new, false);
-        b.wait(
-            dc,
-            brief,
-            WaitOn::Report(copy),
-            "PRD in; one skill change committed.",
-            40,
-        );
+        b.wait(dc, brief, "PRD in; one skill change committed.", 40);
     });
     b.driver_event(dp, DriverEvent::CompactionStarted);
     b.driver_event(dp, DriverEvent::Compacted);

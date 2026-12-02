@@ -29,7 +29,7 @@ use x100_core::task::{
     Assignment, Opening, Outcome, Report, Task, TaskEvent, TaskFailure, Verdict,
 };
 use x100_core::testing::{LogBuilder, START, commit, opus, sonnet};
-use x100_core::wait::{WaitEnd, WaitOn};
+use x100_core::wait::WaitEnd;
 
 struct P {
     b: LogBuilder,
@@ -355,11 +355,7 @@ fn the_builders_message_mid_task_steers_it_unless_it_answers_the_chief() {
             "Which payment provider?",
             None,
         );
-        let on = WaitOn::Reply {
-            message: q,
-            from: Party::Builder,
-        };
-        b.wait(dc, task, on, "Asked about payments.", 10);
+        b.wait(dc, task, "Asked about payments.", 10);
         question = Some(q);
     });
     p.b.builder_says("Stripe.", None);
@@ -372,7 +368,7 @@ fn the_builders_message_mid_task_steers_it_unless_it_answers_the_chief() {
 }
 
 #[test]
-fn a_legacy_wait_on_a_status_stays_in_history_but_leaves_the_inbox_and_steer_alone() {
+fn a_wait_after_a_status_makes_no_question_and_leaves_the_steer_alone() {
     let mut p = project();
     let task = p.builder_task("Build the shop");
     let (driver, chief) = (p.dc, p.ceo);
@@ -380,16 +376,7 @@ fn a_legacy_wait_on_a_status_stays_in_history_but_leaves_the_inbox_and_steer_alo
     let mut status = None;
     p.b.turn(driver, 1_000, |b| {
         let message = b.message(driver, x100_core::tool::Recipient::Builder, body, None);
-        b.wait(
-            driver,
-            task,
-            WaitOn::Reply {
-                message,
-                from: Party::Builder,
-            },
-            "Discarded the old task.",
-            10,
-        );
+        b.wait(driver, task, "Discarded the old task.", 10);
         status = Some(message);
     });
     let status = status.unwrap();
@@ -404,7 +391,7 @@ fn a_legacy_wait_on_a_status_stays_in_history_but_leaves_the_inbox_and_steer_alo
         .clone();
     assert!(
         p.state().open_questions().next().is_none(),
-        "the open legacy wait is not a question"
+        "a status the chief waits after is not a question"
     );
 
     p.b.push(
@@ -425,12 +412,11 @@ fn a_legacy_wait_on_a_status_stays_in_history_but_leaves_the_inbox_and_steer_alo
         },
     );
     p.b.builder_says("Keep the checkout changes in this release.", None);
-    let replay = ProjectState::fold(&p.b.finish()).expect("the historical log still folds");
+    let replay = ProjectState::fold(&p.b.finish()).expect("the log folds");
     assert!(replay.open_questions().next().is_none());
     assert!(!replay.agent(chief).unwrap().waits.contains_key(&wait.id));
     let record = replay.message(status).expect("the original status is kept");
     assert_eq!(record.message.body, body);
-    assert!(record.awaited, "the original wait is still recorded");
     let steer = replay
         .signals()
         .iter()

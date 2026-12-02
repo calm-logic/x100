@@ -1004,6 +1004,22 @@ fn describe_tool_call(
     input: &serde_json::Value,
 ) -> (String, String, Option<String>, Option<String>, String) {
     let raw = name.rsplit("__").next().unwrap_or(name);
+    // A wait names nothing it waits for: anything that reaches the inbox ends it, so the line
+    // says that, with the deadline if one was given, and not the task the note is on.
+    if raw.eq_ignore_ascii_case("wait") {
+        let until = input
+            .get("deadline")
+            .and_then(serde_json::Value::as_u64)
+            .map(|ms| format!("until {}", words::moment(Timestamp::from_millis(ms))))
+            .unwrap_or_default();
+        return (
+            "Waiting on inbox".to_owned(),
+            until,
+            None,
+            None,
+            format_yaml(input),
+        );
+    }
     let verb = match raw.to_ascii_lowercase().as_str() {
         "read" | "read_file" => "Read".to_owned(),
         "write" | "write_file" => "Write".to_owned(),

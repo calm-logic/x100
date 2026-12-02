@@ -33,7 +33,7 @@ steps = [
 when = { input_contains = "A task for you: SCENARIO ALPHA" }
 steps = [
   { call = { message = { to = "builder", body = "Forest greens or ocean blues?", attachments = [] } }, save = "question" },
-  { call = { wait = { on = { reply = { message = "{{question.message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Waiting on the palette.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting on the palette.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -42,7 +42,7 @@ repeat = true
 steps = [
   { usage = { input = 10, output = 5, cost_micros = 110000000 } },
   { call = { message = { to = "builder", body = "Spent.", attachments = [] } } },
-  { call = { wait = { on = { reply = { message = "{{input:Message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Spent.", done = 20 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Spent.", done = 20 } } } },
 ]
 
 [[turn]]
@@ -70,7 +70,7 @@ when = { input_contains = "A message from the builder." }
 repeat = true
 steps = [
   { call = { message = { to = "builder", body = "Heard.", attachments = [] } } },
-  { call = { wait = { on = { reply = { message = "{{input:Message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Heard.", done = 30 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Heard.", done = 30 } } } },
 ]
 "##;
 

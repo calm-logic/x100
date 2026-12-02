@@ -26,7 +26,6 @@ use crate::task::{Progress, Verdict};
 use crate::team::{LeadSpec, TeamChange};
 use crate::time::Timestamp;
 use crate::trial::{EvalSet, TrialChange};
-use crate::wait::WaitOn;
 
 /// A first-class specification as an agent names it: its id (`spc_...`) or its code (`PRD-105`).
 /// The daemon resolves it against the project's specs when the call is planned, so the task stores
@@ -85,9 +84,9 @@ pub enum ToolCall {
         attachments: Vec<FileId>,
         in_reply_to: Option<MessageId>,
     },
-    /// `wait` cannot be called without a progress note. A missing deadline gets the default.
+    /// Wait on the inbox: anything that reaches it ends the wait. `wait` cannot be called without
+    /// a progress note. A missing deadline gets the default.
     Wait {
-        on: WaitOn,
         deadline: Option<Timestamp>,
         task: TaskId,
         progress: Progress,

@@ -79,7 +79,7 @@ steps = [
   { usage = { input = 100000, output = 10000 } },
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 20000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the shop", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "build" },
-  { call = { wait = { on = { report = "{{build.task}}" }, task = "{{input:Task for the builder}}", progress = { note = "With Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Task for the builder}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -120,7 +120,7 @@ when = { input_contains = "Reflection: " }
 steps = [
   { text = "GIVEN {{input}}" },
   { call = { schedule = { when = { once = { at = 4102444800000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Reflection}}", progress = { note = "Reading the signals.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Reflection}}", progress = { note = "Reading the signals.", done = 10 } } } },
 ]
 "#;
 
@@ -893,7 +893,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build the shop" }
 steps = [
   { call = { schedule = { when = { once = { at = 1794409200000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Time to finish." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Task}}", progress = { note = "Building.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Building.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -912,7 +912,7 @@ const HOLD_LEFT: &str = r#"
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Current task: " }
 steps = [
   { call = { schedule = { when = { once = { at = 4102444800000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "left" },
-  { call = { wait = { on = { job = "{{left.job}}" }, task = "{{input:Current task}}", progress = { note = "Reading the signals.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Reading the signals.", done = 10 } } } },
 ]
 "#;
 
@@ -981,7 +981,7 @@ const HOLD_AN_HOUR: &str = r#"
 when = { input_contains = "Reflection: " }
 steps = [
   { call = { schedule = { when = { once = { at = 1794391200000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Reflection}}", progress = { note = "Reading the signals.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Reflection}}", progress = { note = "Reading the signals.", done = 10 } } } },
 ]
 
 [[turn]]

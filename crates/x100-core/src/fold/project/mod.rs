@@ -304,6 +304,7 @@ impl AgentRecord {
             inbox: Default::default(),
             items: BTreeMap::new(),
             waits: BTreeMap::new(),
+            woken_from: None,
             open_tasks: Vec::new(),
             queued: Vec::new(),
             drivers: Vec::new(),

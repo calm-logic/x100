@@ -72,8 +72,13 @@ pub struct AgentRecord {
     pub inbox: Inbox,
     /// What each unhandled item is.
     pub items: BTreeMap<InboxItemId, InboxItem>,
-    /// What it is waiting for.
+    /// Its wait on its inbox, when it waits. An earlier build's log can hold more than one.
     pub waits: BTreeMap<WaitId, Wait>,
+    /// The wait that something reaching the inbox ended, until the agent waits again or goes idle.
+    /// Meanwhile a turn that neither reports nor waits is not nudged, and one that ends with
+    /// nothing more to do leaves the agent waiting on its inbox again, until the same deadline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub woken_from: Option<Wait>,
     /// Tasks assigned to it and in progress, the one it took up last at the end.
     pub open_tasks: Vec<TaskId>,
     /// Tasks delegated to it that wait for a slot of its, in the order they were queued. The
@@ -305,8 +310,6 @@ pub struct Candidate {
 pub struct MessageRecord {
     pub message: Message,
     pub at: Timestamp,
-    /// A reply wait was recorded for this message. The message itself says whether it asks a question.
-    pub awaited: bool,
     /// The first message sent in reply to it.
     pub reply: Option<MessageId>,
     /// For a message of the builder's to the chief: whether the chief has read it in a turn,

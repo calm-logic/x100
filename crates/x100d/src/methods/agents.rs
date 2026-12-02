@@ -11,7 +11,7 @@ use crate::hub::Hub;
 
 pub async fn cancel_job(hub: &Hub, p: CancelJob) -> Result<Done, RpcError> {
     project(hub, p.project)?;
-    // Through the orchestrator, so a wait on the job ends with it.
+    // Through the orchestrator, which writes the cancel under the project's writer.
     hub.orch
         .cancel_job(p.project, p.job)
         .await

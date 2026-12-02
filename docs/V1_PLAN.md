@@ -28,8 +28,8 @@ v1 is done when all of this is true on a clean machine, on Linux, on macOS and u
 10. A driver killed mid-task is replaced by a compatible driver from another provider, which finishes the
     task from where the work stood. The agent's view shows one continuous output with the handoff marked. The
     same holds when the daemon is killed mid-task.
-11. An agent schedules a job and waits on it, a lead waits on its worker's report, and the chief waits on the
-    builder's answer. Each is woken when its wait ends, and the ledger shows nothing spent while it waited.
+11. An agent schedules a job and waits, a lead waits for its worker's report, and the chief waits for the
+    builder's answer, each on its inbox. Each is woken when what it waits for arrives, and the ledger shows nothing spent while it waited.
 12. Reflect now tests before it changes anything. It tries a changed skill on past tasks with and without the
     change, commits it only when the trial shows it helps, drops one that does not, and shows both trials with
     their scores. The next task loads the committed skill. Nothing the trials did touched the project.
@@ -216,8 +216,8 @@ Check, with the fake harness and a script modelled on the Fernleaf demo from the
   own workers, a lead to lead message, a question to the builder answered, tasks moving through their
   statuses, and a final report.
 - No lead is started before it has work.
-- On the fake clock: a worker waits on a job it scheduled and is woken when it fires; a lead waits on its
-  worker's report and resumes when it arrives; a repeating job delegates a fresh task to a lead at each firing;
+- On the fake clock: a worker waits and is woken when a job it scheduled fires; a lead waits and resumes when
+  its worker's report arrives; a repeating job delegates a fresh task to a lead at each firing;
   a wait past its deadline wakes the agent and says so.
 - An inbox item given to a driver that is stopped before its turn completes reaches the next driver.
 - An agent whose driver is stopped during a long wait resumes on a new driver started from its start pack,

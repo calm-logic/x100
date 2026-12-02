@@ -34,14 +34,14 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Build the wait
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Waitlist form", ask = "A form for the waitlist.", attachments = [] } }, effort = "low" } }, save = "story" },
-  { call = { wait = { on = { report = "{{story.task}}" }, task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Waitlist form" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "UI", charter = "Writes pages." } }, task = { new = { title = "Write the form", ask = "Name and email.", attachments = [] } }, effort = "low" } }, save = "form" },
-  { call = { wait = { on = { report = "{{form.task}}" }, task = "{{input:Current task}}", progress = { note = "With UI.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With UI.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -80,7 +80,7 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task was rai
 steps = [
   { call = { start_task = { task = "{{input:Task}}" } } },
   { call = { delegate = { to = { child = "{{pack:Lead Tech}}" }, task = { new = { title = "Make the form email-only", ask = "Drop the name field.", attachments = [], parent = "{{input:Task}}" } }, effort = "low" } }, save = "fix" },
-  { call = { wait = { on = { report = "{{fix.task}}" }, task = "{{input:Task}}", progress = { note = "With Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
 # Supervisor alert when Tech replies on the story thread: noted without ping-ponging.
@@ -94,7 +94,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Make the form email-only" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Forms", charter = "Changes forms." } }, task = { new = { title = "Drop the name field", ask = "Email only.", attachments = [] } }, effort = "low" } }, save = "drop" },
-  { call = { wait = { on = { report = "{{drop.task}}" }, task = "{{input:Task}}", progress = { note = "With Forms.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "With Forms.", done = 10 } } } },
 ]
 
 [[turn]]

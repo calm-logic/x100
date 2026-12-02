@@ -20,7 +20,6 @@ use x100_core::team::LeadSpec;
 use x100_core::testing::{Fernleaf, fernleaf};
 use x100_core::time::{Clock, FakeClock};
 use x100_core::tool::{AgentOutcome, Delegated, Delegatee, JobRequest, Recipient, ToolCall};
-use x100_core::wait::WaitOn;
 
 use super::{Ctx, Plan, plan};
 
@@ -187,18 +186,15 @@ impl Scene {
     }
 }
 
+/// A `wait` while the agent waits already resumes the wait it has, and opens no second one: a
+/// held `wait` that answered "nothing yet" is called again so.
 #[test]
-fn a_legacy_status_wait_cannot_resume_but_a_real_question_can() {
-    use x100_core::event::ProjectEvent;
-    use x100_core::party::Party;
-
-    let mut s = scene();
-    let id = s.f.budget_question;
+fn a_wait_while_waiting_resumes_the_wait_it_has() {
+    let s = scene();
+    let ceo = s.f.ceo;
+    let open = s.state.agent(ceo).unwrap().waits.len();
+    assert_eq!(open, 1, "fernleaf ends with the chief waiting");
     let call = ToolCall::Wait {
-        on: WaitOn::Reply {
-            message: id,
-            from: Party::Builder,
-        },
         deadline: None,
         task: s.f.brief,
         progress: Progress {
@@ -206,70 +202,78 @@ fn a_legacy_status_wait_cannot_resume_but_a_real_question_can() {
             done: None,
         },
     };
-    let plan = s
-        .call(s.f.ceo, &call)
-        .expect("the genuine builder question can resume");
+    let plan = s.call(ceo, &call).expect("resumed");
     assert!(plan.reply.unwrap().contains("\"resumed\":true"));
-    for e in &mut s.f.log {
-        if let ProjectEvent::MessageSent(m) = &mut e.event
-            && m.id == id
-        {
-            m.body = "The budget is set.".into();
-        }
-    }
-    s.state = ProjectState::fold(&s.f.log).expect("the legacy status wait still folds");
-    let refused = s.refused(s.f.ceo, &call);
-    assert!(
-        refused.contains("does not ask the builder a question"),
-        "{refused}"
-    );
+    assert_eq!(s.settles(ceo, &call).agent(ceo).unwrap().waits.len(), 1);
 }
 
+/// What waits in the inbox already is what a wait would wake on, so `wait` then opens none and
+/// says so; the turn has waited, and what is there comes at once.
 #[test]
-fn a_reply_to_an_agent_message_can_still_be_waited_on() {
+fn a_wait_with_something_in_the_inbox_opens_none_and_is_over_at_once() {
+    use x100_core::agent::AgentEvent;
     use x100_core::event::ProjectEvent;
-    use x100_core::id::MessageId;
-    use x100_core::message::{Message, Route};
-    use x100_core::party::{Actor, Party};
+    use x100_core::inbox::InboxItem;
     use x100_core::testing::LogBuilder;
 
     let mut s = scene();
-    let message = MessageId::from_u128(91);
+    let tech = s.f.tech;
     let mut b = LogBuilder::after(s.f.log.clone());
-    b.push(
-        Actor::Agent(s.f.ceo),
-        ProjectEvent::MessageSent(Message {
-            id: message,
-            route: Route::Between {
-                from: s.f.ceo,
-                to: s.f.tech,
-            },
-            body: "Please confirm receipt.".into(),
-            attachments: vec![],
-            in_reply_to: None,
-        }),
+    b.deliver(
+        tech,
+        InboxItem::Job {
+            job: s.f.recheck_job,
+            note: "Look again.".into(),
+        },
     );
     s.state = ProjectState::fold(&b.finish()).unwrap();
-    let on = WaitOn::Reply {
-        message,
-        from: Party::Agent(s.f.tech),
-    };
+    assert!(s.state.agent(tech).unwrap().waits.is_empty());
     let call = ToolCall::Wait {
-        on,
         deadline: None,
-        task: s.f.brief,
-        progress: Progress {
-            note: "Waiting for Tech.".into(),
-            done: None,
-        },
+        task: s.f.site,
+        progress: progress(),
     };
-    let plan = s
-        .call(s.f.ceo, &call)
-        .expect("a reply from an agent can be waited on");
-    assert!(plan.events.iter().any(|(_, event)| matches!(event,
-        ProjectEvent::Agent { event: x100_core::agent::AgentEvent::WaitOpened(wait), .. }
-            if wait.on == on
-    )));
+    let plan = s.call(tech, &call).expect("carried out");
+    assert!(
+        !plan.events.iter().any(|(_, e)| matches!(
+            e,
+            ProjectEvent::Agent {
+                event: AgentEvent::WaitOpened(_),
+                ..
+            }
+        )),
+        "no wait is opened: {:?}",
+        plan.events
+    );
+    let reply: serde_json::Value = serde_json::from_str(plan.reply.as_deref().unwrap()).unwrap();
+    assert!(
+        reply["over"]
+            .as_str()
+            .unwrap()
+            .contains("nothing to wait for"),
+        "{reply}"
+    );
+}
+
+/// `wait` takes no target: an argument naming one is refused with what to do instead, so a model
+/// that learned the old form is told, and the schema offers none.
+#[test]
+fn wait_refuses_a_target_and_its_schema_has_none() {
+    use crate::tools::Tool;
+    let args = serde_json::json!({
+        "on": { "report": TaskId::from_u128(1) },
+        "task": TaskId::from_u128(1),
+        "progress": { "note": "Waiting." },
+    });
+    let refused = Tool::Wait.parse(args).unwrap_err();
+    assert!(refused.contains("takes no target"), "{refused}");
+    let schema = crate::tools::schema::schema(Tool::Wait);
+    assert!(schema["properties"].get("on").is_none(), "{schema}");
+    assert!(
+        Tool::Wait.description().contains("Wait on your inbox"),
+        "{}",
+        Tool::Wait.description()
+    );
 }
 
 fn new_task(title: &str) -> Delegated {
@@ -848,27 +852,12 @@ fn only_the_assignee_reports_updates_or_waits_on_its_task() {
         spec_ids: None,
     };
     assert!(s.refused(s.f.tech, &update).contains("not yours"));
-    let wait = |agent_task: TaskId, on| ToolCall::Wait {
-        on,
+    let wait = ToolCall::Wait {
         deadline: None,
-        task: agent_task,
+        task: s.f.api,
         progress: progress(),
     };
-    let on_job = WaitOn::Job(s.f.smoke_job);
-    assert!(
-        s.refused(s.f.tech, &wait(s.f.api, on_job))
-            .contains("not yours")
-    );
-    let unknown = WaitOn::Report(TaskId::from_u128(42));
-    assert!(
-        s.refused(s.f.backend, &wait(s.f.api, unknown))
-            .contains("no task")
-    );
-    let not_mine = WaitOn::Report(s.f.copy);
-    assert!(
-        s.refused(s.f.backend, &wait(s.f.api, not_mine))
-            .contains("did not delegate")
-    );
+    assert!(s.refused(s.f.tech, &wait).contains("not yours"));
 }
 
 #[test]
@@ -1046,296 +1035,6 @@ fn no_agent_tool_pauses_resumes_stops_or_starts_work_again() {
     }
 }
 
-#[test]
-fn a_wait_on_a_merge_that_ended_is_over_at_once_and_one_on_no_merge_is_refused() {
-    use x100_core::agent::AgentEvent;
-    use x100_core::event::ProjectEvent;
-    use x100_core::inbox::InboxItem;
-    use x100_core::wait::WaitEnd;
-    let mut s = scene();
-    let reported = s
-        .state
-        .tasks()
-        .find(|t| matches!(t.state, TaskState::InReview(..)))
-        .expect("a task in review")
-        .task
-        .id;
-    let delegator = match s
-        .state
-        .task(reported)
-        .unwrap()
-        .state
-        .assignment()
-        .unwrap()
-        .delegator
-    {
-        x100_core::party::Party::Agent(a) => a,
-        x100_core::party::Party::Builder => panic!("an agent's task"),
-    };
-    let held = s.state.current_task(delegator).unwrap().task.id;
-    let wait = |on| ToolCall::Wait {
-        on: WaitOn::Merge(on),
-        deadline: None,
-        task: held,
-        progress: progress(),
-    };
-    assert!(
-        s.refused(delegator, &wait(reported))
-            .contains("waits for your review, so nothing is being merged")
-    );
-    let accept = ToolCall::Review {
-        task: reported,
-        verdict: Verdict::Accept,
-    };
-    let base = s.state.clone();
-    // The merge landed in the accept, before the wait.
-    s.state = s.folds(delegator, &accept);
-    let plan = s.call(delegator, &wait(reported)).expect("carried out");
-    let reply: serde_json::Value = serde_json::from_str(plan.reply.as_deref().unwrap()).unwrap();
-    assert_eq!(reply["merged"], "0".repeat(40));
-    assert!(reply["over"].as_str().unwrap().contains("landed already"));
-    let after = s.folds(delegator, &wait(reported));
-    let waiter = after.agent(delegator).unwrap();
-    let opened = waiter.waits.len();
-    assert_eq!(
-        opened,
-        s.state.agent(delegator).unwrap().waits.len(),
-        "the wait is over"
-    );
-    let ended = |state: &ProjectState| {
-        let a = state.agent(delegator).unwrap();
-        a.inbox
-            .waiting()
-            .filter(|i| {
-                matches!(
-                    a.items.get(i),
-                    Some(InboxItem::WaitEnded {
-                        end: WaitEnd::Satisfied,
-                        ..
-                    })
-                )
-            })
-            .count()
-    };
-    assert_eq!(
-        ended(&after),
-        ended(&s.state) + 1,
-        "and its agent has a turn to carry on in"
-    );
-    // The merge went back before the wait.
-    let mut back = base.clone();
-    let mut seq = back.seq().unwrap().0;
-    for event in [
-        ProjectEvent::Task {
-            task: reported,
-            event: x100_core::task::TaskEvent::Reviewed(Verdict::Accept),
-        },
-        ProjectEvent::Task {
-            task: reported,
-            event: x100_core::task::TaskEvent::MergeFailed {
-                conflict: "site.html conflicts".into(),
-            },
-        },
-    ] {
-        seq += 1;
-        back.apply(&Envelope {
-            seq: Seq(seq),
-            at: s.clock.now(),
-            by: x100_core::party::Actor::Daemon,
-            event,
-        })
-        .unwrap();
-    }
-    s.state = back;
-    let plan = s.call(delegator, &wait(reported)).expect("carried out");
-    let reply: serde_json::Value = serde_json::from_str(plan.reply.as_deref().unwrap()).unwrap();
-    assert_eq!(reply["merge_failed"], "site.html conflicts");
-    assert!(plan.events.iter().any(|(_, e)| matches!(
-        e,
-        ProjectEvent::Agent {
-            event: AgentEvent::WaitEnded {
-                end: WaitEnd::Satisfied,
-                ..
-            },
-            ..
-        }
-    )));
-    // A task with no merge: one its assignee still works on.
-    let working = s
-        .state
-        .tasks()
-        .find(|t| {
-            matches!(&t.state, TaskState::InProgress(a)
-                if a.delegator == x100_core::party::Party::Agent(delegator) && t.conflict.is_none())
-        })
-        .map(|t| t.task.id)
-        .expect("a task its assignee works on");
-    assert!(
-        s.refused(delegator, &wait(working))
-            .contains("is with its assignee and has no merge")
-    );
-}
-
-/// The owner's decision of 2026-11-28: a wait on a report, a reply, a decision or a job that has
-/// happened already is over at once, its answer saying what happened, so the turn has waited. One
-/// on a job that can no longer fire is still refused.
-#[test]
-fn a_wait_on_what_has_happened_already_is_over_at_once_saying_what() {
-    use x100_core::agent::AgentEvent;
-    use x100_core::event::ProjectEvent;
-    use x100_core::job::{JobEvent, JobState};
-    use x100_core::party::{Actor, Party};
-    use x100_core::wait::WaitEnd;
-    let mut s = scene();
-    let over = |s: &Scene, agent: AgentId, task: TaskId, on: WaitOn| -> serde_json::Value {
-        let call = ToolCall::Wait {
-            on,
-            deadline: None,
-            task,
-            progress: progress(),
-        };
-        let plan = s
-            .call(agent, &call)
-            .unwrap_or_else(|e| panic!("{on:?} refused: {e}"));
-        assert!(
-            plan.events.iter().any(|(_, e)| matches!(
-                e,
-                ProjectEvent::Agent {
-                    event: AgentEvent::WaitOpened(_),
-                    ..
-                }
-            )) && plan.events.iter().any(|(_, e)| matches!(
-                e,
-                ProjectEvent::Agent {
-                    event: AgentEvent::WaitEnded {
-                        end: WaitEnd::Satisfied,
-                        ..
-                    },
-                    ..
-                }
-            )),
-            "{on:?} is opened and over at once"
-        );
-        let after = s.settles(agent, &call);
-        assert_eq!(
-            after.agent(agent).unwrap().waits.len(),
-            s.state.agent(agent).unwrap().waits.len(),
-            "{on:?} leaves no wait open"
-        );
-        serde_json::from_str(plan.reply.as_deref().unwrap()).unwrap()
-    };
-
-    // A report that has come.
-    let (reported, by) = s
-        .state
-        .tasks()
-        .find_map(|t| match &t.state {
-            TaskState::InReview(a, _) => match a.delegator {
-                Party::Agent(d) => Some((t.task.id, d)),
-                Party::Builder => None,
-            },
-            _ => None,
-        })
-        .expect("a task in review");
-    let held = s.state.current_task(by).unwrap().task.id;
-    let answer = over(&s, by, held, WaitOn::Report(reported));
-    assert_eq!(answer["task"], serde_json::json!(reported));
-    assert_eq!(answer["reported"], "completed");
-    assert!(!answer["summary"].as_str().unwrap().is_empty());
-    assert!(
-        answer["over"]
-            .as_str()
-            .unwrap()
-            .contains("had come already")
-    );
-
-    // A reply that has come: the chief's first question to the builder was answered.
-    let ceo = s.f.ceo;
-    let (asked, reply) = s
-        .state
-        .messages()
-        .find_map(|m| {
-            (m.message.route == x100_core::message::Route::CeoToBuilder)
-                .then_some(())
-                .and(m.reply.map(|r| (m.message.id, r)))
-        })
-        .expect("a question the builder answered");
-    let ceo_task = s.state.current_task(ceo).unwrap().task.id;
-    let answer = over(
-        &s,
-        ceo,
-        ceo_task,
-        WaitOn::Reply {
-            message: asked,
-            from: Party::Builder,
-        },
-    );
-    assert_eq!(answer["reply"]["message"], serde_json::json!(reply));
-    assert_eq!(
-        answer["reply"]["body"],
-        s.state.message(reply).unwrap().message.body
-    );
-
-    // A decision made: an action of the agent's that is no longer held.
-    let (decided, agent) = s
-        .state
-        .actions()
-        .filter(|a| a.state != x100_core::action::ActionState::Held)
-        .find_map(|a| {
-            let me = a.action.agent;
-            s.state.current_task(me).map(|_| (a.action.id, me))
-        })
-        .expect("a decided action of an agent at work");
-    let task = s.state.current_task(agent).unwrap().task.id;
-    let answer = over(&s, agent, task, WaitOn::Decision(decided));
-    assert_eq!(answer["action"], serde_json::json!(decided));
-    assert!(answer["decided"].is_string());
-
-    // A job cancelled, which can no longer fire, and one that has fired.
-    let cancelled = s.f.smoke_job;
-    assert!(matches!(
-        s.state.job(cancelled).unwrap().state,
-        JobState::Cancelled
-    ));
-    let call = ToolCall::Wait {
-        on: WaitOn::Job(cancelled),
-        deadline: None,
-        task: held,
-        progress: progress(),
-    };
-    assert!(s.refused(by, &call).contains("become impossible"));
-    let job = JobId::from_u128(0x10b);
-    let mut seq = s.state.seq().unwrap().0;
-    for event in [
-        ProjectEvent::JobScheduled(x100_core::job::Job {
-            id: job,
-            when: Schedule::Once { at: s.clock.now() },
-            does: x100_core::job::ProjectJob::Wake {
-                scheduled_by: by,
-                agent: by,
-                note: "Look again.".into(),
-            },
-        }),
-        ProjectEvent::Job {
-            job,
-            event: JobEvent::Fired { at: s.clock.now() },
-        },
-    ] {
-        seq += 1;
-        s.state
-            .apply(&Envelope {
-                seq: Seq(seq),
-                at: s.clock.now(),
-                by: Actor::Daemon,
-                event,
-            })
-            .unwrap();
-    }
-    let answer = over(&s, by, held, WaitOn::Job(job));
-    assert_eq!(answer["job"], serde_json::json!(job));
-    assert!(answer["over"].as_str().unwrap().contains("fired already"));
-}
-
 /// Brings in every task delegated under `task` that is still out, as its delegator would: one in
 /// progress is reported and discarded, one reported is discarded, one merging lands.
 fn all_in_below(s: &mut Scene, task: TaskId) {
@@ -1416,8 +1115,8 @@ fn a_completed_report_waits_for_the_work_delegated_under_it() {
     for words in [
         format!("task {epic} (Launch Fernleaf) still has work delegated under it that is not in"),
         format!(
-            "- T-{:03} {site} (Build the site), in progress with {} (Tech): wait on its report \
-             with `wait` on `report` = {site}",
+            "- T-{:03} {site} (Build the site), in progress with {} (Tech): its report reaches \
+             your inbox, so `wait` for it",
             number(site),
             s.f.tech
         ),
@@ -2108,9 +1807,9 @@ fn only_the_assignees_supervisor_stops_its_turn() {
 
 /// A task handed on whole keeps the waits of everyone above it: the chief gives Tech a story and
 /// Tech hands it on whole to a new manager worker, Platform, which hands it on to a worker of its
-/// own, Migrations. Each delegator waits on the story, and each wait ends with the report that
-/// comes to it, made once the work below is accepted, and not with a report made further down or
-/// with a send-back.
+/// own, Migrations. Each delegator is woken by the report that comes to its inbox, made once the
+/// work below is accepted, and not by a report made further down or by a send-back, neither of
+/// which reaches it.
 #[test]
 fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
     let mut s = scene();
@@ -2165,7 +1864,6 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
         done: None,
     };
     let wait = |task, text: &str| ToolCall::Wait {
-        on: WaitOn::Report(story),
         deadline: None,
         task,
         progress: note(text),
@@ -2204,13 +1902,16 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
             effort: None,
         })
     };
-    let waiting = |state: &ProjectState, agent| {
+    // No turns run here, so what reaches an agent stays in its inbox: the reports on the story
+    // each has had are what woke it.
+    let told = |state: &ProjectState, agent| {
         state
             .agent(agent)
             .unwrap()
-            .waits
+            .items
             .values()
-            .any(|w| w.on == WaitOn::Report(story))
+            .filter(|i| **i == x100_core::inbox::InboxItem::Report { task: story })
+            .count()
     };
     let assignee = |state: &ProjectState| {
         state
@@ -2231,7 +1932,7 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
     let migrations = named(&s.state, "Story migrations");
     s.state = s.settles(tech, &wait(story, "Tech: waiting on Backend."));
     s.state = s.settles(backend, &wait(story, "Backend: waiting on Migrations."));
-    assert!(waiting(&s.state, ceo) && waiting(&s.state, tech) && waiting(&s.state, backend));
+    assert_eq!((told(&s.state, ceo), told(&s.state, tech), told(&s.state, backend)), (0, 0, 0));
 
     // Each delegator's note is its own; the task's note is the agent's doing the work.
     s.state = s.settles(
@@ -2258,11 +1959,11 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
 
     // Migrations' report is Backend's: it ends Backend's wait and no one else's.
     s.state = s.settles(migrations, &report);
-    assert!(!waiting(&s.state, backend), "the report came to Backend");
-    assert!(waiting(&s.state, tech) && waiting(&s.state, ceo));
+    assert_eq!(told(&s.state, backend), 1, "the report came to Backend");
+    assert_eq!((told(&s.state, tech), told(&s.state, ceo)), (0, 0));
     // A send-back is not a report.
     s.state = s.settles(backend, &send_back());
-    assert!(waiting(&s.state, tech) && waiting(&s.state, ceo));
+    assert_eq!((told(&s.state, tech), told(&s.state, ceo)), (0, 0));
     s.state = s.settles(migrations, &report);
     s.state = s.settles(backend, &review(Verdict::Accept));
     assert_eq!(
@@ -2275,16 +1976,17 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
         "Backend: waiting on Migrations.",
         "back with Backend, its own note is the story's"
     );
-    assert!(waiting(&s.state, tech) && waiting(&s.state, ceo));
+    assert_eq!((told(&s.state, tech), told(&s.state, ceo)), (0, 0));
 
     // Backend's report is Tech's.
     s.state = s.settles(backend, &report);
-    assert!(!waiting(&s.state, tech), "the report came to Tech");
-    assert!(waiting(&s.state, ceo));
+    assert_eq!(told(&s.state, tech), 1, "the report came to Tech");
+    assert_eq!(told(&s.state, ceo), 0);
     s.state = s.settles(tech, &send_back());
     s.state = s.settles(backend, &report);
-    assert!(
-        waiting(&s.state, ceo),
+    assert_eq!(
+        told(&s.state, ceo),
+        0,
         "neither a send-back nor Backend's report is the chief's"
     );
     s.state = s.settles(tech, &review(Verdict::Accept));
@@ -2292,82 +1994,7 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
 
     // Tech's report is the chief's.
     s.state = s.settles(tech, &report);
-    assert!(!waiting(&s.state, ceo), "the report came to the chief");
-}
-
-/// A delegator above a hand-on that waits after the work below was reported is not told it is over:
-/// the report that comes to it is still to be made.
-#[test]
-fn a_wait_opened_after_a_report_below_a_hand_on_is_not_over() {
-    let mut s = scene();
-    let (ceo, tech, backend) = (s.f.ceo, s.f.tech, s.f.backend);
-    let epic = s.state.current_task(ceo).unwrap().task.id;
-    // Backend's one slot is free, so the task handed on to it below is delivered, not queued.
-    s.state = s.settles(
-        backend,
-        &ToolCall::Report {
-            task: s.f.api,
-            outcome: AgentOutcome::Completed,
-            summary: "Rate limited.".into(),
-            no_evidence: None,
-            evidence: vec![],
-        },
-    );
-    s.state = s.settles(
-        ceo,
-        &ToolCall::Delegate {
-            to: Delegatee::Child(tech),
-            task: under(epic, "Report below first"),
-            effort: Effort::High,
-            priority: Default::default(),
-            models: vec![],
-            size: None,
-        },
-    );
-    let story = s
-        .state
-        .tasks()
-        .find(|t| t.task.title == "Report below first")
-        .unwrap()
-        .task
-        .id;
-    s.state = s.settles(
-        tech,
-        &ToolCall::Delegate {
-            to: Delegatee::Child(s.f.backend),
-            task: Delegated::Held(story),
-            effort: Effort::High,
-            priority: Default::default(),
-            models: vec![],
-            size: None,
-        },
-    );
-    s.state = s.settles(
-        backend,
-        &ToolCall::Report {
-            task: story,
-            outcome: AgentOutcome::Completed,
-            summary: "Done.".into(),
-            no_evidence: None,
-            evidence: vec![],
-        },
-    );
-    let wait = ToolCall::Wait {
-        on: WaitOn::Report(story),
-        deadline: None,
-        task: epic,
-        progress: progress(),
-    };
-    s.state = s.settles(ceo, &wait);
-    assert!(
-        s.state
-            .agent(ceo)
-            .unwrap()
-            .waits
-            .values()
-            .any(|w| w.on == WaitOn::Report(story)),
-        "the chief's report is Tech's, still to come"
-    );
+    assert_eq!(told(&s.state, ceo), 1, "the report came to the chief");
 }
 
 /// A task delegated to a worker whose one slot is taken waits in its queue: nothing is delivered,
@@ -2422,31 +2049,90 @@ fn a_task_delegated_to_a_busy_worker_is_queued_and_its_delegator_told_its_place(
         reply["queued"], 2,
         "after Paginate, before Rate limit: {reply}"
     );
-    // Its report is still to come, so a wait on it waits.
-    let paginate = s
-        .state
-        .tasks()
-        .find(|t| t.task.title == "Paginate")
-        .unwrap()
-        .task
-        .id;
+    // Nothing of the queued tasks reaches Tech's inbox yet, so its wait waits.
     let site = s.f.site;
     s.state = s.settles(
         tech,
         &ToolCall::Wait {
-            on: WaitOn::Report(paginate),
             deadline: None,
             task: site,
             progress: progress(),
         },
     );
     assert!(
-        s.state
-            .agent(tech)
-            .unwrap()
-            .waits
-            .values()
-            .any(|w| w.on == WaitOn::Report(paginate)),
+        s.state.agent(tech).unwrap().waits.len() == 1,
         "a queued task's report is still to come"
+    );
+}
+
+/// The owner's screenshot of 2026-12-01: a chief needed three tries to hand a task on, because
+/// naming the size the task already had was refused as a change. Naming the same size changes
+/// nothing, so it is accepted and nothing is recorded; a different size is still refused, since
+/// only the delegator or the builder changes it.
+#[test]
+fn a_hand_on_that_names_the_size_the_task_has_is_accepted_and_another_is_refused() {
+    use x100_core::event::ProjectEvent;
+    use x100_core::size::Size;
+    use x100_core::task::TaskEvent;
+
+    let mut s = scene();
+    let (ceo, tech) = (s.f.ceo, s.f.tech);
+    let epic = s.state.current_task(ceo).unwrap().task.id;
+    let two = Size::new(2).unwrap();
+    s.state = s.settles(
+        ceo,
+        &ToolCall::Delegate {
+            to: Delegatee::Child(tech),
+            task: under(epic, "Sized story"),
+            effort: Effort::High,
+            priority: Default::default(),
+            models: vec![],
+            size: Some(two),
+        },
+    );
+    let story = s
+        .state
+        .tasks()
+        .find(|t| t.task.title == "Sized story")
+        .unwrap()
+        .task
+        .id;
+    assert_eq!(s.state.task(story).unwrap().size, Some(two));
+    let hand_on = |size| ToolCall::Delegate {
+        to: Delegatee::NewWorker {
+            role: "Story worker".into(),
+            charter: "Does the story.".into(),
+            effort: None,
+            manager: false,
+            max_concurrency: None,
+        },
+        task: Delegated::Held(story),
+        effort: Effort::High,
+        priority: Default::default(),
+        models: vec![],
+        size: Some(size),
+    };
+    let refused = s.refused(tech, &hand_on(Size::new(3).unwrap()));
+    assert!(
+        refused.contains("already has size 2 (Simple) from its delegator"),
+        "{refused}"
+    );
+    let plan = s.call(tech, &hand_on(two)).expect("the same size is accepted");
+    assert!(
+        !plan.events.iter().any(|(_, e)| matches!(
+            e,
+            ProjectEvent::Task {
+                event: TaskEvent::SizeSet { .. },
+                ..
+            }
+        )),
+        "nothing is recorded for a size that does not change"
+    );
+    let after = s.settles(tech, &hand_on(two));
+    assert_eq!(after.task(story).unwrap().size, Some(two));
+    assert_ne!(
+        after.task(story).unwrap().state.assignment().unwrap().assignee,
+        tech,
+        "handed on"
     );
 }

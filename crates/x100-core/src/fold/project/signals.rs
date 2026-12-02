@@ -305,7 +305,8 @@ impl ProjectState {
     /// is why these are weaker than a send-back.
     fn builder_said(&self, s: Stamp, m: &crate::message::Message) -> Option<Signal> {
         let ceo = self.project.as_ref()?.ceo;
-        if m.in_reply_to.is_some() || self.awaited_questions().next().is_some() {
+        // While the chief has a question open, what the builder says next is read as its answer.
+        if m.in_reply_to.is_some() || self.open_questions().next().is_some() {
             return None;
         }
         let working = self.tasks.values().find(|t| {

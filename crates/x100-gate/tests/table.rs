@@ -16,7 +16,6 @@ use x100_core::time::Timestamp;
 use x100_core::tool::{
     AgentOutcome, Delegated, Delegatee, JobRequest, Proposal, Recipient, ToolCall,
 };
-use x100_core::wait::WaitOn;
 use x100_gate::{holds, rule};
 
 fn progress() -> Progress {
@@ -88,7 +87,6 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
         ),
         (
             ToolCall::Wait {
-                on: WaitOn::Report(t),
                 deadline: None,
                 task: t,
                 progress: progress(),

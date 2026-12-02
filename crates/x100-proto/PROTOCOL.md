@@ -2156,7 +2156,7 @@ Errors: not_found
 
 ### `agents.waits`
 
-What an agent is waiting for, each with its deadline.
+The agent's wait on its inbox, if it has one, with its deadline.
 
 Params type `ReadWaits`, result type `Waits`.
 
@@ -2175,10 +2175,7 @@ Errors: not_found
     {
       "deadline": 1794474000000,
       "deadline_job": "job_01M74XBRM00000000000000009",
-      "id": "wai_01M74XBRM0000000000000000B",
-      "on": {
-        "report": "tsk_01M74XBRM00000000000000005"
-      }
+      "id": "wai_01M74XBRM0000000000000000B"
     }
   ]
 }
