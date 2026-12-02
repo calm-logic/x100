@@ -1133,3 +1133,124 @@ async fn wait(c: &Client, a: &Args) -> Result<String, String> {
     ));
     Ok(out)
 }
+
+#[cfg(test)]
+mod tests {
+    use x100_core::effort::Effort;
+    use x100_core::event::Envelope;
+    use x100_core::party::{Actor, Party};
+    use x100_core::task::{Assignment, Opening, Task, TaskEvent, Verdict};
+
+    use super::*;
+    use crate::tools::Tool;
+
+    /// Fernleaf, with a task delegated to its researcher that nothing has reached, and the copy's
+    /// report, waiting for review, discarded.
+    fn project() -> (x100_core::testing::Fernleaf, ProjectState, TaskId) {
+        let f = x100_core::testing::fernleaf();
+        let mut p = ProjectState::fold(&f.log).unwrap();
+        let mut seq = f.log.last().unwrap().seq.0;
+        let at = f.log.last().unwrap().at;
+        let mut apply = |p: &mut ProjectState, by, event| {
+            seq += 1;
+            p.apply(&Envelope {
+                seq: Seq(seq),
+                at,
+                by,
+                event,
+            })
+            .expect("the event folds");
+        };
+        let idle = TaskId::from_u128(77);
+        apply(
+            &mut p,
+            Actor::Agent(f.ceo),
+            ProjectEvent::TaskOpened {
+                task: Task {
+                    id: idle,
+                    title: "Survey the shops".into(),
+                    ask: "Look at three.".into(),
+                    part: None,
+                    raised_by: Party::Agent(f.ceo),
+                    attachments: vec![],
+                    parent: Some(f.brief),
+                    serves: None,
+                    also_serves: vec![],
+                    spec_ids: vec![],
+                    codebases: vec![],
+                },
+                opening: Opening::Delegated(Assignment::new(
+                    Party::Agent(f.ceo),
+                    f.research,
+                    Effort::Low,
+                )),
+            },
+        );
+        let reviewer = match p
+            .task(f.copy)
+            .unwrap()
+            .state
+            .assignment()
+            .unwrap()
+            .delegator
+        {
+            Party::Agent(a) => Actor::Agent(a),
+            Party::Builder => Actor::Builder,
+        };
+        apply(
+            &mut p,
+            reviewer,
+            ProjectEvent::Task {
+                task: f.copy,
+                event: TaskEvent::Reviewed(Verdict::Discard {
+                    reason: "Too long.".into(),
+                }),
+            },
+        );
+        (f, p, idle)
+    }
+
+    fn tasks(p: &ProjectState, args: Value) -> String {
+        let spec = Tool::named("tasks").expect("the tool");
+        let Value::Object(map) = args else {
+            panic!("arguments are an object")
+        };
+        let args = Args::check(spec, map).expect("valid arguments");
+        let filter = task_filter(&args).unwrap().expect("a filter");
+        view::found_tasks(p, &task_search::search(p, &filter).unwrap())
+    }
+
+    /// The builder's `tasks` filters by the status every interface shows: `assigned` lists the
+    /// tasks in progress that nobody is on, and not the one a worker's turn runs on, which
+    /// `in_progress` lists.
+    #[test]
+    fn tasks_filters_by_assigned_and_in_progress_as_shown() {
+        let (f, p, idle) = project();
+        let assigned = tasks(&p, json!({ "status": ["assigned"] }));
+        assert!(assigned.contains(&idle.to_string()), "{assigned}");
+        assert!(!assigned.contains(&f.api.to_string()), "{assigned}");
+        for line in assigned.lines().filter(|l| l.starts_with("T-")) {
+            assert!(line.contains("  assigned  "), "{line}");
+        }
+        let in_progress = tasks(&p, json!({ "status": ["in_progress"] }));
+        assert!(in_progress.contains(&f.api.to_string()), "{in_progress}");
+        assert!(!in_progress.contains(&idle.to_string()), "{in_progress}");
+        assert!(view::task(&p, idle).unwrap().contains("Assigned, waiting"));
+    }
+
+    /// A report discarded at review shows Discarded, is found under `discarded`, and not under
+    /// `done`.
+    #[test]
+    fn a_task_discarded_at_review_reads_discarded_and_not_done() {
+        let (f, p, _) = project();
+        let copy = f.copy.to_string();
+        let discarded = tasks(&p, json!({ "status": ["discarded"] }));
+        assert!(discarded.contains(&copy), "{discarded}");
+        let line = discarded.lines().find(|l| l.contains(&copy)).unwrap();
+        assert!(line.contains("  discarded  "), "{line}");
+        let done = tasks(&p, json!({ "status": ["done"] }));
+        assert!(!done.contains(&copy), "{done}");
+        let detail = view::task(&p, f.copy).unwrap();
+        assert!(detail.contains("· Discarded ·"), "{detail}");
+    }
+}

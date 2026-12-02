@@ -405,8 +405,9 @@ pub const TOOLS: &[Spec] = &[
             opt(
                 "status",
                 Kind::List,
-                "Only tasks in these states: new_idea, queued, in_progress, in_review, promoting, \
-                 done, discarded.",
+                "Only tasks in these states: new_idea, queued, in_progress (its assignee is on it \
+                 now), assigned (in progress, nobody on it now), in_review, promoting, done, \
+                 discarded.",
             ),
             opt(
                 "assignee",

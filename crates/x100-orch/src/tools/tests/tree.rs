@@ -788,7 +788,10 @@ fn review_discard_closes_task_without_merge_and_update_project_settings_is_tier1
     assert!(plan.merge.is_none(), "discard must not trigger a merge");
     let after = s.folds(s.f.tech, &discard_call);
     let rec = after.task(s.f.api).unwrap();
-    assert!(matches!(rec.state, x100_core::task::TaskState::Done(..)));
+    assert!(matches!(
+        rec.state,
+        x100_core::task::TaskState::Discarded(Some(_))
+    ));
     assert_eq!(
         rec.discarded.as_deref(),
         Some("Strategy B was faster (80ms).")
@@ -1015,7 +1018,7 @@ fn discarding_planned_work_requires_a_manager_with_the_branch() {
     let inside = opened(&s.state, "Tech's suggestion");
     s.state = s.folds(s.f.tech, &discard(inside, "  Superseded  "));
     let rec = s.state.task(inside).unwrap();
-    assert_eq!(rec.state, TaskState::Discarded);
+    assert_eq!(rec.state, TaskState::Discarded(None));
     assert_eq!(rec.discarded.as_deref(), Some("Superseded"));
     assert!(
         s.refused(chief, &discard(inside, "Again"))

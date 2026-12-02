@@ -263,7 +263,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
             ToolCall::SearchTasks {
                 filter: TaskFilter {
                     query: Some("roadmap".into()),
-                    status: vec![TaskStatus::NewIdea],
+                    status: vec![TaskStatus::NewIdea, TaskStatus::Assigned],
                     assignee: Some("Tech".into()),
                     parent: Some("T-001".into()),
                     spec: Some("PRD-105".into()),

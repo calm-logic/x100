@@ -162,6 +162,9 @@ fn a_full_workers_queue_is_promoted_by_priority_then_age_and_never_past_its_limi
             reason: "Not needed.".into(),
         },
     );
-    assert_eq!(log.state.task(first).unwrap().state, TaskState::Discarded);
+    assert_eq!(
+        log.state.task(first).unwrap().state,
+        TaskState::Discarded(None)
+    );
     assert_eq!(log.state.promotions(), [(second, backend)]);
 }

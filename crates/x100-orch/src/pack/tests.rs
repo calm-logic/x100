@@ -1100,7 +1100,7 @@ fn a_failed_report_stays_in_its_delegators_open_business_until_reviewed() {
     );
     let business = open_business(&s, f.tech);
     assert!(
-        business.contains(&format!("InReview\n{line}")),
+        business.contains(&format!("in_review\n{line}")),
         "{business}"
     );
     assert!(!open_business(&s, f.backend).contains("Reported failed"));

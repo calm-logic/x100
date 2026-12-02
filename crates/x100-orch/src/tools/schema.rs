@@ -132,8 +132,9 @@ pub(crate) fn schema(tool: Tool) -> Value {
                     "status",
                     array(
                         task_status(),
-                        "Only tasks in these states. Leave it out for every state, discarded \
-                         tasks included.",
+                        "Only tasks in these states. `in_progress` is a task its assignee is on \
+                         now; `assigned` is one in progress that nobody is on now. Leave it out \
+                         for every state, discarded tasks included.",
                     ),
                 ),
                 (
@@ -1108,7 +1109,9 @@ fn task_status() -> Value {
     let values: Vec<Value> = [
         TaskStatus::Discarded,
         TaskStatus::NewIdea,
+        TaskStatus::Queued,
         TaskStatus::InProgress,
+        TaskStatus::Assigned,
         TaskStatus::InReview,
         TaskStatus::Promoting,
         TaskStatus::Done,

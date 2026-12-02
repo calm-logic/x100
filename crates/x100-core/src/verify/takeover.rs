@@ -7,6 +7,7 @@
 //! - "At most one driver acts for an agent at any time."
 //! - "Nothing delivered to an agent is lost: every inbox item is handled by a turn that completed."
 //! - The driver half of "no agent waits forever": waiting for a driver ends.
+//! - A report its delegator discards ends the task Discarded, never Done.
 //!
 //! The real agent, driver, task and job machines and the real inbox decide every step. What the
 //! model adds is the orchestrator's policy from the architecture, which M6 and M9 build: fence the
@@ -96,6 +97,8 @@ struct State {
     replaced: bool,
     planned: bool,
     sent_back: bool,
+    /// The delegator discarded the report.
+    discarded: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -122,6 +125,7 @@ enum Step {
     PlanHandoff,
     Accept,
     SendBack,
+    Discard,
     Retire,
 }
 
@@ -147,12 +151,7 @@ impl State {
     }
 
     fn reported_with(&self, outcome: impl Fn(&Outcome) -> bool) -> bool {
-        match &self.task {
-            TaskState::InReview(_, r) | TaskState::Promoting(_, r) | TaskState::Done(_, r) => {
-                outcome(&r.outcome)
-            }
-            _ => false,
-        }
+        self.task.report().is_some_and(|r| outcome(&r.outcome))
     }
 
     fn done_with(&self, outcome: impl Fn(&Outcome) -> bool) -> bool {
@@ -256,6 +255,7 @@ impl Model for Takeover {
             replaced: false,
             planned: false,
             sent_back: false,
+            discarded: false,
         };
         s.deliver(InboxItem::Task { task: TASK })
             .expect("a planned agent accepts its first task");
@@ -280,6 +280,7 @@ impl Model for Takeover {
             Step::PlanHandoff,
             Step::Accept,
             Step::SendBack,
+            Step::Discard,
             Step::Retire,
         ]);
     }
@@ -450,6 +451,16 @@ impl Model for Takeover {
                 s.nudges = 0;
                 s.deliver(InboxItem::Task { task: TASK })?;
             }
+            Step::Discard if s.reported && !s.discarded => {
+                s.task = (self.m.task)(
+                    &s.task,
+                    &TaskEvent::Reviewed(Verdict::Discard {
+                        reason: String::new(),
+                    }),
+                )
+                .ok()?;
+                s.discarded = true;
+            }
             Step::Retire if s.agent == AgentState::Idle => {
                 let i = s.live_current()?;
                 s.drivers[i] = (self.m.driver)(
@@ -510,6 +521,13 @@ impl Model for Takeover {
                     })
                 },
             ),
+            Property::always(
+                "a discarded report never ends the task done",
+                |_, s: &State| !(s.discarded && matches!(s.task, TaskState::Done(..))),
+            ),
+            Property::sometimes("the task is discarded at review", |_, s: &State| {
+                s.discarded && matches!(s.task, TaskState::Discarded(Some(_)))
+            }),
             Property::sometimes(
                 "the task is done after its wait for a driver passed its deadline",
                 |_, s: &State| s.deadline_passed && s.done_with(|o| *o == Outcome::Completed),
@@ -533,6 +551,16 @@ fn rejects_failure_reports(s: &TaskState, e: &TaskEvent) -> Result<TaskState, Re
             state: s.name(),
             event: e.name(),
         }),
+        _ => task::next(s, e),
+    }
+}
+
+/// Bug: a discarded report ends the task Done, as if its work had been merged.
+fn discard_ends_done(s: &TaskState, e: &TaskEvent) -> Result<TaskState, Rejected> {
+    match (s, e) {
+        (TaskState::InReview(a, r), TaskEvent::Reviewed(Verdict::Discard { .. })) => {
+            Ok(TaskState::Done(a.clone(), r.clone()))
+        }
         _ => task::next(s, e),
     }
 }
@@ -572,6 +600,20 @@ fn a_task_that_refuses_failure_reports_is_caught() {
             },
         },
         "every delegated task ends in a report to its delegator",
+    );
+}
+
+#[test]
+fn a_discard_that_ends_the_task_done_is_caught() {
+    refute(
+        "takeover with bug discard_ends_done",
+        Takeover {
+            m: Machines {
+                task: discard_ends_done,
+                ..REAL
+            },
+        },
+        "a discarded report never ends the task done",
     );
 }
 

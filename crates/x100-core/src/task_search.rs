@@ -18,42 +18,64 @@ pub const DEFAULT_LIMIT: usize = 20;
 /// The most matches a search returns, whatever `limit` asks for.
 pub const MAX_LIMIT: usize = 100;
 
-/// A task's state, without what it is assigned to or reported with.
+/// A task's status as every interface shows it and every filter reads it: its state, without what
+/// it is assigned to or reported with, and with In progress split by whether anyone is on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TaskStatus {
     Discarded,
     NewIdea,
     Queued,
+    /// In progress, and its assignee is on it now, or a task under it shows In progress: see
+    /// [`ProjectState::task_on`].
     InProgress,
+    /// In progress, and nobody is on it now: its assignee is idle, stopped, held after failures,
+    /// without a driver, or at work on another task.
+    Assigned,
     InReview,
     Promoting,
     Done,
 }
 
 impl TaskStatus {
-    pub fn of(state: &TaskState) -> TaskStatus {
-        match state {
-            TaskState::Discarded => TaskStatus::Discarded,
+    pub fn of(state: &ProjectState, task: &TaskRecord) -> TaskStatus {
+        match &task.state {
+            TaskState::Discarded(_) => TaskStatus::Discarded,
             TaskState::NewIdea => TaskStatus::NewIdea,
             TaskState::Queued(_) => TaskStatus::Queued,
-            TaskState::InProgress(_) => TaskStatus::InProgress,
+            TaskState::InProgress(_) if state.task_on(task.task.id) => TaskStatus::InProgress,
+            TaskState::InProgress(_) => TaskStatus::Assigned,
             TaskState::InReview(..) => TaskStatus::InReview,
             TaskState::Promoting(..) => TaskStatus::Promoting,
             TaskState::Done(..) => TaskStatus::Done,
         }
     }
 
-    /// The name the state has in the log and in tool results.
+    /// The name it has in tool results and filters.
     pub fn name(self) -> &'static str {
         match self {
             TaskStatus::Discarded => "discarded",
             TaskStatus::NewIdea => "new_idea",
             TaskStatus::Queued => "queued",
             TaskStatus::InProgress => "in_progress",
+            TaskStatus::Assigned => "assigned",
             TaskStatus::InReview => "in_review",
             TaskStatus::Promoting => "promoting",
             TaskStatus::Done => "done",
+        }
+    }
+
+    /// What an interface calls it.
+    pub fn label(self) -> &'static str {
+        match self {
+            TaskStatus::Discarded => "Discarded",
+            TaskStatus::NewIdea => "New idea",
+            TaskStatus::Queued => "Queued",
+            TaskStatus::InProgress => "In progress",
+            TaskStatus::Assigned => "Assigned, waiting",
+            TaskStatus::InReview => "In review",
+            TaskStatus::Promoting => "Promoting",
+            TaskStatus::Done => "Done",
         }
     }
 }
@@ -175,7 +197,7 @@ pub fn search<'a>(state: &'a ProjectState, filter: &TaskFilter) -> Result<Search
             number: i + 1,
             task,
         };
-        if !filter.status.is_empty() && !filter.status.contains(&TaskStatus::of(&task.state)) {
+        if !filter.status.is_empty() && !filter.status.contains(&TaskStatus::of(state, task)) {
             continue;
         }
         if let Some(p) = parent
