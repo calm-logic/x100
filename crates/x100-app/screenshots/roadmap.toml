@@ -178,6 +178,14 @@ steps = [
   { call = { comment = { on = "{{input:On}}", body = "Yes: the recording shows the page as it ships.", in_reply_to = "{{input:Comment}}" } } },
 ]
 
+# A turn that only noted something is nudged, and the chief waits again on its inbox.
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "neither reported nor waited on" }
+repeat = true
+steps = [
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Waiting on the team and the builder.", done = 50 } } } },
+]
+
 # Anything else the chief is told, such as a planned epic it raised, waits for a later round.
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n" }

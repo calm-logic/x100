@@ -144,15 +144,18 @@ when = {{ input_contains = "A task for you: HOLD" }}
 repeat = true
 steps = [
   {{ call = {{ schedule = {{ when = {{ once = {{ at = 1894387600000 }} }}, does = {{ wake = {{ agent = "{{{{pack:Your id}}}}", note = "Look again." }} }} }} }}, save = "later" }},
+  {{ call = {{ update_task = {{ task = "{{{{input:Task}}}}", progress = {{ note = "Holding.", done = 10 }} }} }}, save = "hold" }},
   {{ call = {{ wait = {{ task = "{{{{input:Task}}}}", progress = {{ note = "Holding.", done = 10 }} }} }} }},
 ]
 
-# The held project has no accepted task for a trial to replay, so its reflection reports at once.
+# The held project has no accepted task for a trial to replay, so its reflection reports at once,
+# and the chief waits on its inbox again in the builder's task it holds.
 [[turn]]
 when = {{ start_pack_contains = "Hold on.", input_contains = "Reflect on the last piece of work" }}
 repeat = true
 steps = [
   {{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "Nothing to try." }} }} }},
+  {{ call = {{ wait = {{ task = "{{{{hold.task}}}}", progress = {{ note = "Holding.", done = 10 }} }} }} }},
 ]
 
 [[turn]]

@@ -119,7 +119,8 @@ steps = [
 ]
 
 # The task `set_up_project` opens reaches the chief in a turn of its own, alone or with Ops's
-# report, whichever comes first. Alone, it has nothing to do but go on waiting, the last turn below.
+# report, whichever comes first. Alone, it has nothing to do, the last turn below; nudged for it,
+# the chief waits again on its inbox.
 [[turn]]
 when = { input_contains = "SHIP" }
 repeat = true
@@ -128,6 +129,13 @@ steps = [
   { call = { form_team = { leads = [{ role = "Ops", charter = "Ships the shop.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Ops}}" }, task = { new = { title = "Ship the file", ask = "One file.", attachments = [] } }, effort = "low" } }, save = "file" },
   { call = { wait = { task = "{{setup.task}}", progress = { note = "The file is with Ops.", done = 20 } } } },
+]
+
+[[turn]]
+when = { input_contains = "neither reported nor waited on" }
+repeat = true
+steps = [
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "The file is with Ops.", done = 20 } } } },
 ]
 
 [[turn]]
