@@ -204,6 +204,30 @@ async fn a_handed_on_task_is_reviewed_once_by_whoever_handed_it_on_and_lands_onc
         } if *agent == ceo && *task == marker)
     });
     assert!(!asked_above, "the chief is asked to review nothing");
+    // Its landing was the last open work under the builder's task, which the chief holds and
+    // Tech accepted: the chief is woken to report the builder's task, and nobody else.
+    let landed = merged[0].seq.0;
+    let woken: Vec<_> = log
+        .iter()
+        .filter(|e| e.seq.0 > landed)
+        .filter_map(|e| match &e.event {
+            ProjectEvent::Agent {
+                agent,
+                event: AgentEvent::Delivered { what, .. },
+            } => Some((*agent, what.clone())),
+            _ => None,
+        })
+        .collect();
+    let parent = s.task(marker).unwrap().task.parent.unwrap();
+    assert!(
+        woken.contains(&(ceo, InboxItem::Task { task: parent })),
+        "{woken:?}"
+    );
+    assert!(
+        woken.iter().all(|(a, i)| *a == ceo
+            || matches!(i, InboxItem::WaitEnded { .. } | InboxItem::Finished { .. })),
+        "nobody else is woken but by its own wait or accept: {woken:?}"
+    );
     assert!(
         !s.task(marker)
             .unwrap()
