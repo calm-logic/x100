@@ -664,7 +664,7 @@ fn a_report_discarded_at_review_shows_discarded_and_is_not_counted_done() {
     let thread = Thread::read(&log.state, Target::Task(LOSING)).expect("the task");
     assert_eq!(
         thread.about,
-        "Story \u{b7} T-013 \u{b7} Discarded \u{b7} The other strategy was faster."
+        "Story \u{b7} T-013 \u{b7} Cancelled \u{b7} The other strategy was faster."
     );
     assert!(thread.finished);
 }

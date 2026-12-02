@@ -382,6 +382,6 @@ steps = [{ text = "Noted." }]
     let deepest = text.lines().find(|l| l.contains("Level 5")).unwrap();
     assert!(deepest.starts_with(&" ".repeat(10)), "{deepest}");
     assert!(deepest.contains('…'), "the title is cut: {deepest}");
-    assert!(deepest.ends_with("New idea"), "{deepest}");
+    assert!(deepest.ends_with("Open"), "{deepest}");
     assert!(deepest.chars().count() <= 80);
 }

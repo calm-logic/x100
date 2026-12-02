@@ -72,7 +72,7 @@ async fn the_chief_discards_a_planned_branch_and_keeps_its_history() {
             Some("The owner already answered.")
         );
         let thread = Thread::read(&state, Target::Task(task)).unwrap();
-        assert!(thread.about.contains("Discarded"));
+        assert!(thread.about.contains("Cancelled"));
         assert!(thread.about.contains("The owner already answered."));
         assert!(
             history.contains(&format!("{task}: The owner already answered.")),

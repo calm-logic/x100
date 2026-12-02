@@ -397,7 +397,7 @@ async fn the_builder_runs_a_project_over_mcp() {
     let none = call(
         &mcp,
         "tasks",
-        json!({ "query": "demo page", "status": ["discarded"] }),
+        json!({ "query": "demo page", "status": ["cancelled"] }),
     )
     .await;
     assert_eq!(none, "No tasks match.", "{none}");

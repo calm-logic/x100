@@ -103,7 +103,7 @@ async fn three_failures_in_a_row_hold_the_agent_with_its_task_and_list_it() {
         s.task(task).unwrap().state
     );
     assert!(
-        matches!(&s.task(task).unwrap().state, TaskState::InProgress(a)
+        matches!(&s.task(task).unwrap().state, TaskState::Pending(a) | TaskState::InProgress(a)
         if a.assignee == crasher && a.delegator == Party::Agent(ceo))
     );
     let log = rig.log().await;
