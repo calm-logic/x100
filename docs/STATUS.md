@@ -25,7 +25,16 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   - Stored shapes: unchanged. `BranchRefreshed` keeps its fields, with `from` the builder for main; no fixture
     replaced, no log migration.
   - Transition (`x100_orch::land_accepted`, example `land_accepted`): lands, through the guard, each task with
-    accepted work not on main, and lists the rest. Run once with the daemon stopped; delete it in the next change.
+    accepted work not on main (Done, or handed back to its hander), trying the worker's branch and then the
+    hander's, and lists the rest. Run once with the daemon stopped; delete it in the next change. Dry run on
+    2026-12-02 against a clone of the project at main 50eafbb2, the log read-only: 2 tasks have accepted work off
+    main, T-084 and T-239, both listed (each branch conflicts with main); 177 accepted landings are on main.
+  - Checked (branch `feat/direct-to-main`, Linux/WSL2; not verified on macOS): `x100-orch`
+    `tests/direct_to_main.rs` (5) and `tests/transition.rs`; the five new tests fail on main 09887fb6 (nothing
+    reaches main, the drop is not held). `cargo test --workspace`: 1721 passed, 2 failed, 19 ignored, none
+    skipped; the two failures, `evidence` `a_page_is_reported_only_with_its_recording…` (on the known-flaky
+    list) and `one_slot_tasks` `an_urgent_task_waits…` (a worktree-removal timing assertion), passed on rerun
+    (3 of 3 and 5 of 5). Clippy and fmt clean.
 
 - **A test's socket under an agent's worktree fits (2026-12-01, branch `fix/short-worktree-paths` from main at
   f36639e4).** Worktrees were named by whole ids: a worker's task worktree was 61 characters, and a socket at

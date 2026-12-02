@@ -60,11 +60,7 @@ impl std::fmt::Display for Transitioned {
             Transitioned::OnMain { code, title, .. } => write!(f, "on main {code} {title}"),
             Transitioned::Listed {
                 code, title, why, ..
-            } => write!(
-                f,
-                "LISTED  {code} {title}: {}",
-                why.lines().next().unwrap_or_default()
-            ),
+            } => write!(f, "LISTED  {code} {title}: {why}"),
         }
     }
 }
@@ -174,7 +170,9 @@ fn land_one(state: &ProjectState, git: &Git, scratch: &Path, task: TaskId) -> Tr
         landed = Some(commit);
     }
     if landed.is_none() && !failed.is_empty() {
-        return listed(failed.join("\n"));
+        // Each branch's reason, its first line: a conflict's goes on with git's own words.
+        let each: Vec<&str> = failed.iter().filter_map(|why| why.lines().next()).collect();
+        return listed(each.join("; then "));
     }
     match landed {
         Some(commit) => Transitioned::Landed {
