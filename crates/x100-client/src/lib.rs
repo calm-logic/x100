@@ -35,6 +35,8 @@ pub mod paths;
 /// The Tasks tab as a living roadmap, and the thread a task or a file opens to.
 pub mod review;
 pub mod roadmap;
+pub mod task_view;
+pub mod timeline;
 /// What waits for the builder across every project, and which of it is new.
 pub mod waiting;
 /// How each event reads in the Log.

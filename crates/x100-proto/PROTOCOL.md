@@ -1898,6 +1898,87 @@ Errors: not_found, wrong_state, rejected
 {}
 ```
 
+### `tasks.series`
+
+How many of the project's tasks stood in each status at the end of each bucket of a range back from now (`24h`, `7d`, `30d` or `all`, from the project's first event), oldest bucket first: what the Tasks view's chart draws. Worked out by replaying the log, so nothing of it is stored; a status is the one every interface shows, In progress split from Assigned by whether anyone was on the task at the bucket's end. The bucket follows the range when `bucket_ms` is left out: an hour for a day, six hours for a week, a day for a month, and for all of it the smallest of an hour, six hours, a day, a week or thirty days that keeps it to sixty buckets. More than 400 buckets is `rejected`.
+
+Params type `ReadTaskSeries`, result type `x100_core::task_history::Series`.
+
+Errors: not_found, rejected
+
+```json params
+{
+  "bucket_ms": 43200000,
+  "project": "prj_01M74XBRM00000000000000001",
+  "range": "24h"
+}
+```
+
+```json result
+{
+  "bucket_ms": 43200000,
+  "buckets": [
+    {
+      "counts": [
+        {
+          "status": "new_idea",
+          "tasks": 3
+        }
+      ],
+      "end": 1764504000000,
+      "start": 1764460800000
+    },
+    {
+      "counts": [
+        {
+          "status": "new_idea",
+          "tasks": 1
+        },
+        {
+          "status": "in_progress",
+          "tasks": 1
+        },
+        {
+          "status": "done",
+          "tasks": 1
+        }
+      ],
+      "end": 1764547200000,
+      "start": 1764504000000
+    }
+  ],
+  "range": "24h"
+}
+```
+
+### `tasks.times`
+
+When each of the project's tasks was opened, first started, last reported and finished, in opening order, worked out by replaying the log: what the Tasks view's timeline lays out. A time the task has not reached is null, and `finished` is null again once a finished task is reopened.
+
+Params type `ReadTaskTimes`, result type `TaskTimesList`.
+
+Errors: not_found
+
+```json params
+{
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{
+  "tasks": [
+    {
+      "finished": null,
+      "opened": 1764460800000,
+      "reported": 1764468000000,
+      "started": 1764461400000,
+      "task": "tsk_01M74XBRM00000000000000005"
+    }
+  ]
+}
+```
+
 ### `files.upload`
 
 Uploads a file's bytes (base64 in `data`) and records it. Returns the file with its hash, to attach to a message or a task.

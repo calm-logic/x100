@@ -5,10 +5,13 @@
 use std::collections::BTreeSet;
 
 use x100_client::roadmap::{Folding, Roadmap, Row, Status, Thread, What, Who};
+use x100_client::task_view::{self, Column, Field, Value};
+use x100_client::timeline::{self, Lane, Timeline};
 use x100_core::action::AskMeAbout;
 use x100_core::agent::AgentEvent;
 use x100_core::agent::{Agent, Position};
 use x100_core::appearance::Appearance;
+use x100_core::capacity::Priority;
 use x100_core::comment::{Comment, Target};
 use x100_core::control::{Stop, StopTarget};
 use x100_core::driver::{Driver, DriverEvent, Failure, Purpose, StartReason, View};
@@ -28,7 +31,9 @@ use x100_core::spec::{SpecKind, SpecPart};
 use x100_core::task::{
     Assignment, Opening, Outcome, Phase, Report, Task, TaskEvent, TaskFailure, TaskState, Verdict,
 };
+use x100_core::task_history::TaskTimes;
 use x100_core::task_search::TaskStatus;
+use x100_core::task_search::{self, TaskFilter};
 use x100_core::testing::{MACHINE, opus};
 use x100_core::time::Timestamp;
 
@@ -1023,4 +1028,290 @@ fn spec_rows_show_first_class_titles_and_keep_curated_items_the_document_omits()
         rows.iter().all(|r| r.title != "BRD-1"),
         "no row is titled by its code"
     );
+}
+
+/// Well after the log's last event, so the timeline's span dwarfs a planned task's slot.
+fn later_now(log: &Log) -> Timestamp {
+    Timestamp::from_millis(1_000 * (log.seq + 10_000))
+}
+
+fn lane<'a>(tl: &'a Timeline, name: &str) -> &'a Lane {
+    tl.lanes
+        .iter()
+        .find(|l| l.name == name)
+        .unwrap_or_else(|| panic!("no lane {name}"))
+}
+
+fn lines(lane: &Lane) -> Vec<(usize, TaskId, bool)> {
+    lane.lines
+        .iter()
+        .map(|l| (l.depth, l.id, l.bar.is_some()))
+        .collect()
+}
+
+/// One lane per worker, each task grouped under the tasks it is under, and the work not started
+/// laid after now in the order it will run.
+#[test]
+fn the_timeline_has_a_lane_per_worker_grouped_by_the_tree() {
+    let log = every_status();
+    let now = later_now(&log);
+    let tl = timeline::lay_out(&log.state, &TaskFilter::default(), &[], now, &[]);
+    let chief = log.state.agent(CHIEF).unwrap().role.clone();
+    let names: Vec<&str> = tl.lanes.iter().map(|l| l.name.as_str()).collect();
+    let mut sorted = vec![chief.as_str(), "Tech", "UI"];
+    sorted.sort();
+    sorted.push("Not assigned");
+    assert_eq!(names, sorted, "named lanes in order, the unassigned last");
+    assert_eq!(
+        lines(lane(&tl, "UI")),
+        vec![
+            (0, SHIPPED, false),
+            (1, SHIPPED_STORY, false),
+            (2, SHIPPED_STEP, true),
+            (0, SITE, false),
+            (1, HALTED, false),
+            (2, HALTED_STEP, true),
+        ],
+        "the finished step first, each under its epic and story"
+    );
+    let unassigned = lane(&tl, "Not assigned");
+    assert_eq!(
+        lines(unassigned),
+        vec![
+            (0, SITE, false),
+            (1, FORM, false),
+            (2, FOLLOW_UP, true),
+            (0, LATER, true),
+        ],
+        "planned work in the order it was opened"
+    );
+    let bar = |id: TaskId| {
+        unassigned
+            .lines
+            .iter()
+            .find(|l| l.id == id)
+            .unwrap()
+            .bar
+            .unwrap()
+    };
+    assert!(bar(FOLLOW_UP).planned && bar(LATER).planned);
+    assert_eq!(bar(FOLLOW_UP).from, now, "planned work starts after now");
+    assert_eq!(
+        bar(LATER).from,
+        bar(FOLLOW_UP).to,
+        "and runs one after another"
+    );
+    assert!(tl.until >= bar(LATER).to && tl.from <= now);
+}
+
+const QUEUED_FIRST: TaskId = TaskId::from_u128(50);
+const QUEUED_NEXT: TaskId = TaskId::from_u128(51);
+
+/// Two steps queued for UI under the site, the first queued first.
+fn queued(log: &mut Log) {
+    for (id, title) in [(QUEUED_FIRST, "Queued first"), (QUEUED_NEXT, "Queued next")] {
+        log.push(ProjectEvent::TaskOpened {
+            task: Task {
+                id,
+                title: title.into(),
+                ask: format!("{title}, please."),
+                part: None,
+                raised_by: Party::Agent(CHIEF),
+                attachments: vec![],
+                parent: Some(SITE),
+                serves: None,
+                also_serves: vec![],
+                spec_ids: vec![],
+                codebases: vec![],
+            },
+            opening: Opening::Queued(Assignment {
+                delegator: Party::Agent(CHIEF),
+                assignee: UI,
+                effort: Effort::Medium,
+                models: vec![],
+                parent_tier: None,
+                handed_from: None,
+            }),
+        });
+    }
+}
+
+/// In a lane, what is done comes first, then what runs, then the queue: longest queued first,
+/// unless one is urgent.
+#[test]
+fn a_lane_runs_in_queue_order_and_an_urgent_task_goes_first() {
+    let mut log = every_status();
+    queued(&mut log);
+    let ui = |log: &Log| {
+        let tl = timeline::lay_out(&log.state, &TaskFilter::default(), &[], later_now(log), &[]);
+        lines(lane(&tl, "UI"))
+    };
+    let site_part = |first: TaskId, next: TaskId| {
+        vec![
+            (0, SHIPPED, false),
+            (1, SHIPPED_STORY, false),
+            (2, SHIPPED_STEP, true),
+            (0, SITE, false),
+            (1, HALTED, false),
+            (2, HALTED_STEP, true),
+            (1, first, true),
+            (1, next, true),
+        ]
+    };
+    assert_eq!(ui(&log), site_part(QUEUED_FIRST, QUEUED_NEXT));
+    log.task(QUEUED_NEXT, TaskEvent::PrioritySet(Priority::Urgent));
+    assert_eq!(ui(&log), site_part(QUEUED_NEXT, QUEUED_FIRST));
+    let now = later_now(&log);
+    let tl = timeline::lay_out(&log.state, &TaskFilter::default(), &[], now, &[]);
+    let urgent = lane(&tl, "UI")
+        .lines
+        .iter()
+        .find(|l| l.id == QUEUED_NEXT)
+        .unwrap()
+        .bar
+        .unwrap();
+    assert_eq!((urgent.from, urgent.planned), (now, true));
+}
+
+#[test]
+fn the_timeline_takes_the_filter_the_log_s_times_and_folds_a_lane() {
+    let log = every_status();
+    let now = later_now(&log);
+    let planned = TaskFilter {
+        status: vec![TaskStatus::NewIdea],
+        ..TaskFilter::default()
+    };
+    let tl = timeline::lay_out(&log.state, &planned, &[], now, &[]);
+    assert_eq!(
+        tl.lanes.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(),
+        vec!["Not assigned"]
+    );
+    let opened = log.state.task(HALTED_STEP).unwrap().opened;
+    let started = opened + std::time::Duration::from_secs(5);
+    let times = [TaskTimes {
+        task: HALTED_STEP,
+        opened,
+        started: Some(started),
+        reported: None,
+        finished: None,
+    }];
+    let tl = timeline::lay_out(
+        &log.state,
+        &TaskFilter::default(),
+        &times,
+        now,
+        &[Some(TECH)],
+    );
+    let step = lane(&tl, "UI")
+        .lines
+        .iter()
+        .find(|l| l.id == HALTED_STEP)
+        .unwrap()
+        .bar
+        .unwrap();
+    assert_eq!((step.from, step.to, step.planned), (started, now, false));
+    let tech = lane(&tl, "Tech");
+    assert!(tech.collapsed && tech.lines.is_empty() && tech.tasks > 0);
+}
+
+/// The status control offers the core's statuses in its order, a column says when one of its
+/// fields is set, and clearing the column shows everything again.
+#[test]
+fn a_field_s_choices_toggle_the_shared_filter_and_its_column_clears_it() {
+    let log = every_status();
+    let now = later_now(&log);
+    let mut filter = TaskFilter::default();
+    let statuses = Field::Status.choices(&log.state, &filter, now);
+    assert_eq!(
+        statuses
+            .iter()
+            .map(|c| c.label.as_str())
+            .collect::<Vec<_>>(),
+        task_search::ALL
+            .iter()
+            .map(|s| s.label())
+            .collect::<Vec<_>>()
+    );
+    assert!(statuses.iter().all(|c| !c.on));
+    task_view::toggle(&mut filter, &Value::Status(TaskStatus::InReview), now);
+    task_view::toggle(&mut filter, &Value::Status(TaskStatus::NewIdea), now);
+    assert_eq!(
+        filter.status,
+        vec![TaskStatus::NewIdea, TaskStatus::InReview],
+        "in the core's order"
+    );
+    assert!(Column::Status.is_set(&filter) && !Column::Task.is_set(&filter));
+    assert_eq!(
+        Field::Status.summary(&log.state, &filter, now),
+        "Status: New idea, In review"
+    );
+    let shown = Roadmap::read(
+        &log.state,
+        &Folding {
+            filter: filter.clone(),
+            ..Folding::default()
+        },
+    );
+    assert!(
+        shown
+            .rows
+            .iter()
+            .filter(|r| !r.context)
+            .all(|r| matches!(r.status, Status::NewIdea | Status::InReview { .. })),
+        "{:?}",
+        titles(&shown.rows)
+    );
+    assert!(
+        shown.rows.iter().any(|r| r.context),
+        "the epics above them stay as context"
+    );
+    task_view::toggle(&mut filter, &Value::Status(TaskStatus::InReview), now);
+    assert_eq!(
+        filter.status,
+        vec![TaskStatus::NewIdea],
+        "a second click turns it off"
+    );
+
+    let roles = Field::Assignee.choices(&log.state, &filter, now);
+    assert!(roles.iter().any(|c| c.label == "UI"));
+    task_view::toggle(&mut filter, &Value::Assignee("UI".into()), now);
+    assert!(Column::Workers.is_set(&filter));
+    Column::Status.clear(&mut filter);
+    Column::Workers.clear(&mut filter);
+    assert!(filter.is_empty());
+}
+
+#[test]
+fn an_opened_choice_stays_chosen_as_time_passes_and_turns_off_again() {
+    let log = every_status();
+    // A clock of today's: a week back from it is long after the epoch.
+    let now = Timestamp::from_millis(1_764_547_200_000);
+    let week = task_view::OPENED[1].1;
+    let mut filter = TaskFilter::default();
+    task_view::toggle(&mut filter, &Value::Opened(week), now);
+    assert!(Field::Opened.is_set(&filter));
+    let later = now + std::time::Duration::from_secs(3600);
+    let on: Vec<String> = Field::Opened
+        .choices(&log.state, &filter, later)
+        .into_iter()
+        .filter(|c| c.on)
+        .map(|c| c.label)
+        .collect();
+    assert_eq!(on, vec!["Last 7 days".to_owned()]);
+    task_view::toggle(&mut filter, &Value::Opened(week), later);
+    assert!(!Field::Opened.is_set(&filter));
+}
+
+#[test]
+fn every_field_belongs_to_one_column() {
+    for f in Field::EVERY {
+        assert!(
+            Column::EVERY
+                .iter()
+                .filter(|c| c.fields().contains(&f))
+                .count()
+                == 1
+        );
+        assert!(f.column().fields().contains(&f));
+    }
 }
