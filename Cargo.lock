@@ -9204,6 +9204,7 @@ dependencies = [
 name = "x100-store"
 version = "0.1.0-dev"
 dependencies = [
+ "nix 0.29.0",
  "rusqlite",
  "serde",
  "serde_json",
