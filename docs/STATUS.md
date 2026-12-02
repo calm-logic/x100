@@ -5,6 +5,28 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A test's socket under an agent's worktree fits (2026-12-01, branch `fix/short-worktree-paths` from main at
+  f36639e4).** Worktrees were named by whole ids: a worker's task worktree was 61 characters, and a socket at
+  `<worktree>/target/tmp/.tmpXXXXXX/data/x100d.sock` in a project at `/home/ant/code/x100` was 135 bytes, over the
+  107 a socket's path may have. Tech and Router worked around it with `/tmp` links and `CARGO_TARGET_DIR`.
+  - Worktrees are now `.x100/worktrees/<a>` and `<a>-<t>`, the last ten characters of each id, lowercase
+    (`x100_store::short_id`, which sandboxes, check copies and merge scratch also use). Branches and checkpoint
+    refs keep whole ids. `Git::worktrees_of` finds an agent's worktrees for the build-output walk. A worktree
+    with no private store is checked for an unresolved HEAD as before; its expected branch is no longer read from
+    its name.
+  - A worktree made too deep for that socket is said once in the daemon's output (`x100_store::git::socket_room`,
+    107 bytes on Linux, 103 on macOS). Nothing is refused, and the agent's turn input is unchanged.
+  - Migration, run by the builder with the daemon stopped: `scripts/migrate-short-worktrees.sh [--data DIR]
+    [--sessions DIR]... PROJECT_DIR...`. It moves each old-named worktree with `git worktree move` (uncommitted
+    work kept), rewrites each private git store's `worktree` file, and moves Claude Code's stored sessions
+    (`projects/<cwd as dashes>/`) under the data directory's `sb/` so `--resume` finds them. Idempotent; refuses
+    while `x100d.pid` names a live x100d. Delete it and its test in the change after it has been run.
+  - Tests: x100-store `worktree_names` (4; with the naming reverted all fail, the socket at 146 bytes for a
+    project at a 30-character folder), `migrate_short_worktrees` (2: an old task and own worktree with untracked,
+    staged and changed files, a private store and a stored session move, the daemon's commit then carries the
+    work, and a second run moves nothing; a live daemon is refused).
+  - Stale until re-measured: a build-output measure recorded before the migration names the old paths; removing
+    one is refused as no longer a cargo target, and the next measure replaces it. Not verified on macOS.
 - **The daemon moves onto a new build by itself, between agent turns (2026-12-01, branch `feat/self-upgrade`
   from `feat/after-merge` at f36639e4; proposed in
   [ARCHITECTURE.md](ARCHITECTURE.md#protocol)).** An install left the old daemon

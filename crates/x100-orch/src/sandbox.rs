@@ -17,6 +17,7 @@ use x100_core::process::{Exposed, ProcessName};
 use x100_core::settings::DaemonSettings;
 use x100_drivers::{CommandLine, CommandWrapper, Expose, LoginPlace};
 use x100_sandbox::{Access, Backend, Exit, Mapping, Mount, ProcessId, Sandbox, SandboxSpec};
+use x100_store::short_id as short;
 use x100_vault::{Proxy, Requester, Route};
 
 use crate::processes::ProcessRegistry;
@@ -1381,13 +1382,6 @@ fn resolver_outside_etc() -> Option<PathBuf> {
 /// How the process list names a sandbox's anchor.
 fn key(name: &str) -> String {
     format!("sandbox {name}")
-}
-
-/// The last ten characters of an id: unique enough within a daemon, and short, since socket
-/// paths are made under the directories these name.
-fn short(id: impl std::fmt::Display) -> String {
-    let s = id.to_string().to_ascii_lowercase();
-    s[s.len().saturating_sub(10)..].to_owned()
 }
 
 fn shell_quote(path: &Path) -> String {

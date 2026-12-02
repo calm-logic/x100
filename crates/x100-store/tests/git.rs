@@ -216,7 +216,9 @@ fn a_worktree_gets_its_own_branch_under_x100_worktrees() {
     let wt = git.create_worktree(agent, "x100/agent-7", "main").unwrap();
     assert_eq!(
         wt,
-        dir.path().join(".x100/worktrees").join(agent.to_string())
+        dir.path()
+            .join(".x100/worktrees")
+            .join(x100_store::short_id(agent))
     );
     assert_eq!(git.current_branch(&wt).unwrap(), "x100/agent-7");
     let tree = files_of(&wt);

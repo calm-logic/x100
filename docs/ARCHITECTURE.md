@@ -91,6 +91,16 @@ Two rules hold throughout:
 One daemon per machine owns all state and all agents. The desktop app holds no state it cannot rebuild from the
 daemon. Closing the window does not stop the agents.
 
+**proposed (Tech, 2026-12-01)** `open_daemon_log` in `x100-store` takes a POSIX record lock (`fcntl(2)`
+`F_SETLK`) on `daemon.lock` beside `daemon.sqlite`. A POSIX record lock belongs to the process, not to the
+open-file description, so a child that `fork(2)`s from the daemon does not inherit it. A killed daemon cannot
+leave the lock held by a half-forked child waiting to `exec(2)`, which the previous `flock(2)` approach
+allowed. An in-process registry (`HELD`) refuses a second `Lock::take` for the same path in one process,
+because POSIX releases all record locks for a file when any descriptor the process holds for it closes; the
+registry ensures only one descriptor for the lock path is ever open here. For the same reason a lock path that
+is a symlink or has several hard links is refused before it is opened, with an error that names the path and
+says it is a link (not "another daemon is running").
+
 ## Crates
 
 **proposed** A Cargo workspace. Each crate is one subagent-sized area with a narrow public interface.
@@ -460,7 +470,8 @@ task above it that the lead held, first makes one for the nearest such task (`br
 
 **decided (owner, 2026-11-28, PRD-89)** A task handed on whole between two
 agents that each run several tasks at once has a branch for each of them: an agent's branch for a task is
-`x100/<agent>-<task>` (the name the owner agreed to on 2026-11-28), in `.x100/worktrees/<agent>-<task>`, so neither works on the other's checkout and each
+`x100/<agent>-<task>` (the name the owner agreed to on 2026-11-28), in `.x100/worktrees/<a>-<t>` (the last ten
+characters of each id, see "Worktree names" below), so neither works on the other's checkout and each
 merge carries only its own task's commits. (`x100/<task>/<agent>` would clash with the `x100/<task>` refs in
 existing repositories, and `x100/<agent>/<task>` with the agent branch `x100/<agent>`.) The worker's branch
 starts from the hander's branch for the task, so the work begun before the hand-on moves down with the task.
@@ -2709,8 +2720,8 @@ if there is none, a first commit if it has none, and the line `.x100/` in `.git/
 says it in words. A folder with no branch checked out is refused, since the builder's tasks merge into that
 branch, and asked before `prepare`, so a refused folder is left as it was. Beyond that:
 
-- Agents' branches are `x100/<agent>-<task>` and their worktrees `.x100/worktrees/<agent>-<task>`, the chief's
-  `x100/<agent>` in `.x100/worktrees/<agent>`, as for any project. Main is
+- Agents' branches are `x100/<agent>-<task>` and their worktrees `.x100/worktrees/<a>-<t>`, the chief's
+  `x100/<agent>` in `.x100/worktrees/<a>`, as for any project. Main is
   whatever branch the folder has checked out, whatever it is called (`branches::branch_of`, unchanged).
 - A merge into main lands by a fast-forward of the builder's checkout (R7). Uncommitted work it does not touch
   stays; work it would overwrite makes git refuse it, and the merge goes back as a failed one does.
@@ -2849,7 +2860,7 @@ daemon watches what each agent's builds leave, in three steps.
   It is a fact folded into the agent's record (`AgentRecord::build_output`): its cargo target directories with
   the disk each takes, largest first. The Team view's row, the app's agent row and the builder MCP's `team` say
   `builds 12.3 GB`, and `over the 30.0 GB cap` past the cap. The walk covers the agent's worktrees
-  (`.x100/worktrees/<agent>` and one for each task it ran at once) and each of its sandboxes' home and `/tmp`,
+  (`.x100/worktrees/<a>` and one for each task it ran at once) and each of its sandboxes' home and `/tmp`,
   to six levels, reading at most 4 million entries; past that the figure says `at least`. A cargo target is a
   directory cargo marked: a `CACHEDIR.TAG` that has the cache-directory signature and says cargo made it, or a
   `debug/.fingerprint` (`x100_orch::buildout::is_cargo_target`). Never a folder's name or size: a Java
@@ -3300,8 +3311,8 @@ a link to something in an integration. Connections and links are events and fiel
 
 <code dir>/                           the project's git repository
   .x100/specs/  BRD.md PRD.md ADD.md  written from the event log for people to read
-  .x100/worktrees/<agent-id>-<task>/  a lead's or a worker's worktree for one task
-  .x100/worktrees/<agent-id>/         the chief's worktree, and an agent's own for work on no task
+  .x100/worktrees/<a>-<t>/            a lead's or a worker's worktree for one task
+  .x100/worktrees/<a>/                the chief's worktree, and an agent's own for work on no task
   .x100/agents/<agent-id>/memory/     one note per file, with front matter (M13)
   .x100/agents/<agent-id>/skills/     (M13)
   .x100/skills/<name>/SKILL.md        shared in the project (M13)
@@ -3312,6 +3323,16 @@ A project's state is kept apart from its code, so a project can exist before it 
 directory is made when the chief sets the project up, as `<projects root>/<slug of the name>`, made unique if
 taken. The projects root is a daemon setting, `~/x100` by default. Renaming a project moves nothing. `.x100/` is
 excluded from the project's own repository.
+
+**Worktree names.** A worktree is named by the last ten characters of its ids, lowercase (`<a>` for the
+agent, `<t>` for the task, `x100_store::short_id`), as sandboxes are. Agents' tests bind Unix sockets under
+their worktrees, and a socket's path has at most 107 bytes on Linux and 103 on macOS: whole ids made a task
+worktree 61 characters long, and x100's own daemon tests failed in a worktree of a project at
+`/home/ant/code/x100`. A worker's worktree is now 38 characters deeper than the project, so a socket at
+`target/tmp/.tmpXXXXXX/data/x100d.sock` fits for a project folder of up to 31 characters on Linux. An id ends in
+50 random bits, so ten characters do not collide among a project's agents and tasks. When x100 makes a worktree
+that leaves too little room for that socket, it says so in the daemon's output and tells the agent in its turn
+(`x100_store::git::socket_room`); nothing is refused. Branch names keep whole ids.
 
 Skills use the Agent Skills `SKILL.md` layout, so providers' agents can load them unchanged. Versions are git
 history plus a `version` field. Reflect now gives the chief a reflection task: the event log for a span of work and

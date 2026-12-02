@@ -426,6 +426,37 @@ async fn with_a_client_and_no_turn_the_daemon_moves_at_once_and_the_client_follo
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn installing_the_same_program_again_leaves_the_daemon_where_it_is() {
+    let env = Env::new();
+    let install = Install::new(&env);
+    let successor = Successor::of(&env);
+    let mut daemon = install.spawn(args(&env, &[]));
+    let old = daemon.pid();
+    let client = daemon.client(&env).await;
+    create_project(&client, &env, "same").await;
+
+    // A new file with the running program's bytes, put in place by a rename as an install does.
+    let copy = install.bin.join("x100d.new");
+    std::fs::copy(env!("CARGO_BIN_EXE_x100d"), &copy).unwrap();
+    std::fs::rename(&copy, install.program()).unwrap();
+    // Twenty looks at the program on disk.
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(
+        daemon.try_wait().is_none(),
+        "the daemon stopped for its own program"
+    );
+
+    // A program that is new still moves it, so the looks above were made.
+    install.go();
+    install.replace("");
+    exits(&mut daemon).await;
+    successor.started(old).await;
+    assert_eq!(logged(&client, &started()).await, [pending(), started()]);
+    drop(client);
+    successor.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_client_whose_daemon_moves_onto_another_build_says_so() {
     let env = Env::new();
     let install = Install::new(&env);

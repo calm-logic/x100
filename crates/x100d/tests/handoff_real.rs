@@ -184,7 +184,7 @@ async fn kill_test(first: Program, second: Program) {
             Failure::ProcessExited { .. } | Failure::StreamBroke
         ))
     ));
-    let worktree = folder.join(".x100/worktrees").join(ceo.to_string());
+    let worktree = x100_store::Git::new(&folder).worktree_path(ceo);
     let hello = std::fs::read_to_string(worktree.join("hello.txt")).unwrap_or_default();
     assert!(hello.to_lowercase().contains("hello"), "{hello:?}");
     daemon.terminate();
