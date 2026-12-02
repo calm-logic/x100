@@ -29,6 +29,12 @@ pub enum Error {
     /// Another process has this store open. Two writers would each fold their own copy of the log.
     #[error("{0} is open in another process")]
     Locked(PathBuf),
+    /// The lock path is a symlink, or a file with more than one hard link. Closing a second
+    /// descriptor to the same file would release the process's record lock, so it is refused.
+    #[error(
+        "the lock path {0} is a link (or has several hard links); remove the link and start again"
+    )]
+    LockIsLink(PathBuf),
     #[error("the database was written by a newer x100 (schema {0})")]
     NewerSchema(i64),
     #[error("no file stored under {0}")]
