@@ -64,6 +64,18 @@ by path. A new test that needs something reaches the rule through it: `available
   what its jobs run.
 - When reviewing a change, read the diff for checks weakened to pass and tests that assert nothing, not only
   for whether the tests pass.
+- **No hand-built commits. Decided by the owner, 2026-12-01.** Agents only commit their own edits and bring main
+  in with an ordinary `git merge`. No `git commit-tree`, `git read-tree`, checking out another ref's tree over
+  the worktree, choosing a commit's parents by hand, or rebase or reset of shared history. A conflict is
+  resolved file by file in a normal merge. Why: f59ea893 ("T-004 checkpoint") was a commit made from an older
+  main's tree plus T-004's files, as a plain child of the commit that held T-137's recording change. It deleted
+  24,372 lines across 245 files, and two more hand-built commits (da171c65, 0d9bb57b) carried that to main.
+- **A reviewer reads a diff's deletions, not only its additions.** It refuses any report whose diff against its
+  target deletes work outside the task's scope.
+- **Duplicates and tasks closed with no work are discarded, not accepted. Decided by the owner, 2026-12-01.** A
+  planned task is discarded with a reason that names the survivor ("duplicate of T-270"). For one already
+  delegated, the assignee reports and the delegator reviews with discard, naming the survivor. Accepting with no
+  diff is only for work that is genuinely on main already.
 - Prefer an existing open-source crate to writing infrastructure, after confirming it does what the design
   assumes on the target platforms (Linux, including WSL2, and macOS).
 - Never read, print or commit credential values: `.env` files, tokens, keys. Agents inside x100 never hold them
