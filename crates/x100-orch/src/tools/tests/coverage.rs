@@ -180,7 +180,7 @@ fn the_reviewer_sees_an_item_not_met_first_and_the_merge_request() {
                 ..
             } = &mut e
             {
-                r.change = Some(change.clone());
+                r.change = Some(Box::new(change.clone()));
             }
             (by, e)
         })

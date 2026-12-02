@@ -596,6 +596,28 @@ pub fn task(p: &ProjectState, task: TaskId) -> Option<String> {
             let _ = writeln!(out, "  check: {}", c.words);
         }
     }
+    if let Some(r) = t.state.report() {
+        if let Some(c) = &r.change {
+            let short = |id: &x100_core::git::CommitId| id.0.chars().take(12).collect::<String>();
+            let _ = writeln!(
+                out,
+                "Merge request: {} at {}, against main at {}: {} file{}, +{} -{}.",
+                c.branch,
+                short(&c.commit),
+                short(&c.base),
+                c.total_files,
+                if c.total_files == 1 { "" } else { "s" },
+                c.added,
+                c.removed
+            );
+        }
+        if let Some(heading) = r.coverage_heading() {
+            let _ = writeln!(out, "{heading}");
+            for c in r.coverage_unmet_first() {
+                let _ = writeln!(out, "  {}", c.line());
+            }
+        }
+    }
     let evidence: Vec<String> = p
         .task_evidences(task)
         .map(|e| {

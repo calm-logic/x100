@@ -5,6 +5,24 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Reviewers see the work, reports show their coverage, and task writers name hard inputs (2026-12-02, owner's
+  decisions, branch `feat/review-sees-the-work`).** In benchmark project prj_01M8VYE10M8BQ7V9X5F4EH6D6Z a file
+  converter passed two reviews while it turned non-Latin text into "?" and dropped images and tables.
+  - Root cause: a sandbox's `packed-refs` view leaves out the agents' branches, so the lead could not name its
+    worker's branch, and the report named no commit. Every committed object was readable all along. Now the
+    report carries the commit, so `git show`, `git diff` and `git archive` of it work inside (contract test
+    `a_reviewer_reads_its_workers_reported_commit_inside`, bubblewrap and container). `git worktree add` does not,
+    since the common directory is read-only.
+  - A completed report carries `change` (the merge request: branch, commit, base, up to 12 files with their
+    lines) and `coverage` (each requirement met or not, how it was checked, `evi_` ids or a command and its
+    result). The reviewer's inbox item shows both, what is not met first; the builder's `task` too. A report that
+    leaves out a section or line item its task links is refused, naming it. `read_merge_request` (managers) reads
+    the diff a page at a time, or a file at the reported commit. No gate refuses an accept made without a read.
+  - The guide and the `review`, `report`, `delegate`, `raise_task`, `write_spec`, `upsert_spec` and
+    `write_spec_doc` texts carry the rules; [ARCHITECTURE.md](ARCHITECTURE.md#review-the-merge-request-in-the-report-and-coverage).
+  - Stored shape: `Report` gains `coverage` and `change`, and `ToolCall` gains `read_merge_request` and
+    `report.coverage`, all defaulting empty, so older logs read unchanged and need no migration. Fixtures
+    replaced from this build.
 - **"Fix subagents" holds every agent to the chat pick's model, and a turn queued on room starts once room frees
   (2026-12-02, owner's requests, branch `feat/fix-subagents`).**
   - The model picker's bottom left has a "Fix subagents" checkbox (off and disabled on Auto). With it on, every

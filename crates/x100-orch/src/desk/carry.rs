@@ -240,7 +240,7 @@ pub(super) fn execute(
         let tell = told(Err(&refusal));
         refuse(w, head, action.id, refusal, tell).map(Done::Reply)
     };
-    let plan = match planned {
+    let mut plan = match planned {
         Ok(plan) => plan,
         Err(refusal) => return fail(head, refusal),
     };
@@ -331,7 +331,6 @@ pub(super) fn execute(
             }
         }
     }
-    let mut plan = plan;
     if let Some(g) = git.as_ref() {
         summarize_reports(g, agent, &mut plan.events);
     }
@@ -601,7 +600,7 @@ fn summarize_reports(git: &x100_store::Git, agent: x100_core::id::AgentId, event
             continue;
         }
         match branches::change_of(git, agent, *task) {
-            Ok(change) => report.change = change,
+            Ok(change) => report.change = change.map(Box::new),
             Err(e) => eprintln!("x100: the merge request of {task} was not summarized: {e}"),
         }
     }

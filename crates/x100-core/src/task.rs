@@ -234,9 +234,10 @@ pub struct Report {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub coverage: Vec<Covered>,
     /// The merge request as the daemon read it from the repository once the report's commit was
-    /// made: none for a failed report, a report the daemon made, or one stored before.
+    /// made: none for a failed report, a report the daemon made, or one stored before. Boxed, as
+    /// most reports in memory are read for their summary alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub change: Option<ChangeSummary>,
+    pub change: Option<Box<ChangeSummary>>,
 }
 
 /// One requirement of a task's ask as its worker checked it: an item of the ask in the worker's
@@ -263,6 +264,48 @@ impl Covered {
     /// Whether anything shows it, beyond the worker's word.
     pub fn shown(&self) -> bool {
         !self.evidence.is_empty() || self.ran.is_some()
+    }
+
+    /// The entry in a line, as its reviewer and the builder read it.
+    pub fn line(&self) -> String {
+        let spec = self
+            .spec
+            .as_deref()
+            .map_or(String::new(), |s| format!(" ({s})"));
+        let mut shows: Vec<String> = self.evidence.iter().map(ToString::to_string).collect();
+        if let Some(ran) = &self.ran {
+            shows.push(format!("ran `{}`: {}", ran.command, ran.result));
+        }
+        let shows = if shows.is_empty() {
+            "no evidence".to_owned()
+        } else {
+            shows.join("; ")
+        };
+        format!(
+            "{}: {}{spec}. Checked: {}. Shown by: {shows}.",
+            if self.met { "met" } else { "NOT MET" },
+            self.requirement.trim_end_matches('.'),
+            self.how.trim_end_matches('.'),
+        )
+    }
+}
+
+impl Report {
+    /// Its coverage, the requirements not met first, as a reviewer is to read them.
+    pub fn coverage_unmet_first(&self) -> impl Iterator<Item = &Covered> {
+        let unmet = self.coverage.iter().filter(|c| !c.met);
+        unmet.chain(self.coverage.iter().filter(|c| c.met))
+    }
+
+    /// Its coverage's heading: how many requirements it names and how many are not met.
+    pub fn coverage_heading(&self) -> Option<String> {
+        let all = self.coverage.len();
+        let unmet = self.coverage.iter().filter(|c| !c.met).count();
+        match (all, unmet) {
+            (0, _) => None,
+            (n, 0) => Some(format!("Coverage, all {n} met:")),
+            (n, u) => Some(format!("Coverage, {u} of {n} NOT MET:")),
+        }
     }
 }
 

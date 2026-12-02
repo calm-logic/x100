@@ -277,7 +277,7 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                 if let Some(r) = report {
                     text.push_str(&shown(state, &r.shown));
                     if r.outcome == Outcome::Completed {
-                        text.push_str(&merge_request(r.change.as_ref()));
+                        text.push_str(&merge_request(r.change.as_deref()));
                     }
                     text.push_str(&coverage(r));
                 }
@@ -1089,7 +1089,7 @@ fn merge_request(change: Option<&x100_core::review::ChangeSummary>) -> String {
 
 /// What the report says each requirement came to, those not met first.
 fn coverage(r: &x100_core::task::Report) -> String {
-    if r.coverage.is_empty() {
+    let Some(heading) = r.coverage_heading() else {
         return if r.outcome == Outcome::Completed {
             "\nCoverage: none given. Hold the work to the ask yourself, and send it back for a \
              coverage of each requirement if you cannot tell it is all there."
@@ -1097,37 +1097,10 @@ fn coverage(r: &x100_core::task::Report) -> String {
         } else {
             String::new()
         };
-    }
-    let unmet = r.coverage.iter().filter(|c| !c.met).count();
-    let mut out = match unmet {
-        0 => format!("\nCoverage, all {} met:", r.coverage.len()),
-        n => format!("\nCoverage, {n} of {} NOT MET:", r.coverage.len()),
     };
-    let ordered = r
-        .coverage
-        .iter()
-        .filter(|c| !c.met)
-        .chain(r.coverage.iter().filter(|c| c.met));
-    for c in ordered {
-        let spec = c
-            .spec
-            .as_deref()
-            .map_or(String::new(), |s| format!(" ({s})"));
-        let mut shows: Vec<String> = c.evidence.iter().map(ToString::to_string).collect();
-        if let Some(ran) = &c.ran {
-            shows.push(format!("ran `{}`: {}", ran.command, ran.result));
-        }
-        let shows = if shows.is_empty() {
-            "no evidence".to_owned()
-        } else {
-            shows.join("; ")
-        };
-        out.push_str(&format!(
-            "\n  {}: {}{spec}. Checked: {}. Shown by: {shows}.",
-            if c.met { "met" } else { "NOT MET" },
-            c.requirement.trim_end_matches('.'),
-            c.how.trim_end_matches('.'),
-        ));
+    let mut out = format!("\n{heading}");
+    for c in r.coverage_unmet_first() {
+        out.push_str(&format!("\n  {}", c.line()));
     }
     out
 }

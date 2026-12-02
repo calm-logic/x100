@@ -513,6 +513,7 @@ fn recording_files(evidence: &[EvidenceDraft]) -> Vec<FileId> {
         .collect()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn report_with_prefix(
     at: &At,
     task: TaskId,

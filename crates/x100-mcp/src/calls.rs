@@ -1427,6 +1427,72 @@ mod tests {
         );
     }
 
+    /// The builder's `task` shows the latest report's merge request and its coverage, what is
+    /// not met first, as the reviewer reads them.
+    #[test]
+    fn a_reported_task_shows_its_merge_request_and_coverage_not_met_first() {
+        use x100_core::git::CommitId;
+        use x100_core::review::{ChangeSummary, Changed, FileStatus};
+        use x100_core::task::{Covered, Outcome, Ran, Report};
+        let (f, mut p, _) = project();
+        let seq = p.seq().unwrap().0 + 1;
+        let changed = [Changed {
+            path: "src/convert.rs".into(),
+            old_path: None,
+            status: FileStatus::Modified,
+            added: Some(40),
+            removed: Some(2),
+            page: 0,
+        }];
+        let covered = |requirement: &str, met| Covered {
+            requirement: requirement.into(),
+            spec: Some("PRD-3".into()),
+            met,
+            how: "a file of my own".into(),
+            evidence: vec![],
+            ran: Some(Ran {
+                command: "./convert".into(),
+                result: "done".into(),
+            }),
+        };
+        p.apply(&Envelope {
+            seq: Seq(seq),
+            at: f.log.last().unwrap().at,
+            by: Actor::Agent(f.backend),
+            event: ProjectEvent::Task {
+                task: f.api,
+                event: TaskEvent::Reported(Report {
+                    outcome: Outcome::Completed,
+                    summary: "Again.".into(),
+                    shown: x100_core::evidence::Shown::Nothing,
+                    coverage: vec![
+                        covered("Japanese kept", true),
+                        covered("Tables kept", false),
+                    ],
+                    change: Some(Box::new(ChangeSummary::of(
+                        "x100/api".into(),
+                        CommitId("b".repeat(40)),
+                        CommitId("c".repeat(40)),
+                        &changed,
+                    ))),
+                }),
+            },
+        })
+        .unwrap();
+        let detail = view::task(&p, f.api).unwrap();
+        for line in [
+            "Merge request: x100/api at cccccccccccc, against main at bbbbbbbbbbbb: 1 file, +40 -2.",
+            "Coverage, 1 of 2 NOT MET:",
+            "  NOT MET: Tables kept (PRD-3). Checked: a file of my own. Shown by: ran `./convert`: done.",
+        ] {
+            assert!(detail.contains(line), "{line:?} is not in: {detail}");
+        }
+        assert!(
+            detail.find("NOT MET: Tables").unwrap() < detail.find("met: Japanese").unwrap(),
+            "{detail}"
+        );
+    }
+
     /// A report discarded at review shows Cancelled, is found under `cancelled`, and not under
     /// `done`.
     #[test]

@@ -94,10 +94,10 @@ pub(super) fn check(
         return Ok(());
     }
     Err(format!(
-        "the report's `coverage` leaves out spec items task {task} links: {}. Give each its own \
-         entry with `spec` naming it as written here, whether it is met, how you checked it with \
-         inputs of your own, and the evidence that shows it. One that is not met is reported as \
-         not met, not left out.",
+        "the report's `coverage` leaves out spec items task {task} links: {}. Report with \
+         `report` and give each its own `coverage` entry, with `spec` naming it as written here, \
+         whether it is met, how you checked it with inputs of your own, and the evidence that \
+         shows it. One that is not met is reported as not met, not left out.",
         missing
             .iter()
             .map(|m| format!("\"{m}\""))

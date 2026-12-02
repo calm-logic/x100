@@ -34,7 +34,7 @@ Two rules hold throughout:
 | [Handoff](#handoff) | Moving an agent's work to another driver. |
 | [Delegation, the inbox and waiting](#delegation-the-inbox-and-waiting) | How work moves through the tree, and the agents' tools. |
 | [The task tree and threads](#the-task-tree-and-threads) | Tasks tied to the specs, their threads, and where a comment goes. |
-| [Landing on main](#landing-on-main) | Every accepted task lands on main as one squash commit, its merge request, and the guard that holds a landing that deletes other tasks' work. |
+| [Landing on main](#landing-on-main) | Every accepted task lands on main as one squash commit, its merge request, what its reviewer sees of it and the coverage a report carries, and the guard that holds a landing that deletes other tasks' work. |
 | [Review before merge](#review-before-merge) | Which merges wait for the builder, the check command, a merge's diff and comments on its lines. |
 | [After a merge into main](#after-a-merge-into-main) | The builder's command run once x100's merges into main stop for a while, on the host or in a sandbox. |
 | [What needs the builder, pause and stop](#what-needs-the-builder-pause-and-stop) | One list across projects, the notification, and the builder's controls. |
@@ -1901,6 +1901,38 @@ main through the guard, and lists for the builder each it cannot land, with why 
 branch of its own). The stored log does not change shape: `BranchRefreshed` keeps its fields, with `from` the
 builder for main. The example is deleted in the change after it has run.
 
+### Review: the merge request in the report, and coverage
+
+**decided (owner, 2026-12-02)** "Let reviewers see the work: makes sense, we must fix this urgently." A
+completed report carries its merge request and its coverage, both in the `Reported` event's `Report`:
+
+- **`change`** (`ChangeSummary`): the task's branch, the commit the report was made at, the newest commit it
+  shares with main, every file's count of lines added and deleted for the first 12 files (`SUMMARY_FILES`),
+  and the totals, so what is left out is said. The plan leaves it empty, since it reads no git; the desk fills it
+  once the report's commit is made (`summarize_reports` in `desk/carry.rs`, `branches::change_of`). A failed
+  report, one the daemon makes, and one that cannot be read have none; the reviewer is told to read the branch.
+- **`coverage`** (`Vec<Covered>`): each requirement of the ask as the worker breaks it down, or a spec item the
+  task links (`spec`, matched by its label, its text, its code or its `spc_` id), with `met`, `how` it was
+  checked, and what shows it: `evi_` ids (checked to exist) or a command it `ran` and its result. A completed
+  report whose coverage leaves out a section or line item the task links now (`TaskRecord::spec_links`, and
+  `spec_ids`) is refused naming each, as a report on page work with no recording is (`tools/coverage.rs`). A
+  link to a whole document names no requirement and is not asked for. An item not met goes through.
+
+Both default empty, so a log from before reads as having none. The reviewer's inbox item (`pack::items`) shows
+the merge request in a few lines and the coverage with what is not met first; for the two-file converter of
+`review_sees_work.rs` the merge request is about 330 characters, some 85 tokens, and at the cap of 12 files about
+200 tokens. The builder's `task` (MCP) shows the same. `read_merge_request` (managers, read-only, gate
+`tool.recall`) gives a task's delegator, or a delegator above it, the whole diff of the reported commit against
+main (or of the assignee's branch tip before any report names one), 600 changed lines a page
+(`AGENT_PAGE_LINES`), or one file at that commit, 400 lines a page. The desk reads it from the repository
+before the plan (`tools::merge_request::fetch`), as it reads a report's pages. Nothing refuses an accept made
+without a read: the owner said not to overanchor on it. The `review` and `report` descriptions and the managers'
+guide say the rest: read the merge request before you accept, check the coverage against the ask and the spec,
+send back what is not met, missing or shown by nothing, try a hard case when the work is risky, refuse a diff that
+deletes work outside the task's scope, and report work you cannot see as an x100 blocker. The tools that write an
+ask or a requirement (`delegate`, `raise_task`, `write_spec`, `upsert_spec`, `write_spec_doc`) and the chief's and
+leads' guides name the inputs that make it hard (`HARD_INPUTS`).
+
 ## Review before merge
 
 **decided (owner, 2026-11-17)** The builder can see what a task changed before it reaches the project's main
@@ -2839,6 +2871,17 @@ own pseudo-refs; and dropping or popping the last stash entry empties the list b
 `git stash apply` after it applies the dropped entry again. Making the common directory writable, with each file
 the daemon writes bound read-only on it, would let loose refs be deleted; it is not built, and waits for a
 decision, since it lets an agent add files there.
+
+**What a reviewer sees of another agent's work** (bubblewrap and container contract test
+`a_reviewer_reads_its_workers_reported_commit_inside`). The `packed-refs` view leaves out the agents' branches,
+so a lead's sandbox cannot name its worker's branch: on 2026-12-02 a lead told "my branch" found nothing, sent
+the work back asking for the files, and then accepted the same claims unseen. Every committed object is readable
+all the same, the worker's commits among them once the daemon has taken them, so a commit named by its id is
+there: `git show <id>`, `git diff <main> <id>` and `git archive <id> | tar -x -C <scratch>` work inside, and the
+last is how a reviewer runs the work. `git worktree add` does not, since it writes to the read-only common
+directory, and `git checkout <id>` in the reviewer's own worktree moves its own `HEAD` off its branch, which the
+daemon then refuses to commit. So the report names the commit (see [Review: the merge request in the report, and
+coverage](#review-the-merge-request-in-the-report-and-coverage)), and no branch is added to the view.
 
 **The daemon's commit of a worktree** (`Git::commit`) runs one at a time per worktree in the daemon, so a report
 and a handoff that commit the same worktree in the same second make one commit and no error. Before, the second
