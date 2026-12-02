@@ -198,12 +198,15 @@ pub(super) fn delegate(
             TaskEvent::PrioritySet(priority),
         ));
     }
-    if let Some(size) = size {
-        // The delegator estimates what it hands out. A task handed on already has the estimate of
-        // whoever gave it, which only that delegator or the builder changes.
-        if let Delegated::Held(held) = task
-            && let Some(was) = at.state.task(*held).and_then(|t| t.size)
-        {
+    // The delegator estimates what it hands out. A task handed on already has the estimate of
+    // whoever gave it, which only that delegator or the builder changes; naming the size it has
+    // already changes nothing, so it is accepted and nothing is recorded.
+    let had = match task {
+        Delegated::Held(held) => at.state.task(*held).and_then(|t| t.size),
+        _ => None,
+    };
+    if let Some(size) = size.filter(|size| had != Some(*size)) {
+        if let (Delegated::Held(held), Some(was)) = (task, had) {
             return Err(format!(
                 "task {held} already has size {} from its delegator: leave `size` out, or ask \
                  the delegator to change it",
@@ -622,9 +625,9 @@ fn merging_words(state: &ProjectState, t: TaskId) -> String {
     };
     format!(
         "the work of task {t} ({title}), which you accepted, is not on main yet: {why}. \
-         Your report would go up without it. Wait on it with `wait` on `merge` = {t}, then \
-         report once it has landed; if it goes back to its assignee instead, you are told why, \
-         and you review its next report as before."
+         Your report would go up without it. `wait` until your inbox says it has landed, \
+         then report; if it goes back to its assignee instead, you are told why, and you review \
+         its next report as before."
     )
 }
 
@@ -672,8 +675,8 @@ fn open_below_words(state: &ProjectState, me: AgentId, task: TaskId, open: &[Tas
                     )
                 }
                 TaskState::InReview(a, _, ReviewState::ChangesRequested(_)) => format!(
-                    "- {name}, changes requested of {}: wait on its report with `wait` on \
-                     `report` = {t}",
+                    "- {name}, changes requested of {}: its next report reaches your inbox, \
+                     so `wait` for it",
                     who(a.assignee)
                 ),
                 TaskState::InReview(a, ..) => format!(
@@ -685,13 +688,13 @@ fn open_below_words(state: &ProjectState, me: AgentId, task: TaskId, open: &[Tas
                     }
                 ),
                 TaskState::InProgress(a) => format!(
-                    "- {name}, in progress with {}: wait on its report with `wait` on \
-                     `report` = {t}",
+                    "- {name}, in progress with {}: its report reaches your inbox, so `wait` \
+                     for it",
                     who(a.assignee)
                 ),
                 TaskState::Pending(a) => format!(
-                    "- {name}, Pending with {} until it starts it: wait on its report with \
-                     `wait` on `report` = {t}, or cancel it with `cancel_task`",
+                    "- {name}, Pending with {} until it starts it: its report reaches your \
+                     inbox, so `wait` for it, or cancel it with `cancel_task`",
                     who(a.assignee)
                 ),
                 _ => format!("- {name}"),

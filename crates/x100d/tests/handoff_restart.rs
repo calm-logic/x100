@@ -41,7 +41,7 @@ when = { input_contains = "A task for you: SCENARIO THREE" }
 steps = [
   { call = { form_team = { leads = [{ role = "Crasher", charter = "Crashes.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Crasher}}" }, task = { new = { title = "Crash", ask = "Crash every time.", attachments = [] } }, effort = "low" } }, save = "job" },
-  { call = { wait = { on = { report = "{{job.task}}" }, task = "{{input:Task}}", progress = { note = "Waiting on the crasher.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Waiting on the crasher.", done = 10 } } } },
 ]
 
 [[turn]]

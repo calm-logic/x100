@@ -407,13 +407,13 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             body,
             attachments,
             in_reply_to,
-        } => talk::message(&at, *to, body, attachments, *in_reply_to),
+            question,
+        } => talk::message(&at, *to, body, attachments, *in_reply_to, question),
         ToolCall::Wait {
-            on,
             deadline,
             task,
             progress,
-        } => talk::wait(&at, *on, *deadline, *task, progress),
+        } => talk::wait(&at, *deadline, *task, progress),
         ToolCall::Schedule { when, does } => talk::schedule(&at, *when, does),
         ToolCall::CancelJob { job } => talk::cancel(&at, *job),
         ToolCall::FormTeam { leads } => team::form(&at, leads),
@@ -848,7 +848,11 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
             } => Some(w),
             _ => None,
         }) {
-            Some(w) => json!({ "wait": w.id, "deadline": w.deadline.as_millis() }),
+            Some(w) => json!({
+                "wait": w.id,
+                "waiting_on": "inbox",
+                "deadline": w.deadline.as_millis(),
+            }),
             None => json!({}),
         },
         ToolCall::Schedule { .. } => json!({

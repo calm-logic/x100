@@ -27,7 +27,7 @@ steps = [
   { call = { set_up_project = { name = "Two", intent = "Two features.", brief = "Ship A and B." } }, save = "setup" },
   { call = { form_team = { leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Two features", ask = "A and B.", attachments = [] } }, effort = "low" } }, save = "both" },
-  { call = { wait = { on = { report = "{{both.task}}" }, task = "{{setup.task}}", progress = { note = "With Tech.", done = 20 } } } },
+  { call = { wait = { task = "{{setup.task}}", progress = { note = "With Tech.", done = 20 } } } },
 ]
 
 # Tech gives Coder, which runs one task at a time, both features, and waits for B.
@@ -37,14 +37,14 @@ steps = [
   { call = { create_worker = { role = "Coder", charter = "Writes features, one at a time." } }, save = "c" },
   { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "Feature A", ask = "Build A.", attachments = [] } }, effort = "low" } }, save = "a" },
   { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "Feature B", ask = "Build B.", attachments = [] } }, effort = "low" } }, save = "b" },
-  { call = { wait = { on = { report = "{{b.task}}" }, task = "{{input:Current task}}", progress = { note = "Coder has A and B.", done = 30 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder has A and B.", done = 30 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n" }
 repeat = true
 steps = [
-  { call = { wait = { on = { report = "{{b.task}}" }, task = "{{input:Current task}}", progress = { note = "Waiting for B.", done = 40 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting for B.", done = 40 } } } },
 ]
 
 [[turn]]

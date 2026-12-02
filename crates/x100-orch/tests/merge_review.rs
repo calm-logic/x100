@@ -113,7 +113,7 @@ steps = [{before}
 when = {{ start_pack_contains = "ROLE: Chief\n", input_contains = "Reopened: " }}
 repeat = true
 steps = [
-  {{ call = {{ wait = {{ on = {{ report = "{{{{input:Reopened}}}}" }}, task = "{{{{input:Task}}}}", progress = {{ note = "The change is with the team.", done = 80 }} }} }} }},
+  {{ call = {{ wait = {{ task = "{{{{input:Task}}}}", progress = {{ note = "The change is with the team.", done = 80 }} }} }} }},
 ]
 
 [[turn]]
@@ -121,14 +121,14 @@ when = {{ start_pack_contains = "ROLE: Chief\n", input_contains = "Ship it" }}
 steps = [
   {{ call = {{ form_team = {{ leads = [{{ role = "Tech", charter = "Builds the site.", effort = {{ min = "low", max = "high" }}, budget = 5000000 }}] }} }}, save = "team" }},
   {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Tech}}}}" }}, task = {{ new = {{ title = "Build the site", ask = "One page.", attachments = [] }} }}, effort = "low" }} }}, save = "site" }},
-  {{ call = {{ wait = {{ on = {{ report = "{{{{site.task}}}}" }}, task = "{{{{input:Current task}}}}", progress = {{ note = "The site is with Tech.", done = 10 }} }} }} }},
+  {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "The site is with Tech.", done = 10 }} }} }} }},
 ]
 
 [[turn]]
 when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build the site" }}
 steps = [
   {{ call = {{ delegate = {{ to = {{ new_worker = {{ role = "Site", charter = "Writes the site." }} }}, task = {{ new = {{ title = "Write the site", ask = "One page.", attachments = [] }} }}, effort = "low" }} }}, save = "site" }},
-  {{ call = {{ wait = {{ on = {{ report = "{{{{site.task}}}}" }}, task = "{{{{input:Current task}}}}", progress = {{ note = "The site is delegated.", done = 10 }} }} }} }},
+  {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "The site is delegated.", done = 10 }} }} }} }},
 ]
 
 # The lead accepts the site, which lands it on main, and reports its own task once it has landed.
@@ -143,7 +143,7 @@ repeat = true
 steps = [{{ text = "Noted." }}]
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "Your wait is over" }}
+when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "It landed on main." }}
 repeat = true
 steps = [
   {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "The site is built." }} }} }},
@@ -154,7 +154,10 @@ when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "Site re" }}
 repeat = true
 steps = [
   {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
-  {{ call = {{ wait = {{ on = {{ merge = "{{{{input:Report on}}}}" }}, task = "{{{{input:Current task}}}}", progress = {{ note = "The site lands.", done = 80 }} }} }} }},
+  # Landed in the accept, the work is on main and the report goes up; still checked, the report
+  # is refused and the wait lasts until the landing's word comes.
+  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "The site is built." }} }} }},
+  {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "The site lands.", done = 80 }} }} }} }},
 ]
 
 [[turn]]
@@ -162,7 +165,10 @@ when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "Site written."
 repeat = true
 steps = [
   {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
-  {{ call = {{ wait = {{ on = {{ merge = "{{{{input:Report on}}}}" }}, task = "{{{{input:Current task}}}}", progress = {{ note = "The site lands.", done = 80 }} }} }} }},
+  # Landed in the accept, the work is on main and the report goes up; still checked, the report
+  # is refused and the wait lasts until the landing's word comes.
+  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "The site is built." }} }} }},
+  {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "The site lands.", done = 80 }} }} }} }},
 ]
 
 
@@ -899,7 +905,7 @@ when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Site written." 
 steps = [
   { call = { delegate = { to = { child = "{{site.agent}}" }, task = { new = { title = "Write the notes", ask = "Notes.", attachments = [] } }, effort = "low" } }, save = "notes" },
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { wait = { on = { report = "{{notes.task}}" }, task = "{{input:Current task}}", progress = { note = "Notes next.", done = 50 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Notes next.", done = 50 } } } },
 ]
 
 [[turn]]
@@ -1452,7 +1458,10 @@ when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "Report on: " }
 repeat = true
 steps = [
   {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
-  {{ call = {{ wait = {{ on = {{ merge = "{{{{input:Report on}}}}" }}, task = "{{{{input:Current task}}}}", progress = {{ note = "The site's merge is checked.", done = 80 }} }} }} }},
+  # Landed in the accept, the work is on main and the report goes up; still checked, the report
+  # is refused and the wait lasts until the landing's word comes.
+  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "The site is built." }} }} }},
+  {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "The site's merge is checked.", done = 80 }} }} }} }},
 ]
 
 [[turn]]
@@ -1466,7 +1475,7 @@ steps = [
 when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "did not land on main" }}
 repeat = true
 steps = [
-  {{ call = {{ wait = {{ on = {{ report = "{{{{input:Task}}}}" }}, task = "{{{{input:Current task}}}}", progress = {{ note = "The site went back to Site.", done = 50 }} }} }} }},
+  {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "The site went back to Site.", done = 50 }} }} }} }},
 ]
 
 [[turn]]
@@ -1474,14 +1483,14 @@ when = {{ start_pack_contains = "ROLE: Chief\n", input_contains = "Ship it" }}
 steps = [
   {{ call = {{ form_team = {{ leads = [{{ role = "Tech", charter = "Builds the site.", effort = {{ min = "low", max = "high" }}, budget = 5000000 }}] }} }}, save = "team" }},
   {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Tech}}}}" }}, task = {{ new = {{ title = "Build the site", ask = "One page.", attachments = [] }} }}, effort = "low" }} }}, save = "site" }},
-  {{ call = {{ wait = {{ on = {{ report = "{{{{site.task}}}}" }}, task = "{{{{input:Current task}}}}", progress = {{ note = "The site is with Tech.", done = 10 }} }} }} }},
+  {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "The site is with Tech.", done = 10 }} }} }} }},
 ]
 
 [[turn]]
 when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build the site" }}
 steps = [
   {{ call = {{ delegate = {{ to = {{ new_worker = {{ role = "Site", charter = "Writes the site." }} }}, task = {{ new = {{ title = "Write the site", ask = "One page.", attachments = [] }} }}, effort = "low" }} }}, save = "site" }},
-  {{ call = {{ wait = {{ on = {{ report = "{{{{site.task}}}}" }}, task = "{{{{input:Current task}}}}", progress = {{ note = "The site is delegated.", done = 10 }} }} }} }},
+  {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "The site is delegated.", done = 10 }} }} }} }},
 ]
 
 [[turn]]
@@ -1817,7 +1826,7 @@ when = {{ start_pack_contains = "ROLE: Chief\n", input_contains = "Ship it" }}
 steps = [
   {{ call = {{ form_team = {{ leads = [{{ role = "Tech", charter = "Builds the site.", effort = {{ min = "low", max = "high" }}, budget = 5000000 }}] }} }}, save = "team" }},
   {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Tech}}}}" }}, task = {{ new = {{ title = "Build the site", ask = "One page.", attachments = [] }} }}, effort = "low" }} }}, save = "site" }},
-  {{ call = {{ wait = {{ on = {{ report = "{{{{site.task}}}}" }}, task = "{{{{input:Current task}}}}", progress = {{ note = "With Tech.", done = 10 }} }} }} }},
+  {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "With Tech.", done = 10 }} }} }} }},
 ]
 
 [[turn]]
@@ -1825,7 +1834,7 @@ when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you
 steps = [
   {{ call = {{ delegate = {{ to = {{ new_worker = {{ role = "Site", charter = "Writes." }} }}, task = {{ new = {{ title = "Write the site", ask = "One file.", attachments = [] }} }}, effort = "low" }} }}, save = "site" }},
   {{ call = {{ delegate = {{ to = {{ new_worker = {{ role = "Copy", charter = "Writes." }} }}, task = {{ new = {{ title = "Write the copy", ask = "One file.", attachments = [] }} }}, effort = "low" }} }}, save = "copy" }},
-  {{ call = {{ wait = {{ on = {{ report = "{{{{site.task}}}}" }}, task = "{{{{input:Current task}}}}", progress = {{ note = "Delegated.", done = 10 }} }} }} }},
+  {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "Delegated.", done = 10 }} }} }} }},
 ]
 
 # Both reports are in: accept both, so both merges are underway into this branch at once.
@@ -1834,13 +1843,13 @@ when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "The copy is wr
 steps = [
   {{ call = {{ review = {{ task = "{{{{site.task}}}}", verdict = "accept" }} }} }},
   {{ call = {{ review = {{ task = "{{{{copy.task}}}}", verdict = "accept" }} }} }},
-  {{ call = {{ wait = {{ on = {{ merge = "{{{{copy.task}}}}" }}, task = "{{{{input:Current task}}}}", progress = {{ note = "Merging.", done = 80 }} }} }} }},
+  {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "Merging.", done = 80 }} }} }} }},
 ]
 
 [[turn]]
 when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "The site is written." }}
 steps = [
-  {{ call = {{ wait = {{ on = {{ report = "{{{{copy.task}}}}" }}, task = "{{{{input:Current task}}}}", progress = {{ note = "The copy is still coming.", done = 40 }} }} }} }},
+  {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "The copy is still coming.", done = 40 }} }} }} }},
 ]
 {site}
 {copy}
@@ -2330,7 +2339,10 @@ async fn an_accept_whose_merge_landed_says_so_and_does_not_say_to_wait() {
     .await;
     let reply = accept_reply(&w);
     assert!(!reply.contains("\"merged\""), "{reply}");
-    assert!(reply.contains("first `wait` on `merge`"), "{reply}");
+    assert!(
+        reply.contains("first `wait` until your inbox says so"),
+        "{reply}"
+    );
     w.settle().await;
     w.finish().await;
 }

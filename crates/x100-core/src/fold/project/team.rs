@@ -10,11 +10,9 @@ use crate::id::{AgentId, DriverId, MessageId};
 use crate::inbox::InboxItem;
 use crate::ledger::{Charge, ChargeSource, Payer};
 use crate::machine::{MachineKind, Rejected};
-use crate::party::Party;
 use crate::process::{Exposed, Process, ProcessName};
 use crate::team::{TeamError, TeamOp};
 use crate::time::Timestamp;
-use crate::wait::WaitOn;
 
 impl ProjectState {
     pub(super) fn agent_added(&mut self, s: Stamp, a: &Agent, ch: &mut Ch) -> Result<(), Fail> {
@@ -192,17 +190,6 @@ impl ProjectState {
             AgentEvent::WaitOpened(wait) => {
                 if rec.waits.contains_key(&wait.id) {
                     return Err((Some(record), Corrupt::Duplicate));
-                }
-                if let WaitOn::Reply { message, from } = wait.on {
-                    let m = self
-                        .messages
-                        .get_mut(&message)
-                        .ok_or(unknown(Record::Message(message)))?;
-                    m.awaited = true;
-                    ch.record(Record::Message(message));
-                    if from == Party::Builder {
-                        ch.part(ProjectPart::Chat);
-                    }
                 }
                 rec.waits.insert(wait.id, wait.clone());
             }

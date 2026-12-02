@@ -60,7 +60,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build the page" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Page", charter = "Writes the page." } }, task = { new = { title = "Write index.html", ask = "A list that survives a reload.", attachments = [] } }, effort = "low" } }, save = "page" },
-  { call = { wait = { on = { report = "{{page.task}}" }, task = "{{input:Current task}}", progress = { note = "index.html delegated.", done = 20 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "index.html delegated.", done = 20 } } } },
 ]
 
 [[turn]]
@@ -76,7 +76,7 @@ steps = [
   { text = "Handing the page to a Tech lead." },
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the app.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the page", ask = "A list that survives a reload.", attachments = [] } }, effort = "low" } }, save = "page" },
-  { call = { wait = { on = { report = "{{page.task}}" }, task = "{{input:Current task}}", progress = { note = "index.html delegated.", done = 20 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "index.html delegated.", done = 20 } } } },
 ]
 
 [[turn]]

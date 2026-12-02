@@ -33,14 +33,14 @@ steps = [
   { run = "git add -A && git -c user.name=chief -c user.email=chief@x100 commit -qm 'my own'" },
   { call = { form_team = { leads = [{ role = "Tech", charter = "Tech.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the page", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "page" },
-  { call = { wait = { on = { report = "{{page.task}}" }, task = "{{input:Current task}}", progress = { note = "The page is with Tech.", done = 20 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "The page is with Tech.", done = 20 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build the page" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Page", charter = "Writes the page." } }, task = { new = { title = "Write the page", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "page" },
-  { call = { wait = { on = { report = "{{page.task}}" }, task = "{{input:Current task}}", progress = { note = "The page is delegated.", done = 20 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "The page is delegated.", done = 20 } } } },
 ]
 
 [[turn]]
@@ -71,7 +71,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Make the list" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "List", charter = "Writes the list." } }, task = { new = { title = "Write the list", ask = "One list.", attachments = [] } }, effort = "low" } }, save = "list" },
-  { call = { wait = { on = { report = "{{list.task}}" }, task = "{{input:Current task}}", progress = { note = "The list is with List.", done = 20 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "The list is with List.", done = 20 } } } },
 ]
 
 [[turn]]
@@ -95,7 +95,7 @@ when = { input_contains = "A task for you: Build the API part" }
 steps = [
   { write = "lead.txt", content = "the lead's own" },
   { call = { delegate = { to = { new_worker = { role = "Backend", charter = "Writes the routes." } }, task = { new = { title = "Write the routes", ask = "Two routes.", attachments = [] } }, effort = "low" } }, save = "routes" },
-  { call = { wait = { on = { report = "{{routes.task}}" }, task = "{{input:Current task}}", progress = { note = "Routes delegated.", done = 20 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Routes delegated.", done = 20 } } } },
 ]
 
 # A lead: the chief forms a team of one and hands it the API.
@@ -104,7 +104,7 @@ when = { input_contains = "Build the API" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Tech.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the API part", ask = "The routes.", attachments = [] } }, effort = "low" } }, save = "api" },
-  { call = { wait = { on = { report = "{{api.task}}" }, task = "{{input:Current task}}", progress = { note = "The API is with Tech.", done = 20 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "The API is with Tech.", done = 20 } } } },
 ]
 
 [[turn]]

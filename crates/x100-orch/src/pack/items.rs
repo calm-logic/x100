@@ -359,9 +359,8 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
         }
         InboxItem::WaitEnded { wait, end } => {
             let what = match end {
-                WaitEnd::Expired => "ran out: its deadline passed before it was over",
-                WaitEnd::CannotHappen => "ended: what it waited for can no longer happen",
-                WaitEnd::Satisfied => "is over: what it waited for happened",
+                WaitEnd::Expired => "on your inbox ran out: its deadline came with nothing in it",
+                WaitEnd::Arrived => "on your inbox is over: something reached it",
             };
             format!("Your wait {what}.\nWait: {wait}")
         }
@@ -438,14 +437,14 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                 "The builder stopped a task you delegated: {title}\nTask: {task}\nAssignee: \
                  {assignee}\nIts drivers have ended, and the work done so far stays on its \
                  assignee's branch and in its worktree. It stays stopped until the builder starts \
-                 it again; you cannot. Do not wait on its report meanwhile: carry on with your \
+                 it again; you cannot. No report on it comes meanwhile: carry on with your \
                  other work. If the work must go on without it, tell your delegator, or for the \
                  chief, the builder."
             )
         }
         InboxItem::Nudge { task, turns } => format!(
             "Your last {turns} turn(s) ended with your task neither reported nor waited on. If \
-             its work is done, `report` it now. If it needs something first, `wait` for that. \
+             its work is done, `report` it now. If it needs something first, `wait` until it reaches your inbox. \
              Otherwise carry on, and end this turn with one of the two.\nTask: {task}"
         ),
         InboxItem::TurnFailed {
@@ -998,8 +997,8 @@ fn paths_named(state: &ProjectState, message: x100_core::id::MessageId, body: &s
     if !ungranted.is_empty() {
         out.push_str(&format!(
             "\nPaths this message names that no sandbox of the project shows: {}. If the work \
-             needs one, ask the builder for it with `request_access`, then `wait` on the \
-             decision.",
+             needs one, ask the builder for it with `request_access`, then `wait`: the \
+             decision reaches your inbox.",
             ungranted.join(", ")
         ));
     }

@@ -28,7 +28,7 @@ use x100_core::task::{
 };
 use x100_core::time::Timestamp;
 use x100_core::trial::{self, Arm, RunScore, TrialEvent, TrialState, Verdict as TrialVerdict};
-use x100_core::wait::{Wait, WaitEnd, WaitOn};
+use x100_core::wait::{Wait, WaitEnd};
 
 #[test]
 fn driver_transitions() {
@@ -150,7 +150,6 @@ fn agent_transitions() {
     };
     let wait = Wait {
         id: WaitId::from_u128(1),
-        on: WaitOn::Report(TaskId::from_u128(2)),
         deadline: Timestamp::from_millis(100),
         deadline_job: JobId::from_u128(3),
     };

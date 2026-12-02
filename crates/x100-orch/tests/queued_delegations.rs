@@ -35,7 +35,7 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Queue up" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Queue up three features", ask = "Ship A, B and C.", attachments = [] } }, effort = "medium" } }, save = "epic" },
-  { call = { wait = { on = { report = "{{epic.task}}" }, task = "{{input:Current task}}", progress = { note = "Tech has it.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech has it.", done = 10 } } } },
 ]
 "#;
 
@@ -51,7 +51,7 @@ steps = [
   { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "Feature C", ask = "Build C.", attachments = [] } }, effort = "low", priority = "{C}" } }, save = "c3" },
   {THEN}
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Current task}}", progress = { note = "Coder has the features.", done = 30 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder has the features.", done = 30 } } } },
 ]
 "#;
 
@@ -62,7 +62,7 @@ when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Report on: " }
 repeat = true
 steps = [
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Current task}}", progress = { note = "Reports are in.", done = 50 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Reports are in.", done = 50 } } } },
 ]
 "#;
 
@@ -100,7 +100,7 @@ when = { start_pack_contains = "ROLE: Coder\n", input_contains = "A task for you
 steps = [
   { write = "begun.txt", content = "A begun.\n" },
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Task}}", progress = { note = "A waits.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "A waits.", done = 10 } } } },
 ]
 "#;
 
@@ -394,7 +394,7 @@ steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "First for Tech", ask = "One.", attachments = [] } }, effort = "medium" } }, save = "one" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Second for Tech", ask = "Two.", attachments = [] } }, effort = "medium" } }, save = "two" },
-  { call = { wait = { on = { report = "{{one.task}}" }, task = "{{input:Current task}}", progress = { note = "Tech has both.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech has both.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -402,7 +402,7 @@ when = { start_pack_contains = "ROLE: Tech\n" }
 repeat = true
 steps = [
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Task}}", progress = { note = "Holding it.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Holding it.", done = 10 } } } },
 ]
 "#;
 
@@ -440,7 +440,7 @@ when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A report on Fea
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = { send_back = { note = "Once more." } } } } },
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Current task}}", progress = { note = "A is back with Coder.", done = 40 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "A is back with Coder.", done = 40 } } } },
 ]
 "#;
 

@@ -10,8 +10,8 @@ use x100_core::task_history::Series;
 use x100_proto::{
     Done, ErrorCode, GetRoom, LogId, LogPage, MachineRoom, Page, PositionedChunk, PositionedEntry,
     ReadLog, ReadTaskSeries, ReadTaskTimes, ReadTerminal, ReadTranscript, ReleaseWindow,
-    RescanHarnesses, Rescanned, RpcError, SetClock, SetDaemonSetting, SetMachineCap, TaskTimesList,
-    TerminalPage, TranscriptPage, TryHarnessAgain, WindowReleased,
+    RescanHarnesses, Rescanned, RpcError, SetClock, SetDaemonSetting, SetMachineCap,
+    TaskThroughput, TaskTimesList, TerminalPage, TranscriptPage, TryHarnessAgain, WindowReleased,
 };
 use x100_store::ProjectStore;
 
@@ -56,6 +56,31 @@ pub async fn read_log(hub: &Hub, p: ReadLog) -> Result<LogPage, RpcError> {
             LogPage::Project { events }
         }
     })
+}
+
+/// `tasks.throughput`: the project's task throughput, by replaying its log on a blocking thread
+/// as `tasks.series` does.
+pub async fn task_throughput(
+    hub: &Hub,
+    p: TaskThroughput,
+) -> Result<x100_core::task_history::throughput::Throughput, RpcError> {
+    use x100_core::task_history::throughput::{Ask, Error, throughput};
+    let log = project(hub, p.project)?.log;
+    let ask = Ask {
+        range: p.range,
+        now: hub.clock.now(),
+        filter: p.filter,
+    };
+    blocking(move || {
+        let mut events = Events::new(log);
+        let answer = throughput(&mut events, ask).map_err(|e| match e {
+            Error::Range(e) => RpcError::new(ErrorCode::InvalidParams, e.to_string()),
+            Error::Log(m) => RpcError::new(ErrorCode::Rejected, m),
+        });
+        events.done()?;
+        answer
+    })
+    .await
 }
 
 /// `tasks.series`: tasks over time, by replaying the project's log on a blocking thread.

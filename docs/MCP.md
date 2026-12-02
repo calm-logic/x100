@@ -25,7 +25,7 @@ longer for it. The server answers its client at once and reaches the daemon on t
 
 1. `new_project` with `dir` imports an existing folder, and with `message` sends the first message. Change
    what matters first with `settings` and `change_setting`.
-2. `send` talks to the chief. A message answers the chief's newest open question unless `in_reply_to` names
+2. `send` talks to the chief. A message answers the chief's oldest open question unless `in_reply_to` names
    another or `new_thread` is set, as the app and the terminal do (**proposed (chief, 2026-11-28)**).
 3. `wait` returns when something new happens: any event, a chat line that is not yours (`until=chat`),
    something new waiting for you (`until=inbox`), or the team going idle (`until=idle`). It reports the new chat
@@ -69,6 +69,7 @@ the server's own build answers again, the calls answer from it.
 | `task` | Reads a task by its id or number (`T-004`): assignee, status (Open, Pending, In progress, In review with its review state, Done, Cancelled), progress, thread, evidence and merge. The agents' `read_task` reads the same record. |
 | `review_report` | Approves or cancels a report that waits on the builder's review: the chief's report on the builder's own task, which stays In review when it reports the work failed. `approve` lands what the task holds and it is Done; `cancel` closes it Cancelled with a `reason`. The daemon's `tasks.review`. |
 | `set_task_size` | Sets or changes a task's size, 1 to 5, with the reason its timeline shows. `tasks` and `task` show the size next to the priority. |
+| `task_throughput` | Reads the project's tasks over time, the daemon's `tasks.throughput`, as a table: for each UTC `day` (the default) or `hour`, opened, done (once, at a task's first merge), cancelled, reflections closed (never in done) and open at the end, with totals. `from` and `to` take `2026-12-01` or `2026-12-01T13:00`, and `to` covers the day or hour it names; left out, the range is the project's whole life. It takes the `tasks` tool's filters (`query`, `status`, `assignee`, `parent`, `under`, `spec`, `priority`, `size`, `level`), read at each bucket's end as the Tasks view's chart reads them. `x100 tasks throughput` gives the same numbers. |
 | `merge_diff` | Reads a page of a task's merge with the comments on its lines. |
 | `review_merge` | Approves a merge, sends it back with a note, or runs its check again. |
 | `files` | Lists the project's files and evidence. |
@@ -118,3 +119,8 @@ the prefix to distinguish old inbox items from new ones. Compact `log` examines 
 events per page and reconstructs the prefix through the page's last raw event. This costs a prefix
 read per compact page. Audit currently uses the same prefix validation. An ahead-of-log cursor,
 a missing prefix or a sequence gap is an error, never a successful partial projection.
+
+Decision cards carry their header, question and numbered options in `inbox`. Answer with
+`send {in_reply_to: "msg_…", choice: 1}` or `send {in_reply_to: "msg_…", message: "Another answer"}`.
+Choices start at one. Send one of `choice` and `message`; a choice records its option label and a typed
+card answer records `free-form: <text>`. With no explicit reply, the oldest open card is answered.

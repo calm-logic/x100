@@ -69,14 +69,14 @@ when = { input_contains = "COMMENT TEST" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Leads tech.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build feature", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "story" },
-  { call = { wait = { on = { report = "{{story.task}}" }, task = "{{input:Current task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build feature" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Worker", charter = "Does work." } }, task = { new = { title = "Subtask", ask = "Post an FYI comment.", attachments = [] } }, effort = "low" } }, save = "sub" },
-  { call = { wait = { on = { report = "{{sub.task}}" }, task = "{{input:Current task}}", progress = { note = "Waiting on Worker.", done = 20 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting on Worker.", done = 20 } } } },
 ]
 
 [[turn]]
@@ -95,7 +95,7 @@ when = { input_contains = "FLAKE TEST" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Flaky task", ask = "Edit file.", attachments = [] } }, effort = "low" } }, save = "story" },
-  { call = { wait = { on = { report = "{{story.task}}" }, task = "{{input:Current task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -105,9 +105,9 @@ steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Done flaky work." } } },
 ]
 
-# The chief's accept lands Tech's work on main once its check passes; it reports after.
+# The chief's accept lands Tech's work on main once its check passes; it reports when told so.
 [[turn]]
-when = { input_contains = "Your wait is over" }
+when = { input_contains = "It landed on main." }
 steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Merged flaky work." } } },
 ]
@@ -116,7 +116,7 @@ steps = [
 when = { input_contains = "Done flaky work." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { wait = { on = { merge = "{{input:Report on}}" }, task = "{{input:Current task}}", progress = { note = "Tech's work lands.", done = 80 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech's work lands.", done = 80 } } } },
 ]
 
 [[turn]]

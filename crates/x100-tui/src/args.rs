@@ -34,6 +34,17 @@ commands:
                                    end a usage window's hold that x100 set wrongly: window,
                                    used, reset, the words it was held on
   tasks [--project ID]             list the project's tasks: id, status, stopped or not, title
+  tasks throughput [--project ID] [--bucket day|hour] [--from TIME] [--to TIME] [--json]
+                   [--under TASK] [--parent TASK] [--assignee NAME].. [--status S]..
+                   [--level L].. [--priority P].. [--size N].. [--spec SPEC] [--query TEXT]
+                                   tasks per UTC day or hour: start, opened, done, discarded,
+                                   reflections closed, open at the end; then a total line with
+                                   open at the start. TIME is 2026-12-01 or 2026-12-01T13:00,
+                                   and --to covers the day or hour it names. Done counts a
+                                   task at its first merge. The default is the project's
+                                   whole life in days, every task. The filters are the Tasks
+                                   view's, read at each bucket's end. --json prints the
+                                   daemon's answer
   waiting                          what waits for you in every project: project, kind, since, what
   pause [--project ID]             pause the project: no turn starts until it is resumed
   resume [--project ID]            resume a paused project
@@ -103,6 +114,13 @@ pub enum Command {
     },
     Tasks {
         project: Option<ProjectId>,
+    },
+    TasksThroughput {
+        project: Option<ProjectId>,
+        range: x100_core::task_history::throughput::Range,
+        /// Boxed: the filter is far larger than any other command.
+        filter: Box<x100_core::task_search::TaskFilter>,
+        json: bool,
     },
     Waiting,
     Pause {
@@ -198,7 +216,22 @@ struct Flags {
     host: bool,
     network: bool,
     quiet: Option<u64>,
+    bucket: Option<x100_core::task_history::throughput::Bucket>,
+    from: Option<x100_core::time::Timestamp>,
+    to: Option<x100_core::time::Timestamp>,
+    json: bool,
+    filter: x100_core::task_search::TaskFilter,
     positional: Vec<String>,
+}
+
+/// A value the shared task filter names in its own words, such as `in_review` or `story`, read
+/// by the filter's own reader so the CLI takes what the MCP tool and the protocol take.
+macro_rules! named {
+    ($v:expr) => {{
+        let v: String = $v;
+        serde_json::from_value(serde_json::Value::String(v.clone()))
+            .map_err(|e| format!("{v}: {e}"))
+    }};
 }
 
 fn flags(rest: Vec<String>) -> Result<Flags, String> {
@@ -213,6 +246,11 @@ fn flags(rest: Vec<String>) -> Result<Flags, String> {
         host: false,
         network: false,
         quiet: None,
+        bucket: None,
+        from: None,
+        to: None,
+        json: false,
+        filter: Default::default(),
         positional: Vec::new(),
     };
     let mut it = rest.into_iter();
@@ -236,6 +274,35 @@ fn flags(rest: Vec<String>) -> Result<Flags, String> {
             "--quiet" => {
                 let v = value("seconds")?;
                 f.quiet = Some(v.parse().map_err(|_| format!("{v} is not a number"))?);
+            }
+            "--bucket" => f.bucket = Some(value("hour or day")?.parse()?),
+            "--from" | "--to" => {
+                use x100_core::task_history::throughput::{Edge, parse_time};
+                let v = value("a time, as 2026-12-01 or 2026-12-01T13:00")?;
+                if a == "--from" {
+                    f.from = Some(parse_time(&v, Edge::From)?);
+                } else {
+                    f.to = Some(parse_time(&v, Edge::To)?);
+                }
+            }
+            "--json" => f.json = true,
+            "--under" => f.filter.under = Some(value("a task, as T-004 or its id")?),
+            "--parent" => f.filter.parent = Some(value("a task, as T-004 or its id")?),
+            "--assignee" => f.filter.assignee.push(value("an agent's role or id")?),
+            "--spec" => f.filter.spec = Some(value("a spec, as PRD-105 or its id")?),
+            "--query" => f.filter.query = Some(value("words")?),
+            "--status" => f.filter.status.push(named!(value("a status")?)?),
+            "--level" => f.filter.level.push(named!(value("epic, story or task")?)?),
+            "--priority" => f
+                .filter
+                .priority
+                .push(named!(value("later, normal or urgent")?)?),
+            "--size" => {
+                let v = value("a size, 1 to 5")?;
+                let n: u8 = v.parse().map_err(|_| format!("{v}: a size is 1 to 5"))?;
+                f.filter
+                    .size
+                    .push(n.try_into().map_err(|e| format!("{v}: {e}"))?);
             }
             "-f" | "--follow" => f.follow.follow = true,
             "--until" => f.follow.until = Some(value("text")?),
@@ -347,8 +414,24 @@ fn command(name: &str, rest: Vec<String>) -> Result<Command, String> {
                 approve: name == "approve",
             }
         }
-        "tasks" => {
+        "tasks" if f.positional.first().is_some_and(|p| p == "throughput") => {
+            f.positional.remove(0);
             no_more(&f)?;
+            Command::TasksThroughput {
+                project: f.project,
+                range: x100_core::task_history::throughput::Range {
+                    bucket: f.bucket.unwrap_or_default(),
+                    from: f.from,
+                    to: f.to,
+                },
+                filter: Box::new(f.filter),
+                json: f.json,
+            }
+        }
+        "tasks" => {
+            if let Some(what) = f.positional.first() {
+                return Err(format!("tasks takes throughput or nothing, not {what}"));
+            }
             Command::Tasks { project: f.project }
         }
         "waiting" => {
@@ -501,6 +584,104 @@ mod tests {
                 .contains("one command")
         );
         assert!(p(&["after-merge", "go"]).unwrap_err().contains("not go"));
+    }
+
+    #[test]
+    fn tasks_throughput_takes_a_bucket_a_range_in_utc_and_the_filter() {
+        let Command::TasksThroughput { range, json, .. } = p(&[
+            "tasks",
+            "throughput",
+            "--bucket",
+            "hour",
+            "--from",
+            "2026-12-01T13:00",
+            "--to",
+            "2026-12-01",
+            "--json",
+        ])
+        .unwrap()
+        .command
+        .unwrap() else {
+            panic!("tasks throughput");
+        };
+        assert_eq!(
+            range.bucket,
+            x100_core::task_history::throughput::Bucket::Hour
+        );
+        let ms = |t: Option<x100_core::time::Timestamp>| t.map(|t| t.as_millis());
+        assert_eq!(ms(range.from), Some(1_796_083_200_000 + 13 * 3_600_000));
+        // --to covers the whole day it names.
+        assert_eq!(ms(range.to), Some(1_796_083_200_000 + 24 * 3_600_000));
+        assert!(json);
+        let Command::TasksThroughput {
+            range,
+            filter,
+            json,
+            ..
+        } = p(&["tasks", "throughput"]).unwrap().command.unwrap()
+        else {
+            panic!("tasks throughput");
+        };
+        assert_eq!(range, x100_core::task_history::throughput::Range::default());
+        assert!(filter.is_empty());
+        assert!(!json);
+        let Command::TasksThroughput { filter, .. } = p(&[
+            "tasks",
+            "throughput",
+            "--under",
+            "T-004",
+            "--assignee",
+            "Tech",
+            "--assignee",
+            "UI",
+            "--status",
+            "in_review",
+            "--level",
+            "story",
+            "--priority",
+            "urgent",
+            "--size",
+            "3",
+        ])
+        .unwrap()
+        .command
+        .unwrap() else {
+            panic!("tasks throughput");
+        };
+        use x100_core::task_search::{TaskFilter, TaskStatus};
+        assert_eq!(
+            *filter,
+            TaskFilter {
+                under: Some("T-004".into()),
+                assignee: vec!["Tech".into(), "UI".into()],
+                status: vec![TaskStatus::InReview],
+                level: vec![x100_core::task::Level::Story],
+                priority: vec![x100_core::capacity::Priority::Urgent],
+                size: vec![x100_core::size::Size::new(3).unwrap()],
+                ..TaskFilter::default()
+            }
+        );
+        assert!(
+            p(&["tasks", "throughput", "--status", "finished"])
+                .unwrap_err()
+                .contains("finished")
+        );
+        assert!(
+            p(&["tasks", "throughput", "--size", "6"])
+                .unwrap_err()
+                .contains("6")
+        );
+        assert!(
+            p(&["tasks", "throughput", "--bucket", "week"])
+                .unwrap_err()
+                .contains("hour or day")
+        );
+        assert!(
+            p(&["tasks", "throughput", "--from", "2026-12-01T13:30"])
+                .unwrap_err()
+                .contains("minutes must be 00")
+        );
+        assert!(p(&["tasks", "later"]).unwrap_err().contains("not later"));
     }
 
     #[test]

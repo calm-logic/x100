@@ -74,7 +74,7 @@ steps = [
 when = { input_contains = "A task for you: HOLD ME" }
 steps = [
   { call = { message = { to = "builder", body = "Which way?", attachments = [] } }, save = "question" },
-  { call = { wait = { on = { reply = { message = "{{question.message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Asked.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Asked.", done = 10 } } } },
 ]
 
 [[turn]]

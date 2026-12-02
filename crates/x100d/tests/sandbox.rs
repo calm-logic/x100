@@ -49,7 +49,7 @@ when = { start_pack_contains = "ROLE: Ops\n", input_contains = "A task for you: 
 repeat = true
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Shipper", charter = "Writes the file." } }, task = { new = { title = "Write the file", ask = "One file.", attachments = [] } }, effort = "low" } }, save = "file" },
-  { call = { wait = { on = { report = "{{file.task}}" }, task = "{{input:Current task}}", progress = { note = "The file is with a worker.", done = 20 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "The file is with a worker.", done = 20 } } } },
 ]
 
 [[turn]]
@@ -118,16 +118,29 @@ steps = [
   { call = { message = { to = "builder", body = "fetched", attachments = [] } } },
 ]
 
-# The task `set_up_project` opens reaches the chief in a turn of its own, alone or with Ops's
-# report, whichever comes first. Alone, it has nothing to do but go on waiting, the last turn below.
+# The task `set_up_project` opens reaches the chief in a turn of its own, titled by the builder's
+# first message, and the chief hands the work out from it, so Ops's report comes once that task
+# is the chief's current one.
 [[turn]]
 when = { input_contains = "SHIP" }
 repeat = true
 steps = [
-  { call = { set_up_project = { name = "Shop", intent = "A shop.", brief = "Ship the page." } }, save = "setup" },
+  { call = { set_up_project = { name = "Shop", intent = "A shop.", brief = "Ship the page." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: ESCAPE" }
+steps = [
   { call = { form_team = { leads = [{ role = "Ops", charter = "Ships the shop.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Ops}}" }, task = { new = { title = "Ship the file", ask = "One file.", attachments = [] } }, effort = "low" } }, save = "file" },
-  { call = { wait = { on = { report = "{{file.task}}" }, task = "{{setup.task}}", progress = { note = "The file is with Ops.", done = 20 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "The file is with Ops.", done = 20 } } } },
+]
+
+[[turn]]
+when = { input_contains = "neither reported nor waited on" }
+repeat = true
+steps = [
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "The file is with Ops.", done = 20 } } } },
 ]
 
 [[turn]]

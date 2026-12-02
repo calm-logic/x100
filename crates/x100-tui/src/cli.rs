@@ -246,10 +246,12 @@ pub async fn run(client: Client, command: Command, remember: &Remember) -> Resul
             if body.is_empty() {
                 return Err(Stop::Usage("the message is empty".into()));
             }
-            // A message answers the chief's newest open question, as in the full screen.
-            let reply = client.project(id).and_then(|p| {
-                x100_client::waiting::question_answered(&p, None).map(|m| m.message.id)
-            });
+            let snapshot = client.project(id);
+            let (reply, body) = match snapshot {
+                Some(p) => x100_client::questions::terminal_answer(&p, &body, false)
+                    .map_err(Stop::Usage)?,
+                None => (None, body),
+            };
             let sent = client.send_chat(id, body, vec![], reply).await?;
             out(&sent.to_string())
         }
@@ -365,6 +367,28 @@ pub async fn run(client: Client, command: Command, remember: &Remember) -> Resul
                     .collect::<Vec<_>>()
             });
             rows.iter().try_for_each(|r| out(r))
+        }
+        Command::TasksThroughput {
+            project,
+            range,
+            filter,
+            json,
+        } => {
+            let project = project_for(&client, project, remember)?;
+            let t = client
+                .request(x100_proto::TaskThroughput {
+                    project,
+                    range,
+                    filter: *filter,
+                })
+                .await?;
+            if json {
+                let text = serde_json::to_string(&t).map_err(|e| Stop::Failed(e.to_string()))?;
+                return out(&text);
+            }
+            x100_client::throughput::records(&t)
+                .iter()
+                .try_for_each(|r| out(r))
         }
         Command::Waiting => {
             let rows = client.with_state(|s| {

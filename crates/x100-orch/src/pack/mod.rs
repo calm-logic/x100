@@ -32,13 +32,11 @@ use x100_core::party::Party;
 use x100_core::task::{Phase, TaskState};
 use x100_core::task_search::TaskStatus;
 use x100_core::transcript::{Entry, Item};
-use x100_core::wait::WaitOn;
 use x100_store::{Git, ProjectStore};
 
 pub use items::{describe, turn_input, turn_input_within};
 pub(crate) use why::last_turn;
 
-pub(crate) use items::failure;
 use items::party;
 
 use crate::branches;
@@ -1077,18 +1075,9 @@ fn open_business(state: &ProjectState, agent: AgentId) -> String {
     };
     let mut b = String::new();
     for w in a.waits.values() {
-        let on = match w.on {
-            WaitOn::Job(j) => format!("job {j}"),
-            WaitOn::Report(t) => format!("the report on task {t}"),
-            WaitOn::Reply { message, from } => {
-                format!("{}'s reply to message {message}", who(state, from))
-            }
-            WaitOn::Decision(action) => format!("the decision on action {action}"),
-            WaitOn::Merge(t) => format!("task {t} landing on main"),
-        };
         let _ = writeln!(
             b,
-            "- Waiting ({}) on {on}, until {}",
+            "- Waiting on inbox ({}), until {}",
             w.id,
             w.deadline.as_millis()
         );
@@ -1155,21 +1144,14 @@ fn open_business(state: &ProjectState, agent: AgentId) -> String {
             );
         }
     }
-    for m in state.messages() {
-        let mine = match m.message.route {
-            Route::Between { from, .. } => from == agent,
-            Route::CeoToBuilder => {
-                m.message.is_builder_question() && state.project().is_some_and(|p| p.ceo == agent)
-            }
-            _ => false,
-        };
-        if mine && m.awaited && m.reply.is_none() {
-            let _ = writeln!(
-                b,
-                "- Message {} awaits a reply: {}",
-                m.message.id, m.message.body
-            );
-        }
+    // The chief's questions to the builder are the only messages whose reply is still to come.
+    let chief = state.project().is_some_and(|p| p.ceo == agent);
+    for m in state.open_questions().filter(|_| chief) {
+        let _ = writeln!(
+            b,
+            "- Message {} awaits a reply: {}",
+            m.message.id, m.message.body
+        );
     }
     for h in state.held_actions().filter(|h| h.action.agent == agent) {
         let why = h.classification.as_ref().map_or("", |c| c.why.as_str());

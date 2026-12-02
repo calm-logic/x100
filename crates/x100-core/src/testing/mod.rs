@@ -35,7 +35,7 @@ use crate::party::Actor;
 use crate::task::{Progress, TaskEvent};
 use crate::time::Timestamp;
 use crate::tool::ToolCall;
-use crate::wait::{Wait, WaitEnd, WaitOn};
+use crate::wait::{Wait, WaitEnd};
 
 /// How long the daemon gives a wait with no deadline of its own, in these logs.
 const WAIT_DEADLINE: Duration = Duration::from_secs(24 * 60 * 60);
@@ -152,9 +152,32 @@ impl LogBuilder {
             .agent
     }
 
+    /// Puts `what` in `agent`'s inbox, which ends its wait as the daemon's settle does: the wait
+    /// ends and its deadline is cancelled, after the delivery.
     pub fn deliver(&mut self, agent: AgentId, what: InboxItem) -> InboxItemId {
         let item = self.id(InboxItemId::new);
         self.agent_event(agent, AgentEvent::Delivered { item, what });
+        let waits: Vec<Wait> = self
+            .state
+            .agent(agent)
+            .map(|a| a.waits.values().cloned().collect())
+            .unwrap_or_default();
+        for w in waits {
+            self.agent_event(
+                agent,
+                AgentEvent::WaitEnded {
+                    wait: w.id,
+                    end: WaitEnd::Arrived,
+                },
+            );
+            self.push(
+                Actor::Daemon,
+                ProjectEvent::Job {
+                    job: w.deadline_job,
+                    event: JobEvent::Cancelled { by: Actor::Daemon },
+                },
+            );
+        }
         item
     }
 
@@ -329,7 +352,7 @@ impl LogBuilder {
         id
     }
 
-    /// The builder's Approve or Deny, which ends a wait on it and reaches the agent's inbox.
+    /// The builder's Approve or Deny, which reaches the agent's inbox.
     pub fn decide(&mut self, action: ActionId, decision: Decision) {
         let event = match decision {
             Decision::Approved => ActionEvent::Approved,
@@ -342,7 +365,6 @@ impl LogBuilder {
             .expect("a known action")
             .action
             .agent;
-        self.satisfy(agent, WaitOn::Decision(action));
         self.deliver(
             agent,
             InboxItem::Decision {
@@ -353,40 +375,14 @@ impl LogBuilder {
         );
     }
 
-    /// Ends every wait of `agent` on `on`, and cancels each one's deadline.
-    pub fn satisfy(&mut self, agent: AgentId, on: WaitOn) {
-        let waits: Vec<Wait> = self
-            .state
-            .agent(agent)
-            .map(|a| a.waits.values().filter(|w| w.on == on).cloned().collect())
-            .unwrap_or_default();
-        for w in waits {
-            self.agent_event(
-                agent,
-                AgentEvent::WaitEnded {
-                    wait: w.id,
-                    end: WaitEnd::Satisfied,
-                },
-            );
-            self.push(
-                Actor::Daemon,
-                ProjectEvent::Job {
-                    job: w.deadline_job,
-                    event: JobEvent::Cancelled { by: Actor::Daemon },
-                },
-            );
-        }
-    }
-
     /// `wait`, with the progress note it requires and the deadline job the daemon schedules.
-    pub fn wait(&mut self, driver: DriverId, task: TaskId, on: WaitOn, note: &str, done: u8) {
+    pub fn wait(&mut self, driver: DriverId, task: TaskId, note: &str, done: u8) {
         let agent = self.agent_of(driver);
         let progress = Progress {
             note: note.into(),
             done: Some(Percent::new(done).expect("a percentage")),
         };
         let call = ToolCall::Wait {
-            on,
             deadline: None,
             task,
             progress: progress.clone(),
@@ -405,7 +401,6 @@ impl LogBuilder {
             );
             let wait = Wait {
                 id,
-                on,
                 deadline,
                 deadline_job,
             };

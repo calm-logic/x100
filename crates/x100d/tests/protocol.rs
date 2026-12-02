@@ -248,6 +248,7 @@ fn big(body: usize) -> ChatMessage {
         body: "x".repeat(body),
         attachments: vec![],
         in_reply_to: None,
+        question: None,
     }
 }
 
@@ -457,6 +458,8 @@ fn every_method_is_real_and_listed_here() {
         "projects.revoke_access",
         // Shown through the daemon in `after_merge.rs`.
         "projects.run_after_merge",
+        // Shown through the daemon in x100-mcp's `builder.rs`, with the CLI.
+        "tasks.throughput",
     ];
     let mut named: Vec<&str> = real.to_vec();
     named.sort_unstable();

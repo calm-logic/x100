@@ -23,8 +23,9 @@ use x100_core::process::ProcessEnd;
 use x100_core::project::SettingChange;
 use x100_core::task::{Opening, Outcome, TaskEvent, Verdict};
 use x100_core::team::TeamChanged;
+use x100_core::time::Timestamp;
 use x100_core::trial::{TrialChange, TrialEvent, Verdict as TrialVerdict};
-use x100_core::wait::{WaitEnd, WaitOn};
+use x100_core::wait::WaitEnd;
 
 mod actions;
 mod drivers;
@@ -1038,17 +1039,12 @@ fn agent_event(n: &Names, agent: AgentId, event: &AgentEvent) -> String {
     let who = n.agent(agent);
     match event {
         AgentEvent::Delivered { what, .. } => format!("{who} was given {}", inbox(n, what)),
-        AgentEvent::WaitOpened(w) => format!(
-            "{who} began waiting for {} until {}",
-            wait_on(n, &w.on),
-            words::moment(w.deadline)
-        ),
+        AgentEvent::WaitOpened(w) => format!("{who}: {}", waiting_on_inbox(w.deadline)),
         AgentEvent::WaitEnded { end, .. } => format!(
-            "{who}'s wait {}",
+            "{who}'s wait on its inbox {}",
             match end {
-                WaitEnd::Satisfied => "was satisfied",
+                WaitEnd::Arrived => "ended: something reached it",
                 WaitEnd::Expired => "ran out",
-                WaitEnd::CannotHappen => "can no longer be satisfied",
             }
         ),
         AgentEvent::NoDriver(why) => {
@@ -1068,7 +1064,7 @@ fn agent_event(n: &Names, agent: AgentId, event: &AgentEvent) -> String {
             }
         }
         AgentEvent::DriverFound => format!("Found a driver for {who} again"),
-        AgentEvent::StillWaiting => format!("{who} is still waiting"),
+        AgentEvent::StillWaiting => format!("{who} is still waiting on its inbox"),
         AgentEvent::WentIdle => format!("{who} went idle"),
         AgentEvent::Retired => format!("Retired {who}"),
         AgentEvent::EffortSet(r) => format!(
@@ -1163,14 +1159,9 @@ pub fn inbox(n: &Names, item: &InboxItem) -> String {
     }
 }
 
-pub fn wait_on(n: &Names, on: &WaitOn) -> String {
-    match on {
-        WaitOn::Job(job) => n.job(*job),
-        WaitOn::Report(task) => format!("the report on {}", n.task(*task)),
-        WaitOn::Reply { from, .. } => format!("a reply from {}", n.party(*from)),
-        WaitOn::Decision(action) => format!("the builder's decision on {}", n.action(*action)),
-        WaitOn::Merge(task) => format!("the merge of {}", n.task(*task)),
-    }
+/// How every client words a wait: it names nothing it waits for, only its deadline.
+pub fn waiting_on_inbox(deadline: Timestamp) -> String {
+    format!("Waiting on inbox until {}", words::moment(deadline))
 }
 
 fn task_event(n: &Names, task: TaskId, event: &TaskEvent) -> String {

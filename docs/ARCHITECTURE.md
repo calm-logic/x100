@@ -302,6 +302,13 @@ Commits, Merge Requests mirror how a tech org usually works with GitHub (Issues 
   Done, and nobody above its reviewer reviews it again; the levels above see it at their next turn. Its
   cancel at review ends only the hand-over: the task is In progress again with the agent that handed it, to
   do itself.
+  - A report goes to the delegator of the assignment it was made under, so it reaches, and wakes, only that
+    agent: the worker's wakes the agent that handed the task on, and a send-back reaches no one above.
+  - **proposed (2026-11-28)** The task's progress note is its current assignee's, the account a driver that
+    takes the work over resumes from. A note from an agent above, such as the one a delegator's `wait` in the
+    task carries, is kept as that agent's own (`TaskRecord::handed_notes`). Handing the task on keeps the
+    hander's note there, and the note is the task's again when the task comes back to that agent. The start
+    pack lists the task among the agent's open business with its own note.
 - Done → In progress only when the builder sends back a merge above it with comments on lines it wrote
   (`Reopened`). It is the one way back, and the builder's.
 
@@ -401,7 +408,8 @@ carry the reason.
 - Every driver is compatible when it starts: inside its agent's effort range, at or above its task's effort, on
   a harness the builder allows, on a model that harness offers.
 - Nothing delivered to an agent is lost. Every inbox item is handled by a turn that completed.
-- No agent waits forever. Every wait has a deadline, and a wait on something that can no longer happen ends.
+- No agent waits forever, nor sleeps through its inbox. Every wait has a deadline, and anything that reaches the
+  waiter's inbox ends its wait.
 - A cancelled job never fires, and a one-off job fires at most once.
 - Every change from reflection to an agent's skills or memories is a commit and an event. With the project's
   "trial before commit" setting on, none but a correction reaches them without a Committed trial behind it.
@@ -1403,12 +1411,20 @@ orchestrator reads the order from the state it decides on. Before this it kept t
 filled as it read the log, which could be behind the state: an item it had not read yet went first, so a chief
 given a round's task and a reflection together could take up the reflection as if it were the round.
 
-**proposed** An agent waits by calling `wait` with what it waits for, an optional deadline, and its progress
-note. It can wait for a job, the report on a task it delegated, a reply to a message it sent, the decision on
-an action it proposed, or since R7 the merge of a task it accepted into its branch (see
-[Review before merge](#review-before-merge)). A wait with no deadline gets the default one, which is a setting. The deadline is a job.
-When it fires, the agent is woken and told the wait ran out. Any new inbox item wakes a waiting agent, not only
-the one it waits for, so a member of the team can always be reached. Its other waits stay open.
+**decided (the owner, 2026-12-01)** An agent waits on its inbox. `wait` says "my part is done for now": it
+takes the agent's progress note and an optional deadline, and names nothing it waits for. Anything that reaches
+the inbox ends the wait and wakes the agent: a report on any task it delegated, a reply or any other message, a
+comment, the decision on a held action, a job that wakes it, the end of a merge it accepted (as the decision,
+the finished call or the merge that did not land), and anything else. Each of those reaches the inbox by itself,
+so a wait on one of them would only have hidden the others: the owner saw a chief wait on one task while news
+of its other work and the builder's messages came in. Every client words a wait as "Waiting on inbox", with its
+deadline. An agent holds one wait at a time: a `wait` while it waits resumes that wait, and a `wait` while
+something waits in its inbox opens none, since there is nothing to wait for, and what is there comes at once.
+`Wait::ended_by` is the one rule, and `settle` applies it to every append, so the wait ends in the append that
+delivers. A wait with no deadline gets the default one, which is a setting. The deadline is a job. When it
+fires, the agent is woken and told the wait ran out (`InboxItem::WaitEnded`); a wait that something ended needs
+no item of its own. On attach, a wait an earlier build left open behind an arrival, or past its deadline, is
+closed (`settle::reconcile`).
 
 A waiting agent has no running driver. Its driver is Warm and spends nothing. If the wait outlasts the warm
 period, the driver retires, and when the agent wakes it gets a new driver from its start pack.
@@ -1425,11 +1441,11 @@ with no lock held, until something reaches the agent's inbox or `x100_orch::WAIT
 What arrived answers the call, in the words a turn's input uses, as `arrived`. It is given to the running turn
 with `DriverEvent::ItemsGiven` (`via: wait`), so the inbox hands it out once, the turn handles it when it ends, and a turn that
 fails or is stopped gives it back, as a turn's start items are. At the hold's end the answer says nothing came
-yet, and a `wait` on the same thing resumes the open wait instead of opening another. After 30 minutes held with
+yet, and a `wait` called again resumes the open wait instead of opening another. After 30 minutes held with
 nothing (`desk::hold::IDLE_LIMIT`) the answer tells the agent to end its turn, which ends with its wait open as
 above. A held turn can grow for that long, so a hold also ends, before anything more is given to it, once the
 driver's reported context is past `retire_at_context`: the answer tells the agent to end its turn with its wait
-open, and what it waits for brings the next turn, before which the driver compacts or is replaced. The hold is four minutes because Claude Code ends a call after 60 s unless `MCP_TOOL_TIMEOUT` says
+open, and whatever reaches its inbox brings the next turn, before which the driver compacts or is replaced. The hold is four minutes because Claude Code ends a call after 60 s unless `MCP_TOOL_TIMEOUT` says
 otherwise and Codex's `exec` gives its model a running cell after about 31 s (both measured on the fake provider,
 2026-11-28, by the `#[ignore]`d `how_long_*_keeps_a_tool_call_open` tests). So the drivers set
 `MCP_TOOL_TIMEOUT` and `tool_timeout_sec` to ten minutes, and the guide asks a model whose tools run inside
@@ -1603,6 +1619,34 @@ its outcome), how many of the finished ones failed (`failed_below`: closed with 
 accepted), and the recordings under it. A failed task is finished, so its branch can be done, but it is not
 work done: the roadmap says "2 of 6 done, 1 failed". (R6b, 2026-11-18. Before it the count was `done_below`
 and counted a failed task as done.)
+
+### Tasks over time
+
+**Throughput over time (PRD-119, ADD-38; proposed).** `x100_core::task_history::throughput` reads the tasks'
+history from the log as it stands, with each event's time, and stores nothing, so no event changes shape and
+there is no migration. It is the same replay as the Tasks view's chart (`task_history::series`): `throughput`
+applies each event to a `ProjectState`, so the task machine (`task::next`) decides when an event finishes a task
+rather than an assignment handed on inside it, and a log the project's fold refuses is `rejected`, as for
+`tasks.series`. For each task record an event changes it notes a step: opened at every opening (reflections
+included); done at the first `Merged` that leaves the task Done, once per task; a reflection closed at a `Closed`
+that leaves it Done with no merge before it; discarded at each change that leaves it Discarded. Steps are kept
+for the bucket being filled and counted at its end for the tasks the shared `TaskFilter` passes there, through
+the same `Matcher` and task numbering as `tasks.series` and `search_tasks`, so a filter by status, assignee,
+parent, subtree, spec, priority, size, level or words counts the flows of the tasks it passes at each bucket's
+end. A filter that names a task or an agent the project does not have yet passes nothing until it does. Buckets
+are an hour or a day and start on the hour or at midnight UTC (the epoch's millisecond count is whole days), from
+`from` widened down to its bucket's start to `to` (not included) widened up to a bucket's end; `from` left out is
+the log's first event, `to` left out is the daemon's clock. Each row is `{start, opened, done, discarded,
+reflections_closed, open_at_end}`, `open_at_end` being the open tasks the filter passes at the bucket's end, and
+the totals add the counts up with `open_at_start` and `open_at_end`. A range that ends before it starts, or of
+more than `MAX_ROWS` (10,000) buckets, is `invalid_params`. The daemon answers `tasks.throughput` by replaying
+the project's log through the shared log pager off the runtime, on every call: a log of 120,000 events is read
+whole each time, which is fine for a query the builder asks now and then; a view that polls it would want the
+counts kept with the project's state. `x100_client::throughput` words the answer for the CLI (`x100 tasks
+throughput`, `records`, tab-separated) and MCP (`task_throughput`, `table`), and `parse_time` and `label` read
+and write the UTC days and hours both take, so the clients cannot count differently. Checked by the module's
+tests on exact times, a filter test and the Fernleaf log, and by `x100-mcp`'s round trip through a real daemon on
+the fake clock, which compares the request, the MCP tool and the CLI.
 
 ### The roadmap
 
@@ -1962,20 +2006,14 @@ is appended only while the merge still waits for it, under the command and gates
   team with a fifteen-minute suite, every attempt passing, that is ten runs, one after another: 150 minutes
   until the last work is on main, against 15 for the one run into main under lead branches. Each landing is on
   main as soon as its run passes, rather than all at the end.
-- **How an agent waits for it.** A landing can take as long as its check. The agent waits on
-  it with `wait` on `merge` (`WaitOn::Merge(task)`), which ends when the merge lands or goes back; a turn that
-  waited is not one without progress, so nobody is nudged for waiting on a check. A merge can end before the
-  agent's `wait` on it arrives: one with no check lands in the accept itself, and a fast check can pass while
-  the model takes its next step. Such a wait is carried out and over at once (round 4, after the third
-  verification found it refused and the turn counted as one without progress): it is opened and closed in the
-  same append, its answer says what came of the merge (`merged` with the commit, or `merge_failed` with why it
-  went back), and the agent's inbox has the end of the wait, so it has a turn to carry on in. A wait on a merge
-  that never began is refused, in words that say why: the report waits for the agent's review, the task is with
-  its assignee, or it was closed without a merge. The accept's reply carries `merged` when the merge landed
-  before it answered, and says to wait only while a check runs. A completed `report` is refused, naming the
-  wait, while a merge into the reporter's branch is underway, since the report would carry the branch up without
-  the work. When a merge with no action yet, as while its check runs, does not land, the agent that accepted it
-  is told why (`InboxItem::NotMerged`), since its branch now lacks the work.
+- **How an agent waits for it.** A landing can take as long as its check. The agent `wait`s on its inbox,
+  which the end of the landing reaches: the decision or the finished call when it lands on main,
+  `InboxItem::NotMerged` when it goes back. A turn that waited is not one without progress, so nobody is nudged
+  for waiting on a check. The accept's reply carries `merged` when the work landed before it answered, as it
+  does with no check, and says to wait only while a check runs. A completed `report` is refused while a landing
+  the reporter accepted is underway, since the report would go up without the work. When a landing with no
+  action yet, as while its check runs, does not reach main, the agent that accepted it is told why
+  (`InboxItem::NotMerged`).
 - **Its record.** `ProjectEvent::Checked(CheckRun)`: the task, the commit and its tree, what it ran (`CheckSpec`:
   the command, the directory and the network), the outcome (`Passed`, `Failed { exit }`, `TimedOut`, `CouldNotRun { why }`), the last 200 lines
   of its output within 16 KiB with terminal escapes and control and format characters removed, a run that timed
@@ -2064,7 +2102,7 @@ builder's Send back does.
 
 **A report waits for the work it accepted.** A completed `report` is refused while a task its reporter accepted
 is still on its way into its branch, since the report would carry the branch up without it; the refusal says why
-it waits (its check, the builder's review) and to wait on the merge. An agent with such a merge counts as at
+it waits (its check, the builder's review) and to `wait` until the inbox says it landed. An agent with such a merge counts as at
 work, so no team change retires or demotes it ([The chief reshapes the team](#the-chief-reshapes-the-team)).
 
 **A report waits for the work delegated under it** (2026-11-29, after a real_e2e run in which the chief reported
@@ -2098,8 +2136,8 @@ left approved is made ready and held for review again, since its approval record
 
 **Stored shapes.** `ProjectEvent::MergePrepared`, `Checked`, `MergeApproved` and `MergeRemade`,
 `TaskEvent::Reopened`, `SettingChange::MergeReview` and `Check`, `Said::Check` and `Said::Remade`,
-`WaitingKind::Check`, `Key::Check`, `Act::{Review, SendBack, CheckAgain}`, `WaitOn::Merge` and
-`InboxItem::NotMerged` are new variants, which no earlier log holds. `Remade.moved` defaults to not counted. An
+`WaitingKind::Check`, `Key::Check`, `Act::{Review, SendBack, CheckAgain}` and `InboxItem::NotMerged` are new
+variants, which no earlier log holds. `Remade.moved` defaults to not counted. An
 approval with no `MergeApproved` beside it, which is every approval written before round 3, reads as one of no
 known change. `Settings.review` defaults
 to neither set, which is what a project stored before R7 meant: its merges wait as its level says and none is
@@ -2130,8 +2168,8 @@ daemon again.
   sets it, as `run_without_sandbox` is turned on (`x100-mcp` `confirm.rs`, one code per project and change, once,
   five minutes); the command line asks yes or no on a terminal and refuses without one. The protocol itself takes
   it from the builder as any setting.
-- **When it runs.** The fold records the newest commit x100 merged into main (`TaskEvent::Merged` of a task the
-  builder delegated) as `AfterMergeRecord::merged`. The project's loop looks on each merge, each run's end, each
+- **When it runs.** The fold records the newest commit x100 merged into main (every `TaskEvent::Merged`, since
+  every accepted task lands on main whoever accepted it) as `AfterMergeRecord::merged`. The project's loop looks on each merge, each run's end, each
   change to the setting and when its `ProjectRoutine::AfterMerge` job fires: when main is owed a run (its newest
   merge is not the commit of the run under way or of the last that ended other than lost) and has been quiet for
   `quiet_for` since that merge, it appends `AfterMergeStarted` and starts it; before then it schedules the job for
@@ -3158,7 +3196,7 @@ container's mounts are fixed at start), so a sandbox is made again when what it 
 - After a grant, an agent's next turn is on a new driver in a new sandbox. Before a turn, a warm driver whose
   sandbox does not show what the project's does is retired, `RetireReason::SandboxChanged`, and the next driver
   starts from the start pack. A turn already running keeps what it started with, so a request approved while the
-  agent waits on it is seen in the turn the decision brings.
+  agent waits is seen in the turn the decision brings.
 - After a revoke, nothing waits for a turn to end. `projects.revoke_access` answers once every driver of the
   project has ended, one in a turn too (`StopReason::AccessTakenBack`, a takeover like the builder's replacing a
   driver), and every sandbox that still showed the path is gone with what ran in it, its processes recorded as
@@ -3963,8 +4001,7 @@ the migration of <date>: <what>", so a reader knows it is no bug. Every later mi
 `scripts/drop-driver-set.py` (2026-11-29), takes out what PRD-83's removed driver pin wrote: each agent's
 `driver_set`, and each `set_driver` call with its action's events, whether it went through, was held and
 decided, or is still held. What else names such an action stays: the fold looks an action up only for the
-action's own events, and the daemon ends a `wait` on a decision that can no longer come as one that cannot
-happen. The migration script and its one-off executable test were deleted after the builder ran them, as
+action's own events. The migration script and its one-off executable test were deleted after the builder ran them, as
 the owner's rule requires. Historical pre-migration rows and the migration result remain in the stored-log
 fixtures and task review record.
 
@@ -4145,11 +4182,9 @@ selectors; and the Infra map's providers and services.
 
 **Not resources of their own.** Each of these looks like one, and another already covers it:
 
-- Questions to the builder: `Message::is_builder_question` is used by the inbox, chat tags, reply wait admission
-  and steer signals. A historical reply wait replays as recorded. When the daemon attaches a project, it closes an
-  open builder reply wait on a status message as `CannotHappen` if no reply or deadline already settled it,
-  cancels the scheduled deadline, and wakes the chief through its inbox. A wait on a question is a wait on the
-  reply.
+- Questions to the builder: `Message::is_builder_question` is used by the inbox, chat tags and steer signals.
+  While the chief has a question open, the builder's next message is read as its answer, not a steer. No wait
+  names a question: the reply reaches the chief's inbox, which ends its wait.
 - Starting a worker: delegating to a new worker starts it, so there is one `delegate`, not a tool to start a
   worker and another to give it work.
 - The chat: it is the messages between the builder and the chief.
@@ -4506,3 +4541,18 @@ Raw follow output keeps one event per line in sequence order. A loaded page cont
 hidden housekeeping automatically reads an older page, so Compact can reach meaningful outcomes.
 Numeric cursors carry no log-generation identity: a rewritten store that reuses a valid sequence
 range cannot be distinguished by the cursor alone.
+
+### Decision cards (PRD-94)
+
+`Message.question` and the message tool's `question` field carry an optional header and two to four
+`Choice` records (label, description, recommended). They default to absent and omit absent values on write,
+so existing logs still read. A recommendation is allowed only on the first option. A structured question
+counts as open even without punctuation or an explicit reply wait. `x100_client::questions` projects cards
+in chat order, formats numbered history and converts replies to the chosen label or `free-form: <text>`.
+The app, terminal and MCP use that projection; explicit reply ids select their question and an ordinary
+send selects the oldest. MCP accepts either message or choice, refusing both together and invalid numbers.
+
+Terminal sends resolve the target id and option label from one immutable project snapshot through
+`questions::terminal_answer`. `questions::prepare` rejects a choice when its card has closed, before
+an app send takes the draft or its attachments. A plain question still accepts an attachment alone;
+a decision with options needs a choice or nonempty text. Numeric shortcuts require unmodified keys.

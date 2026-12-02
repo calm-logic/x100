@@ -13,11 +13,10 @@ use x100_core::event::Seq;
 use x100_core::evidence::{Step, Target};
 use x100_core::file::ContentHash;
 use x100_core::git::CommitId;
-use x100_core::id::{ActionId, AgentId, CommentId, FileId, JobId, MessageId, TaskId};
+use x100_core::id::{AgentId, CommentId, FileId, JobId, MessageId, TaskId};
 use x100_core::job::{Interval, Schedule};
 use x100_core::memory::{NoteName, SkillName, SkillRef, SkillScope};
 use x100_core::money::{Money, Percent};
-use x100_core::party::Party;
 use x100_core::process::ProcessName;
 use x100_core::scratchpad::ScratchId;
 use x100_core::spec::{SpecKind, SpecPart, SpecStatus};
@@ -29,7 +28,6 @@ use x100_core::tool::{
     AgentOutcome, Delegated, Delegatee, JobRequest, Proposal, Recipient, ToolCall,
 };
 use x100_core::trial::{Check, EvalItem, EvalSet, TrialChange};
-use x100_core::wait::WaitOn;
 
 use super::schema;
 use crate::tools::Tool;
@@ -187,47 +185,23 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 body: "Hello.".into(),
                 attachments: vec![],
                 in_reply_to: Some(MessageId::from_u128(4)),
+                question: None,
             },
             ToolCall::Message {
                 to: Recipient::Builder,
                 body: "Hello.".into(),
                 attachments: vec![FileId::from_u128(3)],
                 in_reply_to: None,
+                question: None,
             },
         ],
         Tool::Wait => vec![
             ToolCall::Wait {
-                on: WaitOn::Job(JobId::from_u128(5)),
                 deadline: Some(Timestamp::from_millis(1_794_387_600_000)),
                 task,
                 progress: progress(Some(40)),
             },
             ToolCall::Wait {
-                on: WaitOn::Report(task),
-                deadline: None,
-                task,
-                progress: progress(None),
-            },
-            ToolCall::Wait {
-                on: WaitOn::Reply {
-                    message: MessageId::from_u128(4),
-                    from: Party::Builder,
-                },
-                deadline: None,
-                task,
-                progress: progress(Some(0)),
-            },
-            ToolCall::Wait {
-                on: WaitOn::Reply {
-                    message: MessageId::from_u128(4),
-                    from: Party::Agent(agent(2)),
-                },
-                deadline: None,
-                task,
-                progress: progress(Some(100)),
-            },
-            ToolCall::Wait {
-                on: WaitOn::Decision(ActionId::from_u128(6)),
                 deadline: None,
                 task,
                 progress: progress(None),

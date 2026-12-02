@@ -666,14 +666,14 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Try tier routi
 steps = [
   { call = { form_team = { leads = [{ role = "Lead", charter = "Manages.", effort = { min = "high", max = "high" }, budget = 1000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Lead}}" }, task = { new = { title = "Manages", ask = "Start the leaf.", attachments = [] } }, effort = "high" } }, save = "lead" },
-  { call = { wait = { on = { report = "{{lead.task}}" }, task = "{{input:Current task}}", progress = { note = "With Lead." } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Lead." } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Start the leaf." }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Leaf", charter = "Works." } }, task = { new = { title = "Leaf work", ask = "Do the work.", attachments = [] } }, effort = "low" } }, save = "leaf" },
-  { call = { wait = { on = { report = "{{leaf.task}}" }, task = "{{input:Current task}}", progress = { note = "With Leaf." } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Leaf." } } } },
 ]
 
 [[turn]]
@@ -871,7 +871,7 @@ when = {{ start_pack_contains = "ROLE: Lead\n", input_contains = "A report on Le
 steps = [
   {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
   {{ call = {{ delegate = {{ to = {{ child = "{{{{input:From}}}}" }}, task = {{ new = {{ title = "Leaf follow-up", ask = "Do the work.", attachments = [] }} }}, effort = "low" }} }}, save = "leaf" }},
-  {{ call = {{ wait = {{ on = {{ report = "{{{{leaf.task}}}}" }}, task = "{{{{input:Current task}}}}", progress = {{ note = "Waiting on the follow-up." }} }} }} }},
+  {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "Waiting on the follow-up." }} }} }} }},
 ]
 "#
     ).replace(

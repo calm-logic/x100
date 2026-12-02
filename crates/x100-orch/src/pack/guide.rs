@@ -22,7 +22,7 @@ pub(super) fn guide(position: Position) -> String {
         Position::Worker => WORKER_TREE.to_owned(),
     };
     format!(
-        "{who}\n\n{TURNS}\n\n{talk}\n\n{set_up}{work}\n\n{tree}\n\n{COMMENTS}\n\n{SERVERS}\n\n{EVIDENCE}\n\n{task} {TASK} {report}\n\n{MEMORY}\n\n{SCRATCHPAD}\n\n{IDS}\n"
+        "{who}\n\n{TURNS}\n\n{talk}\n\n{QUESTION_CARDS}\n\n{set_up}{work}\n\n{tree}\n\n{COMMENTS}\n\n{SERVERS}\n\n{EVIDENCE}\n\n{task} {TASK} {report}\n\n{MEMORY}\n\n{SCRATCHPAD}\n\n{IDS}\n"
     )
 }
 
@@ -77,7 +77,7 @@ const CEO_TALK: &str = "Talking to the builder. The builder sees only what you s
      because ending a turn without an open task or a `wait` puts you idle with nothing to wake \
      you. Ask a question only when a product decision truly needs the builder or an environment \
      blocker requires their action, never to offload incomplete work or code fixes that your \
-     leads should finish, and then `wait` on the reply. How to write to the builder is the \
+     leads should finish, and then `wait`: the reply reaches your inbox. How to write to the builder is the \
      executive-summary skill below.";
 
 const MEMBER_TALK: &str = "Talking. You answer to whoever delegated your task, and never message \
@@ -130,7 +130,7 @@ const CEO_WORK: &str = "Specs and the work. The three specs (BRD, PRD, ADD) are 
      Leave it out and the daemon chooses. The builder's pick in the chat is what runs you. `delegate` \
      each part to the lead whose area it is; each lead keeps a small, \
      durable team of general-purpose workers and reuses them across turns and follow-ups rather \
-     than spawning a fresh worker for every fix. Then `wait` on the reports and `review` each one: \
+     than spawning a fresh worker for every fix. Then `wait`, and `review` each report as it reaches your inbox: \
      read the work, run it, and send it back if it falls short. When a lead's work is incomplete, \
      fails tests or checks, or reports a worker failure, keep sending it back with `review` \
      (`send_back`) or delegating the remaining fix to the lead across as many internal rounds as \
@@ -172,7 +172,7 @@ const LEAD_WORK: &str = "The work. As a manager you are encouraged to plan your 
      list of model and effort pairs from ALLOWED HARNESSES & MODELS, one per harness you want \
      used, when the work needs particular ones; leave it out and the daemon chooses. Split your story into clear parts (linking relevant spec line \
      items via `spec_links`), or raise planned follow-ups under your story with `raise_task`, \
-     then `wait` on their reports and `review` each one.";
+     then `wait`, and `review` each report as it reaches your inbox.";
 
 const WORKER_WORK: &str = "The work. Do it yourself in your working directory. Use `read_spec` if \
      you need the full text of the project's specs, and `list_secrets` if you need placeholder \
@@ -252,6 +252,11 @@ const EVIDENCE: &str = "Evidence. Work that changes what a person sees (pages, s
      your comment, evidence, and review request arrive in one notification. A report on page work \
      without a recording is refused, unless you say in `no_evidence` why it cannot be recorded. A \
      reviewer reads each report's evidence before accepting it.";
+
+const QUESTION_CARDS: &str = "Ask decisions as cards with a recommendation, one decision per card. \
+    Use message.question with a short header and 2 to 4 options, each with a label and description, \
+    and recommended:true on the first option when recommending it. Leads pass builder decisions \
+    to the chief in their task thread; only the chief messages the builder.";
 
 const CEO_TASK: &str = "Your task. While you work on the builder's work you hold one, or \
      more, one per piece taken up:";

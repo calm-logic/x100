@@ -25,6 +25,7 @@ pub enum Tool {
     Task,
     SetTaskSize,
     ReviewReport,
+    TaskThroughput,
     MergeDiff,
     ReviewMerge,
     Files,
@@ -261,13 +262,18 @@ pub const TOOLS: &[Spec] = &[
         tool: Tool::Send,
         name: "send",
         about: "Send a message to the project's chief, the only agent the builder talks to. It \
-                answers the chief's newest open question unless \
+                answers the chief's oldest open question unless \
                 `in_reply_to` names another or `new_thread` is set. A path written with @ \
                 (@/a/path) is given to the project's agents to read and write. Returns the \
                 message's id; follow the answer with `wait`.",
         params: &[
             PROJECT,
-            req("message", Kind::Text, "What to say."),
+            opt("message", Kind::Text, "A free-form answer or message."),
+            opt(
+                "choice",
+                Kind::Number,
+                "The option number, starting at 1, instead of message.",
+            ),
             opt(
                 "in_reply_to",
                 Kind::Text,
@@ -522,6 +528,84 @@ pub const TOOLS: &[Spec] = &[
                 "reason",
                 Kind::Text,
                 "Why it is cancelled: needed to cancel.",
+            ),
+        ],
+    },
+    Spec {
+        tool: Tool::TaskThroughput,
+        name: "task_throughput",
+        about: "The project's tasks over time, from its log: for each UTC day or hour, how many \
+                tasks were opened, done and cancelled, how many reflections closed, and how many \
+                were open at its end, with totals. Done counts a task once, at its first merge; \
+                reflections are never in done; a reopened task is open again. The filters are the \
+                `tasks` tool's, read at each bucket's end as the Tasks view's chart reads them. \
+                Left out, the range is the project's whole life in days and every task counts. \
+                The CLI's `x100 tasks throughput` gives the same numbers.",
+        params: &[
+            PROJECT,
+            opt(
+                "bucket",
+                Kind::OneOf(&["day", "hour"]),
+                "How long each row is (default day).",
+            ),
+            opt(
+                "from",
+                Kind::Text,
+                "Where the range starts, in UTC: a day as 2026-12-01 or an hour as \
+                 2026-12-01T13:00. The project's first event by default.",
+            ),
+            opt(
+                "to",
+                Kind::Text,
+                "Where it ends, in UTC, covering the whole day or hour it names. Now by default.",
+            ),
+            opt(
+                "query",
+                Kind::Text,
+                "Only tasks whose number, id, title, ask, comments or linked specs hold all these \
+                 words, ignoring case.",
+            ),
+            opt(
+                "status",
+                Kind::OneOrMany,
+                "Only tasks in these states at a bucket's end: open, pending, in_progress, \
+                 in_review, done, cancelled.",
+            ),
+            opt(
+                "assignee",
+                Kind::OneOrMany,
+                "Only tasks assigned to one of these agents, each by its id or its role.",
+            ),
+            opt(
+                "parent",
+                Kind::Text,
+                "Only tasks directly under this task, by its id or number (T-004).",
+            ),
+            opt(
+                "under",
+                Kind::Text,
+                "Only tasks anywhere under this task, by its id or number (T-004).",
+            ),
+            opt(
+                "spec",
+                Kind::Text,
+                "Only tasks serving this specification: its id, its code (PRD-105), or a heading \
+                 or line item a task links to.",
+            ),
+            opt(
+                "priority",
+                Kind::OneOrMany,
+                "Only tasks with one of these priorities: later, normal, urgent.",
+            ),
+            opt(
+                "size",
+                Kind::OneOrMany,
+                "Only tasks of one of these sizes, 1 to 5.",
+            ),
+            opt(
+                "level",
+                Kind::OneOrMany,
+                "Only tasks at one of these levels of the tree: epic, story, task.",
             ),
         ],
     },
@@ -927,9 +1011,14 @@ mod tests {
             _ => unreachable!(),
         };
         assert!(args(json!({ "message": "hi" })).is_ok());
+        // A send answers a card with `choice` or says something in `message`: neither is required
+        // by the table, and the call refuses a send with neither (the message is empty).
+        assert!(args(json!({ "choice": 1 })).is_ok());
+        assert!(args(json!({})).is_ok());
+        let change = Tool::named("change_setting").unwrap();
         assert_eq!(
-            args(json!({})).err().as_deref(),
-            Some("`send` needs `message`")
+            Args::check(change, serde_json::Map::new()).err().as_deref(),
+            Some("`change_setting` needs `change`")
         );
         assert_eq!(
             args(json!({ "message": "hi", "to": "x" })).err().as_deref(),

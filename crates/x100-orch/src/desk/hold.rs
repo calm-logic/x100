@@ -6,7 +6,7 @@
 //! deals with it in the same turn. What it answers with is given to the turn
 //! ([`DriverEvent::ItemsGiven`]), so the inbox hands it out once, and a turn that does not end
 //! gives it back. After [`HOLD`] it answers that nothing came yet, and the agent calls `wait`
-//! again on the same thing, which resumes the wait it has. A session that has waited for
+//! again, which resumes the wait it has. A session that has waited for
 //! [`IDLE_LIMIT`] with nothing is told to end its turn, as every `wait` did before. So is one whose
 //! context is past the daemon's `retire_at_context` share, with nothing given to it: a turn held
 //! open can grow for half an hour, and before the next turn x100 brings the driver back under the
@@ -59,14 +59,14 @@ pub(crate) const CARRY_ON: &str = "This is what reached your inbox while you wai
      goes on: deal with it now, then `report` or `wait` again.";
 
 /// What `wait` answers after [`HOLD`] with nothing.
-pub(crate) const NOTHING_YET: &str = "Nothing has reached your inbox yet. Call `wait` again on \
-     the same thing to keep waiting: it resumes the wait you have, in this turn.";
+pub(crate) const NOTHING_YET: &str = "Nothing has reached your inbox yet. Call `wait` again to \
+     keep waiting: it resumes the wait you have, in this turn.";
 
 /// What `wait` answers when the driver's context is past the daemon's share of its window.
 pub(crate) const OVER_SHARE: &str = "Your context is past the share of its window x100 keeps it \
-     under. End the turn now, with at most one short sentence: your wait stays open, what you \
-     wait for brings your next turn, and before it x100 compacts your context or gives your work \
-     to a new driver.";
+     under. End the turn now, with at most one short sentence: your wait stays open, whatever \
+     reaches your inbox brings your next turn, and before it x100 compacts your context or gives \
+     your work to a new driver.";
 
 /// The line before a steer added to a call's answer.
 pub(crate) const STEER: &str = "STEER (act on this now):";

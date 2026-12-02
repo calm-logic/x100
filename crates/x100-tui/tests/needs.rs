@@ -139,7 +139,7 @@ price = { input = 1.0, output = 5.0 }
 when = { input_contains = "A task for you: KEYS" }
 steps = [
   { call = { message = { to = "builder", body = "Which one?", attachments = [] } }, save = "q" },
-  { call = { wait = { on = { reply = { message = "{{q.message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Asked.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Asked.", done = 10 } } } },
 ]
 
 [[turn]]

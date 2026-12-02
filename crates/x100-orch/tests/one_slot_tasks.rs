@@ -35,41 +35,27 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Ship two featu
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Ship two features", ask = "Ship features A and B.", attachments = [] } }, effort = "medium" } }, save = "epic" },
-  { call = { wait = { on = { report = "{{epic.task}}" }, task = "{{input:Current task}}", progress = { note = "Tech ships both features.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech ships both features.", done = 10 } } } },
 ]
 
-# Nothing more to do once a merge is over: each waits on a wake far off.
-[[turn]]
-when = { input_contains = "Your wait is over" }
-repeat = true
-steps = [
-  { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Current task}}", progress = { note = "Done here.", done = 90 } } } },
-]
 "#;
 
 /// Tech accepts `{F}`, the task Coder finished second, first: it holds the report on `{S}` until
-/// `{F}`'s is in, and accepts `{S}` once `{F}`'s merge has landed. The reports may come in one
-/// turn or two.
+/// `{F}`'s is in, and accepts `{S}` once `{F}`'s merge has landed, which it does in the accept. The
+/// reports may come in one turn or two.
 const REVIEW: &str = r#"
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Coder finished {F}." }
 steps = [
   { call = { review = { task = "{{{f}.task}}", verdict = "accept" } } },
-  { call = { wait = { on = { merge = "{{{f}.task}}" }, task = "{{input:Current task}}", progress = { note = "Merging {F}.", done = 50 } } } },
+  { call = { review = { task = "{{{s}.task}}", verdict = "accept" } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Merged {F}, then {S}.", done = 60 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Coder finished {S}." }
 steps = [
-  { call = { wait = { on = { report = "{{{f}.task}}" }, task = "{{input:Current task}}", progress = { note = "{S} waits for {F}.", done = 40 } } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Your wait is over" }
-steps = [
-  { call = { review = { task = "{{{s}.task}}", verdict = "accept" } } },
-  { call = { wait = { on = { merge = "{{{s}.task}}" }, task = "{{input:Current task}}", progress = { note = "Merging {S}.", done = 60 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "{S} waits for {F}.", done = 40 } } } },
 ]
 "#;
 
@@ -81,7 +67,7 @@ steps = [
   { call = { create_worker = { role = "Coder", charter = "Writes features, one at a time." } }, save = "c" },
   { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "Feature A", ask = "Build feature A.", attachments = [] } }, effort = "low" } }, save = "a" },
   { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "Feature B", ask = "Build feature B.", attachments = [] } }, effort = "low", priority = "{B}" } }, save = "b" },
-  { call = { wait = { on = { report = "{{a.task}}" }, task = "{{input:Current task}}", progress = { note = "Coder has A and B.", done = 30 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder has A and B.", done = 30 } } } },
 ]
 "#;
 
@@ -111,11 +97,8 @@ fn script(b_priority: &str, first: &str) -> String {
         .replace("{S}", second)
         .replace("{f}", &first.to_lowercase())
         .replace("{s}", &second.to_lowercase());
-    // Tech's turns on the reports come before the turn that ends every wait.
     format!(
-        "{}{review}{}{}{CODER}",
-        &HEAD[..HEAD.find("# Nothing more").unwrap()],
-        &HEAD[HEAD.find("# Nothing more").unwrap()..],
+        "{HEAD}{review}{}{CODER}",
         DELEGATE.replace("{B}", b_priority)
     )
 }
@@ -428,7 +411,7 @@ when = { start_pack_contains = "You take over", input_contains = "Ship two featu
 repeat = true
 steps = [
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Task}}", progress = { note = "Coder has A.", done = 30 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Coder has A.", done = 30 } } } },
 ]
 
 [[turn]]

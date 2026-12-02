@@ -18,7 +18,6 @@ use x100_core::spec::{SpecKind, SpecStatus};
 use x100_core::task::TaskState;
 use x100_core::testing::{Fernleaf, MACHINE, fernleaf, gpt, opus, sonnet};
 use x100_core::trial::TrialState;
-use x100_core::wait::WaitOn;
 
 fn scenario() -> (Fernleaf, ProjectState) {
     let f = fernleaf();
@@ -136,21 +135,11 @@ fn an_agents_view_shows_its_drivers_and_why_each_ended() {
 }
 
 #[test]
-fn an_agents_view_shows_what_it_waits_for_its_inbox_jobs_and_processes() {
+fn an_agents_view_shows_its_wait_its_inbox_jobs_and_processes() {
     let (f, s) = scenario();
     let ceo = s.agent(f.ceo).unwrap();
-    let mut waits: Vec<_> = ceo.waits.values().map(|w| w.on).collect();
-    waits.sort_by_key(|on| matches!(on, WaitOn::Reply { .. }));
-    assert_eq!(
-        waits,
-        vec![
-            WaitOn::Report(f.site),
-            WaitOn::Reply {
-                message: f.budget_question,
-                from: Party::Builder
-            }
-        ]
-    );
+    // What woke the chief ended the wait it had, so the one open is the last it opened.
+    assert_eq!(ceo.waits.len(), 1, "{:?}", ceo.waits);
     // Every item delivered to anyone has been handled by a completed turn.
     assert!(s.agents().all(|a| a.inbox.is_empty() && a.items.is_empty()));
 

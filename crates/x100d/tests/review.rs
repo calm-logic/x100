@@ -34,7 +34,6 @@ use x100_core::id::{ProjectId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::project::SettingChange;
 use x100_core::review::{CheckCommand, CheckGates, CheckOutcome, FileBody, LineKind, MergeReview};
-use x100_core::signal::AutoTrigger;
 use x100_core::task::TaskState;
 
 const FIRST: &str = "<html>\n<h1>Welcome</h1>\n<p>Fernleaf</p>\n</html>\n";
@@ -93,7 +92,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Reopened: " }
 repeat = true
 steps = [
-  { call = { wait = { on = { report = "{{input:Reopened}}" }, task = "{{input:Task}}", progress = { note = "The change is with the team.", done = 80 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "The change is with the team.", done = 80 } } } },
 ]
 
 [[turn]]
@@ -108,19 +107,19 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the site.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
-  { call = { wait = { on = { report = "{{site.task}}" }, task = "{{input:Task}}", progress = { note = "The site is with Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "The site is with Tech.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build the site" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Site", charter = "Writes the site." } }, task = { new = { title = "Write the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
-  { call = { wait = { on = { report = "{{site.task}}" }, task = "{{input:Task}}", progress = { note = "The site is delegated.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "The site is delegated.", done = 10 } } } },
 ]
 
 # The lead accepts the site, which lands it on main, and reports its own task once it has.
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Your wait is over" }
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "It landed on main." }
 repeat = true
 steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The site is built." } } },
@@ -141,7 +140,7 @@ when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A report on" }
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { wait = { on = { merge = "{{input:Report on}}" }, task = "{{input:Current task}}", progress = { note = "The site lands.", done = 80 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "The site lands.", done = 80 } } } },
 ]
 
 [[turn]]
@@ -526,7 +525,7 @@ when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Report on: " }
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { wait = { on = { merge = "{{input:Report on}}" }, task = "{{input:Current task}}", progress = { note = "The site's merge is checked.", done = 80 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "The site's merge is checked.", done = 80 } } } },
 ]
 
 [[turn]]
@@ -540,7 +539,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "did not land on main" }
 repeat = true
 steps = [
-  { call = { wait = { on = { report = "{{input:Task}}" }, task = "{{input:Current task}}", progress = { note = "The site went back to Site.", done = 50 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "The site went back to Site.", done = 50 } } } },
 ]
 
 [[turn]]
@@ -555,14 +554,14 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the site.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
-  { call = { wait = { on = { report = "{{site.task}}" }, task = "{{input:Task}}", progress = { note = "The site is with Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "The site is with Tech.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build the site" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Site", charter = "Writes the site." } }, task = { new = { title = "Write the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
-  { call = { wait = { on = { report = "{{site.task}}" }, task = "{{input:Task}}", progress = { note = "The site is delegated.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "The site is delegated.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -699,187 +698,6 @@ async fn a_failing_check_on_a_workers_merge_tells_the_worker_why() {
     );
     assert!(p.task(task).is_some());
     daemon.terminate();
-}
-
-/// The lead waits on the merge of the work it accepted, and reports once its wait is over. With
-/// `after_it_lands`, the lead makes that call only once the daemon has told it the merge is done:
-/// it waits on a job that never fires meanwhile, and the word of the merge wakes it. Without, it
-/// waits in the turn that accepts, which a merge that lands in the accept has already ended.
-fn waits_on_the_merge(after_it_lands: bool) -> String {
-    let lead_waits = r#"[[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Report on: " }
-repeat = true
-steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { wait = { on = { merge = "{{input:Report on}}" }, task = "{{input:Current task}}", progress = { note = "The site's merge is checked.", done = 80 } } } },
-]
-"#;
-    let told_done = r#"[[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "It landed on main." }
-repeat = true
-steps = [
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The site is built." } } },
-]
-"#;
-    assert!(EVERY_MERGE.contains(lead_waits) && EVERY_MERGE.contains(told_done));
-    let reports = r#"[[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Your wait is over" }
-repeat = true
-steps = [
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The site is built." } } },
-]
-"#;
-    let script = if after_it_lands {
-        EVERY_MERGE
-            .replace(
-                lead_waits,
-                r#"[[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Report on: " }
-repeat = true
-steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } }, save = "accepted" },
-  { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Never." } } } }, save = "never" },
-  { call = { wait = { on = { job = "{{never.job}}" }, task = "{{input:Current task}}", progress = { note = "The site's merge is checked.", done = 80 } } } },
-]
-"#,
-            )
-            .replace(
-                told_done,
-                &format!(
-                    r#"[[turn]]
-when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "It landed on main." }}
-steps = [
-  {{ call = {{ cancel_job = {{ job = "{{{{never.job}}}}" }} }} }},
-  {{ call = {{ wait = {{ on = {{ merge = "{{{{accepted.task}}}}" }}, task = "{{{{input:Current task}}}}", progress = {{ note = "The site is merged.", done = 90 }} }} }} }},
-]
-
-{reports}"#
-                ),
-            )
-    } else {
-        EVERY_MERGE.replace(lead_waits, &format!("{lead_waits}\n{reports}"))
-    };
-    let toml = |s: &str| s.replace('\n', "\\n");
-    script
-        .replace("\"SECOND\"", &format!("\"{}\"", toml(SECOND)))
-        .replace("\"FIRST\"", &format!("\"{}\"", toml(FIRST)))
-}
-
-/// A lead whose `wait` on a merge comes after the merge ended, at the daemon tests' limit of one
-/// turn without progress: the wait is over at once with what came of the merge, the turn counts
-/// as having waited, and every task ends Done with nothing in the builder's list.
-async fn a_wait_after_the_merge(check: Option<CheckGates>, after_it_lands: bool) {
-    let env = Env::new();
-    std::fs::write(
-        env.scripts.join("fake.toml"),
-        waits_on_the_merge(after_it_lands),
-    )
-    .unwrap();
-    let mut daemon = env.spawn();
-    let client = env.client().await;
-    let project = create_project(&client, &env, "fernleaf").await;
-    client
-        .change_setting(project, SettingChange::MergeReview(Some(MergeReview::None)))
-        .await
-        .unwrap();
-    // The chief reflects once its report on the builder's task is accepted, in a task of its own
-    // that opens after the three below are Done and runs on: a read of "every task" raced it,
-    // seeing it in progress whenever the machine was slow. It is not what this test is about.
-    client
-        .change_setting(
-            project,
-            SettingChange::Reflect {
-                when: AutoTrigger::Accepted,
-                on: false,
-            },
-        )
-        .await
-        .unwrap();
-    if let Some(gates) = check {
-        let check = CheckCommand {
-            command: "true".into(),
-            dir: "".into(),
-            limit: Duration::from_secs(60),
-            network: false,
-            gates,
-        };
-        client
-            .change_setting(project, SettingChange::Check(Some(check)))
-            .await
-            .unwrap();
-    }
-    client
-        .send_chat(project, "Ship it", vec![], None)
-        .await
-        .unwrap();
-    client
-        .wait_for(WAIT * 4, |s| {
-            let p = s.projects.get(&project)?;
-            let done = |title| {
-                p.tasks()
-                    .any(|t| t.task.title == title && matches!(t.state, TaskState::Done(..)))
-            };
-            (done("Ship it") && done("Build the site") && done("Write the site")).then_some(())
-        })
-        .await
-        .unwrap_or_else(|_| panic!("every task ends Done\n{}", dump(&client, project)));
-    let p = client.project(project).unwrap();
-    assert!(
-        p.tasks().all(|t| matches!(t.state, TaskState::Done(..))),
-        "{}",
-        dump(&client, project)
-    );
-    assert!(
-        p.waiting().is_empty(),
-        "nothing reaches the builder's list: {:?}",
-        p.waiting()
-    );
-    let tech = p.agents().find(|a| a.role == "Tech").unwrap().id;
-    let log = client
-        .read_events_before(project, None, 5_000)
-        .await
-        .unwrap();
-    let merged = log
-        .iter()
-        .find(|e| {
-            matches!(&e.event, ProjectEvent::Task { event: x100_core::task::TaskEvent::Merged { .. }, task }
-                if p.task(*task).is_some_and(|t| t.task.title == "Write the site"))
-        })
-        .expect("the worker's merge landed")
-        .seq;
-    let opened = log
-        .iter()
-        .find_map(|e| match &e.event {
-            ProjectEvent::Agent {
-                agent,
-                event: AgentEvent::WaitOpened(w),
-            } if *agent == tech && matches!(w.on, x100_core::wait::WaitOn::Merge(_)) => {
-                Some((e.seq, w.id))
-            }
-            _ => None,
-        })
-        .expect("the lead's wait on the merge was carried out");
-    assert!(merged < opened.0, "the merge landed before the lead waited");
-    let ended = log
-        .iter()
-        .find(|e| {
-            matches!(&e.event, ProjectEvent::Agent { event: AgentEvent::WaitEnded { wait, end: x100_core::wait::WaitEnd::Satisfied }, .. }
-                if *wait == opened.1)
-        })
-        .expect("the wait ended")
-        .seq;
-    assert_eq!(ended.0, opened.0.0 + 1, "the wait was over at once");
-    daemon.terminate();
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_wait_on_a_merge_that_landed_in_the_accept_is_over_at_once() {
-    a_wait_after_the_merge(None, false).await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_wait_on_a_merge_whose_check_passed_before_the_call_is_over_at_once() {
-    a_wait_after_the_merge(Some(CheckGates::Every), true).await;
 }
 
 /// A daemon killed while a check ran, or while a merge was being made, leaves the check's copy of

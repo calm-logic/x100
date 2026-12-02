@@ -79,7 +79,7 @@ steps = [
   { usage = { input = 100000, output = 10000 } },
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 20000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the shop", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "build" },
-  { call = { wait = { on = { report = "{{build.task}}" }, task = "{{input:Task for the builder}}", progress = { note = "With Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Task for the builder}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -120,7 +120,7 @@ when = { input_contains = "Reflection: " }
 steps = [
   { text = "GIVEN {{input}}" },
   { call = { schedule = { when = { once = { at = 4102444800000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Reflection}}", progress = { note = "Reading the signals.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Reflection}}", progress = { note = "Reading the signals.", done = 10 } } } },
 ]
 "#;
 
@@ -356,7 +356,10 @@ steps = [
 [[turn]]
 when = { input_contains = "open on Sundays" }
 repeat = true
-steps = [{ text = "Thinking about Sundays." }]
+steps = [
+  { text = "Thinking about Sundays." },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Thinking about Sundays." } } } },
+]
 "#;
 
 /// The builder's message as the chat holds it.
@@ -893,7 +896,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build the shop" }
 steps = [
   { call = { schedule = { when = { once = { at = 1794409200000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Time to finish." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Task}}", progress = { note = "Building.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Building.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -912,7 +915,7 @@ const HOLD_LEFT: &str = r#"
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Current task: " }
 steps = [
   { call = { schedule = { when = { once = { at = 4102444800000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "left" },
-  { call = { wait = { on = { job = "{{left.job}}" }, task = "{{input:Current task}}", progress = { note = "Reading the signals.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Reading the signals.", done = 10 } } } },
 ]
 "#;
 
@@ -981,7 +984,7 @@ const HOLD_AN_HOUR: &str = r#"
 when = { input_contains = "Reflection: " }
 steps = [
   { call = { schedule = { when = { once = { at = 1794391200000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Reflection}}", progress = { note = "Reading the signals.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Reflection}}", progress = { note = "Reading the signals.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -1099,12 +1102,12 @@ async fn a_paused_project_starts_no_reflection_and_its_schedule_reflects_once_af
         r#"  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The shop is built." } } },"#,
         r#"  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { wait = { on = { merge = "{{input:Report on}}" }, task = "{{input:Current task}}", progress = { note = "The shop lands.", done = 80 } } } },"#,
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "The shop lands.", done = 80 } } } },"#,
     );
     assert!(!work.contains("summary = \"The shop is built.\""));
     let landed = r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Your wait is over" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "It landed on main." }
 steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The shop is built." } } },
 ]

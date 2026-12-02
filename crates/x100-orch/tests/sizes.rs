@@ -31,7 +31,7 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Build the wait
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Waitlist form", ask = "A form for the waitlist.", attachments = [] } }, effort = "low", size = 3 } }, save = "story" },
-  { call = { wait = { on = { report = "{{story.task}}" }, task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
 # The lead's pack tells it to size what it raises and hands out, with the scale, and shows the size
@@ -43,7 +43,7 @@ steps = [
   { call = { raise_task = { title = "Field list", ask = "Which fields the form has.", attachments = [], parent = "{{input:Task}}", size = 5 } }, save = "fields" },
   { call = { set_task_size = { task = "{{fields.task}}", size = 2, why = "It is a short list." } } },
   { call = { delegate = { to = { new_worker = { role = "UI", charter = "Writes pages." } }, task = { new = { title = "Write the form", ask = "Name and email.", attachments = [] } }, effort = "low", size = 1 } }, save = "form" },
-  { call = { wait = { on = { report = "{{form.task}}" }, task = "{{input:Current task}}", progress = { note = "With UI.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With UI.", done = 10 } } } },
 ]
 
 [[turn]]

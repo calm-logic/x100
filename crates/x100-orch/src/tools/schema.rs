@@ -13,8 +13,8 @@ use x100_core::capacity::Priority;
 use x100_core::effort::Effort;
 use x100_core::environment::EnvironmentPurpose;
 use x100_core::id::{
-    ActionId, AgentId, CodebaseId, CommentId, EnvironmentId, FileId, HarnessId, JobId, MachineId,
-    MessageId, SpecDocId, SpecId, TaskId,
+    AgentId, CodebaseId, CommentId, EnvironmentId, FileId, HarnessId, JobId, MachineId, MessageId,
+    SpecDocId, SpecId, TaskId,
 };
 use x100_core::spec::{SpecKind, SpecStatus};
 use x100_core::task::Level;
@@ -98,14 +98,32 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 ("body", text("The message.")),
                 ("attachments", files()),
             ],
-            &[(
-                "in_reply_to",
-                id(MessageId::PREFIX, "The message this answers, if any."),
-            )],
+            &[
+                (
+                    "in_reply_to",
+                    id(MessageId::PREFIX, "The message this answers, if any."),
+                ),
+                (
+                    "question",
+                    object(
+                        &[
+                            ("header", text("A short decision header.")),
+                            (
+                                "options",
+                                json!({"type":"array", "minItems":2, "maxItems":4,
+                        "items": object(&[
+                            ("label", text("Short answer label.")),
+                            ("description", text("One line explaining the effect or cost.")),
+                        ], &[("recommended", json!({"type":"boolean"}))])}),
+                            ),
+                        ],
+                        &[],
+                    ),
+                ),
+            ],
         ),
         Tool::Wait => object(
             &[
-                ("on", wait_on()),
                 (
                     "task",
                     id(TaskId::PREFIX, "The task you hold and are waiting in."),
@@ -1242,16 +1260,6 @@ fn progress() -> Value {
     s
 }
 
-fn party() -> Value {
-    one_of(
-        vec![
-            unit("builder", "The builder."),
-            variant("agent", id(AgentId::PREFIX, "An agent.")),
-        ],
-        "The builder or an agent.",
-    )
-}
-
 fn recipient() -> Value {
     one_of(
         vec![
@@ -1458,37 +1466,6 @@ fn agent_outcome() -> Value {
             ),
         ],
         "How the task ended.",
-    )
-}
-
-fn wait_on() -> Value {
-    one_of(
-        vec![
-            variant("job", id(JobId::PREFIX, "A job of the project's.")),
-            variant("report", id(TaskId::PREFIX, "A task you delegated.")),
-            variant(
-                "reply",
-                object(
-                    &[
-                        ("message", id(MessageId::PREFIX, "A message you sent.")),
-                        ("from", party()),
-                    ],
-                    &[],
-                ),
-            ),
-            variant(
-                "decision",
-                id(ActionId::PREFIX, "An action of yours that is held."),
-            ),
-            variant(
-                "merge",
-                id(
-                    TaskId::PREFIX,
-                    "A task you accepted whose merge into your branch has not landed yet.",
-                ),
-            ),
-        ],
-        "What to wait for.",
     )
 }
 

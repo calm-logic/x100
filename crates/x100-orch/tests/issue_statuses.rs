@@ -37,7 +37,7 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Build feature 
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Feature R", ask = "Build R.", attachments = [] } }, effort = "medium" } }, save = "r" },
-  { call = { wait = { on = { report = "{{r.task}}" }, task = "{{input:Current task}}", progress = { note = "Tech builds R.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech builds R.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -45,14 +45,9 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Feature R is d
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Current task}}", progress = { note = "R is in.", done = 90 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "R is in.", done = 90 } } } },
 ]
 
-[[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Your wait is over" }
-steps = [
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Feature R is done." } } },
-]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Feature R" }
@@ -60,21 +55,22 @@ steps = [
   { call = { start_task = { task = "{{input:Task}}" } } },
   { call = { create_worker = { role = "Coder", charter = "Writes parts.", manager = false } }, save = "c" },
   { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "Part X", ask = "Build X.", attachments = [] } }, effort = "low" } }, save = "x" },
-  { call = { wait = { on = { report = "{{x.task}}" }, task = "{{input:Current task}}", progress = { note = "Coder builds X.", done = 20 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder builds X.", done = 20 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "X, first try." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = { send_back = { note = "Polish X." } } } } },
-  { call = { wait = { on = { report = "{{input:Report on}}" }, task = "{{input:Current task}}", progress = { note = "Coder polishes X.", done = 40 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Coder polishes X.", done = 40 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "X, second try." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { wait = { on = { merge = "{{input:Report on}}" }, task = "{{input:Current task}}", progress = { note = "X lands.", done = 80 } } } },
+  # Landed in the accept, X was R's last open work: Tech reports R.
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Feature R is done." } } },
 ]
 
 [[turn]]
@@ -273,7 +269,7 @@ async fn a_task_goes_forward_from_pending_to_done_through_review_rounds_and_wake
     );
 
     // The merge wakes nobody: Coder sees it at its next turn, and Tech, which accepted it and
-    // holds R, is told only by the wait on the merge it chose.
+    // holds R, saw it land in its accept and reports R in the same turn.
     let merged = seq_of(&x_history, "Merged", 0);
     assert!(
         !to_coder.iter().any(|(seq, _)| *seq >= merged),
@@ -284,12 +280,7 @@ async fn a_task_goes_forward_from_pending_to_done_through_review_rounds_and_wake
         .filter(|(seq, _)| *seq >= merged && *seq < seq_of(&history(&log, r), "Reported", 0))
         .map(|(_, i)| i)
         .collect();
-    assert!(
-        after
-            .iter()
-            .all(|i| matches!(i, InboxItem::WaitEnded { .. })),
-        "{after:?}"
-    );
+    assert!(after.is_empty(), "{after:?}");
     w.finish().await;
 }
 
@@ -301,7 +292,7 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Two parts" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Two parts", ask = "Build P and Q.", attachments = [] } }, effort = "medium" } }, save = "k" },
-  { call = { wait = { on = { report = "{{k.task}}" }, task = "{{input:Current task}}", progress = { note = "Tech has it.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech has it.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -309,7 +300,7 @@ when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Now act." }
 steps = [
   {THEN}
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Current task}}", progress = { note = "Acted.", done = 50 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Acted.", done = 50 } } } },
 ]
 
 [[turn]]
@@ -321,7 +312,7 @@ steps = [
   { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "Part P", ask = "Build P.", attachments = [] } }, effort = "low" } }, save = "p" },
   { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "Part Q", ask = "Build Q.", attachments = [] } }, effort = "low" } }, save = "q" },
   { call = { schedule = { when = { once = { at = 1794390000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Now act.\nP task: {{p.task}}\nQ task: {{q.task}}\nHelper: {{h.agent}}" } } } }, save = "act" },
-  { call = { wait = { on = { job = "{{act.job}}" }, task = "{{input:Current task}}", progress = { note = "Parts out.", done = 20 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Parts out.", done = 20 } } } },
 ]
 
 [[turn]]
@@ -338,7 +329,7 @@ steps = [
   { write = "p.txt", content = "P, begun by Coder\n" },
   { run = "git add -A && git -c user.name=coder -c user.email=coder@x100 commit -qm 'P begun'" },
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Task}}", progress = { note = "P begun.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "P begun.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -503,7 +494,7 @@ steps = [
   { call = { raise_task = { title = "Idea one", ask = "Maybe.", attachments = [], parent = "{{input:Current task}}" } } },
   { call = { raise_task = { title = "Idea two", ask = "Maybe.", attachments = [], parent = "{{input:Current task}}" } } },
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Current task}}", progress = { note = "Ideas raised.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Ideas raised.", done = 10 } } } },
 ]
 
 [[turn]]

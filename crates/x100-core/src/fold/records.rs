@@ -72,7 +72,7 @@ pub struct AgentRecord {
     pub inbox: Inbox,
     /// What each unhandled item is.
     pub items: BTreeMap<InboxItemId, InboxItem>,
-    /// What it is waiting for.
+    /// Its wait on its inbox, when it waits. An earlier build's log can hold more than one.
     pub waits: BTreeMap<WaitId, Wait>,
     /// The tasks it has the turn on: In progress, In review with changes requested, and Pending
     /// once x100 started it on them. The last is the one it took up last.
@@ -313,8 +313,6 @@ pub struct Candidate {
 pub struct MessageRecord {
     pub message: Message,
     pub at: Timestamp,
-    /// A reply wait was recorded for this message. The message itself says whether it asks a question.
-    pub awaited: bool,
     /// The first message sent in reply to it.
     pub reply: Option<MessageId>,
     /// For a message of the builder's to the chief: whether the chief has read it in a turn,

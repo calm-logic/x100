@@ -31,7 +31,7 @@ use x100_core::terminal::{Chunk, ChunkKind, TermPos};
 use x100_core::testing::fernleaf;
 use x100_core::time::Timestamp;
 use x100_core::transcript::{Entry, Item, Pos};
-use x100_core::wait::{Wait, WaitOn};
+use x100_core::wait::Wait;
 use x100_proto::*;
 
 pub struct Sample {
@@ -168,7 +168,6 @@ pub fn samples() -> Vec<Sample> {
     let action = id(ActionId::new, 10);
     let wait = Wait {
         id: id(WaitId::new, 11),
-        on: WaitOn::Report(tsk),
         deadline: at(86_400),
         deadline_job: job,
     };
@@ -736,6 +735,55 @@ pub fn samples() -> Vec<Sample> {
                     finished: None,
                 }],
                 now: Timestamp::from_millis(1_764_547_200_000),
+            },
+        ),
+        s(
+            TaskThroughput {
+                project: prj,
+                range: x100_core::task_history::throughput::Range {
+                    bucket: x100_core::task_history::throughput::Bucket::Day,
+                    from: Some(Timestamp::from_millis(1_796_083_200_000)),
+                    to: Some(Timestamp::from_millis(1_796_256_000_000)),
+                },
+                filter: x100_core::task_search::TaskFilter {
+                    under: Some("T-004".into()),
+                    ..Default::default()
+                },
+            },
+            {
+                use x100_core::task_history::throughput::{Bucket, Row, Throughput, Totals};
+                let day = |n: u64| Timestamp::from_millis(1_796_083_200_000 + n * 86_400_000);
+                Throughput {
+                    bucket: Bucket::Day,
+                    from: day(0),
+                    to: day(2),
+                    rows: vec![
+                        Row {
+                            start: day(0),
+                            opened: 4,
+                            done: 1,
+                            cancelled: 1,
+                            reflections_closed: 1,
+                            open_at_end: 1,
+                        },
+                        Row {
+                            start: day(1),
+                            opened: 2,
+                            done: 2,
+                            cancelled: 2,
+                            reflections_closed: 0,
+                            open_at_end: 0,
+                        },
+                    ],
+                    totals: Totals {
+                        opened: 6,
+                        done: 3,
+                        cancelled: 3,
+                        reflections_closed: 1,
+                        open_at_start: 0,
+                        open_at_end: 0,
+                    },
+                }
             },
         ),
         s(

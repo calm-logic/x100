@@ -47,25 +47,10 @@ pub const SEED: u64 = 7;
 pub const WAIT: Duration = Duration::from_secs(60);
 const SCRIPTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../x100-orch/tests/scripts");
 
-/// The daemon's binaries, built by this workspace. A test of this package cannot name another
-/// package's binary, so they are found beside the test's own executable, and built if missing.
-pub fn binary(name: &str) -> PathBuf {
-    let exe = std::env::current_exe().expect("the test's path");
-    let dir = exe
-        .parent()
-        .and_then(Path::parent)
-        .expect("target/<profile>/deps");
-    let path = dir.join(name);
-    if !path.exists() {
-        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
-        let status = Command::new(cargo)
-            .args(["build", "-p", "x100d", "--bins"])
-            .status()
-            .expect("cargo runs");
-        assert!(status.success(), "building x100d failed");
-    }
-    path
-}
+// A workspace binary beside the test executable, with a build-id check for x100d: see the file.
+#[path = "../../../x100d/tests/common/binary.rs"]
+mod binary_helper;
+pub use binary_helper::binary;
 
 pub struct Daemon {
     pub dir: tempfile::TempDir,

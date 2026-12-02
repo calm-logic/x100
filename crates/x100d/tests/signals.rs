@@ -38,7 +38,7 @@ repeat = true
 steps = [
   { call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Read the signals." } } },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Raise the score", ask = "Add a line.", attachments = [] } }, effort = "low" } }, save = "raise" },
-  { call = { wait = { on = { report = "{{raise.task}}" }, task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -46,7 +46,7 @@ when = { input_contains = "A task for you: Round 1 of the objective" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Raises the score.", effort = { min = "low", max = "high" }, budget = 20000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Raise the score", ask = "Add a line.", attachments = [] } }, effort = "low" } }, save = "raise" },
-  { call = { wait = { on = { report = "{{raise.task}}" }, task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -54,7 +54,7 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you
 repeat = true
 steps = [
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Raise the score", ask = "Add a line.", attachments = [] } }, effort = "low" } }, save = "raise" },
-  { call = { wait = { on = { report = "{{raise.task}}" }, task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -62,7 +62,7 @@ when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you:
 repeat = true
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Writer", charter = "Adds a line." } }, task = { new = { title = "Add a line", ask = "Add a line to notes.txt.", attachments = [] } }, effort = "low" } }, save = "add" },
-  { call = { wait = { on = { report = "{{add.task}}" }, task = "{{input:Current task}}", progress = { note = "With a worker.", done = 10 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With a worker.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -78,7 +78,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Added a line." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = { send_back = { note = "Add it with a date." } } } } },
-  { call = { wait = { on = { report = "{{input:Report on}}" }, task = "{{input:Current task}}", progress = { note = "Sent back once.", done = 20 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Sent back once.", done = 20 } } } },
 ]
 
 [[turn]]

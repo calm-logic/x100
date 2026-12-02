@@ -5,6 +5,61 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **An agent's `wait` takes no target: it waits on its inbox (2026-12-02, branch `feat/inbox-wait`; decided by
+  the owner 2026-12-01, [ARCHITECTURE.md](ARCHITECTURE.md#delegation-the-inbox-and-waiting)).** The owner saw a
+  chief wait on one task while the builder's messages and its other tasks' news came in. `wait` now takes the
+  progress note and an optional deadline and names nothing; anything delivered to the agent ends the wait
+  (`WaitEnd::Arrived`), and the deadline ends it otherwise (`Expired`, with an `InboxItem::WaitEnded`). A `wait`
+  while the agent waits resumes that wait, and one while something waits in its inbox opens none and says
+  "over". A call that still names `on` is refused with what to do instead. Every client words a wait "Waiting on
+  inbox" with its deadline: the app's activity line (no task id any more), the Log, the MCP status, the
+  terminal and the start pack. `WaitOn`, its refusals and `MessageRecord::awaited` are gone; the signals and the
+  start pack read open questions instead. A turn woken from a wait ends with `wait` or `report` like any other
+  turn, or it is nudged (an automatic re-wait was tried and dropped: it brought back
+  tsk_01M8JJVSTY92NFNZE6SKAFR9BD, a lead idle with a read, unreviewed report). A hand-on that names the size the
+  task already has is accepted and records nothing.
+  - Stored shape changed. One-off migration `scripts/migrate-inbox-waits.py`, to run with the daemon stopped on
+    its data directory (`python3 scripts/migrate-inbox-waits.py ~/.local/share/x100`): it takes `on` out of
+    `wait_opened` events and `wait` calls and turns `satisfied`/`cannot_happen` into `arrived`, copying each store
+    to `store.sqlite.pre-inbox-waits` first. Tested on stores written by main's build
+    (`x100-store/tests/inbox_waits_migration.rs`); not yet run on the builder's data. The stored-log fixtures
+    are replaced by this build's (`faaf0923/`, `a99332f0/refused`).
+  - Checked on Linux/WSL2 after merging main 0e06b00e, nothing skipped: `cargo build`, `clippy -D warnings`
+    and `fmt --check` clean; `cargo test --workspace --no-fail-fast` 1,762 passed, 2 failed, 19 ignored. One
+    failure is x100-mcp `a_daemon_gone_or_of_another_build…`, which fails the same way on main; the other,
+    x100d `dogfood`, waited on a landing word main had renamed ("It landed on main."), fixed and then passed
+    alone. The six new tests (the woken chief and lead, the activity line, the Log, `wait` refusing a target,
+    the same-size hand-on) each fail on main 0e06b00e. Not verified on macOS.
+- **The builder can ask how many tasks were opened, done and discarded per day or hour (2026-12-02, PRD-119,
+  ADD-38 proposed).** The throughput query, which the builder wanted to track throughput where the Tasks view's
+  chart counts statuses.
+  - `x100_core::task_history::throughput` replays the log through the project's own fold, as `tasks.series` does,
+    and stores nothing, so no event changes shape and there is no migration. Done counts at the first merge that
+    finishes a task, once, and the merge of work a lead handed on inside its task is not the task done. A
+    reflection closed with no merge counts apart and never in done. Each discard that ends a task counts; since
+    6ed6be40 a discarded task is never reopened. Rows are `{start, opened, done, discarded, reflections_closed,
+    open_at_end}` for UTC hours or days, with totals and `open_at_start`.
+  - It takes the Tasks view's one filter (`TaskFilter`, read through the same `Matcher` as `tasks.series` and
+    `search_tasks`) at each bucket's end, so `--under T-004` counts one epic's flow.
+  - The daemon answers `tasks.throughput` (PROTOCOL.md updated). The CLI's `x100 tasks throughput --bucket
+    day|hour --from --to [--json]` with the filter's flags and the builder MCP's `task_throughput` with the
+    `tasks` tool's filters print the same answer through `x100_client::throughput`.
+  - Checked on 8062e1ab plus the follow-up (Linux/WSL2, `X100_SKIP=browser,containers`, `--show-output`):
+    `cargo fmt --check`, `cargo build --workspace` and `cargo clippy --workspace --all-targets -D warnings`
+    clean. `cargo test --workspace --no-fail-fast`: 1,757 passed, 7 failed, 19 ignored, 39 SKIPPED and not run
+    (19 need a browser, 20 a container runtime). Six failures are this sandbox's network (bubblewrap
+    `contained`, `the_network_is_there_only_when_asked_for`, `a_served_port_is_reachable_on_the_hosts_loopback_only`;
+    x100d `expose` x2; `objective` `an_eval_given_the_network…`). The seventh, x100-orch `merge_review`
+    `a_daemon_stopped_between_the_merge_made_again…`, fails with "Committer identity unknown" because the sandbox
+    has no global git identity, and passes alone with `GIT_COMMITTER_NAME`/`EMAIL` set. After boxing the CLI's
+    filter for Clippy: x100-tui, -mcp, -proto and -client 195 passed, 1 failed, 1 ignored, none skipped; the
+    failure, x100-tui `reshape` `the_setting_is_turned_on_in_settings…`, is a race in that test (Research may be
+    at work when it reads the Team view, so "x reverts it." is not yet shown); it passed in the workspace run
+    and 3 times alone. The new tests: the module's 9 (filter and Fernleaf log among them), the CLI parser's,
+    and `x100-mcp` `task_throughput_counts_first_merges_and_reflections_apart_over_mcp_and_the_cli`, a round trip
+    through a real daemon comparing the request, the MCP table, MCP and CLI filters, and the CLI's records and
+    JSON. Run by hand on the restored Fernleaf fixture (f0f19865): 12 opened, 12 done, by day and hour, and 4
+    under "Build the site". Not verified on macOS.
 - **Every accepted task lands on main as one squash commit (2026-12-01, branch `feat/direct-to-main`; decided
   by the owner, [ARCHITECTURE.md](ARCHITECTURE.md#landing-on-main)).** A delegator's accept squashes the task's
   own branch onto main, "T-<n>: <title>", the report's summary, "Closes T-<n>", the assignee as co-author. There
@@ -35,6 +90,19 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     skipped; the two failures, `evidence` `a_page_is_reported_only_with_its_recording…` (on the known-flaky
     list) and `one_slot_tasks` `an_urgent_task_waits…` (a worktree-removal timing assertion), passed on rerun
     (3 of 3 and 5 of 5). Clippy and fmt clean.
+
+- **Questions to the builder are decision cards (PRD-94, 2026-12-02, task tsk_01M8M1BPH792JPTRQJDN9R7WN3).** A
+  question may carry a header, a question and 2 to 4 options (label and one-line description, "(Recommended)"
+  first). The field is optional on the stored message, so old logs read as before and no migration is needed; the
+  new fixtures are in `crates/x100-store/tests/stored_logs/93ef6cef`. `Message::is_builder_question()` is the one
+  predicate for "the builder is asked". The app shows the oldest open card above the composer ("1 of 3", numbered
+  rows, click or number key, free text answers free-form, chevron folds); the terminal lists the options and takes a
+  number or text; the builder MCP lists each card in `inbox`, `send` takes `in_reply_to` with `choice` or a message,
+  and `wait until=inbox` returns on a new card. An answer is the option's label or "free-form: <text>". Every open
+  card counts in the needs-you list and the notification. The chief's and leads' instructions ask decisions as
+  cards. `questions.toml` lives in `crates/x100-orch/tests/scripts-single/`, because in the shared scripts dir it
+  added a second harness to the window, terminal and control tests. Checked on Linux/WSL2, not verified on macOS or
+  Windows; the recording is from a private Xvfb, not WSLg. Counts are in the task's report.
 
 - **A test's socket under an agent's worktree fits (2026-12-01, branch `fix/short-worktree-paths` from main at
   f36639e4).** Worktrees were named by whole ids: a worker's task worktree was 61 characters, and a socket at
@@ -4026,6 +4094,14 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
 
 Each failed under heavy load and passed alone.
 
+- `x100-mcp/tests/builder.rs`, `a_daemon_gone_or_of_another_build_is_never_answered_from_the_last_snapshot`:
+  panics at line 1445 with the "daemon now runs another build" message, after the restarted daemon is resumed by
+  another client. Not a stale binary: the test's own build check passes first. On main 0e06b00e (a `git archive`
+  built apart) it failed 10 of 24 runs of `cargo test -p x100-client -p x100-app -p x100-tui -p x100-mcp -p x100-store
+  -p x100-core a_daemon_gone`, 9 at line 1445 and 1 with no result read; on the cards branch bd2fba16 it failed
+  4 of 24 of the same runs. Passes in the whole-workspace run more often than not. Not traced; a guess, not shown:
+  the loop at line 1444 tolerates "connection lost" and "paused" only, while the client's retry after a refused
+  build waits up to 2 s, so a call before the next retry still says "another build".
 - `x100d/tests/capacity.rs`, `twenty_agents_run_a_scripted_project_to_the_end_within_the_caps`: "the project
   did not finish" at line 564, also when run alone. Found on 2026-12-01 while building T-210, and present before
   it: on d76fda8d it failed 3 runs in 8 alone, and on T-210's build 7 in 18 (a

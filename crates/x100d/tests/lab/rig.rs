@@ -94,7 +94,7 @@ when = {{ start_pack_contains = "ROLE: Greetings\n", input_contains = "A task fo
 repeat = true
 steps = [
   {{ call = {{ delegate = {{ to = {{ new_worker = {{ role = "Greeter", charter = "Writes greetings." }} }}, task = {{ new = {{ title = "Write the greeting", ask = "greeting.txt, saying hello.", attachments = [] }} }}, effort = "low" }} }}, save = "greet" }},
-  {{ call = {{ wait = {{ on = {{ report = "{{{{greet.task}}}}" }}, task = "{{{{input:Task}}}}", progress = {{ note = "The greeting is with a worker.", done = 20 }} }} }} }},
+  {{ call = {{ wait = {{ task = "{{{{input:Task}}}}", progress = {{ note = "The greeting is with a worker.", done = 20 }} }} }} }},
 ]
 
 [[turn]]
@@ -115,7 +115,7 @@ steps = [
   {{ call = {{ remember = {{ note = "host", body = "The host is box-7, in the north rack of the second room on the left.", sources = [1] }} }} }},
   {{ call = {{ remember = {{ note = "lunch", body = "The builder eats lunch at noon every day, at the cafe on the corner by the station.", sources = [1] }} }} }},
   {{ usage = {{ input = 100, output = 20, cost_micros = 1234 }} }},
-  {{ call = {{ wait = {{ on = {{ report = "{{{{greet.task}}}}" }}, task = "{{{{input:Task}}}}", progress = {{ note = "The greeting is with Greetings.", done = 20 }} }} }} }},
+  {{ call = {{ wait = {{ task = "{{{{input:Task}}}}", progress = {{ note = "The greeting is with Greetings.", done = 20 }} }} }} }},
 ]
 
 [[turn]]

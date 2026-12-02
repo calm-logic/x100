@@ -60,6 +60,7 @@ fn out<T: Serialize>(result: Result<T, RpcError>) -> Result<Value, RpcError> {
 pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
     match call {
         Call::ReadLog(p) => out(daemon::read_log(hub, p).await),
+        Call::TaskThroughput(p) => out(daemon::task_throughput(hub, p).await),
         Call::ReadTranscript(p) => out(daemon::read_transcript(hub, p).await),
         Call::ReadTerminal(p) => out(daemon::read_terminal(hub, p).await),
         Call::GetDaemon(_) => out(Ok(hub.log.state())),

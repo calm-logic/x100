@@ -32,7 +32,7 @@ price = { input = 1.0, output = 5.0 }
 repeat = true
 steps = [
   { call = { schedule = { when = { once = { at = 1794423600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Current task}}", progress = { note = "Waiting.", done = 0 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting.", done = 0 } } } },
 ]
 "#;
 
@@ -138,14 +138,14 @@ steps = [
   { call = { form_team = { leads = [{ role = "Dev", charter = "Builds.", effort = { min = "max", max = "max" }, budget = 1000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "Build", ask = "Build at max effort.", attachments = [] } }, effort = "max" } }, save = "dev" },
   { call = { schedule = { when = { once = { at = 1794391200000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Check the build." } } } }, save = "check" },
-  { call = { wait = { on = { job = "{{check.job}}" }, task = "{{input:Current task}}", progress = { note = "Waiting to check the build.", done = 25 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting to check the build.", done = 25 } } } },
 ]
 
 [[turn]]
 when = { input_contains = "Check the build." }
 steps = [
   { call = { schedule = { when = { once = { at = 1794423600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Check it again." } } } }, save = "later" },
-  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Current task}}", progress = { note = "The build is still queued.", done = 25 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "The build is still queued.", done = 25 } } } },
 ]
 "#;
     let w = World::new(Setup::new(script)).await;

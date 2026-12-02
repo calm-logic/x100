@@ -421,6 +421,15 @@ methods! {
     /// `finished` is null again once a finished task is reopened.
     ReadTaskTimes, "tasks.times", ReadTaskTimes => TaskTimesList, [NotFound];
 
+    /// The project's tasks over time, read from the task events in its log: for each hour or day
+    /// (UTC) of the range, how many tasks were opened, done (at a task's first merge, once) and
+    /// cancelled, how many reflections closed (never in done), and how many tasks were open at
+    /// the bucket's end, with totals. It counts the tasks the Tasks view's filter passes at each
+    /// bucket's end, as `tasks.series` does. The range is widened to whole buckets and defaults
+    /// to the project's whole life in days. A range that ends before it starts, or of more than
+    /// 10,000 buckets, is `invalid_params`. The CLI and the builder's MCP server show this answer.
+    TaskThroughput, "tasks.throughput", TaskThroughput => x100_core::task_history::throughput::Throughput, [NotFound, Rejected];
+
     /// Uploads a file's bytes (base64 in `data`) and records it. Returns the file with its hash, to
     /// attach to a message or a task.
     UploadFile, "files.upload", UploadFile => FileUploaded, [NotFound, TooLarge];
@@ -473,7 +482,7 @@ methods! {
     /// stuck past the daemon's thresholds, each piece with since when, most urgent first.
     ReadInbox, "agents.inbox", ReadInbox => Inbox, [NotFound];
 
-    /// What an agent is waiting for, each with its deadline.
+    /// The agent's wait on its inbox, if it has one, with its deadline.
     ReadWaits, "agents.waits", ReadWaits => Waits, [NotFound];
 
     /// Stops a driver. Its work is handed to another.

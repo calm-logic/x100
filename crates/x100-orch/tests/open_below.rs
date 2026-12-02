@@ -31,7 +31,7 @@ steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Tech.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the page", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "page" },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The page is made." } } },
-  { call = { wait = { on = { report = "{{page.task}}" }, task = "{{input:Current task}}", progress = { note = "The page is with Tech.", done = 20 } } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "The page is with Tech.", done = 20 } } } },
 ]
 
 [[turn]]
@@ -137,7 +137,7 @@ async fn a_completed_report_waits_for_the_work_delegated_under_it() {
     for words in [
         "still has work delegated under it that is not in".to_owned(),
         format!("T-{number:03} {page} (Build the page), Pending with {tech} (Tech)"),
-        format!("wait on its report with `wait` on `report` = {page}"),
+        "its report reaches your inbox, so `wait` for it".to_owned(),
         "If the task cannot be done, report it failed.".to_owned(),
     ] {
         assert!(refused.contains(&words), "{words:?} is not in: {refused}");
