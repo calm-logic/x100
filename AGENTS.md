@@ -64,6 +64,14 @@ by path. A new test that needs something reaches the rule through it: `available
   what its jobs run.
 - When reviewing a change, read the diff for checks weakened to pass and tests that assert nothing, not only
   for whether the tests pass.
+- Prefer an existing open-source crate to writing infrastructure, after confirming it does what the design
+  assumes on the target platforms (Linux, including WSL2, and macOS).
+- Never read, print or commit credential values: `.env` files, tokens, keys. Agents inside x100 never hold them
+  either.
+- A choice marked **decided** in the documents changes only with a maintainer's agreement.
+- x100 shares no code with any other project. Take ideas, not code.
+- Stop only processes you started. Never kill by port number or name pattern.
+- Prose in documents and comments is plain and direct, with no em dashes. Comments say why, not what.
 - **No hand-built commits. Decided by the owner, 2026-12-01.** Agents only commit their own edits and bring main
   in with an ordinary `git merge`. No `git commit-tree`, `git read-tree`, checking out another ref's tree over
   the worktree, choosing a commit's parents by hand, or rebase or reset of shared history. A conflict is
@@ -76,11 +84,3 @@ by path. A new test that needs something reaches the rule through it: `available
   planned task is discarded with a reason that names the survivor ("duplicate of T-270"). For one already
   delegated, the assignee reports and the delegator reviews with discard, naming the survivor. Accepting with no
   diff is only for work that is genuinely on main already.
-- Prefer an existing open-source crate to writing infrastructure, after confirming it does what the design
-  assumes on the target platforms (Linux, including WSL2, and macOS).
-- Never read, print or commit credential values: `.env` files, tokens, keys. Agents inside x100 never hold them
-  either.
-- A choice marked **decided** in the documents changes only with a maintainer's agreement.
-- x100 shares no code with any other project. Take ideas, not code.
-- Stop only processes you started. Never kill by port number or name pattern.
-- Prose in documents and comments is plain and direct, with no em dashes. Comments say why, not what.
