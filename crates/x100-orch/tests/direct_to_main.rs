@@ -126,6 +126,14 @@ steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Part Z, first try." } } },
 ]
 
+# A turn that had nothing to do is nudged, and its agent waits on its inbox again.
+[[turn]]
+when = { input_contains = "neither reported nor waited on" }
+repeat = true
+steps = [
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Waiting on the team.", done = 50 } } } },
+]
+
 [[turn]]
 repeat = true
 steps = [{ text = "Nothing for me here." }]
@@ -341,6 +349,14 @@ steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The list is changed." } } },
 ]
 
+# A turn that had nothing to do is nudged, and its agent waits on its inbox again.
+[[turn]]
+when = { input_contains = "neither reported nor waited on" }
+repeat = true
+steps = [
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Waiting on the team.", done = 50 } } } },
+]
+
 [[turn]]
 repeat = true
 steps = [{ text = "Nothing for me here." }]
@@ -519,6 +535,14 @@ steps = [
   { sleep_ms = 1500 },
   { write = "colour.txt", content = "blue\n" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Colour picked." } } },
+]
+
+# A turn that had nothing to do is nudged, and its agent waits on its inbox again.
+[[turn]]
+when = { input_contains = "neither reported nor waited on" }
+repeat = true
+steps = [
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Waiting on the team.", done = 50 } } } },
 ]
 
 [[turn]]

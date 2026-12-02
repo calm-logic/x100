@@ -154,6 +154,9 @@ when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "Site re" }}
 repeat = true
 steps = [
   {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
+  # Landed in the accept, the work is on main and the report goes up; still checked, the report
+  # is refused and the wait lasts until the landing's word comes.
+  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "The site is built." }} }} }},
   {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "The site lands.", done = 80 }} }} }} }},
 ]
 
@@ -162,6 +165,9 @@ when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "Site written."
 repeat = true
 steps = [
   {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
+  # Landed in the accept, the work is on main and the report goes up; still checked, the report
+  # is refused and the wait lasts until the landing's word comes.
+  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "The site is built." }} }} }},
   {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "The site lands.", done = 80 }} }} }} }},
 ]
 
@@ -1445,6 +1451,9 @@ when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "Report on: " }
 repeat = true
 steps = [
   {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
+  # Landed in the accept, the work is on main and the report goes up; still checked, the report
+  # is refused and the wait lasts until the landing's word comes.
+  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "The site is built." }} }} }},
   {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "The site's merge is checked.", done = 80 }} }} }} }},
 ]
 

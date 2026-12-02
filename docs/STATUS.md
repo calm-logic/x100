@@ -5,6 +5,27 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **An agent's `wait` takes no target: it waits on its inbox (2026-12-02, branch `feat/inbox-wait`; decided by
+  the owner 2026-12-01, [ARCHITECTURE.md](ARCHITECTURE.md#delegation-the-inbox-and-waiting)).** The owner saw a
+  chief wait on one task while the builder's messages and its other tasks' news came in. `wait` now takes the
+  progress note and an optional deadline and names nothing; anything delivered to the agent ends the wait
+  (`WaitEnd::Arrived`), and the deadline ends it otherwise (`Expired`, with an `InboxItem::WaitEnded`). A `wait`
+  while the agent waits resumes that wait, and one while something waits in its inbox opens none and says
+  "over". A call that still names `on` is refused with what to do instead. Every client words a wait "Waiting on
+  inbox" with its deadline: the app's activity line (no task id any more), the Log, the MCP status, the
+  terminal and the start pack. `WaitOn`, its refusals and `MessageRecord::awaited` are gone; the signals and the
+  start pack read open questions instead. A turn woken from a wait ends with `wait` or `report` like any other
+  turn, or it is nudged (an automatic re-wait was tried and dropped: it brought back
+  tsk_01M8JJVSTY92NFNZE6SKAFR9BD, a lead idle with a read, unreviewed report). A hand-on that names the size the
+  task already has is accepted and records nothing.
+  - Stored shape changed. One-off migration `scripts/migrate-inbox-waits.py`, to run with the daemon stopped on
+    its data directory (`python3 scripts/migrate-inbox-waits.py ~/.local/share/x100`): it takes `on` out of
+    `wait_opened` events and `wait` calls and turns `satisfied`/`cannot_happen` into `arrived`, copying each store
+    to `store.sqlite.pre-inbox-waits` first. Tested on stores written by main's build
+    (`x100-store/tests/inbox_waits_migration.rs`); not yet run on the builder's data. The stored-log fixtures
+    are replaced by this build's (`faaf0923/`, `a99332f0/refused`).
+  - Checked on Linux/WSL2: the four workspace checks, with the new tests shown failing on main first. The
+    branch's report has the counts. Not verified on macOS.
 - **The builder can ask how many tasks were opened, done and discarded per day or hour (2026-12-02, PRD-119,
   ADD-38 proposed).** The throughput query, which the builder wanted to track throughput where the Tasks view's
   chart counts statuses.
