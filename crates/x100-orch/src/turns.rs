@@ -310,18 +310,8 @@ pub(crate) fn ended(state: &ProjectState, clock: &dyn Clock, e: Ending) -> Event
         },
     ));
     if let Some(a) = state.agent(e.agent) {
-        // Woken out of its wait, an agent whose turn neither waited again nor reported is still
-        // done for now: it is not nudged, and with nothing more to do it waits on its inbox again,
-        // until the same deadline. It was woken so that what arrived could not wait behind what it
-        // waited for, not to make every turn it is woken for end in a `wait` of its own.
-        let rewait = a
-            .woken_from
-            .as_ref()
-            .filter(|w| !e.waited && a.waits.is_empty() && w.deadline > clock.now());
         let mut closed: Option<TaskId> = None;
-        let unfinished =
-            unfinished(state, e.agent, e.driver, e.waited).filter(|_| rewait.is_none());
-        if let Some(task) = unfinished {
+        if let Some(task) = unfinished(state, e.agent, e.driver, e.waited) {
             let turns = nudged(state, e.agent, &e.given, task) + 1;
             if turns >= e.limit {
                 let mut summary = format!(
@@ -363,29 +353,7 @@ pub(crate) fn ended(state: &ProjectState, clock: &dyn Clock, e: Ending) -> Event
             (!open).then_some(AgentEvent::WentIdle)
         };
         let idle = a.state == AgentState::Working && nothing_waiting && !woken;
-        if let Some(was) = rewait.filter(|_| idle && open) {
-            let wait = x100_core::wait::Wait {
-                id: new_id(clock, x100_core::id::WaitId::new),
-                deadline: was.deadline,
-                deadline_job: new_id(clock, JobId::new),
-            };
-            let job = Job {
-                id: wait.deadline_job,
-                when: Schedule::Once { at: wait.deadline },
-                does: ProjectJob::Routine(ProjectRoutine::WaitDeadline {
-                    agent: e.agent,
-                    wait: wait.id,
-                }),
-            };
-            out.push((Actor::Daemon, ProjectEvent::JobScheduled(job)));
-            out.push((
-                Actor::Daemon,
-                ProjectEvent::Agent {
-                    agent: e.agent,
-                    event: AgentEvent::WaitOpened(wait),
-                },
-            ));
-        } else if let Some(event) = next.filter(|_| idle) {
+        if let Some(event) = next.filter(|_| idle) {
             out.push((
                 Actor::Daemon,
                 ProjectEvent::Agent {

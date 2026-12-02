@@ -6,7 +6,8 @@
 //! (tsk_01M8JJVSTY92NFNZE6SKAFR9BD).
 //!
 //! The chief hands the brief to Tech, Tech to a worker, Page, which writes `shipped.txt`. Each
-//! manager accepts, waits on the merge and reports, and the work is checked on main by commit.
+//! manager accepts, the merge lands in the accept, and it reports; the work is checked on main by
+//! commit.
 
 mod common;
 
@@ -42,12 +43,6 @@ steps = [
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A report on Ship the page" }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Merging Tech's work.", done = 80 } } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Your wait is over" }
-steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "shipped.txt is in." } } },
 ]
 
@@ -63,17 +58,11 @@ steps = [
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A report on Write the page" }
 steps = [{ text = "Waiting on the page." }]
 
-# The nudge: Tech accepts the report it read, waits on the merge and reports.
+# The nudge: Tech accepts the report it read, whose merge lands in the accept, and reports.
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "neither reported nor waited on" }
 steps = [
   { call = { review = { task = "{{page.task}}", verdict = "accept" } } },
-  { call = { wait = { task = "{{input:Task}}", progress = { note = "Merging Page's work.", done = 80 } } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Your wait is over" }
-steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The page is in." } } },
 ]
 

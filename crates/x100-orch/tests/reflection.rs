@@ -356,7 +356,10 @@ steps = [
 [[turn]]
 when = { input_contains = "open on Sundays" }
 repeat = true
-steps = [{ text = "Thinking about Sundays." }]
+steps = [
+  { text = "Thinking about Sundays." },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Thinking about Sundays." } } } },
+]
 "#;
 
 /// The builder's message as the chat holds it.

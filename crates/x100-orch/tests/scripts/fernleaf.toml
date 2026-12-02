@@ -93,6 +93,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Which framework is the site on?" }
 steps = [
   { text = "Noted Product's question to Tech." },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Product and Tech are talking.", done = 20 } } } },
   { usage = { input = 300, output = 40, cost_micros = 1500 } },
 ]
 
@@ -186,6 +187,7 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The site is bu
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { write_spec = { spec = "add", status = "draft", body = "# ADD\n- ADD-1: Astro, Tailwind, Workers." } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "The site is in; the PRD is next.", done = 35 } } } },
   { usage = { input = 1000, output = 100, cost_micros = 10000 } },
 ]
 

@@ -573,11 +573,16 @@ async fn a_paused_project_starts_no_turn_holds_its_timers_and_resumes_where_it_w
     );
     assert_eq!(fired(&log, wake), 0);
     assert_eq!(fired(&log, check), 0);
+    // No deadline runs out in a pause. The builder's message reaches the chief's inbox, which ends
+    // its wait as anything arriving does, and its turn waits for the resume.
     assert!(!log.iter().any(|e| e.seq.0 > paused_at
         && matches!(
             &e.event,
             ProjectEvent::Agent {
-                event: x100_core::agent::AgentEvent::WaitEnded { .. },
+                event: x100_core::agent::AgentEvent::WaitEnded {
+                    end: x100_core::wait::WaitEnd::Expired,
+                    ..
+                },
                 ..
             }
         )));
@@ -602,13 +607,20 @@ async fn a_paused_project_starts_no_turn_holds_its_timers_and_resumes_where_it_w
         .await
         .unwrap();
     let resumed = rig.state();
-    // The deadlines moved later by the pause; the jobs that start turns did not.
+    // The deadlines moved later by the pause; the jobs that start turns did not. The chief's wait
+    // was ended by the message, so its deadline was cancelled; the lead's still waits.
+    let mut moved = 0;
     for (job, due) in &deadlines {
-        let JobState::Scheduled { due: now_due, .. } = resumed.job(*job).unwrap().state else {
-            panic!("the deadline is still to come")
-        };
-        assert!(now_due > *due + Duration::from_secs(10 * 3600), "{job}");
+        match resumed.job(*job).unwrap().state {
+            JobState::Scheduled { due: now_due, .. } => {
+                assert!(now_due > *due + Duration::from_secs(10 * 3600), "{job}");
+                moved += 1;
+            }
+            JobState::Cancelled => {}
+            other => panic!("{job} is {other:?}"),
+        }
     }
+    assert_eq!(moved, 1, "the lead's deadline is still to come, later");
     // The clock looks again, and each thing that fell due happens once.
     rig.clock_to(ten_hours + Duration::from_secs(3600) + Duration::from_millis(1))
         .await;

@@ -54,18 +54,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A report on Read the plan" }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Merging.", done = 80 } } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The merge is done." }
-steps = [
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Read." } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Your wait is over" }
-steps = [
+  # The merge lands in the accept, so the report goes up in the same turn.
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Read." } } },
 ]
 

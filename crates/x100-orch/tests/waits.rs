@@ -50,7 +50,10 @@ steps = [
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Also fix the footer." }
-steps = [{ text = "Noted the footer." }]
+steps = [
+  { text = "Noted the footer." },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Still asking about checkout." } } } },
+]
 "#,
     );
     let w = World::new(Setup::new(&script)).await;
@@ -90,10 +93,10 @@ steps = [{ text = "Noted the footer." }]
         "the chief had a turn with the message"
     );
     assert_eq!(s.open_questions().count(), 1, "the question is still open");
-    // Its turn neither waited nor reported, so it waits on its inbox again, unnudged.
+    // It dealt with the message and waited again: a new wait, as its turn's own.
     let ceo = s.agent(w.ceo).unwrap();
     assert_eq!(ceo.state, AgentState::Waiting(Waiting::OnWaits));
-    assert_eq!(ceo.waits.values().next().unwrap().deadline, wait.deadline);
+    assert!(!ceo.waits.contains_key(&wait.id) && ceo.waits.len() == 1);
     assert!(!log.iter().any(|e| matches!(
         &e.event,
         ProjectEvent::Agent {
@@ -144,7 +147,10 @@ steps = [
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "The first part is written." }
-steps = [{ text = "The first part is in." }]
+steps = [
+  { text = "The first part is in." },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "The second part is out.", done = 50 } } } },
+]
 "#,
     );
     let w = World::new(Setup::new(&script)).await;
@@ -208,7 +214,10 @@ steps = [
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Look again." }
-steps = [{ text = "Looked again." }]
+steps = [
+  { text = "Looked again." },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Looked again." } } } },
+]
 "#,
     );
     let mut w = World::new(Setup::new(&script)).await;

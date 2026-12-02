@@ -134,14 +134,6 @@ steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Coder wrote the part." } } },
 ]
 
-# Nothing more to do once a merge is over: each waits on a wake far off.
-[[turn]]
-when = { input_contains = "Your wait is over" }
-repeat = true
-steps = [
-  { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Done here.", done = 90 } } } },
-]
 "#;
 
 fn run_git(dir: &std::path::Path, args: &[&str]) -> String {

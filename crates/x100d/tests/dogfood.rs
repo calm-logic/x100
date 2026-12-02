@@ -71,13 +71,6 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Your wait is over" }
-repeat = true
-steps = [
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The change is in." } } },
-]
-
-[[turn]]
 when = { input_contains = "A message from the builder." }
 steps = [
   { call = { set_up_project = { name = "x100", intent = "x100 builds x100.", brief = "One change." } } },
@@ -108,20 +101,14 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The change is 
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  # A merge whose check passed before, on the same files, lands in the accept itself, and the
+  # report goes up; one still checked refuses the report, and the wait lasts until it lands.
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Shipped." } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The change's merge is checked.", done = 80 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The merge is done." }
-repeat = true
-steps = [
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Shipped." } } },
-]
-
-# A merge whose check passed before, on the same files, lands in the accept itself: the wait on it
-# is over at once.
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Your wait is over" }
 repeat = true
 steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Shipped." } } },
