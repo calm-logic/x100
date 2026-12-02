@@ -51,7 +51,7 @@ pub fn agent_line(c: &Ctx, id: AgentId, depth: usize) -> Option<Line<'static>> {
             cell(&role_label, 20usize.saturating_sub(indent)),
             crate::page::BOLD,
         ),
-        span(cell(words::agent_state(&state), 16), DIM),
+        span(cell(words::agent_state(&state), 17), DIM),
         span(cell(&task, 24), Default::default()),
         span(cell(&progress, 5), DIM),
     ];

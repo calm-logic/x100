@@ -217,7 +217,7 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
     assert!(text.contains("▸ write migrations/0001.sql"), "{text}");
     capture("agent-output", &text);
     x.send("w");
-    let text = x.wait_for("its waits", |s| s.contains("WAITING FOR"));
+    let text = x.wait_for("its waits", |s| s.lines().any(|l| l.trim() == "WAITING"));
     capture("agent-waits", &text);
 
     // The list of projects, then out.
