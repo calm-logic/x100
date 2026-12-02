@@ -1,1 +1,1 @@
-f0f19865f653f7bbf8518df5701c0f1f4d7eb114 2026-11-30 Give each task a size from 1 to 5: field, tools, change rule, timeline, outcomes, pack and MCP
+0e06b00ef536745edef283bac7c8d9c3cdd68219 2026-12-02 T-288: Land the task throughput query: per-bucket opened, done, discarded and reflections, in the CLI and MCP

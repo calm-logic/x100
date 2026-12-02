@@ -1,8 +1,8 @@
 //! The one-off migration `scripts/migrate-inbox-waits.py`, on copies of stored logs that hold waits
 //! in the shape this build removed: a wait naming what it waited for (`on`), and a wait that ended
-//! `satisfied` or `cannot_happen`. The inputs are the `approved`, `check-every` and `fernleaf`
-//! scenarios as build f0f19865 wrote them, which between them wait on a job, a report, a reply, a
-//! decision and a merge.
+//! `satisfied` or `cannot_happen`. The inputs are the `approved`, `check-every`, `fernleaf` and
+//! `review` scenarios as main's build 0e06b00e wrote them, the last before this change, which
+//! between them wait on a job, a report, a reply, a decision and a merge.
 //!
 //! Today's build refuses each log before the script. After it, every wait reads in the new shape,
 //! with its row's sequence number, time and actor as they were; every other row is byte for byte
@@ -26,12 +26,12 @@ const SCRIPT: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../scripts/migrate-inbox-waits.py"
 );
-/// The logs as build f0f19865 wrote them, kept as this migration's input: the stored-log fixtures
+/// The logs as build 0e06b00e wrote them, kept as this migration's input: the stored-log fixtures
 /// hold only logs today's build can read.
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/inbox_waits_migration");
-const SCENARIOS: [&str; 3] = ["approved", "check-every", "fernleaf"];
-/// As `stored_logs.rs` has them: defaults the owner changed after f0f19865, which a log that never
-/// set them reads as the new value.
+const SCENARIOS: [&str; 4] = ["approved", "check-every", "fernleaf", "review"];
+/// As `stored_logs.rs` has them: defaults the owner changed, which a log from before that never set
+/// them reads as the new value.
 const CHANGED_DEFAULTS: &[(&str, u64, u64)] = &[
     ("/daemon/settings/retire_at_context", 70, 50),
     ("/daemon/settings/compact_at_context", 50, 40),
