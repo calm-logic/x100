@@ -133,6 +133,16 @@ steps = [
 
 # The lead accepts the site, which lands it on main, and reports its own task once it has landed.
 [[turn]]
+when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "The merge was not done" }}
+repeat = true
+steps = [{{ text = "The site is back with its worker." }}]
+
+[[turn]]
+when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "A comment from" }}
+repeat = true
+steps = [{{ text = "Noted." }}]
+
+[[turn]]
 when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "Your wait is over" }}
 repeat = true
 steps = [

@@ -2,8 +2,7 @@
 //! harness, real git and the real store. Platform, a manager worker under Tech with
 //! `max_concurrency = 2`, starts Feature A and Feature B on branches of their own and hands each
 //! on whole to its worker Coder, which also runs two at once. Each agent's work on a task stays on
-//! a branch of its own, and each merge carries only its own task's commits, read by commit from
-//! git and the log's commit records, not by file name.
+//! a branch of its own, and each landing on main is one commit carrying only its own task's files.
 
 mod common;
 
@@ -49,7 +48,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Platform\n", input_contains = "it is back with you" }
 repeat = true
 steps = [
-  # Long enough for both of Coder's merges into Platform to land first, so a merge that takes
+  # Long enough for both of Coder's landings to reach main first, so a landing that carries
   # more than its own task's work shows.
   { sleep_ms = 1500 },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Platform ships it." } } },
@@ -139,25 +138,6 @@ fn git(dir: &std::path::Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_owned()
 }
 
-/// Where the branch a merge landed on was before it: the entry before `merge` in the reflog of
-/// the first `x100/` branch that `merge` moved.
-fn before(dir: &std::path::Path, merge: &str) -> String {
-    let refs = git(
-        dir,
-        &["for-each-ref", "--format=%(refname)", "refs/heads/x100"],
-    );
-    for r in refs.lines() {
-        let moves = git(dir, &["log", "-g", "--format=%H", r]);
-        let moves: Vec<&str> = moves.lines().collect();
-        if let Some(at) = moves.iter().position(|h| *h == merge)
-            && let Some(was) = moves.get(at + 1)
-        {
-            return (*was).to_owned();
-        }
-    }
-    panic!("no branch's reflog has the merge {merge}")
-}
-
 fn task_titled(s: &x100_core::fold::ProjectState, title: &str) -> TaskId {
     s.tasks()
         .find(|t| t.task.title == title)
@@ -176,7 +156,7 @@ async fn a_task_handed_on_between_agents_running_several_tasks_keeps_each_agents
         s.task(task)
             .is_some_and(|t| matches!(t.state, TaskState::Done(..)))
     };
-    w.until("both features are merged into Tech's branch", |s| {
+    w.until("both features have landed on main", |s| {
         let titled = |title: &str| s.tasks().find(|t| t.task.title == title).map(|t| t.task.id);
         matches!((titled("Feature A"), titled("Feature B")), (Some(a), Some(b)) if merged_twice(s, a) && merged_twice(s, b))
     })
@@ -219,13 +199,7 @@ async fn a_task_handed_on_between_agents_running_several_tasks_keeps_each_agents
         );
     }
 
-    // Each merge carries its own task's commits only.
-    let task_of = |hash: &str| {
-        s.commits()
-            .iter()
-            .find(|c| c.hash.0 == hash)
-            .and_then(|c| c.task)
-    };
+    // Each landing is one commit on main and carries its own task's files only.
     let merges: Vec<(TaskId, CommitId)> = w
         .log()
         .into_iter()
@@ -241,49 +215,19 @@ async fn a_task_handed_on_between_agents_running_several_tasks_keeps_each_agents
         assert_eq!(
             merges.iter().filter(|(t, _)| *t == task).count(),
             2,
-            "{task} merged from Coder into Platform, then from Platform into Tech"
+            "{task} landed from Coder's branch, then from Platform's"
         );
     }
-    // Coder's work lands on Platform's branch for its task, and on no branch of the other task.
-    let is_in = |commit: &str, branch: &str| {
-        Command::new("git")
-            .arg("-C")
-            .arg(&dir)
-            .args(["merge-base", "--is-ancestor", commit, branch])
-            .status()
-            .expect("git runs")
-            .success()
-    };
-    for (task, other) in [(a, b), (b, a)] {
-        let (_, lower) = merges.iter().find(|(t, _)| *t == task).unwrap();
-        let mine = s
-            .task_branches(task)
-            .find(|br| br.worker == platform)
-            .unwrap_or_else(|| panic!("Platform has no branch for {task}"));
+    let on_main = git(&dir, &["rev-list", "--first-parent", "HEAD"]);
+    for (task, landing) in &merges {
+        assert!(on_main.contains(&landing.0), "{task}'s landing {} is on main", landing.0);
+        let parents = git(&dir, &["rev-list", "--parents", "-n", "1", &landing.0]);
+        assert_eq!(parents.split(' ').count(), 2, "one squash commit");
+        let files = git(&dir, &["show", "--name-only", "--format=", &landing.0]);
+        let mine = if *task == a { "a_" } else { "b_" };
         assert!(
-            is_in(&lower.0, &mine.name),
-            "Coder's merge of {task} ({}) is not on Platform's branch for it, {}",
-            lower.0,
-            mine.name
-        );
-        for br in s.task_branches(other) {
-            assert!(
-                !is_in(&lower.0, &br.name),
-                "Coder's merge of {task} ({}) is on {}, a branch of {other}",
-                lower.0,
-                br.name
-            );
-        }
-    }
-    for (task, merge) in &merges {
-        let was = before(&dir, &merge.0);
-        let carried = git(&dir, &["rev-list", &format!("{was}..{}", merge.0)]);
-        let tasks: BTreeSet<TaskId> = carried.lines().filter_map(task_of).collect();
-        assert_eq!(
-            tasks,
-            BTreeSet::from([*task]),
-            "the merge of {task} ({}) carries the commits of {tasks:?}",
-            merge.0
+            !files.is_empty() && files.lines().all(|f| f.starts_with(mine)),
+            "the landing of {task} carries {files}"
         );
     }
     w.finish().await;

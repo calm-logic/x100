@@ -5,6 +5,28 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Every accepted task lands on main as one squash commit (2026-12-01, branch `feat/direct-to-main`; decided
+  by the owner, [ARCHITECTURE.md](ARCHITECTURE.md#landing-on-main)).** A delegator's accept squashes the task's
+  own branch onto main, "T-<n>: <title>", the report's summary, "Closes T-<n>", the assignee as co-author. There
+  is no lead branch, no chief's branch work passes through and no settled ref; a task's branch starts from main
+  and takes main in when the task comes back to its agent. A parent's report is a real review of what its
+  children landed; accepting it lands nothing more, and a send-back returns it for follow-up children.
+  - The landing guard (`x100-orch` `guard.rs`): a landing that deletes more than five lines another task landed
+    (edits not counted: a hunk deletes only what it removes beyond what it adds), or a file another task added,
+    is held for the builder, naming each task, its landing commit and what would go, and quoting the task's own
+    words where its ask or report says it removes work. Attribution is blame along main's first parents, then
+    the log's `Merged` events or the commit's "Closes T-<n>" line.
+  - Review and check settings: every landing is on main, so "into main" and "every merge" both hold and check
+    every task's landing; a close that lands nothing is never held. Under lead branches the default check ran
+    once per piece of the builder's work; it now runs once per task (the owner may want to revisit that cost).
+  - Removed: lead branches as targets (`branches::Target`, `branch_task`, `Unbranched`, `ready_unbranched`),
+    the settled ref and the chief's own-changes refusal, refreshes from a delegator's branch, `MergeInto`, and
+    the per-branch check lanes (one lane per project). Kept: per-task branches, checkpoints, `adopt`.
+  - Stored shapes: unchanged. `BranchRefreshed` keeps its fields, with `from` the builder for main; no fixture
+    replaced, no log migration.
+  - Transition (`x100_orch::land_accepted`, example `land_accepted`): lands, through the guard, each task with
+    accepted work not on main, and lists the rest. Run once with the daemon stopped; delete it in the next change.
+
 - **A test's socket under an agent's worktree fits (2026-12-01, branch `fix/short-worktree-paths` from main at
   f36639e4).** Worktrees were named by whole ids: a worker's task worktree was 61 characters, and a socket at
   `<worktree>/target/tmp/.tmpXXXXXX/data/x100d.sock` in a project at `/home/ant/code/x100` was 135 bytes, over the
