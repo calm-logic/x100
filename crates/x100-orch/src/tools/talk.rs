@@ -311,13 +311,13 @@ impl MergeEnded {
         match self {
             MergeEnded::Landed(commit) => {
                 out["merged"] = json!(commit.0);
-                out["over"] = json!("The merge had landed already: your branch has its work.");
+                out["over"] = json!("It had landed already: main has its work.");
             }
             MergeEnded::WentBack(why) => {
                 out["merge_failed"] = json!(why);
                 out["over"] = json!(
-                    "The merge had ended already without landing: the task went back to its \
-                     assignee, who was told why. Your branch does not have this work."
+                    "The landing had ended already without reaching main: the task went back to \
+                     its assignee, who was told why. Main does not have this work."
                 );
             }
         }
@@ -397,7 +397,7 @@ fn check_waitable(at: &At, on: WaitOn) -> Result<Option<MergeEnded>, Refusal> {
                 return match (&t.merged, back_with_me) {
                     (Some(commit), true) => Ok(Some(MergeEnded::Landed(commit.clone()))),
                     _ => Err(format!(
-                        "you did not delegate task {task}, so it is not merged into your branch"
+                        "you did not delegate task {task}, so its landing is not yours to wait on"
                     )),
                 };
             }

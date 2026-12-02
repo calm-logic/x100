@@ -701,7 +701,7 @@ fn head_split(
         if let Some(into) = git.and_then(|g| branches::merge_target(g, state, agent, t.task.id)) {
             let _ = writeln!(
                 init,
-                "Your work on it merges into `{into}` when accepted. In your working directory, \
+                "Your work on it lands on `{into}` as one commit when accepted. In your working directory, \
                  `git diff --stat {into}...HEAD` lists what you changed and \
                  `git diff {into}...HEAD -- <path>` shows one file."
             );
@@ -1081,7 +1081,7 @@ fn open_business(state: &ProjectState, agent: AgentId) -> String {
                 format!("{}'s reply to message {message}", who(state, from))
             }
             WaitOn::Decision(action) => format!("the decision on action {action}"),
-            WaitOn::Merge(t) => format!("the merge of task {t} into your branch"),
+            WaitOn::Merge(t) => format!("task {t} landing on main"),
         };
         let _ = writeln!(
             b,

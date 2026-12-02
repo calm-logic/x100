@@ -1,8 +1,11 @@
-//! An accepted task's merge, from the accept to the commit that lands it (R7). The merge is made
-//! ready off to the side, so the commit it would land exists before anything moves; the project's
-//! check command runs on that commit's files when it gates the merge; the gate then holds
-//! it for the builder's review or lets it through, by the project's setting of which merges wait;
-//! and it lands by moving the target to exactly that commit. The builder's approval is of the
+//! An accepted task's landing on main, from the accept to the commit that lands it (R7): the
+//! squash merge of the task's merge request. Every accepted task lands its own branch on main as
+//! one commit, "T-<n>: <title>", its report's summary and "Closes T-<n>"; there is no branch in
+//! between. The squash is made ready off to the side, so the commit it would land exists before
+//! anything moves; the project's check command runs on that commit's files when it gates the
+//! landing; the landing guard ([`crate::guard`]) and the gate then hold it for the builder's
+//! review or let it through, by the project's setting of which merges wait; and it lands by
+//! moving main to exactly that commit, one landing at a time. The builder's approval is of the
 //! candidate they were shown: one made again on a target that moved lands on it only when it
 //! carries the same change, and is held for review again when it does not.
 //!
@@ -45,8 +48,6 @@ pub(crate) struct CheckJob {
     pub commit: CommitId,
     pub tree: String,
     pub command: CheckCommand,
-    /// The branch the merge goes into, whose merges are checked one at a time.
-    pub into: branches::Target,
 }
 
 /// What a merge waits on once [`advance`] has done what it could.
@@ -145,26 +146,11 @@ fn step(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> Step {
             )
         }));
     };
-    // A lead with no branch for the task its accept's work comes back to, as an earlier build
-    // that kept one branch per agent left one that handed a task on, has the branch made first:
-    // the merge then goes there, and not into its own branch, whose worktree may be gone.
-    if let branches::Target::Agent(lead) = plan.into
-        && let Some(u) = w.read(|s| {
-            (!branches::hands_out(s, lead))
-                .then(|| branches::Unbranched::of(s, lead, task))
-                .flatten()
-        })
-    {
-        return match branches::ready_unbranched(&git, lead, u, clock) {
-            Ok(made) => Step::Append(vec![(Actor::Daemon, made)]),
-            Err(why) => Step::Last(w.read(|s| back(s, clock, &plan, action.as_ref(), why, tell))),
-        };
-    }
     let fresh = |c: &CommitId| -> Result<bool, String> {
         let base = git
             .first_parent(c)
             .map_err(|e| format!("could not read the merge made ready: {e}"))?;
-        Ok(base == Some(branches::target_head(&git, plan.into)?))
+        Ok(base == Some(branches::main_head(&git)?))
     };
     match stage {
         MergeStage::Held | MergeStage::CheckStuck => Step::Rest,
@@ -237,7 +223,6 @@ fn step(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> Step {
                 commit,
                 tree,
                 command,
-                into: plan.into,
             })
         }
         MergeStage::Ruling => {
@@ -255,6 +240,10 @@ fn step(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> Step {
                 request: Request::Merge { task },
             };
             let ruling = w.read(|s| gate::rule(s, &merge));
+            let ruling = match guarded(&git, w, task, &commit, ruling) {
+                Ok(r) => r,
+                Err(why) => return Step::Last(w.read(|s| back(s, clock, &plan, None, why, tell))),
+            };
             Step::Append(gate::proposed(&merge, &ruling))
         }
         MergeStage::Landing => {
@@ -267,13 +256,7 @@ fn step(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> Step {
                     return prepare(ctx, w, &git, &plan, Some(&action), tell);
                 }
             };
-            if let branches::Target::Agent(a) = plan.into
-                && !w.read(|s| branches::hands_out(s, a))
-                && let Err(why) = branches::clear_stale_settled(&git, a)
-            {
-                return Step::Last(w.read(|s| back(s, clock, &plan, Some(&action), why, tell)));
-            }
-            match branches::land(&git, plan.into, &commit, &base) {
+            match branches::land(&git, &commit, &base) {
                 Ok(Landed::Landed | Landed::Already) => {
                     // Its own worktree only once it holds no other task; its worktree for the
                     // task holds nothing else.
@@ -291,7 +274,7 @@ fn step(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> Step {
                     }
                     let mut events =
                         w.read(|s| tools::merged(s, clock, &plan, action.id, Ok(commit)));
-                    events.extend(told(w, &action, "The merge is done.", tell));
+                    events.extend(told(w, &action, "It landed on main.", tell));
                     Step::Last(events)
                 }
                 // Made again on the target as it is now; its check runs again on the new files.
@@ -370,7 +353,7 @@ pub(crate) fn current(ctx: &ProjectCtx, job: &CheckJob) -> bool {
     }) else {
         return false;
     };
-    let head = branches::target_head(&git, job.into).ok();
+    let head = branches::main_head(&git).ok();
     matches!(git.first_parent(&job.commit), Ok(base) if base.is_some() && base == head)
 }
 
@@ -384,22 +367,12 @@ fn prepare(
     tell: Tell,
 ) -> Step {
     let clock = w.clock();
-    if !w.read(|s| branches::hands_out(s, plan.from))
-        && let Err(why) = branches::clear_stale_settled(git, plan.from)
-    {
-        return Step::Last(w.read(|s| back(s, clock, plan, action, why, tell)));
-    }
-    if let branches::Target::Agent(a) = plan.into
-        && !w.read(|s| branches::hands_out(s, a))
-        && let Err(why) = branches::clear_stale_settled(git, a)
-    {
-        return Step::Last(w.read(|s| back(s, clock, plan, action, why, tell)));
-    }
+    let message = w.read(|s| landing_message(s, plan));
     let made = branches::prepare(
         git,
         plan.from,
-        Some(plan.task),
-        plan.into,
+        plan.task,
+        &message,
         &scratch(ctx, plan.task),
     );
     match made {
@@ -410,8 +383,9 @@ fn prepare(
                 commit,
             },
         )]),
-        // Nothing to merge: what it goes into has the work already. The gate still rules on it,
-        // so the review setting is the one rule for every merge, and it is done as it lands.
+        // Nothing to land: main has the work already, as for a parent whose children landed. The
+        // gate rules on it for the record, and the review setting holds nothing, as there is
+        // nothing to review.
         Ok(Prepared::UpToDate { head }) => {
             let merge = match action {
                 Some(a) => a.clone(),
@@ -421,7 +395,16 @@ fn prepare(
                         agent: plan.by,
                         request: Request::Merge { task: plan.task },
                     };
-                    let ruling = w.read(|s| gate::rule(s, &merge));
+                    let ruling = match w.read(|s| gate::rule(s, &merge)) {
+                        x100_gate::Ruling::Hold(mut rated) => {
+                            rated.why = format!(
+                                "{} Nothing lands: main has this work already.",
+                                rated.why
+                            );
+                            x100_gate::Ruling::Allow(rated)
+                        }
+                        allowed => allowed,
+                    };
                     let held = ruling.is_held();
                     if let Err(e) = w.append(gate::proposed(&merge, &ruling)) {
                         eprintln!(
@@ -438,7 +421,7 @@ fn prepare(
             };
             let mut events = w.read(|s| tools::merged(s, clock, plan, merge.id, Ok(head)));
             if action.is_some() {
-                events.extend(told(w, &merge, "There was nothing to merge.", tell));
+                events.extend(told(w, &merge, "There was nothing to land: main has it all.", tell));
             }
             Step::Last(events)
         }
@@ -492,7 +475,7 @@ fn back(
     };
     let with = tools::who(state, x100_core::party::Party::Agent(plan.from));
     let result = format!(
-        "The merge of {with}'s work failed ({why}). It is back with {with} to resolve: its next \
+        "{with}'s work did not land on main ({why}). It is back with {with} to resolve: its next \
          report comes to you."
     );
     let mut events = tools::merged(state, clock, plan, action.id, Err(why));
@@ -551,7 +534,7 @@ pub(crate) fn checked(
     }
     let plan = MergePlan::of(state, run.task)?;
     let fails = run.outcome.fails_the_work();
-    let why = fails.then(|| failed_words(&run, plan.into));
+    let why = fails.then(|| failed_words(&run));
     let action = view.action.map(|a| a.action.clone());
     let mut events = Vec::new();
     // Credited to the agent whose work it checked, so the builder's comment on a line of it
@@ -584,24 +567,72 @@ pub(crate) fn checked(
 }
 
 /// Why a failing check sent the work back, with the end of its output, for the assignee.
-fn failed_words(run: &CheckRun, into: branches::Target) -> String {
+fn failed_words(run: &CheckRun) -> String {
     let exit = match &run.outcome {
         CheckOutcome::Failed { exit: Some(code) } => format!("exit {code}"),
         _ => "ended by a signal".into(),
     };
-    let target = match into {
-        branches::Target::Main => "the project's main branch",
-        branches::Target::Agent(_) | branches::Target::Task(..) => {
-            "the branch of the agent that accepted it"
-        }
-    };
     let end = tail(&run.output, TOLD_LINES, 4 * 1024);
     format!(
         "the project's check command `{}` failed ({exit}) on the files your work would make once \
-         merged into {target}, so nothing was merged. Make it pass on your branch as it would \
-         merge, then report again. The end of its output:\n{end}",
+         landed on main, so nothing landed. Bring main into your branch with `git merge`, make \
+         the check pass there, then report again. The end of its output:\n{end}",
         run.of.command
     )
+}
+
+/// The commit message of a task's landing, as a squash merge of its merge request: "T-<n>:
+/// <title>", the report's summary, "Closes T-<n>", and its assignee as co-author.
+pub(crate) fn landing_message(state: &ProjectState, plan: &MergePlan) -> String {
+    let Some(rec) = state.task(plan.task) else {
+        return format!("x100: land {}", plan.task);
+    };
+    let code = x100_core::task_search::number_of(state, plan.task)
+        .map_or_else(|| plan.task.to_string(), x100_core::task::task_code);
+    let summary = match &rec.state {
+        x100_core::task::TaskState::InReview(_, r)
+        | x100_core::task::TaskState::Promoting(_, r)
+        | x100_core::task::TaskState::Done(_, r) => r.summary.trim(),
+        _ => "",
+    };
+    let role = state
+        .agent(plan.from)
+        .map_or("agent", |a| a.role.as_str());
+    let mut message = format!("{code}: {}\n\n", rec.task.title.trim());
+    if !summary.is_empty() {
+        message.push_str(summary);
+        message.push_str("\n\n");
+    }
+    message.push_str(&format!(
+        "Closes {code}\n\nCo-authored-by: {role} <{}@x100.localhost>",
+        plan.from
+    ));
+    message
+}
+
+/// The gate's ruling on a landing, held when the landing guard finds it deletes other tasks'
+/// work on main, with what and whose in its reason.
+fn guarded(
+    git: &Git,
+    w: &Writer,
+    task: TaskId,
+    commit: &CommitId,
+    ruling: x100_gate::Ruling,
+) -> Result<x100_gate::Ruling, String> {
+    let base = git
+        .first_parent(commit)
+        .map_err(|e| format!("could not read the landing made ready: {e}"))?
+        .ok_or("the landing made ready has no parent")?;
+    let found = w.read(|s| {
+        crate::guard::losses(git, s, task, &base, commit)
+            .map(|l| (!l.is_empty()).then(|| crate::guard::words(s, task, &l)))
+    })?;
+    let Some(why) = found else {
+        return Ok(ruling);
+    };
+    let mut rated = ruling.classification().clone();
+    rated.why = format!("{why} [{}]", rated.why);
+    Ok(x100_gate::Ruling::Hold(rated))
 }
 
 /// The builder's Send back of task `task`'s merge, held for review or stopped by a check that

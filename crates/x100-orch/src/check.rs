@@ -50,16 +50,9 @@ pub(crate) fn spawn(shared: Arc<Shared>, ctx: Arc<ProjectCtx>, job: CheckJob) {
     }
     tokio::spawn(async move {
         let task = job.task;
-        let lane = Arc::clone(
-            ctx.check_lanes
-                .lock()
-                .expect("check lanes lock")
-                .entry(job.into)
-                .or_default(),
-        );
-        let in_lane = lane.lock().await;
+        let in_lane = ctx.check_lane.lock().await;
         let slot = shared.checks.acquire().await.expect("never closed");
-        // A merge into the same branch that went ahead may have landed while this one waited:
+        // A landing that went ahead may have reached main while this one waited:
         // then it is made again on the branch as it is, rather than checked on files that can
         // no longer land. Each check it needs runs here, before the next merge in the lane, and
         // each is a build that waits for room, as is a new command set while one ran.
@@ -101,8 +94,7 @@ async fn advance(shared: &Shared, ctx: &Arc<ProjectCtx>, task: x100_core::id::Ta
     let c = Arc::clone(ctx);
     let into_main = blocking(move || {
         c.store.log.with_state(|s| {
-            crate::tools::MergePlan::of(s, task)
-                .is_some_and(|m| m.into == crate::branches::Target::Main)
+            crate::tools::MergePlan::of(s, task).is_some()
         })
     })
     .await;

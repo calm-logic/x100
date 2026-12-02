@@ -912,8 +912,9 @@ fn a_lead_hands_a_task_it_holds_with_nothing_under_it_to_its_own_worker() {
     assert!(why.contains("you did not delegate"), "{why}");
     let merge = s.call(s.f.tech, &accept).unwrap().merge.expect("a merge");
     assert_eq!(
-        (merge.from, merge.into),
-        (s.f.frontend, crate::branches::Target::Agent(s.f.tech))
+        (merge.from, merge.builders),
+        (s.f.frontend, false),
+        "the worker's own branch lands on main"
     );
 
     // The merge landing tells the lead the task is back with it.

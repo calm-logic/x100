@@ -906,56 +906,21 @@ fn merges_into_main_differ_from_merges_between_branches() {
 fn the_review_setting_says_which_merges_wait() {
     use x100_core::party::Party;
     use x100_core::review::MergeReview;
-    // (setting, level, worker into its lead, lead into the chief, the chief into main)
-    let table: [(Option<MergeReview>, AskMeAbout, bool, bool, bool); 10] = [
-        (None, AskMeAbout::Nothing, false, false, false),
-        (None, AskMeAbout::HighRiskOnly, false, false, false),
-        (None, AskMeAbout::MediumAndUp, false, false, true),
-        (None, AskMeAbout::EveryDecision, true, true, true),
-        (
-            Some(MergeReview::None),
-            AskMeAbout::EveryDecision,
-            false,
-            false,
-            false,
-        ),
-        (
-            Some(MergeReview::None),
-            AskMeAbout::MediumAndUp,
-            false,
-            false,
-            false,
-        ),
-        (
-            Some(MergeReview::Main),
-            AskMeAbout::Nothing,
-            false,
-            false,
-            true,
-        ),
-        (
-            Some(MergeReview::Main),
-            AskMeAbout::EveryDecision,
-            false,
-            false,
-            true,
-        ),
-        (
-            Some(MergeReview::All),
-            AskMeAbout::Nothing,
-            true,
-            true,
-            true,
-        ),
-        (
-            Some(MergeReview::All),
-            AskMeAbout::MediumAndUp,
-            true,
-            true,
-            true,
-        ),
+    // (setting, level, every landing held). Every accepted task lands on main, so whoever
+    // accepted it, a lead or the chief, the setting holds it or not alike.
+    let table: [(Option<MergeReview>, AskMeAbout, bool); 10] = [
+        (None, AskMeAbout::Nothing, false),
+        (None, AskMeAbout::HighRiskOnly, false),
+        (None, AskMeAbout::MediumAndUp, true),
+        (None, AskMeAbout::EveryDecision, true),
+        (Some(MergeReview::None), AskMeAbout::EveryDecision, false),
+        (Some(MergeReview::None), AskMeAbout::MediumAndUp, false),
+        (Some(MergeReview::Main), AskMeAbout::Nothing, true),
+        (Some(MergeReview::Main), AskMeAbout::EveryDecision, true),
+        (Some(MergeReview::All), AskMeAbout::Nothing, true),
+        (Some(MergeReview::All), AskMeAbout::MediumAndUp, true),
     ];
-    for (setting, level, worker, lead, chief) in table {
+    for (setting, level, held_all) in table {
         let (mut state, f) = fern(level);
         push(
             &mut state,
@@ -973,17 +938,13 @@ fn the_review_setting_says_which_merges_wait() {
         assert_eq!(delegator(f.site), Party::Agent(f.ceo), "a lead's task");
         assert_eq!(delegator(f.brief), Party::Builder, "the builder's task");
         let held = |agent, task| ruling(&state, &merge(agent, task)).is_held();
-        assert_eq!(
-            held(f.tech, f.landing),
-            worker,
-            "{setting:?} at {level:?}: worker"
-        );
-        assert_eq!(held(f.ceo, f.site), lead, "{setting:?} at {level:?}: lead");
-        assert_eq!(
-            held(f.ceo, f.brief),
-            chief,
-            "{setting:?} at {level:?}: chief"
-        );
+        for (agent, task, whose) in [
+            (f.tech, f.landing, "worker"),
+            (f.ceo, f.site, "lead"),
+            (f.ceo, f.brief, "chief"),
+        ] {
+            assert_eq!(held(agent, task), held_all, "{setting:?} at {level:?}: {whose}");
+        }
     }
 }
 

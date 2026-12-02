@@ -31,7 +31,6 @@ struct Scene {
     dice: SeededDice,
     settings: DaemonSettings,
     /// What the desk found the caller changed itself.
-    own_changes: Vec<String>,
     /// The page files a report's work changed, as the desk would have read them.
     pages: Vec<String>,
 }
@@ -52,7 +51,6 @@ fn scene() -> Scene {
         clock: FakeClock::new(at),
         dice: SeededDice::new(7),
         settings: DaemonSettings::default(),
-        own_changes: Vec::new(),
         pages: Vec::new(),
     }
 }
@@ -71,7 +69,6 @@ impl Scene {
             file_stored: false,
             homebox: None,
             unmerged: false,
-            own_changes: &self.own_changes,
             pages: &self.pages,
             found: None,
             file_read: None,
@@ -770,54 +767,6 @@ fn only_the_delegator_reviews_and_only_a_reported_task() {
 }
 
 #[test]
-fn changes_of_its_own_stop_a_report_and_an_accept_but_not_a_send_back() {
-    let mut s = scene();
-    s.own_changes = vec!["index.html".into()];
-    let held = |agent| {
-        s.state
-            .tasks()
-            .find(|t| matches!(&t.state, TaskState::InProgress(a) if a.assignee == agent))
-            .map(|t| t.task.id)
-            .expect("a task in progress")
-    };
-    let report = ToolCall::Report {
-        task: held(s.f.ceo),
-        outcome: AgentOutcome::Completed,
-        summary: "Done.".into(),
-        no_evidence: None,
-        evidence: vec![],
-    };
-    let refusal = s.refused(s.f.ceo, &report);
-    assert!(refusal.contains("you changed these files yourself: index.html"));
-    assert!(refusal.contains(&format!("git reset --hard refs/x100/settled/{}", s.f.ceo)));
-    let in_review = s
-        .state
-        .tasks()
-        .find(|t| matches!(t.state, TaskState::InReview(..)))
-        .expect("a task in review");
-    let delegator = match in_review.state.assignment().unwrap().delegator {
-        x100_core::party::Party::Agent(a) => a,
-        x100_core::party::Party::Builder => panic!("an agent's task"),
-    };
-    let accept = ToolCall::Review {
-        task: in_review.task.id,
-        verdict: Verdict::Accept,
-    };
-    assert!(
-        s.refused(delegator, &accept)
-            .contains("only their work is merged")
-    );
-    let send_back = ToolCall::Review {
-        task: in_review.task.id,
-        verdict: Verdict::SendBack {
-            note: "Warmer.".into(),
-            effort: None,
-        },
-    };
-    assert!(s.call(delegator, &send_back).is_ok());
-}
-
-#[test]
 fn only_the_assignee_reports_updates_or_waits_on_its_task() {
     let s = scene();
     let report = |task| ToolCall::Report {
@@ -982,7 +931,6 @@ fn a_process_is_started_once_by_name_and_stopped_only_while_it_runs() {
         clock: s.clock.clone(),
         dice: s.dice.clone(),
         settings: DaemonSettings::default(),
-        own_changes: Vec::new(),
         pages: Vec::new(),
     };
     assert!(
@@ -1555,10 +1503,7 @@ fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
     let out = s.state.clone();
     all_in_below(&mut s, epic);
     let plan = s.call(ceo, &report).expect("direct report allowed");
-    assert_eq!(
-        plan.merge.as_ref().map(|m| m.into),
-        Some(crate::branches::Target::Main)
-    );
+    assert_eq!(plan.merge.as_ref().map(|m| m.builders), Some(true));
     let after = s.folds(ceo, &report);
     assert!(matches!(
         &after.task(epic).unwrap().state,
@@ -1631,7 +1576,6 @@ fn delegate_takes_an_ordered_list_of_models_checked_against_what_is_allowed() {
             file_stored: false,
             homebox: None,
             unmerged: false,
-            own_changes: &s.own_changes,
             pages: &s.pages,
             found: None,
             file_read: None,
@@ -1940,7 +1884,6 @@ fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes(
         file_stored: false,
         homebox: None,
         unmerged: false,
-        own_changes: &[],
         pages: &[],
         found: None,
         file_read: None,

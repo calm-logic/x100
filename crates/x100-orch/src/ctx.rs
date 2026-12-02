@@ -36,12 +36,10 @@ pub(crate) struct ProjectCtx {
     pub lab: tokio::sync::Mutex<()>,
     /// The tasks whose check is running or queued, so a merge is checked once at a time.
     pub checking: Mutex<std::collections::HashSet<x100_core::id::TaskId>>,
-    /// One lane for each branch merges go into, held while a merge into it is checked and
-    /// carried on, so merges into the same branch are checked one after another, each on the
-    /// branch as the one before it left it, and a check never runs on a merge that is stale
-    /// before it ends.
-    pub check_lanes:
-        Mutex<std::collections::HashMap<crate::branches::Target, Arc<tokio::sync::Mutex<()>>>>,
+    /// The one lane landings on main are checked in, held while a landing is checked and carried
+    /// on, so landings are checked one after another, each on main as the one before it left
+    /// it, and a check never runs on a landing that is stale before it ends.
+    pub check_lane: tokio::sync::Mutex<()>,
     /// The project's loop, once it runs, for what a tool call asks of a running driver. Weak, so
     /// the loop still ends when its project's handle goes.
     pub ctl: std::sync::OnceLock<tokio::sync::mpsc::WeakUnboundedSender<crate::project::Ctl>>,
@@ -65,7 +63,7 @@ impl ProjectCtx {
             jobs,
             lab: tokio::sync::Mutex::new(()),
             checking: Mutex::new(Default::default()),
-            check_lanes: Mutex::new(Default::default()),
+            check_lane: tokio::sync::Mutex::new(()),
             ctl: std::sync::OnceLock::new(),
         })
     }

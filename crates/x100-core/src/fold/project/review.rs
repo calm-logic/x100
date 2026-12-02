@@ -9,8 +9,7 @@ use crate::fold::records::{ActionRecord, Approved, Candidate};
 use crate::fold::{Corrupt, Fail, Record, unknown};
 use crate::git::CommitId;
 use crate::id::TaskId;
-use crate::party::Party;
-use crate::review::{Approval, Carries, CheckCommand, CheckRun, MergeInto, Remade};
+use crate::review::{Approval, Carries, CheckCommand, CheckRun, Remade};
 use crate::task::TaskState;
 use crate::time::Timestamp;
 
@@ -18,7 +17,6 @@ use crate::time::Timestamp;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MergeView<'a> {
     pub task: TaskId,
-    pub into: MergeInto,
     /// The merge made ready, while it waits to land. `None` before it is made, and for a task
     /// an earlier build held, whose merge was never made ready.
     pub candidate: Option<&'a CommitId>,
@@ -179,12 +177,8 @@ impl ProjectState {
     /// Where `task`'s merge stands, while it is Promoting.
     pub fn merge_of(&self, task: TaskId) -> Option<MergeView<'_>> {
         let rec = self.tasks.get(&task)?;
-        let TaskState::Promoting(a, _) = &rec.state else {
+        let TaskState::Promoting(..) = &rec.state else {
             return None;
-        };
-        let into = match a.delegator {
-            Party::Builder => MergeInto::Main,
-            Party::Agent(_) => MergeInto::Branch,
         };
         let action = rec.merge.and_then(|id| self.actions.get(&id)).filter(|a| {
             matches!(
@@ -200,7 +194,7 @@ impl ProjectState {
             .project
             .as_ref()
             .and_then(|p| p.settings.review.check.as_ref())
-            .filter(|c| c.gates.covers(into));
+            .filter(|c| c.gates.covers());
         let candidate = rec.candidate.as_ref().map(|c| &c.commit);
         let checked = match (check, &rec.candidate) {
             (Some(command), Some(c)) => check_of(&rec.thread, command, c),
@@ -214,7 +208,6 @@ impl ProjectState {
         });
         Some(MergeView {
             task,
-            into,
             candidate,
             since: rec.candidate.as_ref().map(|c| c.made),
             action,

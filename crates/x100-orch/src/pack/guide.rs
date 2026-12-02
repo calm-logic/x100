@@ -263,8 +263,8 @@ const TASK: &str = "the task on the \"Current task\" line of each turn's input. 
      source that calls `wait` with the line `// @exec: {\"yield_time_ms\": 300000}`, so \
      `exec` waits for its answer.";
 
-const CEO_REPORT: &str = "When you report the builder's task, your work is merged into the \
-     project's main branch and your summary goes to the builder. If the project is a web app or \
+const CEO_REPORT: &str = "When you report the builder's task, your summary goes to the builder: \
+     its work is already on the project's main branch, landed task by task as each was accepted. If the project is a web app or \
      anything opened in a browser, make sure its Preview is set up before you report: if `PREVIEW` \
      is not live or configured yet, start the app with `start_process` and its `port` so the \
      Preview tab works seamlessly, and tell the builder they can open it right in the Preview tab \

@@ -1,6 +1,6 @@
-//! A merge into main the gate holds, in-process on the fake clock. At "Medium and up" the CEO's
-//! report on the builder's task leaves the task Promoting, with the merge held. Approve merges it
-//! and Deny sends the task back to the CEO; either way the CEO is told through its inbox.
+//! A landing on main the gate holds, in-process on the fake clock. At "Medium and up" the lead's
+//! accept of its worker's task leaves the task Promoting, with its landing held. Approve lands it
+//! and Deny sends the task back to the worker; either way the lead is told through its inbox.
 
 mod common;
 
@@ -75,13 +75,19 @@ async fn held_merge(w: &World) -> (x100_core::id::ActionId, x100_core::id::TaskI
             ProjectEvent::SettingChanged(SettingChange::AskMeAbout(AskMeAbout::MediumAndUp)),
         )
         .unwrap();
-    let task = w.send("Ship it").await;
-    w.until("the merge is held", |s| {
+    w.send("Ship it").await;
+    w.until("the landing is held", |s| {
         s.held_actions()
             .any(|a| matches!(a.action.request, Request::Merge { .. }))
     })
     .await;
     let s = w.state();
+    let task = s
+        .tasks()
+        .find(|t| t.task.title == "Write the site")
+        .expect("the worker's task")
+        .task
+        .id;
     let merge = s
         .held_actions()
         .find(|a| a.action.request == Request::Merge { task })
@@ -113,7 +119,7 @@ fn told(w: &World, action: x100_core::id::ActionId) -> Option<Option<String>> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_approved_merge_into_main_is_done_and_the_ceo_told() {
+async fn an_approved_landing_on_main_is_done_and_the_lead_told() {
     let w = World::new(Setup::new(SCRIPT)).await;
     let (merge, task) = held_merge(&w).await;
     assert!(
@@ -132,7 +138,7 @@ async fn an_approved_merge_into_main_is_done_and_the_ceo_told() {
         read(&w.project_dir().join("site.html")).as_deref(),
         Some("<p>Fernleaf</p>")
     );
-    assert_eq!(told(&w, merge), Some(Some("The merge is done.".into())));
+    assert_eq!(told(&w, merge), Some(Some("It landed on main.".into())));
     // Decided once, it cannot be decided again.
     assert!(
         w.orch
@@ -145,7 +151,7 @@ async fn an_approved_merge_into_main_is_done_and_the_ceo_told() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_denied_merge_sends_the_task_back_and_the_ceo_is_told() {
+async fn a_denied_landing_sends_the_task_back_and_the_lead_is_told() {
     let w = World::new(Setup::new(SCRIPT)).await;
     let (merge, task) = held_merge(&w).await;
     w.orch
@@ -163,7 +169,7 @@ async fn a_denied_merge_sends_the_task_back_and_the_ceo_is_told() {
         read(&w.project_dir().join("site.html")).is_none(),
         "main is untouched"
     );
-    let result = told(&w, merge).expect("the CEO is told").unwrap();
+    let result = told(&w, merge).expect("the lead is told").unwrap();
     assert!(result.contains("went back"), "{result}");
     w.finish().await;
 }

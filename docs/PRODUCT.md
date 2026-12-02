@@ -101,7 +101,17 @@ These are the product's behaviour, not suggestions. Other documents cite them by
    it. When a worker's report is incomplete or fails checks, its manager sends it back across as many internal
    rounds as needed until it is finished, or discards a losing competing strategy (`Discard`) without merging. The
    chief still answers the builder's questions itself, and may read the code and run it to decide. x100 enforces
-   that what the chief writes itself is never merged.
+   that what the chief writes itself is never merged: it works on no task of its own, and only a task's branch
+   lands.
+   **Decided by the owner, 2026-12-01:** every accepted task lands on main. A task is an issue and its children
+   sub-issues; its branch is the feature branch, cut from main; its completed report opens its merge request (the
+   branch's diff against main, the check, the review thread); its delegator's accept, send back and discard are
+   approve, request changes and close. Accepting squashes the branch onto main as one commit, "T-<n>: <title>",
+   the report's summary and "Closes T-<n>". There is no lead branch in between, and a task is Done exactly when
+   its work is on main. A parent (an epic or a story) is reported once its children are Done or Discarded; its
+   review is a real review of what they landed, and a send-back returns it to its assignee, who raises follow-up
+   children and reports it again. A landing that would delete more than a few lines another task landed, or a
+   file another task added, waits for the builder, naming each such task and what would go.
 5. A lead or worker is not started until there is work for it.
 6. Each manager is autonomous inside its budget and effort range, can create manager and non-manager workers under
    it, and can run parallel copies of a single durable worker (`max_concurrency > 1`) across competing tasks in
@@ -460,7 +470,8 @@ Each item is tagged:
     commented on too, and the comment goes to the agent whose task removed it.
   - **decided (owner, 2026-11-28; R7 round 2)** The chat's card for the chief's report says where its work
     stands: reported and waiting for the builder's review, waiting for its check, its check could not run,
-    merging, sent back, and Done only once it has merged into main.
+    landing, sent back, and Done only once its work is on main. **Decided by the owner, 2026-12-01:** every
+    task's work lands on main as its delegator accepts it, so a merge to review is one task's landing.
   - **decided (owner, 2026-11-28; R7 round 3)** An approval is of the change the builder read. If main
     moves while a merge waits, by a hand commit or another merge landing first, the approved merge is made again
     on it: when it carries the same change, the lines it brings and the three around each unchanged wherever they
@@ -625,8 +636,8 @@ audit; `x100 log --housekeeping` and `--raw` select the same views.
   other servers the builder runs. Settings says so beside the switch. Settings shows the folder for the eval's
   hidden files, which no agent can see, and what the command can rely on: `X100_HIDDEN`, `X100_CHECKOUT` and
   `X100_ROUND`. A refusal from x100 shows beside Set.
-- **v1 (owner, 2026-11-17)** Review before merge: which merges wait for the builder (none, the chief's report on
-  the builder's task, or all), and a check command that must pass before a merge, with its directory, its time
+- **v1 (owner, 2026-11-17)** Review before merge: which merges wait for the builder (none, or every landing on
+  main, which since 2026-12-01 is every task's), and a check command that must pass before a merge, with its directory, its time
   limit and whether it has the network. Only the builder sets either.
   - **decided (owner, 2026-11-28; R7)** Until the builder chooses, which merges wait follows Ask me about
     as it did before: the merge into main at Medium and up, every merge at Every decision. Once chosen, the choice
@@ -635,11 +646,12 @@ audit; `x100 log --housekeeping` and `--raw` select the same views.
     worker itself for a worker's merge, with the end of its output; one that runs past its limit or cannot start
     waits for the builder in the list, with the end of what it printed and Check again.
   - **decided (owner, 2026-11-18)** The check runs before the merge into main, unless the builder chooses "every
-    merge" beside the command, at the cost of one run of the suite per worker's merge. With every merge chosen the
-    worker whose merge fails is told why; by default the chief is, at main, and hands the fix down.
-  - **decided (owner, 2026-11-28; R7 round 2)** A pass on the same files is not run again at the next level
-    up. Checks into different branches run two at a time on the machine, and those into the same branch one after
-    another; a check that holds a merge says since when on its task.
+    merge" beside the command. **Decided by the owner, 2026-12-01:** every task now lands on main, so the check
+    runs before every task's landing, one run of the suite per landing, and the worker whose landing fails it is
+    told why.
+  - **decided (owner, 2026-11-28; R7 round 2)** A pass on the same files is not run again. A project's landings
+    are checked one after another, and two checks run at a time on the machine; a check that holds a landing
+    says since when on its task.
   - **proposed (R12, for the owner to confirm)** The whole of what a check printed, up to 64 MiB, is one of the
     project's files, named under the check in Review and opened in Files, since its end alone can lose the name of
     a test that failed early.

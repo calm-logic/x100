@@ -84,10 +84,10 @@ fn commit_file(dir: &Path, path: &str, text: &str) {
 }
 
 /// The backend worker's branch for its task has merged a 300,000-character change from main since
-/// the task began. The pack names the branch its work merges into and the git commands that show
-/// that work, and carries none of the change; the command it names lists the worker's file alone.
+/// the task began. The pack names main, where its work lands, and the git commands that show that
+/// work, and carries none of the change; the command it names lists the worker's file alone.
 #[test]
-fn a_pack_carries_no_diff_of_a_merged_change_and_names_the_branch_its_work_merges_into() {
+fn a_pack_carries_no_diff_of_a_merged_change_and_names_main_where_its_work_lands() {
     let f = fernleaf();
     let (_store_dir, store) = store_of(&f);
     let repo = tempfile::tempdir().unwrap();
@@ -111,8 +111,7 @@ fn a_pack_carries_no_diff_of_a_merged_change_and_names_the_branch_its_work_merge
     commit_file(&worktree, "src/api.rs", "pub fn api() {}\n");
     let unrelated = "// a line of somebody else's change\n".repeat(8_000);
     commit_file(project, "src/unrelated.rs", &unrelated);
-    // The delegator's branch has main's change too, as a refresh from main gives it.
-    git(project, &["branch", &branches::branch(f.tech)]);
+    // The task's branch takes main in, as a refresh gives it.
     git(&worktree, &["merge", "-q", "--no-edit", "main"]);
     store
         .log
@@ -120,7 +119,7 @@ fn a_pack_carries_no_diff_of_a_merged_change_and_names_the_branch_its_work_merge
             Actor::Daemon,
             ProjectEvent::BranchRefreshed {
                 agent: f.backend,
-                from: Party::Agent(f.tech),
+                from: Party::Builder,
                 commit: CommitId(base),
             },
         )
@@ -130,9 +129,9 @@ fn a_pack_carries_no_diff_of_a_merged_change_and_names_the_branch_its_work_merge
     let full = split.full();
     assert!(!full.contains("unrelated"), "{}", split.initial);
     assert!(full.len() < 100_000, "{}", full.len());
-    let into = branches::branch(f.tech);
+    let into = "main";
     let line = format!(
-        "Your work on it merges into `{into}` when accepted. In your working directory, \
+        "Your work on it lands on `{into}` as one commit when accepted. In your working directory, \
          `git diff --stat {into}...HEAD` lists what you changed and \
          `git diff {into}...HEAD -- <path>` shows one file."
     );
@@ -157,7 +156,7 @@ fn a_task_that_merges_into_main_names_no_branch() {
         &million(&f, Some(f.brief)),
     );
     assert!(split.initial.contains(&format!("Task: {}", f.brief)));
-    assert!(!split.initial.contains("merges into"), "{}", split.initial);
+    assert!(!split.initial.contains("lands on `"), "{}", split.initial);
 }
 
 /// Two thousand entries of 500 characters each are a million characters, which the budget of a

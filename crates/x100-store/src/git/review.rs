@@ -20,7 +20,7 @@ use crate::error::{Error, Result, io};
 pub enum Prepared {
     /// What it goes into has the work already: there is nothing to merge.
     UpToDate { head: CommitId },
-    /// The merge commit, whose first parent is `base` and whose second is the work.
+    /// The squash commit, whose one parent is `base`.
     Ready { commit: CommitId, base: CommitId },
     /// It conflicts. Nothing was made.
     Conflict { files: Vec<String>, detail: String },
@@ -46,15 +46,28 @@ pub struct DiffPage {
 }
 
 impl Git {
-    /// Merges `from` into a copy of `into`, both revisions, in a worktree of its own at
+    /// Squashes `from` onto a copy of `into`, both revisions, in a worktree of its own at
     /// `scratch`, which is made and removed here, so neither branch and no agent's worktree is
-    /// touched. The merge is always a merge commit, so the branches' history says which merge
-    /// brought each commit.
-    pub fn prepare_merge(&self, into: &str, from: &str, scratch: &Path) -> Result<Prepared> {
-        self.synced(|_| self.prepare_merge_now(into, from, scratch))
+    /// touched. What lands is one commit on `into` with `message`, the task's own, like a squash
+    /// merge of a merge request: main's history has one commit per task, and blame on main names
+    /// the task that wrote a line. The branch keeps its own history.
+    pub fn prepare_merge(
+        &self,
+        into: &str,
+        from: &str,
+        scratch: &Path,
+        message: &str,
+    ) -> Result<Prepared> {
+        self.synced(|_| self.prepare_merge_now(into, from, scratch, message))
     }
 
-    fn prepare_merge_now(&self, into: &str, from: &str, scratch: &Path) -> Result<Prepared> {
+    fn prepare_merge_now(
+        &self,
+        into: &str,
+        from: &str,
+        scratch: &Path,
+        message: &str,
+    ) -> Result<Prepared> {
         name_ok(into)?;
         name_ok(from)?;
         let base = self.resolve(into)?;
@@ -68,27 +81,29 @@ impl Git {
             ["worktree", "add", "-q", "--detach", &at, &base.0],
             &[],
         )?;
-        let made = self.merge_in(scratch, &base, from);
+        let made = self.squash_in(scratch, &base, from, message);
         self.drop_scratch(scratch);
         made
     }
 
-    fn merge_in(&self, scratch: &Path, base: &CommitId, from: &str) -> Result<Prepared> {
-        let message = format!("x100: merge {from}");
-        let merge = run_raw(
-            scratch,
-            ["merge", "--no-ff", "--no-edit", "-m", &message, from],
-            &[],
-        )?;
+    fn squash_in(
+        &self,
+        scratch: &Path,
+        base: &CommitId,
+        from: &str,
+        message: &str,
+    ) -> Result<Prepared> {
+        let merge = run_raw(scratch, ["merge", "--squash", "--no-edit", from], &[])?;
         if merge.status.success() {
+            let staged = run_raw(scratch, ["diff", "--cached", "--quiet"], &[])?;
+            if staged.status.success() {
+                return Ok(Prepared::UpToDate { head: base.clone() });
+            }
+            run(scratch, ["commit", "-q", "--no-verify", "-m", message], &[])?;
             let head = CommitId(out(scratch, ["rev-parse", "HEAD"], &[])?);
-            return Ok(if &head == base {
-                Prepared::UpToDate { head }
-            } else {
-                Prepared::Ready {
-                    commit: head,
-                    base: base.clone(),
-                }
+            return Ok(Prepared::Ready {
+                commit: head,
+                base: base.clone(),
             });
         }
         let unmerged = run(
@@ -105,7 +120,7 @@ impl Git {
         let detail = String::from_utf8_lossy(&merge.stdout).trim().to_owned();
         if files.is_empty() {
             return Err(Error::Git {
-                args: format!("merge {from}"),
+                args: format!("merge --squash {from}"),
                 said: format!("{detail}\n{}", super::said(&merge)),
             });
         }

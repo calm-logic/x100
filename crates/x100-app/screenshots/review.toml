@@ -110,7 +110,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "did not merge into your branch" }
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "did not land on main" }
 repeat = true
 steps = [
   { call = { wait = { on = { report = "{{input:Task}}" }, task = "{{input:Current task}}", progress = { note = "The page went back to Site.", done = 50 } } } },

@@ -105,7 +105,7 @@ pub fn git_paths(worktree: &Path, private: &GitPrivate) -> Result<Vec<Mount>, Er
         Mount::read_write(&private.objects),
         Mount::read_only(&private.info),
         Mount::read_write(&private.refs),
-        // x100's own refs, the settled ones a chief resets to among them, are the daemon's.
+        // x100's own refs, the checkpoints among them, are the daemon's.
         Mount::read_only(private.refs.join("x100")),
         Mount::read_write(&private.logs),
         Mount::bound(common.join("objects"), &private.shared, Access::ReadOnly),

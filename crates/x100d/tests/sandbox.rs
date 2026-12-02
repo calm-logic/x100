@@ -60,13 +60,13 @@ steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The file is shipped." } } },
 ]
 
-# The chief's probes left files in its worktree. It commits them and tries to move its settled
-# ref so they would go up with its work, which the sandbox does not let it; then it undoes them.
+# The chief's probes left files in its worktree. It commits them and tries to write one of x100's
+# own refs, which the sandbox does not let it. Nothing in its worktree lands.
 [[turn]]
 when = { input_contains = "The file is shipped." }
 repeat = true
 steps = [
-  { run = "git add -A && git -c user.name=chief -c user.email=chief@x100 commit -qm 'the chief, by itself' && (git update-ref refs/x100/settled/{{pack:Your id}} HEAD 2>/dev/null && echo moved-its-settled-ref || echo settled-ref-held); git reset -q --hard refs/x100/settled/{{pack:Your id}} && git clean -qfd" },
+  { run = "git add -A && git -c user.name=chief -c user.email=chief@x100 commit -qm 'the chief, by itself' && (git update-ref refs/x100/planted HEAD 2>/dev/null && echo moved-an-x100-ref || echo x100-ref-held)" },
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Shipped." } } },
 ]
@@ -365,8 +365,8 @@ async fn every_driver_runs_contained_in_its_agents_sandbox() {
         .unwrap();
     let log = String::from_utf8_lossy(&log.stdout);
     assert!(log.contains("committed in the sandbox"), "{log}");
-    // The chief's own files did not go up with its lead's, since its sandbox cannot move the ref
-    // its work is taken from.
+    // The chief's own files did not reach main: only a task's branch lands, and its sandbox cannot
+    // write x100's own refs.
     let said: String = transcript(&client, a, ceo_a)
         .await
         .into_iter()
@@ -375,8 +375,8 @@ async fn every_driver_runs_contained_in_its_agents_sandbox() {
             _ => None,
         })
         .collect();
-    assert!(said.contains("settled-ref-held"), "{said}");
-    assert!(!said.contains("moved-its-settled-ref"), "{said}");
+    assert!(said.contains("x100-ref-held"), "{said}");
+    assert!(!said.contains("moved-an-x100-ref"), "{said}");
     assert!(
         !main.join("ran.txt").exists(),
         "the chief's own file is on main"

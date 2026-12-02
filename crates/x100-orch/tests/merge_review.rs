@@ -116,12 +116,13 @@ steps = [
   {{ call = {{ wait = {{ on = {{ report = "{{{{site.task}}}}" }}, task = "{{{{input:Current task}}}}", progress = {{ note = "The site is delegated.", done = 10 }} }} }} }},
 ]
 
+# The lead accepts the site, which lands it on main, and reports its own task once it has landed.
 [[turn]]
 when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "Site re" }}
 repeat = true
 steps = [
   {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
-  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "The site is built." }} }} }},
+  {{ call = {{ wait = {{ on = {{ merge = "{{{{input:Report on}}}}" }}, task = "{{{{input:Current task}}}}", progress = {{ note = "The site lands.", done = 80 }} }} }} }},
 ]
 
 [[turn]]
@@ -129,6 +130,13 @@ when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "Site written."
 repeat = true
 steps = [
   {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
+  {{ call = {{ wait = {{ on = {{ merge = "{{{{input:Report on}}}}" }}, task = "{{{{input:Current task}}}}", progress = {{ note = "The site lands.", done = 80 }} }} }} }},
+]
+
+[[turn]]
+when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "Your wait is over" }}
+repeat = true
+steps = [
   {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "The site is built." }} }} }},
 ]
 
@@ -280,14 +288,17 @@ fn commit_on_main(w: &World, file: &str, body: &str, message: &str) -> String {
     head(w)
 }
 
+/// Sends the builder's task and waits until the worker's landing on main is held for review:
+/// every task's work lands on main as it is accepted, so that is the one under review.
 async fn held(w: &World) -> TaskId {
     set(w, SettingChange::MergeReview(Some(MergeReview::Main)));
-    let task = w.send("Ship it").await;
-    w.until("the merge into main is held", |s| {
-        held_action(s, task).is_some()
+    w.send("Ship it").await;
+    w.until("the site's landing on main is held", |s| {
+        s.tasks()
+            .any(|t| t.task.title == "Write the site" && held_action(s, t.task.id).is_some())
     })
     .await;
-    task
+    task(&w.state(), "Write the site")
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1401,14 +1412,14 @@ steps = [
 ]
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "The merge is done." }}
+when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "It landed on main." }}
 repeat = true
 steps = [
   {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "The site is built." }} }} }},
 ]
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "did not merge into your branch" }}
+when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "did not land on main" }}
 repeat = true
 steps = [
   {{ call = {{ wait = {{ on = {{ report = "{{{{input:Task}}}}" }}, task = "{{{{input:Current task}}}}", progress = {{ note = "The site went back to Site.", done = 50 }} }} }} }},
