@@ -403,7 +403,7 @@ impl TasksView {
     }
 
     pub fn toggle_finished(&mut self, cx: &mut Context<Self>) {
-        self.folding.finished = !self.folding.finished;
+        self.folding.toggle_finished();
         self.refresh(cx);
     }
 
@@ -555,7 +555,7 @@ impl Render for TasksView {
             .size_full()
             .into_any_element()
         };
-        let tip: SharedString = match (&self.finished, self.folding.finished) {
+        let tip: SharedString = match (&self.finished, self.folding.showing_finished()) {
             (Some(words), false) => format!("{words}. Click to show finished tasks.").into(),
             (Some(words), true) => format!("{words}. Click to hide finished tasks.").into(),
             (None, false) => "Show finished tasks".into(),
@@ -566,7 +566,7 @@ impl Render for TasksView {
             .items_center()
             .gap(px(6.))
             .child(
-                widgets::clickable_active("finished", self.folding.finished)
+                widgets::clickable_active("finished", self.folding.showing_finished())
                     .debug_selector(|| "finished".into())
                     .flex_none()
                     .size(px(22.))
@@ -574,11 +574,11 @@ impl Render for TasksView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .when(self.folding.finished, |d| d.bg(theme::selected()))
+                    .when(self.folding.showing_finished(), |d| d.bg(theme::selected()))
                     .tooltip_show_delay(Duration::from_millis(160))
                     .tooltip(move |_, cx| cx.new(|_| HoverTip(tip.clone())).into())
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_finished(cx)))
-                    .child(filter_icon(self.folding.finished)),
+                    .child(filter_icon(self.folding.showing_finished())),
             )
             .child(head("Task"));
         div()

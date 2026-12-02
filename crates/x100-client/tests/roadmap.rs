@@ -380,13 +380,7 @@ fn the_roadmap_opens_on_work_in_progress_and_planned_with_finished_work_folded_a
 #[test]
 fn opening_the_finished_work_shows_it_in_place_in_the_tree() {
     let log = every_status();
-    let map = Roadmap::read(
-        &log.state,
-        &Folding {
-            finished: true,
-            ..Folding::default()
-        },
-    );
+    let map = Roadmap::read(&log.state, &Folding::everything());
     assert_eq!(
         titles(&map.rows),
         [
@@ -621,13 +615,7 @@ fn a_report_discarded_at_review_shows_discarded_and_is_not_counted_done() {
         "a discarded task is not done, and not counted among the tasks to do"
     );
 
-    let shown = Roadmap::read(
-        &log.state,
-        &Folding {
-            finished: true,
-            ..Folding::default()
-        },
-    );
+    let shown = Roadmap::read(&log.state, &Folding::everything());
     let losing = row(&shown, LOSING);
     assert_eq!(losing.status, Status::Discarded);
     assert_eq!(losing.status.label(), "Discarded");

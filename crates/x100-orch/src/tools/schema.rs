@@ -17,7 +17,8 @@ use x100_core::id::{
     MessageId, SpecDocId, SpecId, TaskId,
 };
 use x100_core::spec::{SpecKind, SpecStatus};
-use x100_core::task_search::TaskStatus;
+use x100_core::task::Level;
+use x100_core::task_search;
 
 use super::Tool;
 use proposal::proposal;
@@ -125,7 +126,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
                     "query",
                     text(
                         "Words that must all appear, ignoring case, in a task's number, id, \
-                         title, ask, comments or linked specs.",
+                         title, ask (its description), comments or linked specs.",
                     ),
                 ),
                 (
@@ -139,11 +140,18 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 ),
                 (
                     "assignee",
-                    text("Only tasks assigned to this agent, by its id or its role."),
+                    array(
+                        json!({ "type": "string" }),
+                        "Only tasks assigned to one of these agents, each by its id or its role.",
+                    ),
                 ),
                 (
                     "parent",
                     text("Only tasks directly under this task, by its id or number (T-004)."),
+                ),
+                (
+                    "under",
+                    text("Only tasks anywhere under this task, by its id or number (T-004)."),
                 ),
                 (
                     "spec",
@@ -154,10 +162,36 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 ),
                 (
                     "priority",
-                    one_of_values(
-                        [Priority::Urgent, Priority::Normal, Priority::Later],
-                        "Only tasks with this priority.",
+                    array(
+                        one_of_values(
+                            [Priority::Urgent, Priority::Normal, Priority::Later],
+                            "A priority.",
+                        ),
+                        "Only tasks with one of these priorities.",
                     ),
+                ),
+                (
+                    "size",
+                    array(
+                        size(),
+                        "Only tasks of one of these sizes. A task nobody sized never matches.",
+                    ),
+                ),
+                (
+                    "level",
+                    array(
+                        one_of_values([Level::Epic, Level::Story, Level::Task], "A level."),
+                        "Only tasks at one of these levels of the tree: an epic at the top, a \
+                         story under it, a task below.",
+                    ),
+                ),
+                (
+                    "opened_after",
+                    timestamp("Only tasks opened at or after this time."),
+                ),
+                (
+                    "opened_before",
+                    timestamp("Only tasks opened before this time."),
                 ),
                 (
                     "limit",
@@ -1106,19 +1140,7 @@ fn one_of_values<T: Serialize, const N: usize>(values: [T; N], description: &str
 
 /// The states a task can be in, as `search_tasks` names them.
 fn task_status() -> Value {
-    let values: Vec<Value> = [
-        TaskStatus::Discarded,
-        TaskStatus::NewIdea,
-        TaskStatus::Queued,
-        TaskStatus::InProgress,
-        TaskStatus::Assigned,
-        TaskStatus::InReview,
-        TaskStatus::Promoting,
-        TaskStatus::Done,
-    ]
-    .iter()
-    .map(|s| json!(s.name()))
-    .collect();
+    let values: Vec<Value> = task_search::ALL.iter().map(|s| json!(s.name())).collect();
     json!({ "type": "string", "enum": values })
 }
 

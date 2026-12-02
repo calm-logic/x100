@@ -403,7 +403,31 @@ async fn the_builder_runs_a_project_over_mcp() {
     assert_eq!(none, "No tasks match.", "{none}");
     let (refused, is_error) = try_call(&mcp, "tasks", json!({ "status": ["soon"] })).await;
     assert!(is_error, "{refused}");
-    assert!(refused.contains("`soon` is not a task state"), "{refused}");
+    assert!(
+        refused.contains("not a task filter") && refused.contains("`soon`"),
+        "{refused}"
+    );
+    assert!(
+        refused.contains("`in_review`"),
+        "the states it takes: {refused}"
+    );
+    // Tasks over time comes from the daemon's replay of the log: a bar an hour over the last day,
+    // the newest counting every task the roadmap lists.
+    let over = call(&mcp, "tasks_over_time", json!({ "range": "24h" })).await;
+    assert!(
+        over.starts_with("Tasks over 24h, in buckets of 60 minutes"),
+        "{over}"
+    );
+    let bars: Vec<&str> = over.lines().skip(1).collect();
+    assert_eq!(bars.len(), 24, "{over}");
+    let opened = tasks
+        .lines()
+        .filter(|l| l.trim_start().starts_with("T-"))
+        .count();
+    assert!(
+        bars[23].contains(&format!("  {opened} tasks")),
+        "{opened} tasks in the last bar: {over}"
+    );
     // The size the chief set when it raised the task shows after its title in both lists and on
     // the task, and the builder changes it with a reason that joins the task's timeline.
     let line = tasks

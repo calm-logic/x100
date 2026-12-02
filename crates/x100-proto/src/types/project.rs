@@ -481,6 +481,28 @@ pub struct ChangeTaskSize {
     pub why: String,
 }
 
+/// Tasks over time: the range back from now, and the bucket size, which follows the range when
+/// left out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadTaskSeries {
+    pub project: ProjectId,
+    #[serde(default)]
+    pub range: x100_core::task_history::Range,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bucket_ms: Option<u64>,
+}
+
+/// When each of a project's tasks was opened, started, reported and finished.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadTaskTimes {
+    pub project: ProjectId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskTimesList {
+    pub tasks: Vec<x100_core::task_history::TaskTimes>,
+}
+
 /// The builder runs a task's check once more.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CheckAgain {

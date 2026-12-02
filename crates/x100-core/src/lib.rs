@@ -51,6 +51,7 @@ pub mod size;
 pub mod spec;
 pub mod stuck;
 pub mod task;
+pub mod task_history;
 pub mod task_search;
 pub mod team;
 pub mod terminal;
