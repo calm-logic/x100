@@ -16,8 +16,9 @@ use x100_core::id::{AgentId, CommentId, TaskId};
 use x100_core::money::{Money, Percent};
 use x100_core::party::{Actor, Party};
 use x100_core::project::Settings;
+use x100_core::size::Size;
 use x100_core::spec::{SpecKind, SpecPart};
-use x100_core::task::{Assignment, Opening, Task, TaskEvent};
+use x100_core::task::{Assignment, Level, Opening, Task, TaskEvent};
 use x100_core::task_search::{self, TaskFilter, TaskStatus};
 use x100_core::time::Timestamp;
 
@@ -277,7 +278,7 @@ fn assignee_takes_an_agent_id_or_a_role_and_refuses_one_that_names_no_agent() {
     let by_id = search(
         &log.state,
         TaskFilter {
-            assignee: Some(WORKER.to_string()),
+            assignee: vec![WORKER.to_string()],
             ..Default::default()
         },
     );
@@ -285,7 +286,7 @@ fn assignee_takes_an_agent_id_or_a_role_and_refuses_one_that_names_no_agent() {
     let by_role = search(
         &log.state,
         TaskFilter {
-            assignee: Some("ui".into()),
+            assignee: vec!["ui".into()],
             ..Default::default()
         },
     );
@@ -293,7 +294,7 @@ fn assignee_takes_an_agent_id_or_a_role_and_refuses_one_that_names_no_agent() {
     let nobody = search(
         &log.state,
         TaskFilter {
-            assignee: Some("Tech".into()),
+            assignee: vec!["Tech".into()],
             ..Default::default()
         },
     );
@@ -301,7 +302,7 @@ fn assignee_takes_an_agent_id_or_a_role_and_refuses_one_that_names_no_agent() {
     let err = task_search::search(
         &log.state,
         &TaskFilter {
-            assignee: Some("Nobody".into()),
+            assignee: vec!["Nobody".into()],
             ..Default::default()
         },
     );
@@ -340,7 +341,7 @@ fn priority_narrows_to_the_tasks_marked_so() {
     let found = search(
         &log.state,
         TaskFilter {
-            priority: Some(Priority::Urgent),
+            priority: vec![Priority::Urgent],
             ..Default::default()
         },
     );
@@ -521,4 +522,201 @@ fn a_task_found_by_id_or_by_number_is_the_same_task() {
     let by_number = task_search::find(&log.state, "T-001").unwrap();
     assert_eq!(by_id, by_number);
     assert_eq!(task_search::number_of(&log.state, DROPPED), Some(5));
+}
+
+fn sized(mut log: Log) -> Log {
+    for (task, n) in [(FORM, 2), (CHECK, 4)] {
+        log.task(
+            task,
+            TaskEvent::SizeSet {
+                size: Size::new(n).unwrap(),
+                why: "Estimated.".into(),
+            },
+        );
+    }
+    log
+}
+
+#[test]
+fn under_takes_every_task_below_a_task_and_not_the_task_itself() {
+    let log = sample();
+    let found = search(
+        &log.state,
+        TaskFilter {
+            under: Some("T-001".into()),
+            ..Default::default()
+        },
+    );
+    assert_eq!(numbers(&found), vec![2, 3]);
+    let none = search(
+        &log.state,
+        TaskFilter {
+            under: Some("T-002".into()),
+            ..Default::default()
+        },
+    );
+    assert_eq!(
+        numbers(&none),
+        Vec::<usize>::new(),
+        "the form has nothing under it"
+    );
+}
+
+#[test]
+fn level_takes_any_of_the_listed_levels_of_the_tree() {
+    let log = sample();
+    let level = |level: Vec<Level>| {
+        numbers(&search(
+            &log.state,
+            TaskFilter {
+                level,
+                ..Default::default()
+            },
+        ))
+    };
+    assert_eq!(level(vec![Level::Epic]), vec![1, 4, 5]);
+    assert_eq!(level(vec![Level::Story]), vec![2, 3]);
+    assert_eq!(level(vec![Level::Story, Level::Epic]), vec![1, 2, 3, 4, 5]);
+    assert_eq!(level(vec![Level::Task]), Vec::<usize>::new());
+}
+
+#[test]
+fn size_takes_any_of_the_listed_sizes_and_never_a_task_nobody_sized() {
+    let log = sized(sample());
+    let size = |size: Vec<u8>| {
+        numbers(&search(
+            &log.state,
+            TaskFilter {
+                size: size.into_iter().map(|n| Size::new(n).unwrap()).collect(),
+                ..Default::default()
+            },
+        ))
+    };
+    assert_eq!(size(vec![2]), vec![2]);
+    assert_eq!(size(vec![2, 4]), vec![2, 3]);
+    assert_eq!(size(vec![1, 3, 5]), Vec::<usize>::new());
+}
+
+#[test]
+fn opened_after_and_before_bound_when_a_task_was_opened() {
+    let log = sample();
+    // One event a second: the epic opened at 4 s, the form at 5 s, the check at 6 s, the idea at 7 s.
+    let opened = |after: Option<u64>, before: Option<u64>| {
+        numbers(&search(
+            &log.state,
+            TaskFilter {
+                opened_after: after.map(Timestamp::from_millis),
+                opened_before: before.map(Timestamp::from_millis),
+                ..Default::default()
+            },
+        ))
+    };
+    assert_eq!(opened(Some(5_000), Some(7_000)), vec![2, 3]);
+    assert_eq!(opened(Some(7_000), None), vec![4, 5]);
+    assert_eq!(opened(None, Some(5_000)), vec![1]);
+}
+
+#[test]
+fn a_list_of_assignees_or_priorities_takes_a_task_with_any_of_them() {
+    let log = sample();
+    let found = search(
+        &log.state,
+        TaskFilter {
+            assignee: vec!["Tech".into(), "UI".into()],
+            priority: vec![Priority::Later, Priority::Urgent],
+            ..Default::default()
+        },
+    );
+    assert_eq!(numbers(&found), vec![3]);
+    let normal = search(
+        &log.state,
+        TaskFilter {
+            priority: vec![Priority::Normal, Priority::Later],
+            ..Default::default()
+        },
+    );
+    assert_eq!(numbers(&normal), vec![1, 2, 4, 5]);
+}
+
+#[test]
+fn free_text_hits_the_title_the_description_and_a_comment_and_combines_with_fields() {
+    let log = sized(sample());
+    let query = |q: &str, filter: TaskFilter| {
+        numbers(&search(
+            &log.state,
+            TaskFilter {
+                query: Some(q.into()),
+                ..filter
+            },
+        ))
+    };
+    assert_eq!(query("EMAIL", TaskFilter::default()), vec![2], "the title");
+    assert_eq!(
+        query("bad addresses", TaskFilter::default()),
+        vec![3],
+        "the ask"
+    );
+    assert_eq!(query("legal", TaskFilter::default()), vec![2], "a comment");
+    assert_eq!(
+        query("legal form", TaskFilter::default()),
+        vec![2],
+        "a comment and the title"
+    );
+    assert_eq!(
+        query("legal reject", TaskFilter::default()),
+        Vec::<usize>::new()
+    );
+    let story = TaskFilter {
+        level: vec![Level::Story],
+        size: vec![Size::new(4).unwrap()],
+        ..Default::default()
+    };
+    assert_eq!(query("addresses", story.clone()), vec![3]);
+    assert_eq!(
+        query("legal", story),
+        Vec::<usize>::new(),
+        "the commented form is S2"
+    );
+}
+
+#[test]
+fn a_field_that_takes_a_list_also_reads_one_value_alone() {
+    let one: TaskFilter = serde_json::from_value(serde_json::json!({
+        "assignee": "UI",
+        "priority": "urgent",
+        "size": 2,
+        "level": "story",
+        "under": "T-001",
+    }))
+    .unwrap();
+    assert_eq!(one.assignee, vec!["UI".to_owned()]);
+    assert_eq!(one.priority, vec![Priority::Urgent]);
+    assert_eq!(one.size, vec![Size::new(2).unwrap()]);
+    assert_eq!(one.level, vec![Level::Story]);
+    let many: TaskFilter = serde_json::from_value(serde_json::json!({
+        "assignee": ["UI", "Tech"],
+        "size": [1, 5],
+    }))
+    .unwrap();
+    assert_eq!(many.assignee.len(), 2);
+    assert_eq!(many.size.len(), 2);
+    assert!(serde_json::from_value::<TaskFilter>(serde_json::json!({ "size": 9 })).is_err());
+}
+
+#[test]
+fn the_open_filter_passes_what_is_not_finished_and_an_empty_one_passes_all() {
+    let log = sample();
+    assert_eq!(
+        numbers(&search(&log.state, TaskFilter::open())),
+        vec![1, 2, 3, 4]
+    );
+    assert!(TaskFilter::default().is_empty());
+    assert!(
+        TaskFilter {
+            limit: Some(3),
+            ..Default::default()
+        }
+        .is_empty()
+    );
+    assert!(!TaskFilter::open().is_empty());
 }

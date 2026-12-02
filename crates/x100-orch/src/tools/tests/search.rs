@@ -266,3 +266,63 @@ fn search_tasks_tells_a_task_nobody_is_on_from_one_in_progress() {
         "nobody is on the footer yet: {assigned:?}"
     );
 }
+
+/// An agent's call as the model writes it: the Tasks view's fields, one value given alone where
+/// a list is taken, and free text over the description. The reply is the shared matcher's.
+#[test]
+fn search_tasks_takes_the_view_s_fields_and_free_text_as_the_model_writes_them() {
+    let s = scene();
+    let site = number_of(&s, s.f.site);
+    let call: ToolCall = serde_json::from_value(serde_json::json!({
+        "search_tasks": { "under": site, "level": ["story", "task"], "priority": "normal" }
+    }))
+    .expect("the call reads");
+    let ToolCall::SearchTasks { filter } = &call else {
+        panic!("a search: {call:?}")
+    };
+    assert_eq!(filter.priority, vec![x100_core::capacity::Priority::Normal]);
+    let found = reply(&s.call(s.f.ceo, &call).unwrap());
+    let listed: Vec<String> = found["matches"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["task"].as_str().unwrap().to_owned())
+        .collect();
+    let expected: Vec<String> = task_search::search(&s.state, filter)
+        .unwrap()
+        .matches
+        .iter()
+        .map(|m| m.task.task.id.to_string())
+        .collect();
+    assert!(!expected.is_empty(), "the site has work under it");
+    assert_eq!(listed, expected);
+    for id in &listed {
+        let task = s.state.task(id.parse().unwrap()).unwrap();
+        assert!(
+            task_search::ancestors(&s.state, task).any(|a| a == s.f.site),
+            "{id} is under the site"
+        );
+    }
+
+    let under = s.state.task(listed[0].parse().unwrap()).unwrap();
+    let word = under
+        .task
+        .ask
+        .split_whitespace()
+        .max_by_key(|w| w.len())
+        .unwrap()
+        .to_owned();
+    let call: ToolCall = serde_json::from_value(serde_json::json!({
+        "search_tasks": { "query": word.to_uppercase(), "under": site }
+    }))
+    .unwrap();
+    let found = reply(&s.call(s.f.ceo, &call).unwrap());
+    assert!(
+        found["matches"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["task"] == listed[0].as_str()),
+        "`{word}` from the description finds it: {found}"
+    );
+}

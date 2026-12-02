@@ -423,21 +423,41 @@ Each item is tagged:
   fully completed tasks are out of sight while currently-working and next-planning status tasks are visible,
   collapsable, and drillable (to see the thread/leave comments)". The tab draws the tree with Task, Workers (face
   icons of workers working on each task) and Status columns, and opens on what is in progress and what is planned.
-  A task whose whole branch is finished is folded away behind a filter icon button to the left of the "Task" column
-  header; toggling it shows finished tasks in place in the tree, and a finished task with a follow-up open under it
-  stays in sight with it. Task rows do not have Stop buttons. Any branch collapses and opens, and a collapsed one
+  Finished work is an ordinary status filter: the tab opens with the statuses not yet finished chosen, a
+  finished task with a follow-up open under it stays in sight with it, and clearing the filter shows finished tasks
+  in place in the tree. Task rows do not have Stop buttons. Any branch collapses and opens, and a collapsed one
   keeps its roll-up and says when something under it needs the builder. Clicking a task opens its detail view
   covering the entire panel: what it asks, clickable links to its related specs (jumping straight to the Specs tab),
   its comments with inline attached evidence, recordings and reports in order, and a box to leave a comment. The
   terminal interface shows the same with keys. How each status shows, and the rest of the how, is in
   `ARCHITECTURE.md`, "The roadmap", and is **decided (owner, 2026-11-28)** as built in R6b.
+- **v1** The Tasks tab filters, searches and changes form. **Decided (owner, 2026-12-01).** In the owner's words:
+  "clicking on any table header opens a filter popover (column-specific, minimal design, icon buttons, modern
+  dropdowns) ... once applied, the filter icon appears on the column in a pill that shows filter icon alongside an x
+  to clear", with "a sticky header row above the tasks table ... a search button (left) ... and then a form factor
+  dropdown (right) which is initially 'table' but lets you switch to 'timeline' or 'chart'". There is no filter
+  button. Clicking a column header opens that column's filters: Status (the statuses with their colours), Workers
+  (assignees by role, each with its face), and under Task the level, priority, size, the task work is under, the
+  spec it serves and how recently it was opened. A set filter shows on its header as a pill with an x that clears
+  it, and several columns filter at once; a task kept only for what is under it shows dimmed. The row above the view
+  stays put while the list scrolls: the search button opens a field that filters as it is typed over titles,
+  descriptions and comments (Escape clears it), and the dropdown switches between Table, Timeline and Chart, kept per
+  project while the app runs. In Timeline and Chart the table's header is left out; a filter icon lists every field
+  and opens one's filter, the same as in Table, and the set filters show as pills in the row. The timeline has a lane
+  per worker that folds, its tasks grouped under the tasks they are under, each a bar from when its work started to
+  when it finished, and the work not started after now in the order it will run, urgent first; it scrolls sideways.
+  The chart stacks the tasks the filter passes by the status each had at the end of each bar, over 24 hours, 7 days,
+  30 days or the project's whole life, the bar's length following the range. The agents' `search_tasks` and the
+  builder's MCP `tasks` take the same filter (owner: "give task filter and free-form search functionality to agents
+  in both MCPs"), and MCP `tasks_over_time` reads the chart's numbers.
 - **v1** Only the chief and leads raise tasks (`raise_task`). The builder does not raise tasks directly in the
   desktop app, terminal interface or protocol; the builder communicates through the project chat or comments, and
   the chief or leads organise the work into tasks. Workers do not raise tasks either: their own steps go to
   `update_task`, and bugs or follow-ups they discover go to their lead via `message`, `comment` or their `report`.
 - **v1** Use `search_tasks` with `status: ["new_idea"]` to find a planned task's roadmap number and id, and
-  `search_tasks` again to check for a duplicate before raising one: it filters by words, status, assignee, parent,
-  spec or priority, across every state. `read_task` reads one task in full by id or number. The chief can
+  `search_tasks` again to check for a duplicate before raising one: it filters by words (in the title,
+  description and comments), status, assignees, parent, any task above, spec, priorities, sizes, levels and when a
+  task was opened, across every state, as the Tasks tab does. `read_task` reads one task in full by id or number. The chief can
   call `discard_task` anywhere, and other managers can discard tasks in a branch they hold or
   where they hand out the task. Discard the planned task and its planned descendants with a
   reason. They leave the roadmap, and the reason remains in the Log and task details. Numbers
@@ -491,7 +511,7 @@ Each item is tagged:
     app and the terminal interface, so its end can be read and any of its rows comments on it. A line past twelve
     rows, such as a minified bundle nobody marked generated, shows those twelve and a row that shows the rest.
 - **v1** The builder's first task is titled in the builder's own words, shortened to fit.
-- **later** Board view, filters, and linking tasks to a map of the product's parts.
+- **later** Board view, and linking tasks to a map of the product's parts.
 
 ### Evidence (folded from Files)
 

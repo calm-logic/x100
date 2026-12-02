@@ -10,8 +10,10 @@ use crate::comment::Said;
 use crate::fold::ProjectState;
 use crate::fold::TaskRecord;
 use crate::id::{AgentId, SpecId, TaskId};
+use crate::size::Size;
 use crate::spec::SpecPart;
-use crate::task::{TaskState, task_code};
+use crate::task::{Level, TaskState, task_code};
+use crate::time::Timestamp;
 
 /// The matches a search returns when `limit` is left out.
 pub const DEFAULT_LIMIT: usize = 20;
@@ -80,7 +82,9 @@ impl TaskStatus {
     }
 }
 
-/// What to find. Every field narrows the search, and a task must pass all of them.
+/// What to find. Every field narrows the search, and a task must pass all of them; a field that
+/// lists values takes a task with any one of them. The Tasks view in both interfaces, the agents'
+/// `search_tasks` and the builder's MCP `tasks` all read this one filter with this one matcher.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct TaskFilter {
     /// Words that must all appear, ignoring case, in a task's number, id, title, ask, comments
@@ -90,22 +94,114 @@ pub struct TaskFilter {
     /// Any of these states; empty means any state, discarded tasks included.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub status: Vec<TaskStatus>,
-    /// The agent it is assigned to, by its id or its role.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub assignee: Option<String>,
+    /// The agents it may be assigned to, each by its id or its role. One name may be given alone.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "one_or_many"
+    )]
+    pub assignee: Vec<String>,
     /// The task it is directly under, by its id or number (T-004).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
+    /// A task it is anywhere under, by its id or number: its parent, its parent's parent, and so
+    /// on to the top of the tree.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub under: Option<String>,
     /// A first-class specification by its id or code (PRD-105), or a heading or line item of a
     /// spec as a task linked it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spec: Option<String>,
+    /// Any of these priorities. One may be given alone.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "one_or_many"
+    )]
+    pub priority: Vec<Priority>,
+    /// Any of these sizes; a task nobody sized has none and never matches. One may be given alone.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "one_or_many"
+    )]
+    pub size: Vec<Size>,
+    /// Any of these levels of the tree: epic at the top, story under it, task below.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "one_or_many"
+    )]
+    pub level: Vec<Level>,
+    /// Opened at or after this time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub priority: Option<Priority>,
+    pub opened_after: Option<Timestamp>,
+    /// Opened before this time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opened_before: Option<Timestamp>,
     /// How many matches to return, at most; [`DEFAULT_LIMIT`] if left out, and never more than
     /// [`MAX_LIMIT`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<usize>,
+}
+
+/// The states of work not yet finished: what the Tasks view opens on.
+pub const OPEN: [TaskStatus; 6] = [
+    TaskStatus::NewIdea,
+    TaskStatus::Queued,
+    TaskStatus::InProgress,
+    TaskStatus::Assigned,
+    TaskStatus::InReview,
+    TaskStatus::Promoting,
+];
+
+/// Every state, in the order a list of them reads: planned, under way, finished.
+pub const ALL: [TaskStatus; 8] = [
+    TaskStatus::NewIdea,
+    TaskStatus::Queued,
+    TaskStatus::InProgress,
+    TaskStatus::Assigned,
+    TaskStatus::InReview,
+    TaskStatus::Promoting,
+    TaskStatus::Done,
+    TaskStatus::Discarded,
+];
+
+impl TaskFilter {
+    /// The tasks not yet finished: the filter the Tasks view opens with.
+    pub fn open() -> TaskFilter {
+        TaskFilter {
+            status: OPEN.to_vec(),
+            ..TaskFilter::default()
+        }
+    }
+
+    /// Whether it narrows nothing: every task passes it. The limit is not a condition.
+    pub fn is_empty(&self) -> bool {
+        TaskFilter {
+            limit: None,
+            ..self.clone()
+        } == TaskFilter::default()
+    }
+}
+
+/// A tool's argument that takes a list also takes one value on its own: agents and the builder
+/// often name a single role or priority as a plain string.
+fn one_or_many<'de, D, T>(d: D) -> Result<Vec<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum OneOrMany<T> {
+        Many(Vec<T>),
+        One(T),
+    }
+    Ok(match OneOrMany::deserialize(d)? {
+        OneOrMany::Many(v) => v,
+        OneOrMany::One(t) => vec![t],
+    })
 }
 
 /// The matches of a search, each with its roadmap number, and how many there were in all.
@@ -180,57 +276,130 @@ pub fn search<'a>(state: &'a ProjectState, filter: &TaskFilter) -> Result<Search
         Some(n) => n.min(MAX_LIMIT),
         None => DEFAULT_LIMIT,
     };
-    let parent = match &filter.parent {
-        Some(p) => Some(find(state, p)?.task.task.id),
-        None => None,
-    };
-    let assignees = match &filter.assignee {
-        Some(a) => Some(assignees(state, a)?),
-        None => None,
-    };
-    let spec = filter.spec.as_deref().map(|s| SpecMatch::new(state, s));
-    let query = filter.query.as_deref().map(|q| q.to_lowercase());
-
-    let mut matches = Vec::new();
-    for (i, task) in state.opened_tasks().into_iter().enumerate() {
-        let numbered = Numbered {
+    let matcher = Matcher::new(state, filter)?;
+    let mut matches: Vec<Numbered<'a>> = state
+        .opened_tasks()
+        .into_iter()
+        .enumerate()
+        .map(|(i, task)| Numbered {
             number: i + 1,
             task,
-        };
-        if !filter.status.is_empty() && !filter.status.contains(&TaskStatus::of(state, task)) {
-            continue;
-        }
-        if let Some(p) = parent
-            && task.task.parent != Some(p)
-        {
-            continue;
-        }
-        if let Some(ids) = &assignees {
-            let holder = task.state.assignment().map(|a| a.assignee);
-            if !holder.is_some_and(|h| ids.contains(&h)) {
-                continue;
-            }
-        }
-        if let Some(priority) = filter.priority
-            && task.priority != priority
-        {
-            continue;
-        }
-        if let Some(spec) = &spec
-            && !spec.matches(state, task)
-        {
-            continue;
-        }
-        if let Some(q) = &query
-            && !words_in(state, numbered, q)
-        {
-            continue;
-        }
-        matches.push(numbered);
-    }
+        })
+        .filter(|n| matcher.matches(state, *n))
+        .collect();
     let total = matches.len();
     matches.truncate(limit);
     Ok(Search { matches, total })
+}
+
+/// A filter with every task and agent it names looked up once, to test many tasks against.
+pub struct Matcher {
+    filter: TaskFilter,
+    parent: Option<TaskId>,
+    under: Option<TaskId>,
+    assignees: Option<Vec<AgentId>>,
+    spec: Option<SpecMatch>,
+    query: Option<String>,
+}
+
+impl Matcher {
+    /// Looks up what `filter` names; a task or an agent it names that the project lacks is an
+    /// error that says which.
+    pub fn new(state: &ProjectState, filter: &TaskFilter) -> Result<Matcher, String> {
+        let task = |r: &Option<String>| -> Result<Option<TaskId>, String> {
+            r.as_deref()
+                .map(|r| find(state, r).map(|n| n.task.task.id))
+                .transpose()
+        };
+        let assignees = if filter.assignee.is_empty() {
+            None
+        } else {
+            let mut ids = Vec::new();
+            for named in &filter.assignee {
+                ids.extend(assignees(state, named)?);
+            }
+            Some(ids)
+        };
+        Ok(Matcher {
+            parent: task(&filter.parent)?,
+            under: task(&filter.under)?,
+            assignees,
+            spec: filter.spec.as_deref().map(|s| SpecMatch::new(state, s)),
+            query: filter
+                .query
+                .as_deref()
+                .map(str::trim)
+                .filter(|q| !q.is_empty())
+                .map(str::to_lowercase),
+            filter: filter.clone(),
+        })
+    }
+
+    /// Whether `numbered` passes every condition.
+    pub fn matches(&self, state: &ProjectState, numbered: Numbered<'_>) -> bool {
+        let f = &self.filter;
+        let task = numbered.task;
+        if !f.status.is_empty() && !f.status.contains(&TaskStatus::of(state, task)) {
+            return false;
+        }
+        if self.parent.is_some() && task.task.parent != self.parent {
+            return false;
+        }
+        if let Some(top) = self.under
+            && !ancestors(state, task).any(|a| a == top)
+        {
+            return false;
+        }
+        if let Some(ids) = &self.assignees {
+            let holder = task.state.assignment().map(|a| a.assignee);
+            if !holder.is_some_and(|h| ids.contains(&h)) {
+                return false;
+            }
+        }
+        if !f.priority.is_empty() && !f.priority.contains(&task.priority) {
+            return false;
+        }
+        if !f.size.is_empty() && !task.size.is_some_and(|s| f.size.contains(&s)) {
+            return false;
+        }
+        if !f.level.is_empty() && !f.level.contains(&level_of(state, task)) {
+            return false;
+        }
+        if f.opened_after.is_some_and(|t| task.opened < t)
+            || f.opened_before.is_some_and(|t| task.opened >= t)
+        {
+            return false;
+        }
+        if let Some(spec) = &self.spec
+            && !spec.matches(task)
+        {
+            return false;
+        }
+        if let Some(q) = &self.query
+            && !words_in(state, numbered, q)
+        {
+            return false;
+        }
+        true
+    }
+}
+
+/// The tasks `task` is under, its parent first, up to the top of the tree.
+pub fn ancestors<'a>(
+    state: &'a ProjectState,
+    task: &TaskRecord,
+) -> impl Iterator<Item = TaskId> + 'a {
+    let mut next = task.task.parent;
+    std::iter::from_fn(move || {
+        let at = next?;
+        next = state.task(at).and_then(|t| t.task.parent);
+        Some(at)
+    })
+}
+
+/// What a task is called by where it sits in the tree.
+pub fn level_of(state: &ProjectState, task: &TaskRecord) -> Level {
+    Level::at(ancestors(state, task).count())
 }
 
 /// The agents an assignee names: one by id, or every agent in a role.
@@ -279,7 +448,7 @@ impl SpecMatch {
         }
     }
 
-    fn matches(&self, _state: &ProjectState, task: &TaskRecord) -> bool {
+    fn matches(&self, task: &TaskRecord) -> bool {
         if task.task.spec_ids.iter().any(|id| self.ids.contains(id)) {
             return true;
         }

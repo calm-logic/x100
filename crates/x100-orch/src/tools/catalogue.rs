@@ -524,8 +524,10 @@ impl Tool {
             }
             Tool::SearchTasks => {
                 "Find tasks in any state by words in their number, id, title, ask, comments or \
-                 linked specs, and by status, assignee (an id or a role), parent, spec (an id or \
-                 code such as PRD-105), or priority. Every filter is optional and they combine. \
+                 linked specs, and by status, assignee (ids or roles), parent, any task they are \
+                 under, spec (an id or code such as PRD-105), priority, size, level (epic, story, \
+                 task) or when they were opened. Every filter is optional and they combine; a \
+                 list takes any of its values. The builder's Tasks view filters the same way. \
                  Returns the matches in opening order, each with its stable roadmap number (T-007), \
                  id, title, status, parent and assignee, and how many matched in all. Use it to \
                  check for a duplicate before you raise a task, and to find a planned task's \

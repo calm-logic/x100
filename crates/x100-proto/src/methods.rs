@@ -394,6 +394,25 @@ methods! {
     /// `set_task_size` tool, and only a task's delegator may.
     ChangeTaskSize, "tasks.set_size", ChangeTaskSize => Done, [NotFound, WrongState, Rejected];
 
+    /// How many of the project's tasks stood in each status at the end of each bucket of a
+    /// range back from now (`24h`, `7d`, `30d` or `all`, from the project's first event), oldest
+    /// bucket first: what the Tasks view's chart draws. Worked out by replaying the log, so
+    /// nothing of it is stored; a status is the one every interface shows, In progress split
+    /// from Assigned by whether anyone was on the task at the bucket's end. Only the tasks `filter`
+    /// passes then are counted: the Tasks view's filter, as `search_tasks` reads it, so a status
+    /// filter keeps the tasks in those statuses at each bucket's end. The bucket follows
+    /// the range when `bucket_ms` is left out: an hour for a day, six hours for a week, a day for
+    /// a month, and for all of it the smallest of a minute, five, fifteen, an hour, six hours, a
+    /// day, a week or thirty days that keeps it to sixty buckets. More than 400 buckets is
+    /// `rejected`.
+    ReadTaskSeries, "tasks.series", ReadTaskSeries => x100_core::task_history::Series, [NotFound, Rejected];
+
+    /// When each of the project's tasks was opened, first started, last reported and finished,
+    /// in opening order, worked out by replaying the log: what the Tasks view's timeline lays
+    /// out, and the daemon's time as it answered. A time the task has not reached is null, and
+    /// `finished` is null again once a finished task is reopened.
+    ReadTaskTimes, "tasks.times", ReadTaskTimes => TaskTimesList, [NotFound];
+
     /// Uploads a file's bytes (base64 in `data`) and records it. Returns the file with its hash, to
     /// attach to a message or a task.
     UploadFile, "files.upload", UploadFile => FileUploaded, [NotFound, TooLarge];

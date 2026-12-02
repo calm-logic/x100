@@ -436,6 +436,8 @@ fn every_method_is_real_and_listed_here() {
         "skills.list",
         "skills.write",
         "tasks.set_size",
+        "tasks.series",
+        "tasks.times",
         "projects.reflect",
         "projects.set_objective",
         "trials.list",

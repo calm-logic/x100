@@ -81,13 +81,7 @@ async fn the_chief_discards_a_planned_branch_and_keeps_its_history() {
     }
     let parent = state.task(obsolete).unwrap().task.parent.unwrap();
     assert_eq!(state.rollup(parent).unwrap().below, 1);
-    let roadmap = Roadmap::read(
-        &state,
-        &Folding {
-            finished: true,
-            ..Default::default()
-        },
-    );
+    let roadmap = Roadmap::read(&state, &Folding::everything());
     assert!(
         roadmap
             .rows

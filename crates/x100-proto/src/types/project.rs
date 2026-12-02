@@ -481,6 +481,35 @@ pub struct ChangeTaskSize {
     pub why: String,
 }
 
+/// Tasks over time: the range back from now, the bucket size, which follows the range when left
+/// out, and the filter the counted tasks pass, the Tasks view's own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadTaskSeries {
+    pub project: ProjectId,
+    #[serde(default)]
+    pub range: x100_core::task_history::Range,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bucket_ms: Option<u64>,
+    #[serde(
+        default,
+        skip_serializing_if = "x100_core::task_search::TaskFilter::is_empty"
+    )]
+    pub filter: x100_core::task_search::TaskFilter,
+}
+
+/// When each of a project's tasks was opened, started, reported and finished.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadTaskTimes {
+    pub project: ProjectId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskTimesList {
+    pub tasks: Vec<x100_core::task_history::TaskTimes>,
+    /// The daemon's time when it answered: where a timeline puts now.
+    pub now: x100_core::time::Timestamp,
+}
+
 /// The builder runs a task's check once more.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CheckAgain {

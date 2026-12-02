@@ -397,13 +397,12 @@ fn thread_parts(p: &ProjectState, on: Target) -> Option<(String, String)> {
 }
 
 pub fn tasks(p: &ProjectState, finished: bool) -> String {
-    let map = Roadmap::read(
-        p,
-        &Folding {
-            finished,
-            collapsed: Default::default(),
-        },
-    );
+    let folding = if finished {
+        Folding::everything()
+    } else {
+        Folding::default()
+    };
+    let map = Roadmap::read(p, &folding);
     if map.rows.is_empty() {
         return match map.finished_words() {
             Some(w) => format!("No open tasks; {w}."),
@@ -461,6 +460,35 @@ pub fn tasks(p: &ProjectState, finished: bool) -> String {
     }
     if let Some(w) = map.finished_words() {
         let _ = writeln!(out, "({w})");
+    }
+    out
+}
+
+/// Tasks over time, a bucket a line, oldest first: when it ends, how many tasks there were, and
+/// how many stood in each status.
+pub fn task_series(series: &x100_core::task_history::Series) -> String {
+    let mut out = format!(
+        "Tasks over {}, in buckets of {} minutes, each counted at its end:\n",
+        series.range.label(),
+        series.bucket_ms / 60_000
+    );
+    for b in &series.buckets {
+        let counts: Vec<String> = b
+            .counts
+            .iter()
+            .map(|c| format!("{} {}", c.status.label(), c.tasks))
+            .collect();
+        let _ = writeln!(
+            out,
+            "{}  {} tasks{}",
+            x100_client::words::moment(b.end),
+            b.total(),
+            if counts.is_empty() {
+                String::new()
+            } else {
+                format!("  {}", counts.join(" · "))
+            }
+        );
     }
     out
 }
