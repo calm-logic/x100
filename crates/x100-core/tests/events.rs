@@ -20,7 +20,7 @@ use x100_core::driver::{
     RetireReason, StartReason, TakeoverCause, Unfit, View,
 };
 use x100_core::effort::{Effort, EffortRange};
-use x100_core::event::{DaemonEvent, Envelope, ProjectEvent, Seq};
+use x100_core::event::{DaemonEvent, Envelope, ProjectEvent, Seq, Upgrade};
 use x100_core::evidence::{Evidence, Shown, Step};
 use x100_core::file::{ContentHash, FileRef};
 use x100_core::git::CommitId;
@@ -88,6 +88,7 @@ fn project_events() -> Vec<ProjectEvent> {
         sandbox: Default::default(),
         trial_before_commit: false,
         remote_repo: false,
+        after_merge: None,
         reflection: Default::default(),
         allowed: BTreeSet::from([hm().harness]),
     };
@@ -303,6 +304,27 @@ fn project_events() -> Vec<ProjectEvent> {
         P::Checkpointed {
             agent: agent(1),
             commit: commit(),
+        },
+        P::BuildOutputMeasured {
+            agent: agent(1),
+            output: x100_core::sandbox::BuildOutput {
+                at: at(61_000),
+                dirs: vec![x100_core::sandbox::BuildDir {
+                    path: "/work/target".into(),
+                    bytes: x100_core::capacity::ByteCount::gib(12),
+                }],
+                partial: false,
+            },
+        },
+        P::BuildOutputRemoved {
+            agent: agent(1),
+            path: "/work/target".into(),
+            bytes: x100_core::capacity::ByteCount::gib(12),
+        },
+        P::BuildOutputKept {
+            agent: agent(1),
+            path: "/work/target".into(),
+            why: "git tracks files in it".into(),
         },
         P::OneOffCalled(OneOffCall {
             id: OneOffCallId::from_u128(1),
@@ -807,6 +829,13 @@ fn project_events() -> Vec<ProjectEvent> {
             },
         ))),
         P::SettingChanged(SettingChange::Check(None)),
+        P::SettingChanged(SettingChange::AfterMerge(Some(
+            x100_core::after_merge::AfterMerge {
+                on_host: true,
+                ..x100_core::after_merge::AfterMerge::new("scripts/install.sh")
+            },
+        ))),
+        P::SettingChanged(SettingChange::AfterMerge(None)),
         P::MergePrepared {
             task: TaskId::from_u128(1),
             commit: commit(),
@@ -859,6 +888,18 @@ fn project_events() -> Vec<ProjectEvent> {
             reused: Some(commit()),
             log: None,
         })),
+        P::AfterMergeStarted(x100_core::after_merge::AfterMergeStart {
+            commit: commit(),
+            command: "scripts/install.sh".into(),
+            on_host: true,
+            timeout: Duration::from_secs(3600),
+            by_hand: false,
+        }),
+        P::AfterMergeFinished {
+            commit: commit(),
+            outcome: x100_core::after_merge::AfterMergeOutcome::Failed { exit: Some(2) },
+            output: "error: could not compile".into(),
+        },
         P::Task {
             task: TaskId::from_u128(1),
             event: TaskEvent::Reopened {
@@ -1289,6 +1330,15 @@ fn daemon_events() -> Vec<DaemonEvent> {
             project: ProjectId::from_u128(1),
         },
         D::SettingChanged(DaemonSetting::StallTimeout(Duration::from_secs(600))),
+        D::SettingChanged(DaemonSetting::UpgradeWait(Duration::from_secs(1200))),
+        D::Upgrade(Upgrade::Pending {
+            build: "0123456789ab".into(),
+        }),
+        D::Upgrade(Upgrade::Draining { turns: 2 }),
+        D::Upgrade(Upgrade::Started {
+            from: "0123456789ab".into(),
+            to: "ba9876543210".into(),
+        }),
         D::SettingChanged(DaemonSetting::TerminalDriversPerLogin(1)),
         D::SettingChanged(DaemonSetting::ProjectsRoot("/home/b/code".into())),
         D::SettingChanged(DaemonSetting::DecisionModel(Some(DecisionModel {
@@ -1331,6 +1381,9 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::PortExposed { .. } => "PortExposed",
         P::ProcessStopped { .. } => "ProcessStopped",
         P::Checkpointed { .. } => "Checkpointed",
+        P::BuildOutputMeasured { .. } => "BuildOutputMeasured",
+        P::BuildOutputRemoved { .. } => "BuildOutputRemoved",
+        P::BuildOutputKept { .. } => "BuildOutputKept",
         P::BranchRefreshed { .. } => "BranchRefreshed",
         P::OneOffCalled(_) => "OneOffCalled",
         P::ChiefRated(_) => "ChiefRated",
@@ -1341,6 +1394,8 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::Commented(_) => "Commented",
         P::MergePrepared { .. } => "MergePrepared",
         P::Checked(_) => "Checked",
+        P::AfterMergeStarted(_) => "AfterMergeStarted",
+        P::AfterMergeFinished { .. } => "AfterMergeFinished",
         P::MergeApproved { .. } => "MergeApproved",
         P::MergeRemade(_) => "MergeRemade",
         P::MessageSent(_) => "MessageSent",
@@ -1422,6 +1477,7 @@ fn daemon_variant(e: &DaemonEvent) -> &'static str {
         D::SettingChanged(_) => "SettingChanged",
         D::JobScheduled(_) => "JobScheduled",
         D::Job { .. } => "Job",
+        D::Upgrade(_) => "Upgrade",
     }
 }
 
@@ -1446,12 +1502,12 @@ where
 
 #[test]
 fn every_project_event_round_trips() {
-    round_trip(&project_events(), project_variant, 78);
+    round_trip(&project_events(), project_variant, 83);
 }
 
 #[test]
 fn every_daemon_event_round_trips() {
-    round_trip(&daemon_events(), daemon_variant, 23);
+    round_trip(&daemon_events(), daemon_variant, 24);
 }
 
 /// A project's log outlives the build that wrote it: a report recorded before recordings existed

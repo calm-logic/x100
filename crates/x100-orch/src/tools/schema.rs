@@ -508,6 +508,22 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 count("How many matches, at most. Ten if left out."),
             )],
         ),
+        Tool::ReadTranscript => object(
+            &[],
+            &[
+                (
+                    "before",
+                    count(
+                        "Read the entries before this position, as a page or the start pack \
+                         names it. The latest entries if left out.",
+                    ),
+                ),
+                (
+                    "limit",
+                    count("How many entries, at most. Fifty if left out, two hundred at most."),
+                ),
+            ],
+        ),
         Tool::FormTeam => object(
             &[(
                 "leads",

@@ -822,8 +822,8 @@ fn a_new_project_is_named_when_its_ceo_sets_it_up_and_another_waits_for_its_mess
             })
         })
     });
-    // They are folded to three rows until opened, and the output has the room.
-    assert!(bounds(&mut vcx, "drill-reflection").unwrap().size.height < px(150.));
+    // They are folded to five rows until opened, and the output has the room.
+    assert!(bounds(&mut vcx, "drill-reflection").unwrap().size.height < px(190.));
     click(&mut vcx, "section-skills");
     let own = bounds(&mut vcx, "drill-own-output").expect("the output");
     let skills = bounds(&mut vcx, "drill-reflection").expect("the skills");

@@ -64,6 +64,7 @@ pub struct World {
     /// Run once, by the next agent the router judges after it is set, just as the router asks for
     /// the machine's room. A test uses it to move the clock in the middle of a pass.
     pub on_room: OnRoom,
+    pub redactor: x100_vault::Redactor,
 }
 
 pub type OnRoom = Arc<Mutex<Option<Box<dyn FnOnce() + Send>>>>;
@@ -103,6 +104,8 @@ pub struct Setup<'a> {
     /// Run one turn at a time for deterministic logs (default true). Set false to test
     /// concurrent capacity contention against a busy running driver.
     pub serial: bool,
+    /// What the orchestrator cuts from output it records: nothing unless a test gives values.
+    pub redactor: x100_vault::Redactor,
 }
 
 impl<'a> Setup<'a> {
@@ -123,6 +126,7 @@ impl<'a> Setup<'a> {
             logins: &[],
             start: Start::SetUp,
             serial: true,
+            redactor: x100_vault::Redactor::for_values(&[]),
         }
     }
 }
@@ -221,6 +225,10 @@ fn all_settings(s: &DaemonSettings) -> Vec<DaemonSetting> {
         D::StartPackShare(s.start_pack_share),
         D::LastTurnLimit(s.last_turn_limit),
         D::TurnsWithoutProgress(s.turns_without_progress),
+        D::StuckReviewAfter(s.stuck_review_after),
+        D::StuckQueueAfter(s.stuck_queue_after),
+        D::StuckDriverAfter(s.stuck_driver_after),
+        D::StuckRenudgeAfter(s.stuck_renudge_after),
         D::CoolOff(s.cool_off),
         D::TerminalDriversPerLogin(s.terminal_drivers_per_login),
         D::NewWorkBelow(s.new_work_below),
@@ -228,6 +236,8 @@ fn all_settings(s: &DaemonSettings) -> Vec<DaemonSetting> {
         D::LimitFallback(s.limit_fallback),
         D::MemoryFloor(s.memory_floor),
         D::DiskFloor(s.disk_floor),
+        D::BuildOutputCap(s.build_output_cap),
+        D::BuildCleanupMargin(s.build_cleanup_margin),
         D::RunWithoutSandbox(s.run_without_sandbox),
         D::SandboxPrograms(s.sandbox_programs.clone()),
     ]
@@ -254,6 +264,7 @@ struct Parts<'a> {
     room: &'a Arc<Mutex<Option<x100_core::capacity::Room>>>,
     on_room: &'a OnRoom,
     serial: bool,
+    redactor: &'a x100_vault::Redactor,
 }
 
 impl Parts<'_> {
@@ -295,7 +306,7 @@ impl Parts<'_> {
             processes: Arc::new(processes),
             desk: Arc::clone(self.desk),
             containment: uncontained(self.dir),
-            redactor: x100_vault::Redactor::for_values(&[]),
+            redactor: self.redactor.clone(),
             serial: self.serial,
             room: Arc::new(move || {
                 let hook = on_room.lock().expect("room hook").take();
@@ -306,6 +317,7 @@ impl Parts<'_> {
             }),
             room_recheck: Duration::from_millis(50),
             wait_hold: x100_orch::WAIT_HOLD,
+            data_dir: self.dir.join("data"),
         })
     }
 }
@@ -346,6 +358,7 @@ impl World {
                 sandbox: Default::default(),
                 trial_before_commit: false,
                 remote_repo: false,
+                after_merge: None,
                 reflection: setup.reflection,
                 allowed,
             },
@@ -442,6 +455,7 @@ impl World {
             room: &room,
             on_room: &on_room,
             serial: setup.serial,
+            redactor: &setup.redactor,
         };
         let logins: Vec<_> = setup
             .logins
@@ -468,14 +482,22 @@ impl World {
             endpoints,
             room,
             on_room,
+            redactor: setup.redactor,
         }
     }
 
     /// Stops the orchestrator as a daemon that stops does, then starts a new one on the same store,
     /// logs and clock, with new drivers, as the daemon does when it starts again.
     pub async fn restart(&mut self) {
+        self.restart_with(|_| {}).await;
+    }
+
+    /// As [`World::restart`], with `between` run on the store while no daemon holds it: what a
+    /// daemon appended just before it stopped, before it could act on it.
+    pub async fn restart_with(&mut self, between: impl FnOnce(&ProjectStore)) {
         assert!(self.tools.is_none(), "a restart serves no tools");
         self.orch.shutdown().await;
+        between(&self.store);
         let shared: Arc<dyn Clock> = Arc::new(self.clock.clone());
         self.desk = Desk::new(
             settings_of(&self.daemon),
@@ -492,11 +514,31 @@ impl World {
             room: &self.room,
             on_room: &self.on_room,
             serial: true,
+            redactor: &self.redactor,
         };
         self.orch = parts.orchestrator();
         self.scheduler = Scheduler::new(self.store.log.clone(), shared);
         self.orch
             .attach(self.project, self.store.clone(), self.scheduler.clone());
+    }
+
+    /// As [`World::restart`], with the stored log changed by `rewrite` while no daemon holds it,
+    /// and read again from disk: a log as a daemon of an earlier build wrote it, which no append
+    /// of this build's could make. The store is read from a copy of its directory, since the
+    /// stopped orchestrator's handles keep the lock on the first.
+    pub async fn restart_rewritten(&mut self, rewrite: impl FnOnce(&rusqlite::Connection)) {
+        self.orch.shutdown().await;
+        let from = self.store.dir.clone();
+        let to = self.dir.path().join("rewritten");
+        copy_dir(&from, &to);
+        let lock = to.join("store.lock");
+        let _ = std::fs::remove_file(&lock);
+        let db = rusqlite::Connection::open(to.join(x100_store::DATABASE)).expect("the database");
+        rewrite(&db);
+        drop(db);
+        let shared: Arc<dyn Clock> = Arc::new(self.clock.clone());
+        self.store = ProjectStore::open(&to, shared).expect("the rewritten store");
+        self.restart().await;
     }
 
     pub fn state(&self) -> ProjectState {
@@ -706,6 +748,22 @@ impl World {
     }
 }
 
+/// The branch an agent's work is on: its branch for its task, for a lead or a worker with one
+/// task, or its own for the chief.
+pub fn branch_of(state: &ProjectState, agent: AgentId) -> String {
+    let mut ours = state.branches().filter(|b| b.worker == agent);
+    match (ours.next(), ours.next()) {
+        (Some(b), None) => b.name.clone(),
+        (None, _) => format!("x100/{agent}"),
+        (Some(_), Some(_)) => panic!("{agent} has a branch for more than one task"),
+    }
+}
+
+/// The worktree an agent works in for `task`.
+pub fn task_worktree(project: &Path, agent: AgentId, task: TaskId) -> PathBuf {
+    x100_store::Git::new(project.to_path_buf()).task_worktree_path(agent, task)
+}
+
 pub fn agent(state: &ProjectState, role: &str) -> AgentId {
     state
         .agents()
@@ -759,9 +817,9 @@ pub fn read(path: &Path) -> Option<String> {
     std::fs::read_to_string(path).ok()
 }
 
-/// What `agent` wrote into the project itself, as git sees it: files changed in its worktree,
-/// and commits on its branch that are not merges and are on no worker's branch. Empty for an
-/// agent that handed all of its work out.
+/// What `agent` wrote into the project itself, as git sees it: files changed in its worktrees,
+/// its own and each of its tasks', and commits on its branches that are not merges and are on no
+/// worker's branch. Empty for an agent that handed all of its work out.
 pub fn written_by_itself(project: &Path, s: &ProjectState, agent: AgentId) -> Vec<String> {
     let git = |dir: &Path, args: &[&str]| {
         let out = std::process::Command::new("git")
@@ -773,26 +831,60 @@ pub fn written_by_itself(project: &Path, s: &ProjectState, agent: AgentId) -> Ve
         assert!(out.status.success(), "git {args:?}: {out:?}");
         String::from_utf8(out.stdout).unwrap()
     };
-    let worktree = project.join(".x100/worktrees").join(agent.to_string());
-    let mut own: Vec<String> = git(&worktree, &["status", "--porcelain"])
-        .lines()
+    let exists = |rev: &str| {
+        std::process::Command::new("git")
+            .arg("-C")
+            .arg(project)
+            .args(["rev-parse", "--verify", "--quiet", rev])
+            .output()
+            .expect("git runs")
+            .status
+            .success()
+    };
+    // An agent's own branch, if it has one, and its branch for each task.
+    let branches_of = |a: AgentId| -> Vec<(String, PathBuf)> {
+        let worktrees = project.join(".x100/worktrees");
+        let mut out: Vec<(String, PathBuf)> = s
+            .branches()
+            .filter(|b| b.worker == a)
+            .map(|b| (b.name.clone(), worktrees.join(format!("{a}-{}", b.task))))
+            .collect();
+        let own = format!("x100/{a}");
+        if exists(&own) {
+            out.push((own, worktrees.join(a.to_string())));
+        }
+        out
+    };
+    let mine = branches_of(agent);
+    let mut own: Vec<String> = mine
+        .iter()
+        .filter(|(_, dir)| dir.exists())
+        .flat_map(|(_, dir)| {
+            git(dir, &["status", "--porcelain"])
+                .lines()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
         .map(|l| format!("in its worktree: {l}"))
         .collect();
+    if mine.is_empty() {
+        return own;
+    }
     let workers: Vec<String> = s
         .project()
         .unwrap()
         .team
         .members()
         .filter(|(_, p)| matches!(p, x100_core::agent::Position::Worker { .. }))
-        .map(|(id, _)| format!("x100/{id}"))
+        .flat_map(|(id, _)| branches_of(id).into_iter().map(|(b, _)| b))
         .collect();
     let mut args = vec![
         "log".to_owned(),
         "--no-merges".into(),
         "--format=committed: %s".into(),
-        format!("x100/{agent}"),
-        "--not".into(),
     ];
+    args.extend(mine.into_iter().map(|(b, _)| b));
+    args.push("--not".into());
     args.extend(workers);
     // The commit the project began from, which no agent wrote.
     args.extend(
@@ -857,4 +949,18 @@ fn id_bits(body: &str) -> u128 {
     body.bytes().fold(0xcbf2_9ce4_8422_2325_u128, |h, b| {
         (h ^ u128::from(b)).wrapping_mul(0x1_0000_01b3)
     }) & ((1 << 80) - 1)
+}
+
+/// Copies a directory and everything in it.
+fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).expect("the copy's directory");
+    for entry in std::fs::read_dir(from).expect("the directory reads") {
+        let entry = entry.expect("an entry");
+        let target = to.join(entry.file_name());
+        if entry.file_type().expect("its type").is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), &target).expect("the file copies");
+        }
+    }
 }

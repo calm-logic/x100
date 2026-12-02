@@ -39,7 +39,9 @@ pub fn tag(config: &Config) -> String {
 /// IO priority: `nice` and `ionice` on Linux, `taskpolicy -b` where there is no `ionice`, as on
 /// macOS (not tried there), and as it is where neither is found. While every slot is held it says so once and tries again every two seconds. The
 /// held slot is passed down as `X100_BUILD_SLOT`, so a cargo started under it takes no second
-/// one and never waits on its own. Anything that compiles nothing goes straight through, and so
+/// one and never waits on its own. While it runs it also holds `X100_BUILD_LOCK`, a file in the
+/// agent's sandbox home, shared with the agent's other builds: the daemon removes an idle agent's
+/// build output only holding that lock exclusively. Anything that compiles nothing goes straight through, and so
 /// does `cargo run`, which would hold a slot as long as what it runs. Without `flock`, or with no
 /// slots, it runs cargo as is.
 const SHIM: &str = r#"#!/bin/sh
@@ -89,6 +91,11 @@ if [ -n "${X100_BUILD_SLOT_TAKEN:-}" ]; then
     set -- taskpolicy -b "$@"
   fi
   command -v nice >/dev/null 2>&1 && set -- nice -n 19 "$@"
+  # The agent's own lock, shared with its other builds: while any holds it, the daemon removes
+  # nothing the agent built, and a removal under way makes the build wait for it.
+  if [ -n "${X100_BUILD_LOCK:-}" ] && command -v flock >/dev/null 2>&1; then
+    set -- flock -s -o "$X100_BUILD_LOCK" "$@"
+  fi
   exec "$@"
 fi
 sub=
@@ -428,6 +435,68 @@ mod slot_tests {
         );
         assert_eq!(started(d), 3);
         assert_eq!(held(&at, 2), 0, "every slot is free again");
+    }
+
+    /// While a build runs it holds the agent's lock, shared with the agent's other builds, so
+    /// the daemon, which takes it exclusively, finds the agent building and removes nothing of
+    /// its. A build that finds the daemon holding it waits for the removal to end.
+    #[test]
+    fn a_build_holds_its_agents_lock_shared_and_waits_for_a_removal_in_progress() {
+        use std::fs::File;
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let real = fake_cargo(d);
+        let at = d.join("builds");
+        write_shim(&at, &real).unwrap();
+        x100_orch::ensure_slots(&at, 2).unwrap();
+        let lock = d.join("home").join(".x100-building");
+        std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
+        std::fs::write(&lock, "").unwrap();
+        let build = |name: &str| {
+            shim(&at, &at, 2, 0)
+                .env("X100_BUILD_LOCK", &lock)
+                .args(["build", name])
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap()
+        };
+        let daemon_can_take_it = || {
+            let f = File::open(&lock).unwrap();
+            f.try_lock().is_ok()
+        };
+        assert!(daemon_can_take_it(), "no build, so nothing holds it");
+
+        // Two builds of one agent run at once, both holding it shared.
+        let (first, second) = (build("hold0"), build("hold1"));
+        until("both builds start", || started(d) == 2);
+        assert!(!daemon_can_take_it(), "the daemon finds the agent building");
+        std::fs::write(d.join("release"), "").unwrap();
+        for b in [first, second] {
+            assert!(wait_out(b).status.success());
+        }
+        assert!(daemon_can_take_it(), "released when the builds end");
+
+        // The daemon removing: a build takes its slot and waits for the lock.
+        std::fs::remove_file(d.join("release")).unwrap();
+        for f in std::fs::read_dir(d).unwrap().flatten() {
+            if f.file_name().to_string_lossy().starts_with("started-") {
+                std::fs::remove_file(f.path()).unwrap();
+            }
+        }
+        let removing = File::open(&lock).unwrap();
+        removing.lock().unwrap();
+        let waiting = build("hold2");
+        until("the build holds a slot", || held(&at, 2) == 1);
+        assert_eq!(
+            started(d),
+            0,
+            "cargo does not start while the daemon removes"
+        );
+        drop(removing);
+        until("the build starts once the removal ends", || started(d) == 1);
+        std::fs::write(d.join("release"), "").unwrap();
+        assert!(wait_out(waiting).status.success());
+        assert!(daemon_can_take_it());
     }
 
     /// The builder's own wrapper and the shim share one folder: a stand-in for the wrapper takes

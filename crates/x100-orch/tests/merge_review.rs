@@ -806,8 +806,8 @@ const BUILDS: &str = r##"
   { write = ".gitignore", content = "target/\n" },
   { write = "target/site.o", content = "built" },"##;
 
-/// R12: a worktree holds build output only while its agent has work open. A worker whose one task
-/// merges has its ignored files removed; its branch keeps the work.
+/// R12: a worktree holds build output only while its task is open. A worker whose task merges has
+/// its ignored files removed from the task's worktree; its branch keeps the work.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_idle_workers_build_output_goes_once_its_work_merges() {
     let script = script_with(FIRST, SECOND, BUILDS);
@@ -818,13 +818,20 @@ async fn an_idle_workers_build_output_goes_once_its_work_merges() {
         matches!(s.task(task).map(|t| &t.state), Some(TaskState::Done(..)))
     })
     .await;
-    let worktree = x100_store::Git::new(w.project_dir()).worktree_path(w.agent("Site"));
-    assert!(worktree.join("site.html").exists(), "the work stays");
-    assert!(worktree.join(".gitignore").exists());
+    let s = w.state();
+    let worker = w.agent("Site");
+    let written = self::task(&s, "Write the site");
+    let worktree = task_worktree(&w.project_dir(), worker, written);
     assert!(
         !worktree.join("target").exists(),
         "the build output is gone"
     );
+    let files = git(
+        &w.project_dir(),
+        &["ls-tree", "--name-only", &branch_of(&s, worker)],
+    );
+    assert!(files.contains("site.html"), "the work stays: {files}");
+    assert!(files.contains(".gitignore"), "{files}");
     w.settle().await;
     w.finish().await;
 }
@@ -849,8 +856,10 @@ steps = [{ stall = true }]
     script_with(FIRST, SECOND, BUILDS).replacen("[[turn]]", busy, 1)
 }
 
+/// Each task has a worktree of its own, so a task that merges while the worker holds another
+/// frees its own build output, and the other task's worktree is left as it is.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_workers_build_output_stays_while_it_holds_another_task() {
+async fn a_workers_merged_task_frees_its_build_output_while_it_holds_another_task() {
     let script = second_task_script();
     let w = World::new(Setup::new(&script)).await;
     set(&w, SettingChange::MergeReview(Some(MergeReview::None)));
@@ -860,15 +869,27 @@ async fn a_workers_build_output_stays_while_it_holds_another_task() {
             .any(|t| t.task.title == "Write the site" && matches!(t.state, TaskState::Done(..)))
     })
     .await;
-    let s = w.state();
     let worker = w.agent("Site");
-    let notes = task(&s, "Write the notes");
+    w.until("the worker's branch for its second task is made", |s| {
+        s.branches().any(|b| {
+            b.worker == worker
+                && s.task(b.task)
+                    .is_some_and(|t| t.task.title == "Write the notes")
+        })
+    })
+    .await;
+    let s = w.state();
+    let (written, notes) = (task(&s, "Write the site"), task(&s, "Write the notes"));
     assert_eq!(s.agent(worker).unwrap().open_tasks, vec![notes]);
-    let worktree = x100_store::Git::new(w.project_dir()).worktree_path(worker);
-    assert!(worktree.join("site.html").exists());
     assert!(
-        worktree.join("target/site.o").exists(),
-        "the build output stays while the worker has work open"
+        !task_worktree(&w.project_dir(), worker, written)
+            .join("target/site.o")
+            .exists(),
+        "the merged task's build output is gone"
+    );
+    assert!(
+        task_worktree(&w.project_dir(), worker, notes).exists(),
+        "the open task's worktree stays"
     );
     w.finish().await;
 }
@@ -918,7 +939,7 @@ async fn a_workers_build_output_stays_while_it_runs_a_process() {
         w.state().task(written).unwrap().state,
         TaskState::Done(..)
     ));
-    let worktree = x100_store::Git::new(w.project_dir()).worktree_path(worker);
+    let worktree = task_worktree(&w.project_dir(), worker, written);
     assert!(worktree.join("site.html").exists());
     assert!(
         worktree.join("target/site.o").exists(),
@@ -1331,7 +1352,7 @@ async fn a_held_merge_whose_worker_is_retired_still_lands_on_approve() {
         s.task(written).unwrap().state,
         TaskState::Done(..)
     ));
-    let lead = format!("x100/{tech}");
+    let lead = branch_of(&s, tech);
     assert!(git(&w.project_dir(), &["ls-tree", "--name-only", &lead]).contains("site.html"));
     w.finish().await;
 }
@@ -2115,7 +2136,7 @@ async fn two_held_merges_approved_in_turn(order: [&str; 2]) {
     let [a, b] = order.map(|t| self::task(&s, t));
     let reviewed_b = candidate(&s, b);
     let tech = agent(&s, "Tech");
-    let branch = format!("x100/{tech}");
+    let branch = branch_of(&s, tech);
     for t in [a, b] {
         let action = held_action(&w.state(), t).unwrap();
         w.orch

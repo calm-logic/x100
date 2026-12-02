@@ -7,11 +7,16 @@
 //! ([`DriverEvent::ItemsGiven`]), so the inbox hands it out once, and a turn that does not end
 //! gives it back. After [`HOLD`] it answers that nothing came yet, and the agent calls `wait`
 //! again on the same thing, which resumes the wait it has. A session that has waited for
-//! [`IDLE_LIMIT`] with nothing is told to end its turn, as every `wait` did before.
+//! [`IDLE_LIMIT`] with nothing is told to end its turn, as every `wait` did before. So is one whose
+//! context is past the daemon's `retire_at_context` share, with nothing given to it: a turn held
+//! open can grow for half an hour, and before the next turn x100 brings the driver back under the
+//! share, by compacting it or by giving the agent a new driver.
 //!
 //! No lock is held while the call is open: the desk follows the log, as a client does, and takes
 //! the writer lock only to give what arrived. A driver that is ending is not held up: a closed
-//! pass ends the hold, so [`super::Desk::close`] waits a second at most.
+//! pass ends the hold, so [`super::Desk::close`] waits a second at most. Nor is a daemon that drains
+//! to start again on a new build: a held `wait` ends its turn within a second, and none is held
+//! while it drains.
 //!
 //! Any other call's answer carries what the agent's supervisor or the builder said on its task
 //! since its turn began, as a steer to act on now, given to the turn the same way.
@@ -57,6 +62,12 @@ pub(crate) const CARRY_ON: &str = "This is what reached your inbox while you wai
 pub(crate) const NOTHING_YET: &str = "Nothing has reached your inbox yet. Call `wait` again on \
      the same thing to keep waiting: it resumes the wait you have, in this turn.";
 
+/// What `wait` answers when the driver's context is past the daemon's share of its window.
+pub(crate) const OVER_SHARE: &str = "Your context is past the share of its window x100 keeps it \
+     under. End the turn now, with at most one short sentence: your wait stays open, what you \
+     wait for brings your next turn, and before it x100 compacts your context or gives your work \
+     to a new driver.";
+
 /// The line before a steer added to a call's answer.
 pub(crate) const STEER: &str = "STEER (act on this now):";
 
@@ -66,6 +77,8 @@ enum Held {
     NothingYet,
     /// The driver is ending, or what arrived needs a turn of its own.
     EndTurn,
+    /// The driver's context is past the daemon's share of its window.
+    OverShare,
 }
 
 impl Desk {
@@ -81,7 +94,7 @@ impl Desk {
         };
         // One turn at a time, as on the fake clock: a held `wait` would keep every other agent's
         // turn from starting, so `wait` ends the turn as it always did.
-        if shared.serial {
+        if shared.serial || shared.draining.load(std::sync::atomic::Ordering::SeqCst) {
             return false;
         }
         let harness = ctx
@@ -110,14 +123,23 @@ impl Desk {
         let Ok(mut follow) = ctx.store.log.follow_after(ctx.store.log.last()) else {
             return reply;
         };
-        let hold = self
-            .shared
-            .get()
-            .and_then(std::sync::Weak::upgrade)
-            .map_or(HOLD, |s| s.wait_hold);
+        let shared = self.shared.get().and_then(std::sync::Weak::upgrade);
+        let hold = shared.as_ref().map_or(HOLD, |s| s.wait_hold);
+        let share = shared.map(|s| (s.settings)().retire_at_context);
         let until = ctx.clock.now() + hold;
         let mut look = tokio::time::interval(LOOK_EVERY);
         let held = loop {
+            // Checked before anything is given, so a driver past the share takes nothing more.
+            let past = share.is_some_and(|share| {
+                ctx.store.log.with_state(|s| {
+                    s.driver(driver)
+                        .and_then(|d| d.context)
+                        .is_some_and(|fill| fill.past(share))
+                })
+            });
+            if past {
+                break Held::OverShare;
+            }
             match self
                 .take(&ctx, (agent, driver, turn), task, Take::Everything)
                 .await
@@ -132,7 +154,13 @@ impl Desk {
                     d.state == x100_core::driver::DriverState::Running && d.turns == turn
                 })
             });
-            if self.closed(driver) || !running {
+            // A daemon draining for a new build waits for this turn to end.
+            let draining = self
+                .shared
+                .get()
+                .and_then(std::sync::Weak::upgrade)
+                .is_some_and(|s| s.draining.load(std::sync::atomic::Ordering::SeqCst));
+            if self.closed(driver) || !running || draining {
                 break Held::EndTurn;
             }
             if ctx.clock.now() >= until {
@@ -155,6 +183,7 @@ impl Desk {
             }
             Held::NothingYet => (NOTHING_YET, None),
             Held::EndTurn => (END_THE_TURN, None),
+            Held::OverShare => (OVER_SHARE, None),
         };
         let mut answer = match serde_json::from_str::<serde_json::Value>(&reply) {
             Ok(serde_json::Value::Object(m)) => m,
@@ -259,7 +288,7 @@ impl Desk {
                 if still.is_empty() {
                     return (Vec::new(), None);
                 }
-                let text = pack::turn_input(s, agent, &still, &ready.notes);
+                let text = pack::turn_input(s, agent, task, &still, &ready.notes);
                 let mut events: Vec<(Actor, ProjectEvent)> = ready
                     .events
                     .into_iter()

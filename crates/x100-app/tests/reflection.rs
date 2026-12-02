@@ -15,16 +15,18 @@ use tokio::sync::mpsc;
 use x100_app::reflection::{Listed, Reflection, Section};
 use x100_app::session::Session;
 use x100_client::{Client, Options};
-use x100_core::event::Seq;
+use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::git::CommitId;
 use x100_core::id::AgentId;
 use x100_core::memory::{NoteName, SkillName, SkillRef, SkillScope, SkillVersion};
+use x100_core::party::Actor;
+use x100_core::scratchpad::ScratchId;
 use x100_core::testing::{FERNLEAF, START, daemon_log, deploy_skill, fernleaf};
 use x100_core::time::Timestamp;
 use x100_proto::{
-    Call, ErrorCode, Id, Memories, MemoryNote, Message, Response, RpcError, SkillInfo, Skills,
-    Snapshot, Trials,
+    Call, ErrorCode, Id, LogPage, Memories, MemoryNote, Message, Page, Response, RpcError,
+    ScratchNote, SkillInfo, Skills, Snapshot, Trials,
 };
 
 const WAIT: Duration = Duration::from_secs(20);
@@ -96,9 +98,65 @@ fn memories(w: &World) -> Memories {
         notes: vec![
             note("stack.md", "We build on SQLite.", vec![Seq(2), Seq(5)]),
             note("auth.md", "Sessions live in KV.", vec![]),
+            note("ship-needs-vpn", "make ship needs the VPN", vec![Seq(900)]),
         ],
-        scratchpad: Vec::new(),
+        scratchpad: vec![ScratchNote {
+            id: ScratchId(2),
+            text: "tests live in crates/*/tests".into(),
+            written: Timestamp::from_millis(START.as_millis() + 1_000),
+            touched: Timestamp::from_millis(START.as_millis() + 2_000),
+            expires: Some(Timestamp::from_millis(START.as_millis() + 7 * 86_400_000)),
+            source: Seq(901),
+        }],
     }
+}
+
+/// The log's events about the agent's memory, oldest first: two entries written, the first
+/// promoted into a note and pruned with it, and a third written and pruned.
+fn memory_events(w: &World) -> Vec<Envelope<ProjectEvent>> {
+    let agent = w.agent;
+    let at = |secs: u64| Timestamp::from_millis(START.as_millis() + secs * 1_000);
+    let event = |seq: u64, event: ProjectEvent| Envelope {
+        seq: Seq(seq),
+        at: at(seq),
+        by: Actor::Agent(agent),
+        event,
+    };
+    let write = |seq: u64, entry: u32, text: &str| {
+        event(
+            seq,
+            ProjectEvent::ScratchWritten {
+                agent,
+                entry: ScratchId(entry),
+                text: text.into(),
+                expires: None,
+            },
+        )
+    };
+    vec![
+        write(900, 1, "make ship needs the VPN"),
+        write(901, 2, "tests live in crates/*/tests"),
+        event(
+            902,
+            ProjectEvent::ScratchPromoted {
+                agent,
+                entry: ScratchId(1),
+                source: Seq(900),
+                into: agent,
+                note: NoteName("ship-needs-vpn".into()),
+                commit: CommitId("c0ffee".into()),
+                pruned: true,
+            },
+        ),
+        write(903, 3, "a stale guess"),
+        event(
+            904,
+            ProjectEvent::ScratchPruned {
+                agent,
+                entries: vec![ScratchId(3)],
+            },
+        ),
+    ]
 }
 
 fn skills(w: &World) -> Skills {
@@ -153,6 +211,22 @@ async fn serve(listener: UnixListener, w: Arc<World>, asked: Arc<Mutex<Vec<Strin
                     })
                     .unwrap(),
                 )),
+                Call::ReadLog(r) => {
+                    let mut events = memory_events(&w);
+                    let Page::NewestFirst { before, limit } = r.page else {
+                        panic!("the view reads the newest events: {:?}", r.page);
+                    };
+                    events.reverse();
+                    let events = events
+                        .into_iter()
+                        .filter(|e| before.is_none_or(|b| e.seq < b))
+                        .take(limit as usize)
+                        .collect();
+                    send(ok(
+                        id,
+                        serde_json::to_value(LogPage::Project { events }).unwrap(),
+                    ))
+                }
                 Call::ListSkills(_) => send(ok(id, serde_json::to_value(skills(&w)).unwrap())),
                 Call::ListTrials(_) => {
                     let trials = w.snapshot.projects[&FERNLEAF].trials().cloned().collect();
@@ -199,8 +273,10 @@ fn an_agents_page_lists_its_notes_and_skills_from_the_repositories() {
         std::thread::sleep(Duration::from_millis(5));
         let listed = vcx.read(|cx| view.read(cx).listed(cx));
         let asked_trials = asked.lock().unwrap().contains(&"trials.list".to_owned());
-        if !listed.notes.is_empty()
+        if listed.notes.len() == 3
+            && !listed.scratchpad.is_empty()
             && listed.notes.iter().all(|n| n.body.is_some())
+            && !listed.memory.scratchpad.history.is_empty()
             && listed.skills.len() == 3
             && asked_trials
         {
@@ -213,13 +289,43 @@ fn an_agents_page_lists_its_notes_and_skills_from_the_repositories() {
     };
 
     // The notes are the files', including one the state has no record of, with what they cite.
-    assert_eq!(names(&listed.notes), ["stack.md", "auth.md"]);
     assert_eq!(
-        listed.notes[0].subtitle,
-        "memory note \u{b7} cites 2 events"
+        names(&listed.notes),
+        ["stack.md", "auth.md", "ship-needs-vpn"]
+    );
+    assert!(
+        listed.notes[0].subtitle.ends_with("from log events #2, #5"),
+        "{:?}",
+        listed.notes[0]
     );
     assert_eq!(listed.notes[0].body.as_deref(), Some("We build on SQLite."));
-    assert_eq!(listed.notes[1].subtitle, "memory note");
+    assert!(!listed.notes[1].subtitle.contains("from log events"));
+
+    // The scratchpad is a section of its own: its entry is not among the notes, and it says when
+    // it expires and how full the scratchpad is. Each tier's history has the promotion; the
+    // prune of the third entry is only the scratchpad's.
+    assert_eq!(names(&listed.scratchpad), ["Entry 2"]);
+    assert!(
+        listed.scratchpad[0].subtitle.contains("expires "),
+        "{:?}",
+        listed.scratchpad[0]
+    );
+    assert_eq!(
+        listed.memory.scratchpad.usage.as_deref(),
+        Some("1 of 24 entries, 28 of 8000 characters")
+    );
+    let history =
+        |rows: &[x100_client::memory::HistoryRow]| rows.iter().map(|r| r.seq.0).collect::<Vec<_>>();
+    assert_eq!(
+        history(&listed.memory.scratchpad.history),
+        [904, 903, 902, 901, 900]
+    );
+    assert_eq!(history(&listed.memory.long_term.history), [902]);
+    assert!(
+        listed.memory.scratchpad.history[0]
+            .text
+            .starts_with("Pruned 1 scratchpad entries")
+    );
 
     // The skills are the project's and its own, not another agent's, with versions, and the one
     // it has loaded says so.
@@ -293,21 +399,29 @@ fn an_agents_page_lists_its_notes_and_skills_from_the_repositories() {
     assert_eq!(
         counts(&vcx),
         [
-            (Section::Memories, 2, false),
+            (Section::LongTerm, 3, false),
+            (Section::Scratchpad, 1, false),
             (Section::Skills, 3, false),
             (Section::Trials, 1, false),
             (Section::Signals, mine.len(), false)
         ]
     );
     for row in [
-        "section-memories",
+        "section-long-term",
+        "section-scratchpad",
         "section-skills",
         "section-trials",
         "section-signals",
     ] {
         assert!(vcx.debug_bounds(row).is_some(), "{row}");
     }
-    for card in ["note-0", "skill-0", "trial-0"] {
+    for card in [
+        "note-0",
+        "scratch-0",
+        "history-scratchpad",
+        "skill-0",
+        "trial-0",
+    ] {
         assert!(
             vcx.debug_bounds(card).is_none(),
             "{card} drawn while folded"
@@ -321,13 +435,25 @@ fn an_agents_page_lists_its_notes_and_skills_from_the_repositories() {
         vcx.simulate_click(b.center(), Modifiers::none());
         vcx.run_until_parked();
     };
-    click(&mut vcx, "section-memories");
+    click(&mut vcx, "section-long-term");
     assert!(vcx.debug_bounds("note-0").is_some() && vcx.debug_bounds("note-1").is_some());
+    assert!(vcx.debug_bounds("history-long-term").is_some());
+    assert!(
+        vcx.debug_bounds("scratch-0").is_none(),
+        "the tiers fold apart"
+    );
     assert!(vcx.debug_bounds("skill-0").is_none());
     assert!(
         vcx.debug_bounds("section-skills").unwrap().top() > folded,
         "the cards push the next row down"
     );
+    click(&mut vcx, "section-scratchpad");
+    assert!(vcx.debug_bounds("scratch-0").is_some());
+    assert!(vcx.debug_bounds("usage-scratchpad").is_some());
+    assert!(vcx.debug_bounds("history-scratchpad").is_some());
+    // Folded again, so the later parts have the window's room.
+    click(&mut vcx, "section-long-term");
+    click(&mut vcx, "section-scratchpad");
     click(&mut vcx, "section-skills");
     assert!(vcx.debug_bounds("skill-2").is_some());
     click(&mut vcx, "section-trials");
@@ -337,14 +463,14 @@ fn an_agents_page_lists_its_notes_and_skills_from_the_repositories() {
     assert!(vcx.debug_bounds("signal-0").is_some());
     assert_eq!(
         counts(&vcx).map(|(_, _, open)| open),
-        [true, true, true, true]
+        [false, false, true, true, true]
     );
 
     // Data arriving again leaves them open, and a second click folds one.
     vcx.update(|_, cx| view.update(cx, |_, cx| cx.notify()));
     vcx.run_until_parked();
-    assert!(vcx.debug_bounds("note-0").is_some());
-    click(&mut vcx, "section-memories");
-    assert!(vcx.debug_bounds("note-0").is_none());
     assert!(vcx.debug_bounds("skill-0").is_some());
+    click(&mut vcx, "section-skills");
+    assert!(vcx.debug_bounds("skill-0").is_none());
+    assert!(vcx.debug_bounds("trial-0").is_some());
 }

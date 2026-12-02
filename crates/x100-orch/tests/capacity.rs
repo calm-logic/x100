@@ -11,12 +11,13 @@ use common::*;
 use x100_core::agent::{AgentState, Waiting};
 use x100_core::capacity::{Account, ByteCount, Room};
 use x100_core::driver::{DriverState, DriverWait, Failure, Incompatible};
-use x100_core::fold::{DriverRecord, ProjectState};
+use x100_core::event::ProjectEvent;
+use x100_core::fold::{DriverRecord, Key, ProjectState, Stuck, WaitingKind};
 use x100_core::harness::{Login, ProviderFailure};
 use x100_core::id::AgentId;
 use x100_core::job::{DaemonJob, JobState};
 use x100_core::settings::DaemonSettings;
-use x100_core::task::TaskState;
+use x100_core::task::{TaskEvent, TaskState};
 
 const LOGIN: &str = "/home/builder/.claude";
 const FIVE_HOUR: &str = "You've hit your 5-hour limit \u{b7} resets 11pm";
@@ -280,8 +281,8 @@ async fn the_floors_hold_a_driver_back_while_free_space_looks_low_and_start_it_o
     w.finish().await;
 }
 
-/// Three failures in a row and the chief stops asking for a driver until something new reaches
-/// it. Nothing here waits on the wall clock: the test waits for the third driver to have failed
+/// Three failures in a row hold the chief: it asks for no driver until something new reaches it,
+/// and word of its own turns failing is not new. Nothing here waits on the wall clock: the test waits for the third driver to have failed
 /// and for the loop to have seen its task end, then sends something new, and reads in the log that
 /// no driver started between the third failure and the new message.
 #[tokio::test(flavor = "multi_thread")]
@@ -297,7 +298,7 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { input_contains = "again" }
+when = { input_contains = "Try once more." }
 repeat = true
 steps = [{ text = "Back." }]
 
@@ -318,7 +319,7 @@ steps = [{ fail = "run", detail = "broken" }]
                 .all(|d| matches!(s.driver(*d).unwrap().state, DriverState::Failed(_)))
     };
     w.until("the third driver failed", failed).await;
-    // The loop has seen the third driver's task end. Had it not given up, it would have started
+    // The loop has seen the third driver's task end. Had it not held the chief, it would have started
     // a fourth before, and that task would still be running.
     w.drivers_done().await;
     assert_eq!(
@@ -326,7 +327,7 @@ steps = [{ fail = "run", detail = "broken" }]
         3,
         "no fourth driver"
     );
-    w.say("again").await;
+    w.say("Try once more.").await;
     w.settle().await;
     let log = w.log();
     let third_failed = log
@@ -810,10 +811,12 @@ steps = [{{ fail = "usage_limit", detail = "You've hit your usage limit · try a
     w.finish().await;
 }
 
-/// What can end a queued agent's task today besides capacity freeing: its wait's deadline. A
-/// project cannot be deleted and a builder cannot withdraw a task, so nothing else can.
+/// The owner's rule: infrastructure never fails a task. A queued agent whose wait for a driver
+/// passes its deadline keeps its task in progress and goes on waiting, the builder's list shows
+/// it with the reasons, and it starts by itself once capacity returns.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_queued_agent_whose_wait_runs_out_reports_its_task_failed_and_leaves_the_queue() {
+async fn a_queued_agent_whose_wait_passes_its_deadline_keeps_its_task_and_starts_when_capacity_returns()
+ {
     // The chief's driver stays busy mid-turn and holds the machine's one slot (a warm driver would
     // yield its slot under R17.1, so a running turn is what actually blocks the slot).
     let script = format!(
@@ -851,28 +854,72 @@ steps = [
     })
     .await;
     w.clock_to(START + HOUR).await;
-    w.until("Dev's task is reported failed", |s| {
-        s.tasks()
-            .any(|t| t.task.title == "capped" && !matches!(t.state, TaskState::InProgress(_)))
+    w.until("Dev is listed as waiting too long", |s| {
+        s.waiting()
+            .iter()
+            .any(|i| i.key() == Key::WaitedTooLong(dev(s)))
     })
     .await;
     let s = w.state();
-    let task = s.tasks().find(|t| t.task.title == "capped").unwrap();
-    let report = match &task.state {
+    let task = s
+        .tasks()
+        .find(|t| t.task.title == "capped")
+        .unwrap()
+        .task
+        .id;
+    assert!(
+        matches!(s.task(task).unwrap().state, TaskState::InProgress(_)),
+        "the task stays in progress"
+    );
+    let listed = s
+        .waiting()
+        .into_iter()
+        .find(|i| i.key() == Key::WaitedTooLong(dev(&s)))
+        .unwrap();
+    assert!(
+        matches!(&listed.kind, WaitingKind::Stuck { why: Stuck::WaitedTooLong { why }, .. }
+            if why.iter().any(|i| matches!(i, Incompatible::MachineFull { .. }))),
+        "listed with its reasons: {listed:?}"
+    );
+    assert!(
+        matches!(
+            &s.agent(dev(&s)).unwrap().state,
+            AgentState::Waiting(Waiting::ForDriver(_))
+        ),
+        "Dev goes on waiting"
+    );
+    assert!(devs(&s).is_empty(), "it never started");
+    assert!(
+        !w.log().iter().any(|e| matches!(&e.event,
+            ProjectEvent::Task { task: t, event: TaskEvent::Reported(_) } if *t == task)),
+        "nothing is reported for it"
+    );
+    // Capacity returns: Dev takes its task up and reports it done.
+    w.daemon
+        .append(
+            x100_core::party::Actor::Builder,
+            x100_core::event::DaemonEvent::MachineCapSet {
+                machine: MACHINE,
+                cap: 2,
+            },
+        )
+        .unwrap();
+    w.orch.reconsider();
+    w.until("Dev reports its task", |s| {
+        !matches!(s.task(task).unwrap().state, TaskState::InProgress(_))
+    })
+    .await;
+    let s = w.state();
+    let report = match &s.task(task).unwrap().state {
         TaskState::InReview(_, r) | TaskState::Promoting(_, r) | TaskState::Done(_, r) => r,
         other => panic!("{other:?}"),
     };
+    assert_eq!(report.outcome, x100_core::task::Outcome::Completed);
     assert!(
-        matches!(&report.outcome, x100_core::task::Outcome::Failed(x100_core::task::TaskFailure::NoDriver(why))
-            if why.iter().any(|i| matches!(i, Incompatible::MachineFull { .. }))),
-        "{:?}",
-        report.outcome
+        !s.waiting()
+            .iter()
+            .any(|i| i.key() == Key::WaitedTooLong(dev(&s))),
+        "no longer listed"
     );
-    assert_eq!(
-        s.agent(dev(&s)).unwrap().state,
-        AgentState::Idle,
-        "out of the queue"
-    );
-    assert!(devs(&s).is_empty(), "it never started");
     w.finish().await;
 }

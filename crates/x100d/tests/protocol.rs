@@ -19,7 +19,7 @@ struct Local {
     env: Env,
     handle: x100d::Handle,
     stop: x100d::Stop,
-    task: Option<tokio::task::JoinHandle<()>>,
+    task: Option<tokio::task::JoinHandle<x100d::Ended>>,
 }
 
 impl Local {
@@ -452,6 +452,8 @@ fn every_method_is_real_and_listed_here() {
         "merges.check_again",
         // R16's, shown through the daemon in `access.rs`.
         "projects.revoke_access",
+        // Shown through the daemon in `after_merge.rs`.
+        "projects.run_after_merge",
     ];
     let mut named: Vec<&str> = real.to_vec();
     named.sort_unstable();

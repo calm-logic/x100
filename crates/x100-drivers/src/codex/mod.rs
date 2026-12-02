@@ -171,14 +171,15 @@ pub(crate) enum Provider<'a> {
 /// The approval policy is set on `thread/start`, not here: 0.167.1 refuses `untrusted` in the file
 /// but takes it on the thread.
 pub(crate) fn config_toml(provider: &Provider, spec: &DriverSpec) -> String {
-    // Keys at the top level come before the first table.
+    // Keys at the top level come before the first table. `model_auto_compact_token_limit` is left
+    // at Codex's own default for the model: x100 compacts between turns, and Codex's limit is the
+    // backstop for a single turn that grows past the window.
     // Codex's own sandbox is off: its commands run in x100's, which is where the driver runs.
     let mut toml = format!(
         "model = {model}\n\
          sandbox_mode = \"danger-full-access\"\n\
          check_for_update_on_startup = false\n\
-         project_doc_max_bytes = 0\n\
-         model_auto_compact_token_limit = 1000000000000\n",
+         project_doc_max_bytes = 0\n",
         model = toml_str(&spec.model.0),
     );
     match provider {
@@ -379,6 +380,8 @@ mod quiet_tests {
             },
         ] {
             let toml = super::config_toml(&provider, &spec);
+            // Codex's own auto-compaction stays at its model's default, the backstop within a turn.
+            assert!(!toml.contains("model_auto_compact_token_limit"), "{toml}");
             for line in [
                 "check_for_update_on_startup = false",
                 "[analytics]\nenabled = false",

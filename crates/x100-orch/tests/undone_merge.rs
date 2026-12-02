@@ -151,7 +151,7 @@ async fn a_lead_put_back_before_a_merge_keeps_the_merged_work_on_its_branch() {
     let s = w.state();
     let tech = agent(&s, "Tech");
     let dir = w.project_dir();
-    let branch = format!("x100/{tech}");
+    let branch = branch_of(&s, tech);
     let files = git(&dir, &["ls-tree", "--name-only", &branch]);
     assert!(
         files.lines().any(|f| f == "two.txt"),
@@ -264,7 +264,7 @@ async fn a_lead_that_follows_a_merge_which_deleted_a_file_reports_without_a_refu
     let s = w.state();
     let tech = agent(&s, "Tech");
     let dir = w.project_dir();
-    let branch = format!("x100/{tech}");
+    let branch = branch_of(&s, tech);
     let files = git(&dir, &["ls-tree", "--name-only", &branch]);
     assert!(
         !files.lines().any(|f| f == "one.txt"),

@@ -242,6 +242,10 @@ fn invalid(setting: &DaemonSetting) -> Option<&'static str> {
         | DaemonSetting::DefaultWaitDeadline(d)
         | DaemonSetting::LastTurnLimit(d)
         | DaemonSetting::CoolOff(d)
+        | DaemonSetting::StuckReviewAfter(d)
+        | DaemonSetting::StuckQueueAfter(d)
+        | DaemonSetting::StuckDriverAfter(d)
+        | DaemonSetting::StuckRenudgeAfter(d)
             if zero(d) =>
         {
             Some("a duration must be above zero")

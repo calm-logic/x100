@@ -302,6 +302,8 @@ impl ProjectState {
                 turn_on = rec.task.filter(|_| work);
             }
             DriverEvent::ContextReported(fill) => rec.context = Some(*fill),
+            // What the context holds after compacting is unknown until the harness reports it.
+            DriverEvent::CompactionStarted => rec.context = None,
             _ => {}
         }
         if !next.is_live() {

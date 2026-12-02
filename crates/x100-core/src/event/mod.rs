@@ -6,7 +6,7 @@ mod project;
 
 use serde::{Deserialize, Serialize};
 
-pub use daemon::DaemonEvent;
+pub use daemon::{DaemonEvent, Upgrade};
 pub use project::ProjectEvent;
 
 use crate::party::Actor;

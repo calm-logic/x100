@@ -358,6 +358,8 @@ impl DaemonState {
                 }
                 ch.part(DaemonPart::Jobs).record(record);
             }
+            // A line of the log for whoever reads it: the daemon's state is the same either side.
+            D::Upgrade(_) => {}
         }
         Ok(())
     }

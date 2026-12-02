@@ -33,7 +33,7 @@ M3's real runs settle the unknowns; delete each from this file once it is settle
   API-key requests. (installed)
 - **Cost and context.** `total_cost_usd` is a running total at list price, so a turn's cost is the difference.
   Context fill comes from `get_context_usage` or `modelUsage[model].contextWindow`.
-- **Compaction.** Send `/compact` as a user message. It auto-compacts unless `DISABLE_AUTO_COMPACT=1`. (docs)
+- **Compaction.** Send `/compact` as a user message. It auto-compacts near the window, or at `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` percent of it, unless `DISABLE_AUTO_COMPACT=1`. (docs)
 - **Permission hook.** `--permission-prompt-tool stdio` sends each call needing approval as a `can_use_tool`
   control request, answered allow or deny. The turn pauses while it is pending. Calls a rule already allows
   never reach it. It works under `--bare` (settled against the fake provider).
@@ -49,6 +49,10 @@ M3's real runs settle the unknowns; delete each from this file once it is settle
   (`CLAUDE_CODE_MAX_RETRIES`) before a turn fails with `terminal_reason: "api_error"`. A prompt longer than the
   model's window fails with the words "Prompt is too long" (seen on x100's App worker, 2026-11-30), which x100
   reads as `Failure::PromptTooLong` before any category.
+- **Context windows (2026-11-30).** x100 offers a Claude 5 model a window of 1,000,000 tokens and a Claude 4
+  or earlier model 200,000 (`claude::context_window`, for the listed models and for any `claude-` model only
+  discovery names). Claude Code refused 231,000 and 249,000 tokens to `claude-sonnet-4-6` and refused
+  `claude-opus-4-6` as too long, and took 361,000 to `claude-opus-5-5`.
 - **Login.** `ANTHROPIC_API_KEY` (sent as `X-Api-Key`), `ANTHROPIC_AUTH_TOKEN` (Bearer),
   `CLAUDE_CODE_OAUTH_TOKEN` (a subscription token from `claude setup-token`), or the stored login. `--bare`
   reads only the API key. Anthropic's terms do not let third-party products offer claude.ai login without
@@ -78,7 +82,7 @@ M3's real runs settle the unknowns; delete each from this file once it is settle
   `sandbox`, `excludeTurns: true`) resumes a stored non-ephemeral thread in a fresh app-server process without
   rewriting history. (installed)
 - **Cost and context.** Tokens only, no cost, so x100 prices them. `modelContextWindow` gives the window.
-- **Compaction.** `thread/compact/start`. `model_auto_compact_token_limit` sets auto-compaction.
+- **Compaction.** `thread/compact/start`. `model_auto_compact_token_limit` sets auto-compaction; x100 leaves it at the model's default, a backstop within a turn.
 - **Permission hook.** `item/commandExecution/requestApproval` and `item/fileChange/requestApproval`. With
   Codex's own sandbox off they fire only when `approvalPolicy: "untrusted"` is sent on `thread/start`; the
   config file refuses that value. A denial is `decline` and carries no reason.
@@ -244,7 +248,7 @@ second turn that kept context, compacted on `/compact`, and stopped with nothing
 
 - **Start.** `claude --model M --settings FILE --setting-sources "" --strict-mcp-config --mcp-config FILE
   --append-system-prompt-file PACK --permission-mode bypassPermissions "first prompt"`, with a clean
-  environment and `DISABLE_AUTOUPDATER`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `DISABLE_AUTO_COMPACT`,
+  environment and `DISABLE_AUTOUPDATER`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=75`,
   `CLAUDE_CODE_MAX_RETRIES=1`, `CLAUDE_CODE_DISABLE_CLAUDE_MDS`, `CLAUDE_CODE_DISABLE_AUTO_MEMORY`. `--bare`
   cannot be used: it reads no subscription login. The start pack goes in the appended system prompt (41 KB
   arrived whole), not in a paste, which Claude treats as possibly untrusted.

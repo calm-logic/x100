@@ -33,6 +33,38 @@ pub struct TeamRow<'a> {
     pub task: Option<&'a TaskRecord>,
     pub progress: Option<Percent>,
     pub driver: Option<&'a DriverRecord>,
+    pub slots: Slots,
+}
+
+/// How many tasks an agent may run at once, and the tasks it holds against that: in progress,
+/// stopped by the builder, which hold no slot, and waiting in its queue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Slots {
+    pub max: u32,
+    /// Its tasks in progress that no stop covers. More than `max` after a send-back, which is
+    /// never held back, until reports bring it under.
+    pub active: u32,
+    pub stopped: u32,
+    pub queued: u32,
+}
+
+impl Slots {
+    pub fn free(&self) -> u32 {
+        self.max.saturating_sub(self.active)
+    }
+
+    /// As the team list and the start pack say it: "1 of 2 active, 1 stopped, 2 queued", or
+    /// "2 of 1 active" for an agent over its limit.
+    pub fn words(&self) -> String {
+        let mut words = format!("{} of {} active", self.active, self.max);
+        if self.stopped > 0 {
+            words.push_str(&format!(", {} stopped", self.stopped));
+        }
+        if self.queued > 0 {
+            words.push_str(&format!(", {} queued", self.queued));
+        }
+        words
+    }
 }
 
 /// Spend against a budget, and whether that budget now stops new turns.
@@ -292,7 +324,105 @@ impl ProjectState {
             task,
             progress: task.and_then(|t| t.progress.as_ref()?.done),
             driver: self.acting_driver(agent).and_then(|d| self.drivers.get(&d)),
+            slots: self.slots(agent)?,
         })
+    }
+
+    /// `agent`'s slots: its `max_concurrency`, and its tasks in progress, stopped and queued.
+    pub fn slots(&self, agent: AgentId) -> Option<Slots> {
+        let a = self.agents.get(&agent)?;
+        let stopped = a
+            .open_tasks
+            .iter()
+            .filter(|t| self.stop_covering(**t).is_some())
+            .count();
+        Some(Slots {
+            max: a.max_concurrency.max(1),
+            active: (a.open_tasks.len() - stopped) as u32,
+            stopped: stopped as u32,
+            queued: a.queued.len() as u32,
+        })
+    }
+
+    /// Whether work delegated to `agent` past its slots waits in its queue: only a worker that
+    /// manages no one. A lead or a manager holds a task while it waits on the work it gave out,
+    /// so it is given every task it is delegated.
+    pub fn queues_work(&self, agent: AgentId) -> bool {
+        matches!(
+            self.project.as_ref().and_then(|p| p.team.position(agent)),
+            Some(Position::Worker { manager: false, .. })
+        )
+    }
+
+    /// Whether a task delegated to `agent` now waits in its queue: it queues work, and it has
+    /// no slot free, or tasks queued already, which go first, or the builder stopped it.
+    pub fn delegation_queues(&self, agent: AgentId) -> bool {
+        self.queues_work(agent)
+            && (self.promotion_held(agent)
+                || self
+                    .slots(agent)
+                    .is_some_and(|s| s.free() == 0 || s.queued > 0))
+    }
+
+    /// Whether nothing is promoted to `agent` while the builder has it stopped. A stop of one
+    /// of its tasks frees that task's slot and holds nothing back.
+    fn promotion_held(&self, agent: AgentId) -> bool {
+        self.stops()
+            .contains_key(&crate::control::StopTarget::Agent(agent))
+    }
+
+    /// `agent`'s queued tasks in the order they are promoted: urgent, then normal, then later,
+    /// and within a priority the one queued first.
+    pub fn queue(&self, agent: AgentId) -> Vec<TaskId> {
+        let Some(a) = self.agents.get(&agent) else {
+            return Vec::new();
+        };
+        let mut queue: Vec<&TaskRecord> =
+            a.queued.iter().filter_map(|t| self.tasks.get(t)).collect();
+        queue.sort_by_key(|r| (std::cmp::Reverse(r.priority), r.queued, r.seq));
+        queue.into_iter().map(|r| r.task.id).collect()
+    }
+
+    /// `agent`'s queue as a list says it, one line for each task in the order they start, each
+    /// with its number, id, title and any marks: "T-005 tsk_… (Add search), urgent".
+    pub fn queue_words(&self, agent: AgentId) -> Vec<String> {
+        self.queue(agent)
+            .into_iter()
+            .filter_map(|t| self.tasks.get(&t))
+            .map(|r| {
+                let marks = r.marks();
+                let marks = if marks.is_empty() {
+                    String::new()
+                } else {
+                    format!(", {marks}")
+                };
+                format!(
+                    "{} {} ({}){marks}",
+                    crate::task::task_code(r.seq + 1),
+                    r.task.id,
+                    r.task.title
+                )
+            })
+            .collect()
+    }
+
+    /// The queued tasks to promote now, each with its assignee, the next in each queue first: as
+    /// many from the head of an agent's queue as it has slots free. Nothing goes to an agent the
+    /// builder stopped, and an agent over its limit gets nothing until reports bring it under.
+    /// An agent that no longer queues work, made a manager, has its whole queue promoted.
+    pub fn promotions(&self) -> Vec<(TaskId, AgentId)> {
+        self.agents
+            .values()
+            .filter(|a| !a.queued.is_empty() && !self.promotion_held(a.id))
+            .flat_map(|a| {
+                let room = if self.queues_work(a.id) {
+                    self.slots(a.id).map_or(0, |s| s.free() as usize)
+                } else {
+                    usize::MAX
+                };
+                self.queue(a.id).into_iter().take(room).map(|t| (t, a.id))
+            })
+            .collect()
     }
 
     /// The agents `agent` runs, retired ones left out.

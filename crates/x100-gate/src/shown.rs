@@ -287,6 +287,7 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
         T::SearchLog { query, .. } => {
             format!("Search the project's log for \"{}\"", shorten(query, 120))
         }
+        T::ReadTranscript { .. } => "Read back its own transcript".to_owned(),
         T::FormTeam { leads } => {
             let roles: Vec<&str> = leads.iter().map(|l| l.role.as_str()).collect();
             format!(

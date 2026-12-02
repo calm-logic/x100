@@ -27,6 +27,8 @@ pub(crate) struct ProjectCtx {
     pub store: ProjectStore,
     pub clock: Arc<dyn Clock>,
     pub dice: Arc<dyn Dice>,
+    /// The daemon's settings, which the watchdog's thresholds are read from after each append.
+    pub settings: crate::Settings,
     /// The project's job clock, which learns of a job only from `schedule` or a wake.
     jobs: Scheduler<ProjectState>,
     /// Held while a trial runs, so the project's trials run one after another and each one's
@@ -51,6 +53,7 @@ impl ProjectCtx {
         store: ProjectStore,
         clock: Arc<dyn Clock>,
         dice: Arc<dyn Dice>,
+        settings: crate::Settings,
         jobs: Scheduler<ProjectState>,
     ) -> Arc<Self> {
         Arc::new(Self {
@@ -58,6 +61,7 @@ impl ProjectCtx {
             store,
             clock,
             dice,
+            settings,
             jobs,
             lab: tokio::sync::Mutex::new(()),
             checking: Mutex::new(Default::default()),
@@ -137,8 +141,26 @@ impl Writer<'_> {
     }
 
     /// Appends `events` as one unit, with the end of every wait they end, and wakes the job clock
-    /// for any job among them.
-    pub fn append(&self, mut events: Events) -> x100_store::Result<Vec<Envelope<ProjectEvent>>> {
+    /// for any job among them. Last, it leaves the watchdog's one job due when the next piece of
+    /// work could become stuck, or none ([`crate::watchdog::armed`]). Then, if they freed a slot a queued task waits for, appends that
+    /// task's promotion as a unit of its own: a daemon stopped between the two promotes it when
+    /// the project attaches again.
+    pub fn append(&self, events: Events) -> x100_store::Result<Vec<Envelope<ProjectEvent>>> {
+        let mut appended = self.append_settled(events)?;
+        if !appended.is_empty() {
+            let promoted = self.read(|s| crate::tools::promoted(s, &*self.ctx.clock));
+            appended.extend(self.append_settled(promoted)?);
+            let limits = crate::watchdog::Limits::of(&(self.ctx.settings)());
+            let armed = self.read(|s| crate::watchdog::armed(s, &*self.ctx.clock, limits));
+            appended.extend(self.append_settled(armed)?);
+        }
+        Ok(appended)
+    }
+
+    fn append_settled(
+        &self,
+        mut events: Events,
+    ) -> x100_store::Result<Vec<Envelope<ProjectEvent>>> {
         if events.is_empty() {
             return Ok(Vec::new());
         }
@@ -196,6 +218,7 @@ mod tests {
             store,
             clock,
             Arc::new(SeededDice::new(7)),
+            Arc::new(x100_core::settings::DaemonSettings::default),
             jobs.clone(),
         );
         let writer = ctx.writer();
