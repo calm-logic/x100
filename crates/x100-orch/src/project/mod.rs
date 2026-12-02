@@ -464,7 +464,7 @@ impl Loop {
         self.carry_after_merge(false);
         self.after_merge().await;
         self.evaluate().await;
-        // The disk is looked at as often as a start waiting for room is tried again.
+        // The disk is looked at, and a start waiting for room tried again, on one beat.
         let mut cleanup = tokio::time::interval(
             self.shared
                 .room_recheck
@@ -533,10 +533,6 @@ impl Loop {
                     }
                 }
                 Ok(()) = self.changes.changed() => self.no_driver.clear(),
-                _ = tokio::time::sleep(self.shared.room_recheck), if self.room_wait => {
-                    self.room_wait = false;
-                    self.no_driver.clear();
-                }
                 Some(msg) = msgs.recv() => match msg {
                     Msg::Session { agent, driver, task, session } => {
                         if let Some(l) = self.live.get_mut(&(agent, task)).filter(|l| l.driver == driver) {
@@ -612,7 +608,16 @@ impl Loop {
                 Some(_) = self.cleaners.join_next(), if !self.cleaners.is_empty() => {}
                 Some(_) = self.after_merges.join_next(), if !self.after_merges.is_empty() => {}
                 _ = self.gate.released.notified(), if !self.waiting_for_removal.is_empty() => self.waiting_for_removal.clear(),
-                _ = cleanup.tick() => self.clean_builds(),
+                _ = cleanup.tick() => {
+                    self.clean_builds();
+                    // Room frees by itself as other programs end, so a turn queued on it is
+                    // decided again on this beat, not on the next event. A sleep made afresh
+                    // each time round the loop never fired while anything else, this beat
+                    // included, woke the loop sooner.
+                    if std::mem::take(&mut self.room_wait) {
+                        self.no_driver.clear();
+                    }
+                }
                 Some(c) = ctl.recv() => match c {
                     Ctl::Stop { driver, ack } => self.stop(driver, ack),
                     Ctl::Resize { driver, size, ack } => self.resize(driver, size, ack),
@@ -1122,8 +1127,7 @@ impl Loop {
                                 warm: warm.get(&slot).cloned(),
                                 avoid: Default::default(),
                                 in_flight: resuming.contains(&a.id),
-                                model: None,
-                                effort: None,
+                                pick: Default::default(),
                                 advisory_effort: None,
                                 wider_than: None,
                             };

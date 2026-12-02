@@ -481,6 +481,12 @@ fn project_events() -> Vec<ProjectEvent> {
         P::ChatPickSet(Some(x100_core::message::ChatPick {
             model: Some(ModelName("claude-opus-5-5".into())),
             effort: Some(Effort::High),
+            fix_subagents: false,
+        })),
+        P::ChatPickSet(Some(x100_core::message::ChatPick {
+            model: Some(ModelName("claude-haiku-4-5".into())),
+            effort: None,
+            fix_subagents: true,
         })),
         P::ChatPickSet(None),
         P::JobScheduled(Job {
@@ -1545,4 +1551,36 @@ fn a_model_stored_without_a_tier_and_a_use_stored_with_a_driver_still_read() {
     );
     let read: CredentialUse = serde_json::from_str(&stored).expect("an older use");
     assert_eq!(read, used);
+}
+
+/// A chat pick stored before subagents could be fixed to it reads as not fixing them, and one
+/// that does not fix them is stored as it was before; a pick with no model fixes nothing.
+#[test]
+fn a_chat_pick_without_the_flag_reads_as_subagents_free() {
+    use x100_core::message::ChatPick;
+    let old: ChatPick = serde_json::from_str(r#"{"model":"claude-opus-5-5","effort":"high"}"#)
+        .expect("an older pick reads");
+    assert!(!old.fix_subagents);
+    assert_eq!(
+        serde_json::to_string(&old).unwrap(),
+        r#"{"model":"claude-opus-5-5","effort":"high"}"#
+    );
+    let fixed = ChatPick {
+        fix_subagents: true,
+        ..old.clone()
+    };
+    assert_eq!(
+        serde_json::to_string(&fixed).unwrap(),
+        r#"{"model":"claude-opus-5-5","effort":"high","fix_subagents":true}"#
+    );
+    assert_eq!(fixed.fixed_model(), old.model.as_ref());
+    let effort_only = ChatPick {
+        model: None,
+        fix_subagents: true,
+        ..old
+    }
+    .normalized()
+    .expect("an effort alone is a pick");
+    assert!(!effort_only.fix_subagents, "no model, nothing to fix to");
+    assert_eq!(effort_only.fixed_model(), None);
 }

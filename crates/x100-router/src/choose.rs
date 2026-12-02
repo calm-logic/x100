@@ -57,10 +57,9 @@ pub struct Need {
     pub avoid: BTreeSet<HarnessModel>,
     /// The agent's last driver ended mid-task, so its next turn carries on work in flight.
     pub in_flight: bool,
-    /// The builder's pick in the chat for the chief's turns: the model and the effort, each
-    /// `None` where the router chooses. It comes before the task's list.
-    pub model: Option<ModelName>,
-    pub effort: Option<Effort>,
+    /// What the builder's chat pick holds this turn to ([`crate::pick_for`]). It comes before
+    /// the task's list and tier.
+    pub pick: crate::Pick,
     /// The decision model's effort for an automatic choice.
     pub advisory_effort: Option<Effort>,
     /// The context window of a model whose driver was refused the agent's prompt as too long on
@@ -144,11 +143,11 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
     let needs = assignment.map_or(range.min(), |a| range.clamp(a.effort));
     let mut ask = Ask::new(*world, project, range, needs, payer, stops_at);
     ask.floor = crate::tier::floor(world, need.agent, need.purpose);
-    ask.model.clone_from(&need.model);
-    ask.effort = need.effort;
+    ask.model.clone_from(&need.pick.model);
+    ask.effort = need.pick.effort;
     ask.wider_than = need.wider_than;
     ask.manager = need.purpose == Purpose::Work && rank.role >= crate::rank::Role::Lead;
-    let picked = ask.model.is_some() || ask.effort.is_some();
+    let picked = need.pick.any();
     let list = assignment
         .filter(|_| !picked)
         .map_or(&[][..], |a| &a.models);
@@ -159,8 +158,22 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
         .map(|a| {
             crate::tier::delegated(delegated_parent_tier(world, a), team.is_manager(need.agent))
         });
-    if !picked && list.is_empty() {
-        ask.effort = need.advisory_effort.map(|e| range.clamp(e.max(needs)));
+    // An agent held to a picked model keeps the decision model's advice on its effort when that
+    // model offers the level; otherwise rule 1 chooses among the levels it does offer.
+    if list.is_empty() && ask.effort.is_none() {
+        ask.effort = need
+            .advisory_effort
+            .map(|e| range.clamp(e.max(needs)))
+            .filter(|e| {
+                ask.model
+                    .as_ref()
+                    .is_none_or(|model| rules::offers(world, model, *e))
+            });
+    }
+    if ask.effort.is_none()
+        && let Some(model) = &ask.model
+    {
+        ask.effort = rules::picked_model_effort(world, model, range, needs);
     }
 
     // The loop may still offer a warm driver that ended and already returned its room.
@@ -206,7 +219,13 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
         ask.occupancy
             .free(&slot(world.daemon, d.harness, d.machine));
     }
-    let mut decision = allocate(ask, list, target, picked, reuse.as_ref(), &need.avoid)?;
+    let pick = picked.then_some(if need.pick.fixed {
+        Chosen::Fixed
+    } else {
+        Chosen::Pick
+    });
+    let mut decision = allocate(ask, list, target, pick, reuse.as_ref(), &need.avoid)
+        .map_err(|why| not_offered(world, need, why))?;
     if let Decision::Start {
         choice,
         ending: replaced,
@@ -225,6 +244,25 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
         *replaced = ending;
     }
     Ok(decision)
+}
+
+/// A picked model that no allowed harness offers leaves no candidate any rule could pass, which
+/// the rules give as nothing being allowed or no level in range. Named as the pick it is, the
+/// builder sees what to change.
+fn not_offered(world: &World, need: &Need, why: Vec<Incompatible>) -> Vec<Incompatible> {
+    let Some(model) = &need.pick.model else {
+        return why;
+    };
+    let allowed = world.project.project().map(|p| &p.settings.allowed);
+    let offered = world.daemon.harnesses().any(|h| {
+        allowed.is_some_and(|a| a.contains(&h.id))
+            && world.installed.harnesses.contains(&h.id)
+            && h.models.iter().any(|m| m.model == *model)
+    });
+    if offered {
+        return why;
+    }
+    vec![Incompatible::PickNotOffered(model.clone())]
 }
 
 /// Return the tier that was in force when an older assignment was delegated.
@@ -353,7 +391,7 @@ fn allocate(
     mut ask: Ask,
     list: &[ModelChoice],
     target: Option<Tier>,
-    picked: bool,
+    pick: Option<Chosen>,
     warm: Option<&OptionToRun>,
     avoid: &BTreeSet<HarnessModel>,
 ) -> Result<Decision, Vec<Incompatible>> {
@@ -391,15 +429,15 @@ fn allocate(
         ask.effort = None;
     }
     let (options, no_level) = options(&ask, warm, target);
-    let chosen = |actual| match target {
-        Some(target) => Chosen::Delegated {
+    let chosen = |actual| match (target, pick) {
+        (Some(target), _) => Chosen::Delegated {
             target,
             actual,
             past_list: !list.is_empty(),
         },
-        None if picked => Chosen::Pick,
-        None if !list.is_empty() => Chosen::PastList,
-        None => Chosen::Router,
+        (None, Some(pick)) => pick,
+        (None, None) if !list.is_empty() => Chosen::PastList,
+        (None, None) => Chosen::Router,
     };
     let first = first_compatible(&ask, &options, no_level, avoid, chosen);
     if !avoid.is_empty() && first.is_err() {

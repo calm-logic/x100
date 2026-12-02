@@ -310,9 +310,14 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             }
         },
         P::Agent { agent, event } => agent_event(n, *agent, event),
+        P::ChatPickSet(Some(pick)) if pick.fix_subagents => format!(
+            "Picked {} for the chief, with every other agent fixed to its model, until the pick \
+             is changed",
+            words::chat_pick_alone(pick)
+        ),
         P::ChatPickSet(Some(pick)) => format!(
             "Picked {} for the chief, until the pick is changed",
-            words::chat_pick(Some(pick))
+            words::chat_pick_alone(pick)
         ),
         P::ChatPickSet(None) => {
             "Set the chief back to Auto: the router chooses its model and effort once its \
@@ -338,6 +343,9 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             let chosen = match d.chosen {
                 x100_core::driver::Chosen::Router => String::new(),
                 x100_core::driver::Chosen::Pick => ", as the builder picked in the chat".into(),
+                x100_core::driver::Chosen::Fixed => {
+                    ", as subagents are fixed to the chat pick".into()
+                }
                 x100_core::driver::Chosen::List { entry } => {
                     format!(", entry {} of its task's list of models", entry + 1)
                 }

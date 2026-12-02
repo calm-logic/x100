@@ -235,6 +235,7 @@ impl Real {
                 Some(x100_core::message::ChatPick {
                     model: Some(ModelName(self.program.model().into())),
                     effort: None,
+                    fix_subagents: false,
                 }),
             )
             .await

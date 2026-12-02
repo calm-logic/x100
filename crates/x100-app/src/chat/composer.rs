@@ -282,6 +282,7 @@ impl Composer {
                 .map_or_else(ModelSelection::default, |p| ModelSelection {
                     model: p.model,
                     effort: p.effort,
+                    fix_subagents: p.fix_subagents,
                 });
             self.daemon_pick = Some(pick);
         }
@@ -603,6 +604,7 @@ impl Composer {
                     Some(x100_core::message::ChatPick {
                         model: chosen.model,
                         effort: chosen.effort,
+                        fix_subagents: chosen.fix_subagents,
                     }),
                 )
                 .await;

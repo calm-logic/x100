@@ -1096,6 +1096,7 @@ async fn send_chat_with_effort_override_starts_chief_outside_standing_range() {
         Some(x100_core::message::ChatPick {
             model: Some(x100_core::harness::ModelName("fake-small".into())),
             effort: Some(x100_core::effort::Effort::Low),
+            fix_subagents: false,
         }),
     )
     .await

@@ -733,6 +733,7 @@ async fn delegated_world(script: &str, providers: &[&str]) -> World {
             Some(x100_core::message::ChatPick {
                 model: Some(ModelName("parent-top".into())),
                 effort: Some(Effort::High),
+                fix_subagents: false,
             }),
         )
         .await
@@ -892,5 +893,135 @@ steps = [
         DriverState::Ended(EndReason::Retired(RetireReason::SlotNeeded))
     );
     assert_eq!(drivers[1].driver.model.0, "mid-cheap");
+    w.finish().await;
+}
+
+/// A model offered at one level only, as Claude Code's Haiku is.
+const HAIKU: &str = r#"
+[[model]]
+model = "haiku"
+tier = "small"
+context_window = 200000
+efforts = ["low"]
+price = { input = 3.0, output = 3.0 }
+"#;
+
+/// The builder picks Haiku for the chief and, with "Fix subagents", for every agent: the chief
+/// forms a lead whose range is High alone, the lead takes on a worker whose task lists another
+/// model, and all three run on Haiku. The lead runs at Haiku's one level, as nothing it offers is
+/// in the lead's range; the worker keeps its own Low. Without the flag the router chooses for the
+/// lead and the worker as before: the tier the chief's delegates to, and the worker's task's list.
+#[tokio::test(flavor = "multi_thread")]
+async fn with_subagents_fixed_every_agent_runs_on_the_picked_model_and_without_it_the_router_chooses()
+ {
+    use x100_core::driver::Chosen;
+
+    let turns = DELEGATED_TURNS
+        .replace(
+            r#"effort = "low" } }, save = "leaf""#,
+            r#"effort = "low", models = [{ model = "mid-cheap", effort = "low" }] } }, save = "leaf""#,
+        )
+        .replace("Pick the top model", "Pick Haiku");
+    let script = format!("{DELEGATED_TIERS}{HAIKU}{turns}");
+    for fix_subagents in [true, false] {
+        let w = World::new(Setup::new(&script)).await;
+        w.orch
+            .send_chat_with(
+                w.project,
+                "Pick Haiku".into(),
+                vec![],
+                None,
+                Some(x100_core::message::ChatPick {
+                    model: Some(ModelName("haiku".into())),
+                    effort: None,
+                    fix_subagents,
+                }),
+            )
+            .await
+            .unwrap();
+        w.settle().await;
+        w.send("Try tier routing").await;
+        w.until("leaf work is reported", |s| reported(s, "Leaf work"))
+            .await;
+        let s = w.state();
+        let first = |role: &str| {
+            let d = &drivers(&s, role_id(&s, role))[0].driver;
+            (d.model.0.clone(), d.effort, d.chosen)
+        };
+        let chief = drivers(&s, s.project().unwrap().ceo)[0].driver.clone();
+        assert_eq!(
+            (chief.model.0.as_str(), chief.chosen),
+            ("haiku", Chosen::Pick),
+            "the chief runs on its pick either way"
+        );
+        if fix_subagents {
+            assert_eq!(first("Lead"), ("haiku".into(), Effort::Low, Chosen::Fixed));
+            assert_eq!(first("Leaf"), ("haiku".into(), Effort::Low, Chosen::Fixed));
+            assert!(
+                s.drivers().all(|d| d.driver.model.0 == "haiku"),
+                "no driver of the project ran on another model"
+            );
+        } else {
+            // The lead's tier follows the chief's actual one, which Haiku makes Small.
+            assert!(matches!(
+                first("Lead"),
+                (model, Effort::High, Chosen::Delegated { .. }) if model == "small"
+            ));
+            assert_eq!(
+                first("Leaf"),
+                ("mid-cheap".into(), Effort::Low, Chosen::List { entry: 0 })
+            );
+        }
+        w.finish().await;
+    }
+}
+
+/// A turn held to the chat pick's model, when no harness the project allows offers it any more,
+/// waits and says so, rather than run on another model.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_held_to_a_picked_model_no_allowed_harness_offers_waits_and_says_why() {
+    let other = format!("[harness]\nname = \"other\"\n{HAIKU}{DELEGATED_TURNS}");
+    let primary = format!("{DELEGATED_TIERS}{DELEGATED_TURNS}");
+    let mut setup = Setup::new(&primary);
+    let providers = [other.as_str()];
+    setup.providers = &providers;
+    let w = World::new(setup).await;
+    w.orch
+        .send_chat_with(
+            w.project,
+            "Pick the top model".into(),
+            vec![],
+            None,
+            Some(x100_core::message::ChatPick {
+                model: Some(ModelName("haiku".into())),
+                effort: None,
+                fix_subagents: true,
+            }),
+        )
+        .await
+        .unwrap();
+    w.settle().await;
+    let ran = w.state().drivers().count();
+    let disallow = SettingChange::Allow {
+        harness: w.harnesses[1],
+        allowed: false,
+    };
+    w.store
+        .log
+        .append(Actor::Builder, ProjectEvent::SettingChanged(disallow))
+        .unwrap();
+    w.send("Try tier routing").await;
+    w.until("the chief waits, naming the pick", |s| {
+        waiting_for_driver(s, s.project().unwrap().ceo)
+            .is_some_and(|why| why == [Incompatible::PickNotOffered(ModelName("haiku".into()))])
+    })
+    .await;
+    let s = w.state();
+    assert_eq!(
+        s.drivers().count(),
+        ran,
+        "no driver started on another model"
+    );
+    assert!(s.drivers().all(|d| d.driver.model.0 == "haiku"));
     w.finish().await;
 }

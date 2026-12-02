@@ -170,8 +170,7 @@ fn chosen(daemon: &DaemonState, project: &ProjectState, agent: AgentId) -> (Stri
         warm: None,
         avoid: Default::default(),
         in_flight: false,
-        model: None,
-        effort: None,
+        pick: Default::default(),
         advisory_effort: None,
         wider_than: None,
     };

@@ -61,6 +61,9 @@ pub struct World {
     pub endpoints: Endpoints,
     /// The machine's room as the router is told it; `None` refuses nothing.
     pub room: Arc<Mutex<Option<x100_core::capacity::Room>>>,
+    /// How long each measure of the room takes. Nothing by default; a real machine's takes a
+    /// few milliseconds, which is what let a recheck made afresh each loop never come due.
+    pub room_takes: Arc<Mutex<Duration>>,
     /// Run once, by the next agent the router judges after it is set, just as the router asks for
     /// the machine's room. A test uses it to move the clock in the middle of a pass.
     pub on_room: OnRoom,
@@ -262,6 +265,7 @@ struct Parts<'a> {
     desk: &'a Arc<Desk>,
     endpoints: &'a Endpoints,
     room: &'a Arc<Mutex<Option<x100_core::capacity::Room>>>,
+    room_takes: &'a Arc<Mutex<Duration>>,
     on_room: &'a OnRoom,
     serial: bool,
     redactor: &'a x100_vault::Redactor,
@@ -293,6 +297,7 @@ impl Parts<'_> {
         let (processes, _) =
             ProcessRegistry::open_and_reap(self.dir.join("drivers.json")).expect("registry");
         let room = Arc::clone(self.room);
+        let room_takes = Arc::clone(self.room_takes);
         let on_room = Arc::clone(self.on_room);
         Orchestrator::new(Config {
             clock: Arc::clone(self.clock),
@@ -312,6 +317,10 @@ impl Parts<'_> {
                 let hook = on_room.lock().expect("room hook").take();
                 if let Some(hook) = hook {
                     hook();
+                }
+                let takes = *room_takes.lock().expect("room time");
+                if !takes.is_zero() {
+                    std::thread::sleep(takes);
                 }
                 *room.lock().expect("room")
             }),
@@ -443,6 +452,7 @@ impl World {
             std::fs::write(dir.path().join(format!("script-{n}.toml")), text).expect("the script");
         }
         let room = Arc::new(Mutex::new(None));
+        let room_takes = Arc::new(Mutex::new(Duration::ZERO));
         let on_room = OnRoom::default();
         let parts = Parts {
             dir: dir.path(),
@@ -453,6 +463,7 @@ impl World {
             desk: &desk,
             endpoints: &endpoints,
             room: &room,
+            room_takes: &room_takes,
             on_room: &on_room,
             serial: setup.serial,
             redactor: &setup.redactor,
@@ -481,6 +492,7 @@ impl World {
             tools,
             endpoints,
             room,
+            room_takes,
             on_room,
             redactor: setup.redactor,
         }
@@ -512,6 +524,7 @@ impl World {
             desk: &self.desk,
             endpoints: &self.endpoints,
             room: &self.room,
+            room_takes: &self.room_takes,
             on_room: &self.on_room,
             serial: true,
             redactor: &self.redactor,

@@ -72,6 +72,9 @@ pub enum Chosen {
     Router,
     /// The builder's pick in the chat, which the chief runs on.
     Pick,
+    /// The model of the builder's pick in the chat, which every other agent runs on while
+    /// subagents are fixed to it.
+    Fixed,
     /// An entry of the task's list of models, counted from 0.
     List { entry: u32 },
     /// The router, since no entry of the task's list could run it.
@@ -374,6 +377,9 @@ pub enum BringUnder {
 pub enum Incompatible {
     NoEffortInRange,
     NothingAllowed,
+    /// The model the builder's chat pick runs the agent on is offered by no harness allowed in
+    /// the project, so the turn waits rather than run on another model.
+    PickNotOffered(crate::harness::ModelName),
     /// Its harness failed for a reason only the builder can fix.
     HarnessBlocked(HarnessId),
     CoolingOff(HarnessModel),

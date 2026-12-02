@@ -8,7 +8,8 @@ use gpui::{AnyElement, Context, SharedString, div, prelude::*, px, relative};
 use x100_core::task_history::Range;
 use x100_core::task_search::ALL;
 
-use super::{HoverTip, TasksView, status_hue};
+use super::{TasksView, status_hue};
+use crate::widgets::HoverTip;
 use crate::{theme, widgets};
 
 const PLOT_H: f32 = 220.;

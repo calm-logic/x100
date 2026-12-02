@@ -328,12 +328,22 @@ pub fn trial_state(state: x100_core::trial::TrialState) -> &'static str {
     }
 }
 
-/// The chief's chat pick: a model and effort the builder chose, or Auto. A pick may leave either
-/// to the router.
+/// The chief's chat pick: a model and effort the builder chose, or Auto, and whether every other
+/// agent is fixed to its model. A pick may leave either to the router.
 pub fn chat_pick(pick: Option<&x100_core::message::ChatPick>) -> String {
     let Some(pick) = pick else {
         return "Auto, the router chooses".into();
     };
+    let alone = chat_pick_alone(pick);
+    if pick.fix_subagents {
+        format!("{alone}, subagents fixed to it")
+    } else {
+        alone
+    }
+}
+
+/// A chat pick's model and effort, without whether subagents are fixed to it.
+pub fn chat_pick_alone(pick: &x100_core::message::ChatPick) -> String {
     let model = pick
         .model
         .as_ref()

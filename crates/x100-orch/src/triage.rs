@@ -86,10 +86,10 @@ pub(crate) async fn route_turn(
             if range.min() == range.max() {
                 return None;
             }
-            // Do not override an explicit builder model/effort selection (including a sticky
-            // selection on the chief from an earlier builder message).
-            let (sel_model, sel_effort) = crate::route::turn_override(s, agent);
-            if sel_model.is_some() || sel_effort.is_some() {
+            // Do not override the builder's own pick for the chief, kept from an earlier
+            // message. An agent fixed only to the pick's model still has its effort to choose.
+            let pick = x100_router::pick_for(s, agent, x100_core::driver::Purpose::Work);
+            if pick.any() && !pick.fixed {
                 return None;
             }
             let summary = summarize_items(s, agent, &ids);

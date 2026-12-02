@@ -1,7 +1,10 @@
 //! The small pieces the mock repeats: the effort pips, a progress meter, a pill, a
-//! segmented switch, buttons, and disclosure headers.
+//! segmented switch, buttons, disclosure headers and a hover tip.
 
-use gpui::{Div, ElementId, Rgba, SharedString, Stateful, div, prelude::*, px, relative};
+use gpui::{
+    BoxShadow, Context, Div, ElementId, Rgba, SharedString, Stateful, Window, div, point,
+    prelude::*, px, relative,
+};
 use x100_core::effort::{Effort, EffortRange};
 
 use crate::{select, theme};
@@ -145,4 +148,27 @@ pub fn disclosure(
                 .child(title.into().to_uppercase()),
         )
         .child(div().text_color(theme::body()).child(count.to_string()))
+}
+
+/// A short line of words shown while the pointer rests on an element.
+pub struct HoverTip(pub SharedString);
+
+impl Render for HoverTip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px(px(9.))
+            .py(px(5.))
+            .rounded(px(7.))
+            .bg(theme::raised())
+            .shadow(vec![BoxShadow {
+                color: gpui::hsla(0., 0., 0., 0.55),
+                offset: point(px(0.), px(4.)),
+                blur_radius: px(14.),
+                spread_radius: px(0.),
+                inset: false,
+            }])
+            .text_size(px(theme::TINY))
+            .text_color(theme::body())
+            .child(self.0.clone())
+    }
 }

@@ -183,6 +183,7 @@ fn each_new_builder_task_after_the_first_waits_for_its_rating_while_the_picker_i
         pick(Some(x100_core::message::ChatPick {
             model: None,
             effort: Some(Effort::High),
+            fix_subagents: false,
         })),
     );
     assert_eq!(b.state().rating_due(), None);

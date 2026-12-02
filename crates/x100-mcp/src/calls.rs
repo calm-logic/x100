@@ -595,13 +595,43 @@ async fn send(c: &Client, a: &Args) -> Result<String, String> {
         .transpose()
         .map_err(|e| format!("effort: {e}"))?;
     // As the picker does: a model or an effort sets the project's pick, and `auto` clears it.
+    // `fix_subagents` left out keeps what the project has; given alone, it changes only that.
+    let fix = a.flag("fix_subagents");
+    let kept = read(c, a, |p, _| {
+        Ok(p.project().and_then(|p| p.chat_pick.clone()))
+    })?;
     let pick = match (a.text("model"), effort) {
-        (None, None) => None,
-        (Some(m), _) if m.eq_ignore_ascii_case("auto") => Some(ChatPick::default()),
-        (model, effort) => Some(ChatPick {
-            model: model.map(|m| ModelName(m.to_owned())),
-            effort,
-        }),
+        (Some(m), _) if m.eq_ignore_ascii_case("auto") => {
+            if fix == Some(true) {
+                return Err("fix_subagents needs a model: Auto fixes nothing".into());
+            }
+            Some(ChatPick::default())
+        }
+        (None, None) => match fix {
+            None => None,
+            Some(fix) => match kept {
+                Some(kept) if kept.model.is_some() => Some(ChatPick {
+                    fix_subagents: fix,
+                    ..kept
+                }),
+                _ if fix => {
+                    return Err("fix_subagents needs a model: pick one with `model`".into());
+                }
+                kept => kept,
+            },
+        },
+        (model, effort) => {
+            if fix == Some(true) && model.is_none() {
+                return Err("fix_subagents needs a model: pick one with `model`".into());
+            }
+            let fix_subagents =
+                model.is_some() && fix.unwrap_or(kept.is_some_and(|k| k.fix_subagents));
+            Some(ChatPick {
+                model: model.map(|m| ModelName(m.to_owned())),
+                effort,
+                fix_subagents,
+            })
+        }
     };
     let sent = c
         .request(SendChat {

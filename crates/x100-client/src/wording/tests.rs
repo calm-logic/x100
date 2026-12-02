@@ -568,6 +568,7 @@ fn the_log_says_what_chose_each_drivers_model_and_when_the_pick_changes() {
         ProjectEvent::ChatPickSet(Some(ChatPick {
             model: Some(ModelName("claude-opus".into())),
             effort: Some(Effort::High),
+            fix_subagents: false,
         })),
     );
     b.push(Actor::Builder, ProjectEvent::ChatPickSet(None));
@@ -581,6 +582,7 @@ fn the_log_says_what_chose_each_drivers_model_and_when_the_pick_changes() {
             actual: x100_core::harness::Tier::Mid,
             past_list: true,
         },
+        Chosen::Fixed,
     ] {
         let d = b.start_driver(ceo, opus(), Effort::High, StartReason::Wake);
         drivers.push((d, chosen));
@@ -594,6 +596,14 @@ fn the_log_says_what_chose_each_drivers_model_and_when_the_pick_changes() {
             },
         );
     }
+    b.push(
+        Actor::Builder,
+        ProjectEvent::ChatPickSet(Some(ChatPick {
+            model: Some(ModelName("claude-haiku".into())),
+            effort: None,
+            fix_subagents: true,
+        })),
+    );
     let mut log = b.finish();
     for e in log.iter_mut() {
         if let ProjectEvent::DriverStarted(d) = &mut e.event
@@ -635,6 +645,16 @@ fn the_log_says_what_chose_each_drivers_model_and_when_the_pick_changes() {
     );
     assert!(lines[8].contains("on the mid tier after trying its task's preferred Top tier"));
     assert!(lines[8].ends_with("after its task's list was exhausted"));
+    assert!(
+        lines[10].ends_with(", as subagents are fixed to the chat pick"),
+        "{}",
+        lines[10]
+    );
+    assert_eq!(
+        lines[12],
+        "Picked claude-haiku at the router's choice of effort for the chief, with every other \
+         agent fixed to its model, until the pick is changed"
+    );
 }
 
 #[test]

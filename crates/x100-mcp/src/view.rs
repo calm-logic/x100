@@ -884,8 +884,8 @@ pub fn settings(p: &ProjectState, d: &DaemonState) -> Option<String> {
     let pick = words::chat_pick(project.chat_pick.as_ref());
     let _ = writeln!(
         out,
-        "Chat pick for the chief: {pick}  change it with `send` `model`/`effort`, or `model` \
-         `auto` for Auto"
+        "Chat pick for the chief: {pick}  change it with `send` `model`/`effort`/\
+         `fix_subagents`, or `model` `auto` for Auto"
     );
     let _ = writeln!(
         out,

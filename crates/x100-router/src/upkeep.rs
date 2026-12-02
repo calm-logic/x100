@@ -20,7 +20,7 @@ use x100_core::task::TaskState;
 use x100_core::time::Timestamp;
 
 use crate::choose::{Warm, unfit};
-use crate::rules::{Ask, Candidate, chat_pick};
+use crate::rules::{Ask, Candidate, pick_for};
 use crate::world::World;
 
 /// Whether the project has any active (in progress, in review, or promoting) task.
@@ -90,11 +90,9 @@ pub fn upkeep(world: &World, warm: &Warm) -> Upkeep {
     // Between turns only a spent window retires it: whether the agent's next turn may use what is
     // left of one is decided when that turn is.
     let mut ask = Ask::new(*world, project, range, range.min(), payer, Percent::ALL);
-    if d.agent == project.ceo {
-        let (model, effort) = chat_pick(world.project);
-        ask.model = model;
-        ask.effort = effort;
-    }
+    let pick = pick_for(world.project, d.agent, d.purpose);
+    ask.model = pick.model;
+    ask.effort = pick.effort;
     let c = Candidate {
         harness: d.harness,
         model: &d.model,
@@ -136,11 +134,12 @@ pub fn hand_off(world: &World, driver: DriverId) -> Option<PlannedReason> {
     let payer = project.team.payer(d.agent)?;
     let needs = crate::rules::needs(world.project, d.agent, range);
     let mut ask = Ask::new(*world, project, range, needs, payer, Percent::ALL);
-    if d.agent == project.ceo {
-        let (model, effort) = chat_pick(world.project);
-        ask.model = model;
-        ask.effort = effort;
-    }
+    let pick = pick_for(world.project, d.agent, d.purpose);
+    ask.effort = pick.effort.or_else(|| {
+        let model = pick.model.as_ref()?;
+        crate::rules::picked_model_effort(world, model, range, needs)
+    });
+    ask.model = pick.model;
     let c = Candidate {
         harness: d.harness,
         model: &d.model,

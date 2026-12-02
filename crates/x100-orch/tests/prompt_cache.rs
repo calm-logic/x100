@@ -469,6 +469,7 @@ price = {{ input = 5.0, output = 25.0 }}
             Some(x100_core::message::ChatPick {
                 model: Some(ModelName("dear".into())),
                 effort: Some(Effort::High),
+                fix_subagents: false,
             }),
         )
         .await
@@ -479,6 +480,7 @@ price = {{ input = 5.0, output = 25.0 }}
         Some(x100_core::message::ChatPick {
             model: Some(ModelName("dear".into())),
             effort: Some(Effort::High),
+            fix_subagents: false,
         })
     );
 
@@ -668,6 +670,7 @@ price = {price}
     let dear_high = ChatPick {
         model: Some(ModelName("dear".into())),
         effort: Some(Effort::High),
+        fix_subagents: false,
     };
     w.orch
         .send_chat_with(

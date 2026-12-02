@@ -496,3 +496,99 @@ fn hovering_another_model_before_clicking_effort_keeps_selected_model() {
     assert_eq!(selected.model, Some(ModelName("fake-first".into())));
     assert_eq!(selected.effort, Some(Effort::High));
 }
+
+/// "Fix subagents" sits at the picker's bottom left. On Auto it is off and a click does nothing;
+/// with a model picked a click turns it on, and the composer's pick carries it to the daemon with
+/// the next message; Auto turns it off again.
+#[test]
+fn the_picker_fixes_subagents_to_a_picked_model_and_not_on_auto() {
+    use x100_core::harness::ModelName;
+
+    let mut run = Run::scripted(TWO_MODELS_SCRIPT);
+    let client = run.client();
+    run.long_waits(&client);
+    let project = run.rt.block_on(async {
+        let project = client
+            .request(x100_proto::CreateProject {
+                dir: None,
+                settings: None,
+            })
+            .await
+            .expect("project created")
+            .project;
+        client
+            .wait_for(WAIT, |s| s.projects.get(&project)?.project().map(|_| ()))
+            .await
+            .expect("client holds project");
+        project
+    });
+    let (window, mut vcx) = run.open(client.clone());
+    let selection = |vcx: &mut gpui::VisualTestContext| {
+        vcx.read(|cx| {
+            window
+                .read(cx)
+                .unwrap()
+                .project(project)
+                .expect("project view")
+                .chat
+                .read(cx)
+                .composer()
+                .read(cx)
+                .model_selection()
+                .clone()
+        })
+    };
+    pump_until(&mut vcx, "model picker button is drawn", |vcx| {
+        bounds(vcx, "model-picker").is_some()
+    });
+    click(&mut vcx, "model-picker");
+    pump_until(&mut vcx, "the checkbox is drawn", |vcx| {
+        bounds(vcx, "model-fix-subagents").is_some()
+    });
+    // At the bottom left: below the model list, at the popover's left edge.
+    let popover = bounds(&mut vcx, "model-picker-popover").expect("popover");
+    let fix = bounds(&mut vcx, "model-fix-subagents").expect("checkbox");
+    let list = bounds(&mut vcx, "model-option-fake-first").expect("model row");
+    assert!(
+        fix.origin.y > list.origin.y + list.size.height,
+        "below the models"
+    );
+    assert!(
+        fix.origin.x - popover.origin.x < gpui::px(16.),
+        "at the left edge: {fix:?} in {popover:?}"
+    );
+    // On Auto it cannot be turned on.
+    click(&mut vcx, "model-fix-subagents");
+    assert!(!selection(&mut vcx).fix_subagents, "Auto fixes nothing");
+
+    click(&mut vcx, "model-option-fake-second");
+    pump_until(&mut vcx, "the model is picked", |vcx| {
+        selection(vcx).model == Some(ModelName("fake-second".into()))
+    });
+    click(&mut vcx, "model-fix-subagents");
+    pump_until(&mut vcx, "subagents are fixed", |vcx| {
+        selection(vcx).fix_subagents
+    });
+    assert!(
+        bounds(&mut vcx, "model-picker-popover").is_some(),
+        "the picker stays open"
+    );
+    click(&mut vcx, "model-fix-subagents");
+    pump_until(&mut vcx, "subagents are free again", |vcx| {
+        !selection(vcx).fix_subagents
+    });
+    click(&mut vcx, "model-fix-subagents");
+    pump_until(&mut vcx, "subagents are fixed again", |vcx| {
+        selection(vcx).fix_subagents
+    });
+    // Auto has no model to fix them to.
+    click(&mut vcx, "model-provider-auto");
+    pump_until(&mut vcx, "the Auto row is drawn", |vcx| {
+        bounds(vcx, "model-option-auto").is_some()
+    });
+    click(&mut vcx, "model-option-auto");
+    pump_until(&mut vcx, "the pick is Auto", |vcx| {
+        selection(vcx).model.is_none()
+    });
+    assert!(!selection(&mut vcx).fix_subagents);
+}
