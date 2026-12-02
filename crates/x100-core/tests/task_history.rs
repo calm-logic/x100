@@ -297,8 +297,8 @@ fn the_bucket_follows_the_range_when_none_is_chosen() {
     let all = series(Range::All, None, 10.0);
     assert_eq!(
         (all.bucket_ms, all.buckets.len()),
-        (HOUR, 10),
-        "all of it is the ten hours since the log began"
+        (HOUR / 4, 40),
+        "all of it is the ten hours since the log began, in quarter hours"
     );
     assert_eq!(all.buckets[0].start.as_millis(), T0);
     assert_eq!(all.buckets.last().unwrap().end.as_millis(), T0 + 10 * HOUR);

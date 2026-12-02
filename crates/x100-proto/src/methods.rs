@@ -402,8 +402,9 @@ methods! {
     /// passes then are counted: the Tasks view's filter, as `search_tasks` reads it, so a status
     /// filter keeps the tasks in those statuses at each bucket's end. The bucket follows
     /// the range when `bucket_ms` is left out: an hour for a day, six hours for a week, a day for
-    /// a month, and for all of it the smallest of an hour, six hours, a day, a week or thirty
-    /// days that keeps it to sixty buckets. More than 400 buckets is `rejected`.
+    /// a month, and for all of it the smallest of a minute, five, fifteen, an hour, six hours, a
+    /// day, a week or thirty days that keeps it to sixty buckets. More than 400 buckets is
+    /// `rejected`.
     ReadTaskSeries, "tasks.series", ReadTaskSeries => x100_core::task_history::Series, [NotFound, Rejected];
 
     /// When each of the project's tasks was opened, first started, last reported and finished,

@@ -888,7 +888,7 @@ fn pill(
                     cx.stop_propagation();
                     clear(this, cx);
                 }))
-                .child(drawn(CLOSE, 10.)),
+                .child(drawn(CLOSE, 11.)),
         )
 }
 
@@ -939,7 +939,7 @@ impl TasksView {
                         .into()
                 })
                 .on_click(cx.listener(|this, _, window, cx| this.open_search(window, cx)))
-                .child(drawn(SEARCH, 15.))
+                .child(drawn(SEARCH, 16.))
                 .into_any_element()
         };
         let filters = (self.form != Form::Table).then(|| {
@@ -1136,6 +1136,14 @@ impl TasksView {
         let now = self.now();
         let filter = &self.folding.filter;
         let choices = self.with_project(cx, |p| field.choices(p, filter, now));
+        // A role's face beside it: its first agent's.
+        let looks: Vec<(String, x100_core::appearance::Appearance)> = if field == Field::Assignee {
+            self.with_project(cx, |p| {
+                p.agents().map(|a| (a.role.clone(), a.appearance)).collect()
+            })
+        } else {
+            Vec::new()
+        };
         let set = field.is_set(filter);
         let key = field.key();
         let head = div()
@@ -1197,6 +1205,10 @@ impl TasksView {
                         Value::Status(s) => {
                             Some(widgets::dot(8., status_hue(*s)).into_any_element())
                         }
+                        Value::Assignee(role) => looks
+                            .iter()
+                            .find(|(r, _)| r == role)
+                            .map(|(_, look)| face::face(16., *look).into_any_element()),
                         _ => None,
                     };
                     widgets::clickable_active(("tasks-choice", key_id(key) * 64 + i), c.on)

@@ -13,7 +13,7 @@ const LINE_H: f32 = 26.;
 const LABEL_W: f32 = 260.;
 /// The track is at least this wide, and wider by this much for every planned slot or hour shown,
 /// so a long history or a long queue scrolls sideways rather than squeezing its bars.
-const TRACK_MIN: f32 = 640.;
+const TRACK_MIN: f32 = 480.;
 const PX_PER_BAR: f32 = 18.;
 
 /// One row of the laid-out timeline: a lane's heading or one of its lines.
@@ -119,16 +119,22 @@ fn axis(view: &TasksView, track: f32) -> impl IntoElement {
                 .relative()
                 .w(px(track))
                 .h_full()
-                .child(div().absolute().left_0().top(px(6.)).child(label(tl.from)))
+                // The start's time only where it leaves room for now's mark beside it.
+                .when(now * track > 150., |d| {
+                    d.child(div().absolute().left_0().top(px(6.)).child(label(tl.from)))
+                })
+                // Now's mark reads away from the nearer edge, so it stays inside the track.
                 .child(
                     div()
                         .absolute()
-                        .left(px((now * track - 14.).max(90.)))
                         .top(px(6.))
+                        .when(now <= 0.5, |d| d.left(px(now * track + 4.)))
+                        .when(now > 0.5, |d| d.right(px((1. - now) * track + 4.)))
                         .text_color(theme::ask())
-                        .child("now"),
+                        .whitespace_nowrap()
+                        .child(format!("now, {}", label(tl.now))),
                 )
-                .when(tl.until > tl.now, |d| {
+                .when(tl.until > tl.now && now <= 0.5, |d| {
                     d.child(
                         div()
                             .absolute()

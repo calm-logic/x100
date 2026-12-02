@@ -59,14 +59,25 @@ impl Range {
         }
     }
 
-    /// The bucket that suits a span of `span_ms`: an hour for a day, six hours for a week, a day
-    /// for a month, and for longer the smallest of a day, a week or thirty days that keeps the
-    /// chart to sixty bars or fewer.
+    /// The bucket that suits a span of `span_ms`: the smallest of a minute, five, fifteen, an
+    /// hour, six hours, a day, a week or thirty days that keeps the chart to sixty bars or fewer.
+    /// So a day is in hours, a week in six hours, a month in days, and all of a young project's
+    /// life in minutes.
     fn bucket_for(span_ms: u64) -> u64 {
-        [HOUR, 6 * HOUR, DAY, 7 * DAY, 30 * DAY]
-            .into_iter()
-            .find(|b| span_ms.div_ceil(*b) <= 60)
-            .unwrap_or(30 * DAY)
+        const MINUTE: u64 = 60_000;
+        [
+            MINUTE,
+            5 * MINUTE,
+            15 * MINUTE,
+            HOUR,
+            6 * HOUR,
+            DAY,
+            7 * DAY,
+            30 * DAY,
+        ]
+        .into_iter()
+        .find(|b| span_ms.div_ceil(*b) <= 60)
+        .unwrap_or(30 * DAY)
     }
 }
 
