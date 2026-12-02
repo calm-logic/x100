@@ -109,4 +109,21 @@ pub enum DaemonEvent {
         job: JobId,
         event: JobEvent,
     },
+    /// The daemon moves onto a new build of itself, installed over its program.
+    Upgrade(Upgrade),
+}
+
+/// A step of the daemon moving onto the program installed over its own, between agent turns.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Upgrade {
+    /// The daemon's program was replaced on disk. The daemon, of `build`, starts again on the new
+    /// one at the first moment no agent turn runs in any project.
+    Pending { build: String },
+    /// No such moment came within the `upgrade_wait` setting: no new turn starts, a held `wait`
+    /// ends its turn, and the daemon starts again once the `turns` running end, or once the stall
+    /// timeout has passed, when a turn still running is taken over by the new build.
+    Draining { turns: u32 },
+    /// The daemon of build `to` started in place of the one of build `from`.
+    Started { from: String, to: String },
 }

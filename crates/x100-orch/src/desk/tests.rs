@@ -45,7 +45,14 @@ async fn a_close_waits_for_a_call_admitted_before_it_which_takes_effect_once() {
     }
     let jobs = Scheduler::new(store.log.clone(), Arc::clone(&clock));
     let dice = Arc::new(SeededDice::new(7));
-    let ctx = ProjectCtx::new(ProjectId::from_u128(1), store, clock, dice, jobs);
+    let ctx = ProjectCtx::new(
+        ProjectId::from_u128(1),
+        store,
+        clock,
+        dice,
+        Arc::new(DaemonSettings::default),
+        jobs,
+    );
     let desk = Desk::new(Arc::new(DaemonSettings::default), Redactor::for_values(&[]));
     // The backend's driver, live and acting for it at the end of the scenario.
     let driver = f.backend_driver;

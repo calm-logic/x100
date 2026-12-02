@@ -183,8 +183,8 @@ pub fn answered(answer: &str, text: &str) -> bool {
 }
 
 /// Where `task` started for `assignee`: the newest commit recorded for its worktree, a checkpoint
-/// at a turn's end or a refresh from its delegator, when it began its first turn after the task
-/// was opened. `None` if the log has no such commit.
+/// at a turn's end, a refresh from its delegator or the start of its branch for the task, when it
+/// began its first turn after the task was opened. `None` if the log has no such commit.
 pub fn started_at<'a>(
     events: impl IntoIterator<Item = &'a Envelope<ProjectEvent>>,
     task: TaskId,
@@ -195,7 +195,12 @@ pub fn started_at<'a>(
     let mut opened = false;
     for e in events {
         match &e.event {
-            ProjectEvent::DriverStarted(d) if d.agent == assignee && d.purpose == Purpose::Work => {
+            // A driver started for another of its tasks works in that task's worktree.
+            ProjectEvent::DriverStarted(d)
+                if d.agent == assignee
+                    && d.purpose == Purpose::Work
+                    && d.task.is_none_or(|t| t == task) =>
+            {
                 drivers.insert(d.id);
             }
             ProjectEvent::Checkpointed { agent, commit }
@@ -203,6 +208,9 @@ pub fn started_at<'a>(
                 if *agent == assignee =>
             {
                 last = Some(commit.clone());
+            }
+            ProjectEvent::BranchCreated(b) if b.worker == assignee && b.task == task => {
+                last = Some(b.base.clone());
             }
             ProjectEvent::TaskOpened { task: t, .. } if t.id == task => opened = true,
             ProjectEvent::Driver {

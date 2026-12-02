@@ -124,6 +124,7 @@ pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
         Call::UnlinkHomebox(p) => out(integrations::unlink(hub, p).await),
         Call::DeployProject(p) => out(integrations::deploy(hub, p).await),
         Call::StartPreview(p) => out(projects::start_preview(hub, p).await),
+        Call::RunAfterMerge(p) => out(projects::run_after_merge(hub, p).await),
         Call::StopPreview(p) => out(projects::stop_preview(hub, p).await),
         Call::ListMemories(p) => out(shelf::memories(hub, p).await),
         Call::ListSkills(p) => out(shelf::skills(hub, p).await),

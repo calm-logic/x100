@@ -270,6 +270,7 @@ fn the_chiefs_first_driver_after_its_rating_says_its_tier_and_why() {
                     sandbox: Default::default(),
                     trial_before_commit: false,
                     remote_repo: false,
+                    after_merge: None,
                     reflection: Default::default(),
                     allowed: Default::default(),
                 },
@@ -464,6 +465,7 @@ fn a_driver_stopped_on_a_spent_account_names_the_account_why_and_until_when() {
                     sandbox: Default::default(),
                     trial_before_commit: false,
                     remote_repo: false,
+                    after_merge: None,
                     reflection: Default::default(),
                     allowed: Default::default(),
                 },
@@ -554,6 +556,7 @@ fn the_log_says_what_chose_each_drivers_model_and_when_the_pick_changes() {
                 sandbox: Default::default(),
                 trial_before_commit: false,
                 remote_repo: false,
+                after_merge: None,
                 reflection: Default::default(),
                 allowed: Default::default(),
             },
@@ -631,4 +634,37 @@ fn the_log_says_what_chose_each_drivers_model_and_when_the_pick_changes() {
     );
     assert!(lines[8].contains("on the mid tier after trying its task's preferred Top tier"));
     assert!(lines[8].ends_with("after its task's list was exhausted"));
+}
+
+#[test]
+fn each_step_of_an_upgrade_names_the_builds_and_what_waits() {
+    use x100_core::event::Upgrade as U;
+    let (old, new) = ("0123456789ab".to_owned(), "ba9876543210".to_owned());
+    assert_eq!(
+        super::upgrade(&U::Pending { build: old.clone() }),
+        "the daemon's program was replaced: the daemon of build 0123456789ab starts again on the \
+         new one at the first moment no agent turn runs"
+    );
+    assert!(
+        super::upgrade(&U::Draining { turns: 1 })
+            .ends_with("once 1 running turn ends or the stall timeout passes")
+    );
+    assert!(
+        super::upgrade(&U::Draining { turns: 3 })
+            .ends_with("once 3 running turns end or the stall timeout passes")
+    );
+    assert_eq!(
+        super::upgrade(&U::Started {
+            from: old.clone(),
+            to: new
+        }),
+        "the daemon started again on build ba9876543210, in place of build 0123456789ab"
+    );
+    assert_eq!(
+        super::upgrade(&U::Started {
+            from: old.clone(),
+            to: old
+        }),
+        "the daemon started again on its new program, of the same build 0123456789ab"
+    );
 }

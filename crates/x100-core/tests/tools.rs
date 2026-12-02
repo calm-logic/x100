@@ -192,6 +192,10 @@ fn every_tool_call_round_trips_inside_an_action() {
             query: "staging slot".into(),
             limit: Some(5),
         },
+        ToolCall::ReadTranscript {
+            before: Some(120),
+            limit: Some(30),
+        },
         ToolCall::FormTeam {
             leads: vec![LeadSpec {
                 role: "Product".into(),

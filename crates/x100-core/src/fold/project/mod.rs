@@ -1,6 +1,7 @@
 //! The fold of one project's log into what its tabs and views show.
 
 mod access;
+mod after_merge;
 mod control;
 mod entities;
 mod gate;
@@ -35,6 +36,7 @@ use super::records::{
     TaskRecord, TrialRecord,
 };
 use super::{Changes, Corrupt, Fail, FoldError, Record, expected_after, on, unknown};
+use crate::after_merge::AfterMergeRecord;
 use crate::agent::AgentState;
 use crate::appearance::Appearance;
 use crate::codebase::{Branch, Codebase, CommitRecord};
@@ -115,6 +117,9 @@ pub struct Project {
     /// Auto, which is `None`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat_pick: Option<crate::message::ChatPick>,
+    /// What x100 merged into main last, and the after-merge command's runs.
+    #[serde(default, skip_serializing_if = "AfterMergeRecord::is_default")]
+    pub after_merge: AfterMergeRecord,
 }
 
 impl Project {
@@ -188,15 +193,17 @@ pub struct ProjectState {
     /// The builder's messages the daemon has reminded the chief of, as unanswered.
     #[serde(default)]
     pub(super) reminded: std::collections::BTreeSet<MessageId>,
-    /// Agents whose wait for a driver ran out, since when and why, until a driver of theirs
-    /// starts or they leave idle.
+    /// Agents that have waited too long for a driver, and since when they have, until their wait
+    /// ends: its deadline fired, or the watchdog told their manager of it.
     #[serde(default)]
-    pub(super) driver_wait_ran_out:
-        BTreeMap<AgentId, (Timestamp, Vec<crate::driver::Incompatible>)>,
-    /// How many times running each agent's drivers failed since its last turn ended, when the
-    /// last did, and whether anything has reached it since.
+    pub(super) driver_wait_overdue: BTreeMap<AgentId, Timestamp>,
+    /// The last nudge about stuck work each manager was given: when, and what it named.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) stuck_told: BTreeMap<AgentId, crate::stuck::StuckTold>,
+    /// How many times running each agent's drivers failed since its last turn ended, the last
+    /// failure and when, and whether anything new has reached it since.
     #[serde(default)]
-    pub(super) failures_in_row: BTreeMap<AgentId, (u32, Timestamp, bool)>,
+    pub(super) failures_in_row: BTreeMap<AgentId, waiting::FailureRun>,
     /// Every change to the team after the chief was created, oldest first.
     #[serde(default)]
     pub(super) team_history: Vec<history::TeamChangeRecord>,
@@ -298,11 +305,13 @@ impl AgentRecord {
             items: BTreeMap::new(),
             waits: BTreeMap::new(),
             open_tasks: Vec::new(),
+            queued: Vec::new(),
             drivers: Vec::new(),
             memories: BTreeMap::new(),
             scratchpad: Default::default(),
             skills: Vec::new(),
             processes: BTreeMap::new(),
+            build_output: None,
             spent: Spent::default(),
             max_concurrency: 1,
         }
@@ -453,7 +462,6 @@ impl ProjectState {
         if self.project.is_none() && !matches!(event, P::Created { .. }) {
             return Err((None, Corrupt::NotCreated));
         }
-        let ran_out = self.waiting_before(event);
         match event {
             P::Created {
                 ceo,
@@ -475,8 +483,16 @@ impl ProjectState {
                 SettingChange::ReshapeTeam(_)
                 | SettingChange::MergeReview(_)
                 | SettingChange::Check(_)
-                | SettingChange::Sandbox(_),
+                | SettingChange::Sandbox(_)
+                | SettingChange::AfterMerge(_),
             ) if s.by != Actor::Builder => Err((None, Corrupt::BuildersOnly)),
+            P::AfterMergeStarted(_) | P::AfterMergeFinished { .. } if s.by != Actor::Daemon => {
+                Err((None, Corrupt::DaemonsOnly))
+            }
+            P::AfterMergeStarted(start) => self.after_merge_started(s.at, start, ch),
+            P::AfterMergeFinished {
+                commit, outcome, ..
+            } => self.after_merge_finished(s.at, commit, outcome, ch),
             P::SettingChanged(change) => self.setting(change, ch),
             P::PreviewSet { url } => {
                 self.project_mut()?.preview = Some(url.clone());
@@ -498,6 +514,20 @@ impl ProjectState {
             P::Checkpointed { agent, .. } | P::BranchRefreshed { agent, .. } => {
                 self.agent_mut(*agent).map(|_| ())
             }
+            P::BuildOutputMeasured { agent, output } => {
+                self.agent_mut(*agent)?.build_output = Some(output.clone());
+                ch.part(ProjectPart::Team).record(Record::Agent(*agent));
+                Ok(())
+            }
+            P::BuildOutputRemoved { agent, path, .. } => {
+                let a = self.agent_mut(*agent)?;
+                if let Some(output) = &mut a.build_output {
+                    output.dirs.retain(|d| &d.path != path);
+                }
+                ch.part(ProjectPart::Team).record(Record::Agent(*agent));
+                Ok(())
+            }
+            P::BuildOutputKept { agent, .. } => self.agent_mut(*agent).map(|_| ()),
             P::OneOffCalled(_) | P::CredentialUsed(_) | P::Removed { .. } => Ok(()),
             P::ChiefRated(r) => self.chief_rated(r, ch),
             P::Charged(c) => self.charged(c, ch),
@@ -505,8 +535,14 @@ impl ProjectState {
                 ch.part(ProjectPart::Budget);
                 Ok(())
             }
-            P::TaskOpened { task, opening } => self.task_opened(s.at, task, opening, ch),
-            P::Task { task, event } => self.task_event(s, *task, event, ch),
+            P::TaskOpened { task, opening } => self.task_opened(s, task, opening, ch),
+            P::Task { task, event } => {
+                self.task_event(s, *task, event, ch)?;
+                if let crate::task::TaskEvent::Merged { commit } = event {
+                    self.merged(s.at, *task, commit);
+                }
+                Ok(())
+            }
             P::Commented(c) => self.commented(s, c, ch),
             P::MergePrepared { task, commit } => self.merge_prepared(s, *task, commit, ch),
             P::Checked(run) => self.checked(s, run, ch),
@@ -619,7 +655,7 @@ impl ProjectState {
         ) {
             self.note_waiting(s.at, ch);
         }
-        self.waiting_after(s.at, event, ran_out);
+        self.waiting_after(s.at, event);
         if let P::Agent {
             event:
                 crate::agent::AgentEvent::Delivered {
@@ -662,6 +698,7 @@ impl ProjectState {
             objective: None,
             paused: None,
             chat_pick: None,
+            after_merge: AfterMergeRecord::default(),
         });
         self.agents.insert(
             ceo,
@@ -775,6 +812,13 @@ impl ProjectState {
             SettingChange::MergeReview(review) => settings.review.merges = *review,
             SettingChange::Check(check) => settings.review.check = check.clone(),
             SettingChange::Sandbox(setup) => settings.sandbox = setup.clone(),
+            SettingChange::AfterMerge(command) => {
+                // A cleared command has nothing left to fail.
+                if command.is_none() {
+                    project.after_merge.failing = None;
+                }
+                settings.after_merge = command.clone();
+            }
         }
         Budgets::in_force(&settings, &project.team)
             .check_leads()

@@ -182,9 +182,10 @@ pub(super) fn wait(
 /// its own agents, or further down by that agent handing it on again.
 fn handed_on_by(at: &At, task: TaskId) -> bool {
     at.state.task(task).is_some_and(|t| match &t.state {
-        TaskState::InProgress(a) | TaskState::InReview(a, _) | TaskState::Promoting(a, _) => {
-            a.handed_on_by(at.id())
-        }
+        TaskState::Queued(a)
+        | TaskState::InProgress(a)
+        | TaskState::InReview(a, _)
+        | TaskState::Promoting(a, _) => a.handed_on_by(at.id()),
         _ => false,
     })
 }
@@ -477,10 +478,13 @@ pub(super) fn schedule(at: &At, when: Schedule, does: &JobRequest) -> Result<Pla
                 return Err("a task needs a title".into());
             }
             // Each firing's task is part of the work the scheduler is doing now.
-            let parent = at.state.current_task(me).map(|t| t.task.id).ok_or(
-                "you hold no task, and a scheduled task is part of the task it serves: \
+            let parent = at
+                .driver_task()
+                .or_else(|| at.state.current_task(me).map(|t| t.task.id))
+                .ok_or(
+                    "you hold no task, and a scheduled task is part of the task it serves: \
                  schedule it while you hold that task",
-            )?;
+                )?;
             ProjectJob::Delegate {
                 scheduled_by: me,
                 to,

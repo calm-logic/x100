@@ -6,8 +6,9 @@ use x100_core::file::FileRef;
 use x100_core::id::{AgentId, DriverId, ProjectId};
 use x100_core::terminal::Chunk;
 use x100_core::transcript::Entry;
-use x100_proto::{Memories, Skills};
+use x100_proto::Skills;
 
+use crate::app::MemoryRead;
 use crate::logfeed::Read;
 
 pub enum Msg {
@@ -52,7 +53,7 @@ pub enum Msg {
     },
     Memories {
         agent: AgentId,
-        result: Result<Memories, ClientError>,
+        result: Result<MemoryRead, ClientError>,
     },
     Skills {
         agent: AgentId,

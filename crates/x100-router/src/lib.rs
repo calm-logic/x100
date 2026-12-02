@@ -10,7 +10,9 @@
 //!
 //! - [`choose`]: the first compatible choice in task-list or tier order, keeping a warm driver
 //!   at the same priority, or every reason no driver fits. [`rules`] checks compatibility.
-//! - [`upkeep`]: what becomes of a warm driver between turns: kept, compacted or ended.
+//! - [`upkeep`]: what becomes of a warm driver between turns: kept or ended. Whether it compacts,
+//!   or is replaced because its context is past the daemon's share, is decided with its agent's
+//!   next turn, in [`choose`].
 //! - [`hand_off`]: why a healthy driver mid-task should hand its task to another.
 //! - [`bill`]: who pays for a turn and which budgets the charge reaches.
 //! - [`cool_off`] and [`cool_off_over`]: a harness and model cooling off for every project.
@@ -31,7 +33,7 @@ mod upkeep;
 mod usage;
 mod world;
 
-pub use choose::{Choice, Decision, Ending, Need, Warm, choose};
+pub use choose::{Choice, Compact, Decision, Ending, Need, Warm, choose};
 pub use cool::{cool_off, cool_off_over};
 pub use ledger::{Billed, bill};
 pub use rank::{Rank, Role, rank};
@@ -45,4 +47,4 @@ pub use usage::{
     FIRST_HOLD, NotHeld, REHEAR, Released, backoff, heard, release, spent, turn_completed,
     window_reset,
 };
-pub use world::{Installed, Occupancy, Slot, World, slot};
+pub use world::{Installed, Managers, Occupancy, Slot, World, slot};

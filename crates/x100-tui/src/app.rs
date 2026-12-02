@@ -167,6 +167,16 @@ pub enum AgentMode {
     Signals,
 }
 
+/// What a memory page is drawn from: the daemon's two tiers and the newest log events, which the
+/// history of each tier is read from.
+pub struct MemoryRead {
+    pub agent: AgentId,
+    pub memories: Memories,
+    pub events: Vec<x100_core::event::Envelope<x100_core::event::ProjectEvent>>,
+    /// Older events were left unread.
+    pub partial: bool,
+}
+
 pub struct AgentUi {
     pub id: AgentId,
     pub mode: AgentMode,
@@ -174,7 +184,7 @@ pub struct AgentUi {
     /// if it runs none, whichever is so now.
     pub chosen: bool,
     pub output: Output,
-    pub memories: Option<Result<Memories, String>>,
+    pub memories: Option<Result<MemoryRead, String>>,
     pub skills: Option<Result<Skills, String>>,
 }
 

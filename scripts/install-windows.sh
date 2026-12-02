@@ -139,9 +139,10 @@ if [ -f "$PID_FILE" ]; then
         case "$EXE_LINK" in
             *"(deleted)"*)
                 echo ""
-                echo "Note: an older x100d (pid $OLD_PID) is still running."
-                echo "If it is from protocol v3+ and idle, launching x100 will replace it automatically."
-                echo "If it is from an older build (or busy), stop it with 'kill $OLD_PID' first."
+                echo "Note: the running x100d (pid $OLD_PID) is the build this replaced."
+                echo "It starts again on the new one by itself once no agent turn runs (within 30 s),"
+                echo "or drains after its upgrade_wait setting. A build from before 2026-12-01 does not:"
+                echo "stop it with 'kill $OLD_PID'."
                 ;;
         esac
     fi

@@ -145,6 +145,21 @@ fn step(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> Step {
             )
         }));
     };
+    // A lead with no branch for the task its accept's work comes back to, as an earlier build
+    // that kept one branch per agent left one that handed a task on, has the branch made first:
+    // the merge then goes there, and not into its own branch, whose worktree may be gone.
+    if let branches::Target::Agent(lead) = plan.into
+        && let Some(u) = w.read(|s| {
+            (!branches::hands_out(s, lead))
+                .then(|| branches::Unbranched::of(s, lead, task))
+                .flatten()
+        })
+    {
+        return match branches::ready_unbranched(&git, lead, u, clock) {
+            Ok(made) => Step::Append(vec![(Actor::Daemon, made)]),
+            Err(why) => Step::Last(w.read(|s| back(s, clock, &plan, action.as_ref(), why, tell))),
+        };
+    }
     let fresh = |c: &CommitId| -> Result<bool, String> {
         let base = git
             .first_parent(c)
@@ -260,12 +275,18 @@ fn step(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> Step {
             }
             match branches::land(&git, plan.into, &commit, &base) {
                 Ok(Landed::Landed | Landed::Already) => {
-                    let idle = w.read(|s| {
-                        s.agent(plan.from).is_some_and(|a| {
-                            a.processes.is_empty() && a.open_tasks.iter().all(|t| *t == plan.task)
-                        })
+                    // Its own worktree only once it holds no other task; its worktree for the
+                    // task holds nothing else.
+                    let (idle, own) = w.read(|s| {
+                        let own = !git.task_worktree_path(plan.from, plan.task).exists();
+                        let idle = s.agent(plan.from).is_some_and(|a| {
+                            a.processes.is_empty()
+                                && (!own || a.open_tasks.iter().all(|t| *t == plan.task))
+                        });
+                        (idle, own)
                     });
-                    if idle && let Err(e) = branches::drop_build_output(&git, plan.from) {
+                    let task = (!own).then_some(plan.task);
+                    if idle && let Err(e) = branches::drop_build_output(&git, plan.from, task) {
                         eprintln!("x100: {e}");
                     }
                     let mut events =

@@ -96,7 +96,8 @@ fn planned(reason: PlannedReason) -> &'static str {
     }
 }
 
-fn failure(f: &Failure) -> String {
+/// How a driver failed, in words, with what it last said where it said anything.
+pub(super) fn failure(f: &Failure) -> String {
     match f {
         Failure::ProcessExited { code: Some(code) } => {
             format!("its process exited with code {code}")
@@ -118,6 +119,20 @@ fn failure(f: &Failure) -> String {
              pack and your turns are shorter, and inbox items that do not fit wait for a later \
              turn"
         ),
+    }
+}
+
+/// The kind of a driver failure, as the log names it.
+pub(super) fn kind(f: &Failure) -> &'static str {
+    match f {
+        Failure::ProcessExited { .. } => "process_exited",
+        Failure::StreamBroke => "stream_broke",
+        Failure::Error { .. } => "error",
+        Failure::Stalled { .. } => "stalled",
+        Failure::LastTurnFailed => "last_turn_failed",
+        Failure::DaemonRestarted => "daemon_restarted",
+        Failure::Unusable { .. } => "unusable",
+        Failure::PromptTooLong { .. } => "prompt_too_long",
     }
 }
 

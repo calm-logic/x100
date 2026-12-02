@@ -3,17 +3,17 @@
 //! driver can be found. It checks:
 //!
 //! - "Every delegated task ends in a report to its delegator, even when the assignee's drivers
-//!   fail."
+//!   fail." The report is the assignee's own: a driver failing never gives the task up.
 //! - "At most one driver acts for an agent at any time."
 //! - "Nothing delivered to an agent is lost: every inbox item is handled by a turn that completed."
 //! - The driver half of "no agent waits forever": waiting for a driver ends.
 //!
 //! The real agent, driver, task and job machines and the real inbox decide every step. What the
 //! model adds is the orchestrator's policy from the architecture, which M6 and M9 build: fence the
-//! old driver before starting a new one, give the task up after three failures in a row, nudge an
-//! agent that neither reports nor waits, and report the task failed when the wait for a driver
-//! reaches its deadline, after which the agent goes idle and keeps any unhandled items for its
-//! next wake.
+//! old driver before starting a new one, tell the agent of each turn that failed with what it held,
+//! hold the agent after three failures in a row until a backoff passes or something new reaches
+//! it, and nudge an agent that neither reports nor waits. A wait for a driver that reaches its
+//! deadline gives nothing up: the agent goes on waiting with its task until a driver is found.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -23,8 +23,8 @@ use super::{is_terminal, prove, refute};
 use crate::Rejected;
 use crate::agent::{self, AgentEvent, AgentState, Waiting};
 use crate::driver::{
-    self, DriverEvent, DriverState, FAILURES_BEFORE_GIVING_UP, Failure, Incompatible,
-    PlannedReason, RetireReason, StopReason,
+    self, DriverEvent, DriverState, FAILURES_BEFORE_HOLDING, Failure, Incompatible, PlannedReason,
+    RetireReason, StopReason,
 };
 use crate::effort::Effort;
 use crate::event::Seq;
@@ -78,10 +78,17 @@ struct State {
     in_turn: BTreeMap<usize, Vec<InboxItemId>>,
     failures: u8,
     in_a_row: u8,
-    /// Three failures in a row: the agent stops trying the task.
+    /// Three failures in a row: no driver starts for the agent until its backoff passes or
+    /// something new reaches it.
+    held: bool,
+    /// It was held at some point.
+    was_held: bool,
+    /// The daemon reported the task failed for it.
     gave_up: bool,
     nudges: u8,
     driver_wait: Option<JobState>,
+    /// The wait for a driver passed its deadline at some point.
+    deadline_passed: bool,
     /// The delegator has the report for the task as it now stands.
     reported: bool,
     message_sent: bool,
@@ -89,7 +96,6 @@ struct State {
     replaced: bool,
     planned: bool,
     sent_back: bool,
-    idled_at_deadline: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -110,6 +116,8 @@ enum Step {
     EndTurn(Then),
     EndLastTurn,
     Fail,
+    /// A held agent's backoff passed.
+    Retry,
     Replace,
     PlanHandoff,
     Accept,
@@ -152,8 +160,10 @@ impl State {
     }
 
     fn deliver(&mut self, what: InboxItem) -> Option<()> {
+        if !what.is_failure_notice() {
+            self.held = false;
+        }
         self.delivered += 1;
-        self.idled_at_deadline = false;
         let id = item(self.delivered);
         let was_waiting_for_driver =
             matches!(self.agent, AgentState::Waiting(Waiting::ForDriver(_)));
@@ -234,16 +244,18 @@ impl Model for Takeover {
             in_turn: BTreeMap::new(),
             failures: 0,
             in_a_row: 0,
+            held: false,
+            was_held: false,
             gave_up: false,
             nudges: 0,
             driver_wait: None,
+            deadline_passed: false,
             reported: false,
             message_sent: false,
             no_driver_once: false,
             replaced: false,
             planned: false,
             sent_back: false,
-            idled_at_deadline: false,
         };
         s.deliver(InboxItem::Task { task: TASK })
             .expect("a planned agent accepts its first task");
@@ -263,6 +275,7 @@ impl Model for Takeover {
             Step::EndTurn(Then::Nothing),
             Step::EndLastTurn,
             Step::Fail,
+            Step::Retry,
             Step::Replace,
             Step::PlanHandoff,
             Step::Accept,
@@ -274,7 +287,7 @@ impl Model for Takeover {
     fn next_state(&self, s: &State, step: Step) -> Option<State> {
         let mut s = s.clone();
         let needs_driver =
-            s.agent == AgentState::Working && s.live_current().is_none() && s.has_work();
+            s.agent == AgentState::Working && s.live_current().is_none() && s.has_work() && !s.held;
         match step {
             Step::Message if !s.message_sent => {
                 s.message_sent = true;
@@ -312,16 +325,8 @@ impl Model for Takeover {
                     )
                     .ok()?,
                 );
-                if s.task_open() {
-                    self.daemon_reports(
-                        &mut s,
-                        TaskFailure::NoDriver(vec![Incompatible::NothingAllowed]),
-                    );
-                }
-                // Items it has not handled stay in its inbox, for the turn after whatever next
-                // wakes it.
-                s.agent = agent::next(&s.agent, &AgentEvent::WentIdle).ok()?;
-                s.idled_at_deadline = true;
+                // Nothing is given up: it goes on waiting, task and items with it.
+                s.deadline_passed = true;
             }
             Step::StartTurn => {
                 let i = s.live_current()?;
@@ -383,18 +388,24 @@ impl Model for Takeover {
             }
             Step::Fail if s.failures < MAX_FAILURES => {
                 let i = s.live_current()?;
+                let redoing = s.in_turn.get(&i).cloned();
                 self.fence(&mut s, i, DriverEvent::Failed(Failure::StreamBroke))?;
                 s.failures += 1;
-                if s.task_open() {
-                    s.in_a_row += 1;
-                    if u32::from(s.in_a_row) >= FAILURES_BEFORE_GIVING_UP {
-                        self.daemon_reports(
-                            &mut s,
-                            TaskFailure::DriverFailures(vec![Failure::StreamBroke; 3]),
-                        );
-                    }
+                s.in_a_row += 1;
+                // A turn that was running is told of, with what it held, which waits again.
+                if let Some(redoing) = redoing {
+                    s.deliver(InboxItem::TurnFailed {
+                        task: Some(TASK),
+                        failure: Failure::StreamBroke,
+                        redoing,
+                    })?;
+                }
+                if u32::from(s.in_a_row) >= FAILURES_BEFORE_HOLDING {
+                    s.held = true;
+                    s.was_held = true;
                 }
             }
+            Step::Retry if s.held => s.held = false,
             Step::Replace if !s.replaced && s.task_open() => {
                 let i = s.live_current()?;
                 s.replaced = true;
@@ -474,14 +485,9 @@ impl Model for Takeover {
                         || (s.reported && !matches!(s.task, TaskState::InProgress(_)))
                 },
             ),
-            Property::always(
-                "every inbox item is handled in the end, or waits for the agent's next wake",
-                |m, s: &State| {
-                    !is_terminal(m, s)
-                        || s.inbox.is_empty()
-                        || (s.idled_at_deadline && s.agent == AgentState::Idle)
-                },
-            ),
+            Property::always("every inbox item is handled in the end", |m, s: &State| {
+                !is_terminal(m, s) || s.inbox.is_empty()
+            }),
             Property::always("the agent ends idle, not waiting", |m, s: &State| {
                 !is_terminal(m, s) || s.agent == AgentState::Idle
             }),
@@ -493,22 +499,20 @@ impl Model for Takeover {
                 |_, s: &State| s.planned && s.done_with(|o| *o == Outcome::Completed),
             ),
             Property::sometimes(
-                "the task is reported failed after three failures",
+                "the task is done after the agent was held for three failures",
+                |_, s: &State| s.was_held && s.done_with(|o| *o == Outcome::Completed),
+            ),
+            Property::always(
+                "driver failures never report the task failed",
                 |_, s: &State| {
-                    s.reported_with(|o| {
+                    !s.reported_with(|o| {
                         matches!(o, Outcome::Failed(TaskFailure::DriverFailures(_)))
                     })
                 },
             ),
             Property::sometimes(
-                "the task is reported failed with no driver",
-                |_, s: &State| {
-                    s.reported_with(|o| matches!(o, Outcome::Failed(TaskFailure::NoDriver(_))))
-                },
-            ),
-            Property::sometimes(
-                "the agent goes idle when the wait for a driver runs out",
-                |_, s: &State| s.idled_at_deadline,
+                "the task is done after its wait for a driver passed its deadline",
+                |_, s: &State| s.deadline_passed && s.done_with(|o| *o == Outcome::Completed),
             ),
         ]
     }

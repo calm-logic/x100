@@ -206,8 +206,9 @@ pub(crate) struct Shared {
 }
 
 pub(crate) enum Cmd {
+    /// Boxed, as a call is far larger than any other command.
     Request(
-        Call,
+        Box<Call>,
         oneshot::Sender<Result<serde_json::Value, ClientError>>,
     ),
     Follow {
@@ -307,7 +308,7 @@ impl Client {
         let (tx, rx) = oneshot::channel();
         self.inner
             .cmds
-            .send(Cmd::Request(params.into(), tx))
+            .send(Cmd::Request(Box::new(params.into()), tx))
             .map_err(|_| ClientError::Closed)?;
         let value = rx.await.map_err(|_| ClientError::Closed)??;
         serde_json::from_value(value)

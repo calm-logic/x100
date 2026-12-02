@@ -106,6 +106,7 @@ async fn kill_test(first: Program, second: Program) {
         sandbox: Default::default(),
         trial_before_commit: false,
         remote_repo: false,
+        after_merge: None,
         reflection: Default::default(),
         allowed: BTreeSet::from([model(first).harness]),
     };

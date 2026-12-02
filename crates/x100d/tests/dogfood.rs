@@ -574,19 +574,22 @@ async fn builds_itself(
     assert_ne!(after, head, "main moved");
     git(&run.repo, &["merge-base", "--is-ancestor", &head, &after]);
 
-    // The worker's build output went once its work merged; its branch keeps the work.
-    let worktree = x100_store::Git::new(&run.repo).worktree_path(worker.id);
-    assert!(
-        worktree.join("Cargo.toml").exists(),
-        "the worktree keeps the work"
-    );
+    // The worker's build output went once its work merged, with its worktree for the task once
+    // no driver works in it; its branch for the task keeps the work.
+    let p = run.client.project(run.project).unwrap();
+    let branch = p
+        .branches()
+        .find(|b| b.worker == worker.id)
+        .expect("the worker's branch for its task");
+    let worktree = x100_store::Git::new(&run.repo).task_worktree_path(worker.id, branch.task);
     assert!(
         !worktree.join("target").exists(),
         "the worker's build is gone"
     );
-    git(
-        &run.repo,
-        &["rev-parse", "--verify", &format!("x100/{}", worker.id)],
+    let files = git(&run.repo, &["ls-tree", "--name-only", &branch.name]);
+    assert!(
+        files.contains("Cargo.toml"),
+        "the branch keeps the work: {files}"
     );
 
     // The repository is as a developer left it, but for main and x100's branches.

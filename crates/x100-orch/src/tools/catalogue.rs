@@ -39,6 +39,7 @@ pub(crate) enum Tool {
     ReadNote,
     SearchNotes,
     SearchLog,
+    ReadTranscript,
     FormTeam,
     SetEffort,
     SetBudget,
@@ -103,7 +104,7 @@ pub(crate) const ON_MAIN: &str = "Your work is on the project's main branch now.
      inbox.";
 
 impl Tool {
-    pub const ALL: [Tool; 61] = [
+    pub const ALL: [Tool; 62] = [
         Tool::Delegate,
         Tool::Review,
         Tool::Report,
@@ -135,6 +136,7 @@ impl Tool {
         Tool::ReadNote,
         Tool::SearchNotes,
         Tool::SearchLog,
+        Tool::ReadTranscript,
         Tool::FormTeam,
         Tool::SetEffort,
         Tool::SetBudget,
@@ -200,6 +202,7 @@ impl Tool {
             ToolCall::ReadNote { .. } => Tool::ReadNote,
             ToolCall::SearchNotes { .. } => Tool::SearchNotes,
             ToolCall::SearchLog { .. } => Tool::SearchLog,
+            ToolCall::ReadTranscript { .. } => Tool::ReadTranscript,
             ToolCall::FormTeam { .. } => Tool::FormTeam,
             ToolCall::SetEffort { .. } => Tool::SetEffort,
             ToolCall::SetBudget { .. } => Tool::SetBudget,
@@ -272,6 +275,7 @@ impl Tool {
             Tool::ReadNote => "read_note",
             Tool::SearchNotes => "search_notes",
             Tool::SearchLog => "search_log",
+            Tool::ReadTranscript => "read_transcript",
             Tool::FormTeam => "form_team",
             Tool::SetEffort => "set_effort",
             Tool::SetBudget => "set_budget",
@@ -359,6 +363,7 @@ impl Tool {
                 | Tool::ReadNote
                 | Tool::SearchNotes
                 | Tool::SearchLog
+                | Tool::ReadTranscript
                 | Tool::ReadMemories
                 | Tool::ReadLog
                 | Tool::ListSecrets
@@ -423,7 +428,11 @@ impl Tool {
                  help with `message`, not with this. The task's effort is clamped into the \
                  assignee's range. When the logins' usage or the machine runs short, work is \
                  queued, and `priority` orders the queue: mark what the builder is waiting on \
-                 urgent and background work later. Give the task its `size` when you delegate it. Choose the models it runs on with `models`: \
+                 urgent and background work later. A worker that manages no one is given no more \
+                 tasks than its `max_concurrency` at once: past that, the task waits in its queue \
+                 and starts when a slot frees, by `priority` and then the order they were \
+                 queued; the result says `queued` and its place. Give the task its `size` when you \
+                 delegate it. Choose the models it runs on with `models`: \
                  an ordered list of model and effort pairs, one per harness you want used, from \
                  ALLOWED HARNESSES & MODELS; the task runs on the first that can and fails over \
                  down the list. Without an eligible entry the daemon tries your model's tier for \
@@ -465,7 +474,9 @@ impl Tool {
                  chief's and a lead's work is what they accepted from their agents: while their \
                  working directory holds changes of their own, this is refused, and a completed \
                  report is refused while a task delegated under it is in progress or waits for \
-                 your review (a failed one always goes). This ends your \
+                 your review (a failed one always goes). Report failed only for a real blocker, \
+                 never to put work off: tasks past what you may run at once wait in your queue \
+                 and are not given to you until a slot frees. This ends your \
                  part in the turn. Returns the task's id."
             }
             Tool::Message => {
@@ -526,7 +537,8 @@ impl Tool {
                  agent holds."
             }
             Tool::DiscardTask => {
-                "Managers only. Close a planned task and its planned descendants. The chief can \
+                "Managers only. Close a planned task and its planned descendants, or a task you \
+                 delegated that still waits in its worker's queue. The chief can \
                  discard anywhere, and other managers in a branch they hold or where they hand \
                  out the task. Use `search_tasks` for the id. Give a reason for the Log. \
                  The tasks leave the roadmap and keep their numbers and history."
@@ -681,6 +693,13 @@ impl Tool {
                  tasks, reports, specs, decisions. It is the ground truth; notes only summarise \
                  it. Every word of `query` must appear in an event. Returns the newest matches \
                  first, each with its number, which `remember` takes as a source."
+            }
+            Tool::ReadTranscript => {
+                "Read back your own transcript, the record of what your drivers said, called and \
+                 got back, for what your start pack's tail has no room for. Gives the entries \
+                 before position `before`, or the latest without it, at most `limit` (50 if left \
+                 out, 200 at most) and 20,000 characters, oldest first, each with its position. \
+                 The last line names the `before` that reads on back."
             }
             Tool::FormTeam => {
                 "Chief only. Form the first team, before any work is handed out, since the chief \

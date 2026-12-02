@@ -1163,6 +1163,7 @@ mod tests {
             lab_share: Percent::new(10).unwrap(),
             trial_before_commit: false,
             remote_repo: false,
+            after_merge: None,
             allowed: BTreeSet::from([claude]),
             reflection: Default::default(),
             review: Default::default(),

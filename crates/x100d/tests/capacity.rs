@@ -90,6 +90,7 @@ impl Run {
             sandbox: Default::default(),
             trial_before_commit: false,
             remote_repo: false,
+            after_merge: None,
             reflection: Default::default(),
             allowed: [harness].into(),
         };
@@ -502,6 +503,7 @@ async fn twenty_agents_run_a_scripted_project_to_the_end_within_the_caps() {
         sandbox: Default::default(),
         trial_before_commit: false,
         remote_repo: false,
+        after_merge: None,
         reflection: Default::default(),
         allowed: [harness].into(),
     };
@@ -799,6 +801,7 @@ async fn a_reset_that_fell_due_while_the_daemon_was_stopped_fires_when_it_starts
         sandbox: Default::default(),
         trial_before_commit: false,
         remote_repo: false,
+        after_merge: None,
         reflection: Default::default(),
         allowed: [harness].into(),
     };

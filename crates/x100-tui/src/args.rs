@@ -42,6 +42,12 @@ commands:
   start-again task|agent ID [--project ID]
                                    start stopped work again
   stop-everything                  pause every project and end every driver now
+  after-merge [--project ID]       the command run after x100 merges into main, and its last run
+  after-merge set [--project ID] [--host] [--network] [--timeout SECS] [--quiet SECS] COMMAND
+                                   set it: run in a sandbox unless --host, which runs it on this
+                                   machine as you and asks you first, on a terminal
+  after-merge clear [--project ID] clear it
+  after-merge run [--project ID]   run it now on main as it is; print the commit
 
 Output is one record per line, fields separated by a tab. The project defaults to $X100_PROJECT,
 then the one last open in the full screen, then the only one.
@@ -109,6 +115,19 @@ pub enum Command {
         again: bool,
     },
     StopEverything,
+    AfterMerge {
+        project: Option<ProjectId>,
+        what: AfterMergeCmd,
+    },
+}
+
+/// What `after-merge` does.
+#[derive(Debug, PartialEq, Eq)]
+pub enum AfterMergeCmd {
+    Show,
+    Set(x100_core::after_merge::AfterMerge),
+    Clear,
+    Run,
 }
 
 /// Whether to keep printing as lines arrive, and when to stop.
@@ -176,6 +195,9 @@ struct Flags {
     raw: bool,
     housekeeping: bool,
     follow: Follow,
+    host: bool,
+    network: bool,
+    quiet: Option<u64>,
     positional: Vec<String>,
 }
 
@@ -188,6 +210,9 @@ fn flags(rest: Vec<String>) -> Result<Flags, String> {
         raw: false,
         housekeeping: false,
         follow: Follow::default(),
+        host: false,
+        network: false,
+        quiet: None,
         positional: Vec::new(),
     };
     let mut it = rest.into_iter();
@@ -206,6 +231,12 @@ fn flags(rest: Vec<String>) -> Result<Flags, String> {
             "--all" => f.all = true,
             "--raw" => f.raw = true,
             "--housekeeping" => f.housekeeping = true,
+            "--host" => f.host = true,
+            "--network" => f.network = true,
+            "--quiet" => {
+                let v = value("seconds")?;
+                f.quiet = Some(v.parse().map_err(|_| format!("{v} is not a number"))?);
+            }
             "-f" | "--follow" => f.follow.follow = true,
             "--until" => f.follow.until = Some(value("text")?),
             "--timeout" => {
@@ -350,6 +381,37 @@ fn command(name: &str, rest: Vec<String>) -> Result<Command, String> {
             no_more(&f)?;
             Command::StopEverything
         }
+        "after-merge" => {
+            let what = match f.positional.first().map(String::as_str) {
+                None => AfterMergeCmd::Show,
+                Some("clear") if f.positional.len() == 1 => AfterMergeCmd::Clear,
+                Some("run") if f.positional.len() == 1 => AfterMergeCmd::Run,
+                Some("set") => {
+                    let [_, command] = f.positional.as_slice() else {
+                        return Err("after-merge set takes one command; quote it".into());
+                    };
+                    let mut a = x100_core::after_merge::AfterMerge::new(command.clone());
+                    a.on_host = f.host;
+                    a.network = f.network;
+                    if let Some(secs) = f.follow.timeout_secs {
+                        a.timeout = std::time::Duration::from_secs(secs);
+                    }
+                    if let Some(secs) = f.quiet {
+                        a.quiet_for = std::time::Duration::from_secs(secs);
+                    }
+                    AfterMergeCmd::Set(a)
+                }
+                Some(other) => {
+                    return Err(format!(
+                        "after-merge takes set COMMAND, clear or run, not {other}"
+                    ));
+                }
+            };
+            Command::AfterMerge {
+                project: f.project,
+                what,
+            }
+        }
         other => return Err(format!("no command {other}; try x100 help")),
     })
 }
@@ -398,6 +460,47 @@ mod tests {
                 .unwrap_err()
                 .contains("task ID or agent ID")
         );
+    }
+
+    #[test]
+    fn after_merge_sets_clears_and_runs() {
+        let Command::AfterMerge {
+            what: AfterMergeCmd::Set(a),
+            ..
+        } = p(&[
+            "after-merge",
+            "set",
+            "--host",
+            "--timeout",
+            "7200",
+            "--quiet",
+            "60",
+            "scripts/install.sh",
+        ])
+        .unwrap()
+        .command
+        .unwrap()
+        else {
+            panic!("a set");
+        };
+        assert_eq!(a.command, "scripts/install.sh");
+        assert!(a.on_host);
+        assert_eq!(a.timeout, std::time::Duration::from_secs(7200));
+        assert_eq!(a.quiet_for, std::time::Duration::from_secs(60));
+        let run = p(&["after-merge", "run"]).unwrap().command.unwrap();
+        assert!(matches!(
+            run,
+            Command::AfterMerge {
+                what: AfterMergeCmd::Run,
+                ..
+            }
+        ));
+        assert!(
+            p(&["after-merge", "set"])
+                .unwrap_err()
+                .contains("one command")
+        );
+        assert!(p(&["after-merge", "go"]).unwrap_err().contains("not go"));
     }
 
     #[test]

@@ -38,6 +38,8 @@ pub struct AgentModel {
     pub range: EffortRange,
     /// How many agents it runs.
     pub agents: usize,
+    /// What its builds take on the disk, once measured.
+    pub builds: Option<String>,
 }
 
 impl AgentModel {
@@ -69,6 +71,10 @@ impl AgentModel {
             driver_effort: row.driver.map(|d| d.driver.effort),
             range: row.effort,
             agents: p.children(agent).len(),
+            builds: words::builds(
+                row.agent.build_output.as_ref(),
+                daemon.settings().build_output_cap,
+            ),
         })
     }
 }
@@ -155,11 +161,14 @@ impl Render for AgentRow {
         let Some(m) = self.model.clone() else {
             return div().into_any_element();
         };
-        let detail = if m.agents > 0 {
+        let mut detail = if m.agents > 0 {
             format!("{} · {}", m.doing, words::agents(m.agents))
         } else {
             m.doing.clone()
         };
+        if let Some(builds) = &m.builds {
+            detail = format!("{detail} · {builds}");
+        }
         div()
             .id("agent-row")
             .h(px(ROW_HEIGHT))
@@ -331,7 +340,10 @@ impl Render for AgentHeader {
                 div()
                     .text_size(px(theme::SMALL))
                     .text_color(theme::muted())
-                    .child(select::text(m.doing.clone())),
+                    .child(select::text(match &m.builds {
+                        Some(builds) => format!("{} · {builds}", m.doing),
+                        None => m.doing.clone(),
+                    })),
             )
             .when_some(m.driver.clone(), |d, label| {
                 d.child(
