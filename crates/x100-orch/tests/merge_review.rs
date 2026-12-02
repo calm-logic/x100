@@ -719,7 +719,10 @@ async fn a_passing_check_lets_the_landing_through() {
     let s = w.state();
     // The lead's task and the builder's land nothing more, so nothing of theirs is checked.
     let built = self::task(&s, "Build the site");
-    assert!(runs(&s, built).is_empty(), "nothing to land, nothing to check");
+    assert!(
+        runs(&s, built).is_empty(),
+        "nothing to land, nothing to check"
+    );
     let r = runs(&s, task);
     assert_eq!(r.len(), 1, "checked once, at its landing on main");
     let run = r[0].clone();

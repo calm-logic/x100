@@ -944,7 +944,11 @@ fn the_review_setting_says_which_merges_wait() {
             (f.ceo, f.site, "lead"),
             (f.ceo, f.brief, "chief"),
         ] {
-            assert_eq!(held(agent, task), held_all, "{setting:?} at {level:?}: {whose}");
+            assert_eq!(
+                held(agent, task),
+                held_all,
+                "{setting:?} at {level:?}: {whose}"
+            );
         }
     }
 }

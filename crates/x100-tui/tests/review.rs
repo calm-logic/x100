@@ -132,10 +132,7 @@ fn a_merge_is_reviewed_commented_on_sent_back_and_approved_in_the_terminal() {
     let review = screen.wait_for("the review's diff is read", |t| {
         t.contains("site.html") && t.contains("<h1>Fernleaf</h1>")
     });
-    assert!(
-        review.contains("Review · Write the page"),
-        "{review}"
-    );
+    assert!(review.contains("Review · Write the page"), "{review}");
     assert!(
         review.contains("Waits for your review to merge into main"),
         "{review}"

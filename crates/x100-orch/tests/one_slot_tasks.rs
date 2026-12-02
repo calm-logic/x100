@@ -236,7 +236,11 @@ fn each_merge_carries_its_own_task(w: &World, coder: AgentId, merges: &[(TaskId,
     let file = |t: TaskId| if t == a { "a.txt" } else { "b.txt" };
     for (task, merge) in merges {
         let parents = git(&dir, &["rev-list", "--parents", "-n", "1", &merge.0]);
-        assert_eq!(parents.split(' ').count(), 2, "one squash commit for {task}");
+        assert_eq!(
+            parents.split(' ').count(),
+            2,
+            "one squash commit for {task}"
+        );
         let changed = git(&dir, &["show", "--name-only", "--format=", &merge.0]);
         assert_eq!(
             changed,

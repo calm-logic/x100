@@ -231,9 +231,9 @@ fn take_main(
             commit: head_of(git, name)?,
         }),
         Ok(MergeOutcome::UpToDate) => {}
-        Err(e) => ready
-            .notes
-            .push(format!("Your branch could not take {main}'s latest work: {e}")),
+        Err(e) => ready.notes.push(format!(
+            "Your branch could not take {main}'s latest work: {e}"
+        )),
     }
     Ok(())
 }
@@ -527,7 +527,11 @@ pub(crate) fn unmerged(git: &Git, agent: AgentId) -> Result<bool, String> {
 
 /// The pages, in the sense of [`x100_core::evidence::is_page`], that the agent's work on `task`
 /// adds or changes against main: committed or still only in its files. Only reads.
-pub(crate) fn pages(git: &Git, agent: AgentId, task: Option<TaskId>) -> Result<Vec<String>, String> {
+pub(crate) fn pages(
+    git: &Git,
+    agent: AgentId,
+    task: Option<TaskId>,
+) -> Result<Vec<String>, String> {
     let (dir, rev) = match task {
         Some(t) if git.task_worktree_path(agent, t).exists() => {
             (git.task_worktree_path(agent, t), task_branch(agent, t))
@@ -627,10 +631,13 @@ mod tests {
         let again = ready_task(Some(&git), dir.path(), a, t, Some(None), &clock).unwrap();
         assert!(again.notes.is_empty(), "{:?}", again.notes);
         assert!(
-            again
-                .events
-                .iter()
-                .any(|e| matches!(e, ProjectEvent::BranchRefreshed { from: Party::Builder, .. })),
+            again.events.iter().any(|e| matches!(
+                e,
+                ProjectEvent::BranchRefreshed {
+                    from: Party::Builder,
+                    ..
+                }
+            )),
             "{:?}",
             again.events
         );
@@ -646,10 +653,20 @@ mod tests {
         assert!(matches!(land(&git, &commit, &base), Ok(Landed::Landed)));
         let main = git.resolve("main").unwrap();
         assert_eq!(main, commit);
-        assert_eq!(git.first_parent(&main).unwrap(), Some(base), "one commit on main");
+        assert_eq!(
+            git.first_parent(&main).unwrap(),
+            Some(base),
+            "one commit on main"
+        );
         assert!(!git.is_merge(&main).unwrap(), "a squash, not a merge");
         let log = std::process::Command::new("git")
-            .args(["-C", &dir.path().display().to_string(), "log", "-1", "--format=%B"])
+            .args([
+                "-C",
+                &dir.path().display().to_string(),
+                "log",
+                "-1",
+                "--format=%B",
+            ])
             .output()
             .unwrap();
         assert_eq!(String::from_utf8_lossy(&log.stdout).trim(), message);

@@ -93,9 +93,9 @@ async fn room(shared: &Shared, build_room: Option<x100_core::capacity::ByteCount
 async fn advance(shared: &Shared, ctx: &Arc<ProjectCtx>, task: x100_core::id::TaskId) -> Next {
     let c = Arc::clone(ctx);
     let into_main = blocking(move || {
-        c.store.log.with_state(|s| {
-            crate::tools::MergePlan::of(s, task).is_some()
-        })
+        c.store
+            .log
+            .with_state(|s| crate::tools::MergePlan::of(s, task).is_some())
     })
     .await;
     if into_main {

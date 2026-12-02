@@ -397,10 +397,8 @@ fn prepare(
                     };
                     let ruling = match w.read(|s| gate::rule(s, &merge)) {
                         x100_gate::Ruling::Hold(mut rated) => {
-                            rated.why = format!(
-                                "{} Nothing lands: main has this work already.",
-                                rated.why
-                            );
+                            rated.why =
+                                format!("{} Nothing lands: main has this work already.", rated.why);
                             x100_gate::Ruling::Allow(rated)
                         }
                         allowed => allowed,
@@ -421,7 +419,12 @@ fn prepare(
             };
             let mut events = w.read(|s| tools::merged(s, clock, plan, merge.id, Ok(head)));
             if action.is_some() {
-                events.extend(told(w, &merge, "There was nothing to land: main has it all.", tell));
+                events.extend(told(
+                    w,
+                    &merge,
+                    "There was nothing to land: main has it all.",
+                    tell,
+                ));
             }
             Step::Last(events)
         }
@@ -595,9 +598,7 @@ pub(crate) fn landing_message(state: &ProjectState, plan: &MergePlan) -> String 
         | x100_core::task::TaskState::Done(_, r) => r.summary.trim(),
         _ => "",
     };
-    let role = state
-        .agent(plan.from)
-        .map_or("agent", |a| a.role.as_str());
+    let role = state.agent(plan.from).map_or("agent", |a| a.role.as_str());
     let mut message = format!("{code}: {}\n\n", rec.task.title.trim());
     if !summary.is_empty() {
         message.push_str(summary);

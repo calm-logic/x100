@@ -92,9 +92,7 @@ pub(crate) fn decide(
                 )
             }));
             w.append(events)?;
-            let into_main = w.read(|s| {
-                crate::tools::MergePlan::of(s, task).is_some()
-            });
+            let into_main = w.read(|s| crate::tools::MergePlan::of(s, task).is_some());
             let (merged, next) =
                 crate::merging::advance(ctx, &w, task, crate::merging::Tell::Inbox);
             if into_main

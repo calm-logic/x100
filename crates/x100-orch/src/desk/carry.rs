@@ -128,12 +128,10 @@ pub(super) fn plan(
             on: x100_core::comment::Target::Task(task),
             request_review: true,
             ..
-        } => {
-            match w.read(git_of) {
-                Some(git) => branches::pages(&git, action.agent, Some(*task))?,
-                None => Vec::new(),
-            }
-        }
+        } => match w.read(git_of) {
+            Some(git) => branches::pages(&git, action.agent, Some(*task))?,
+            None => Vec::new(),
+        },
         _ => Vec::new(),
     };
     // A deploy ships main, so work of the caller's that is not on main yet would not go out.
@@ -425,14 +423,14 @@ pub(super) fn execute(
             let (merged, next) =
                 crate::merging::advance(ctx, w, merge.task, crate::merging::Tell::InReply);
             let landed_main = merged.iter().any(|(_, e)| {
-                    matches!(
-                        e,
-                        ProjectEvent::Task {
-                            event: TaskEvent::Merged { .. },
-                            ..
-                        }
-                    )
-                });
+                matches!(
+                    e,
+                    ProjectEvent::Task {
+                        event: TaskEvent::Merged { .. },
+                        ..
+                    }
+                )
+            });
             own.extend(merged.into_iter().map(|(_, e)| e));
             if landed_main {
                 crate::integrate::spawn_auto_push(

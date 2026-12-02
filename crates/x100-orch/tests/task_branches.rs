@@ -220,7 +220,11 @@ async fn a_task_handed_on_between_agents_running_several_tasks_keeps_each_agents
     }
     let on_main = git(&dir, &["rev-list", "--first-parent", "HEAD"]);
     for (task, landing) in &merges {
-        assert!(on_main.contains(&landing.0), "{task}'s landing {} is on main", landing.0);
+        assert!(
+            on_main.contains(&landing.0),
+            "{task}'s landing {} is on main",
+            landing.0
+        );
         let parents = git(&dir, &["rev-list", "--parents", "-n", "1", &landing.0]);
         assert_eq!(parents.split(' ').count(), 2, "one squash commit");
         let files = git(&dir, &["show", "--name-only", "--format=", &landing.0]);

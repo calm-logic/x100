@@ -202,7 +202,10 @@ async fn a_chiefs_own_files_and_commits_never_reach_main() {
         .args(["log", "--format=%s", "--author=chief", "HEAD"])
         .output()
         .unwrap();
-    assert!(by_chief.stdout.is_empty(), "the chief's commit is not on main");
+    assert!(
+        by_chief.stdout.is_empty(),
+        "the chief's commit is not on main"
+    );
     w.finish().await;
 }
 

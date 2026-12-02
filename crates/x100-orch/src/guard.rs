@@ -131,15 +131,17 @@ pub(crate) fn closes(state: &ProjectState, message: &str) -> Option<TaskId> {
         .trim()
         .parse()
         .ok()?;
-    state.opened_tasks().get(n.checked_sub(1)?).map(|t| t.task.id)
+    state
+        .opened_tasks()
+        .get(n.checked_sub(1)?)
+        .map(|t| t.task.id)
 }
 
 /// The words of a held landing for the builder: each task whose work would go, its landing
 /// commit and what would be deleted, and what the landing's task said of removing it, if it did.
 pub(crate) fn words(state: &ProjectState, task: TaskId, losses: &[Loss]) -> String {
-    let code = |t: TaskId| {
-        number_of(state, t).map_or_else(|| t.to_string(), x100_core::task::task_code)
-    };
+    let code =
+        |t: TaskId| number_of(state, t).map_or_else(|| t.to_string(), x100_core::task::task_code);
     let title = |t: TaskId| state.task(t).map_or("", |r| r.task.title.as_str());
     let each: Vec<String> = losses
         .iter()
@@ -207,7 +209,9 @@ fn statement(state: &ProjectState, task: TaskId, losses: &[Loss]) -> Option<Stri
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .collect();
-    let verbs = ["remove", "revert", "delete", "drop", "re-land", "reland", "undo"];
+    let verbs = [
+        "remove", "revert", "delete", "drop", "re-land", "reland", "undo",
+    ];
     let says = |s: &&str| {
         let lower = s.to_lowercase();
         verbs.iter().any(|v| lower.contains(v))

@@ -370,7 +370,10 @@ async fn every_driver_runs_contained_in_its_agents_sandbox() {
     assert!(on_main.contains(": Write the file"), "{on_main}");
     assert!(!on_main.contains("committed in the sandbox"), "{on_main}");
     let everywhere = log(&["log", "--all", "--format=%s"]);
-    assert!(everywhere.contains("committed in the sandbox"), "{everywhere}");
+    assert!(
+        everywhere.contains("committed in the sandbox"),
+        "{everywhere}"
+    );
     // The chief's own files did not reach main: only a task's branch lands, and its sandbox cannot
     // write x100's own refs.
     let said: String = transcript(&client, a, ceo_a)

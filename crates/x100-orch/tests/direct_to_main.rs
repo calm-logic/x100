@@ -195,13 +195,24 @@ async fn children_land_on_main_as_accepted_and_a_parent_sent_back_closes_after_i
         .collect();
 
     // Each part is on main as one commit of its own, "T-<n>: <title>", closing the task.
-    let landed = git(&dir, &["rev-list", "--first-parent", &format!("{start}..HEAD")]);
+    let landed = git(
+        &dir,
+        &["rev-list", "--first-parent", &format!("{start}..HEAD")],
+    );
     let landed: Vec<&str> = landed.lines().collect();
-    assert_eq!(landed.len(), 4, "one commit per part, and none for R: {landed:?}");
+    assert_eq!(
+        landed.len(),
+        4,
+        "one commit per part, and none for R: {landed:?}"
+    );
     for part in &parts {
         let rec = s.task(*part).unwrap();
         let commit = rec.merged.as_ref().expect("landed");
-        assert!(landed.contains(&commit.0.as_str()), "{} is on main", rec.task.title);
+        assert!(
+            landed.contains(&commit.0.as_str()),
+            "{} is on main",
+            rec.task.title
+        );
         let parents = git(&dir, &["rev-list", "--parents", "-n", "1", &commit.0]);
         assert_eq!(parents.split(' ').count(), 2, "a squash, with one parent");
         let message = git(&dir, &["log", "-1", "--format=%B", &commit.0]);
@@ -378,9 +389,21 @@ async fn held_drop() -> (World, TaskId, TaskId, ActionId) {
 async fn a_landing_that_drops_an_earlier_tasks_lines_is_held_naming_it_and_lands_on_approve() {
     let (w, a, b, action) = held_drop().await;
     let s = w.state();
-    let why = &s.action(action).unwrap().classification.as_ref().unwrap().why;
+    let why = &s
+        .action(action)
+        .unwrap()
+        .classification
+        .as_ref()
+        .unwrap()
+        .why;
     let landed: String = s.task(a).unwrap().merged.as_ref().unwrap().0[..8].to_owned();
-    assert!(why.contains(&format!("{} (Add the list), landed in {landed}", code(&s, a))), "{why}");
+    assert!(
+        why.contains(&format!(
+            "{} (Add the list), landed in {landed}",
+            code(&s, a)
+        )),
+        "{why}"
+    );
     assert!(why.contains("8 lines"), "{why}");
     assert!(why.contains("list.txt:3: three"), "{why}");
     let dir = w.project_dir();
@@ -392,7 +415,10 @@ async fn a_landing_that_drops_an_earlier_tasks_lines_is_held_naming_it_and_lands
     let s = w.state();
     assert!(matches!(s.task(b).unwrap().state, TaskState::Done(..)));
     assert_ne!(git(&dir, &["rev-parse", "HEAD"]), before, "it landed");
-    assert_eq!(std::fs::read_to_string(dir.join("list.txt")).unwrap(), "one\ntwo\n");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("list.txt")).unwrap(),
+        "one\ntwo\n"
+    );
     w.finish().await;
 }
 
@@ -409,7 +435,10 @@ async fn a_landing_held_by_the_guard_and_sent_back_lands_nothing() {
     assert!(matches!(s.task(b).unwrap().state, TaskState::InProgress(_)));
     assert_eq!(git(&dir, &["rev-parse", "HEAD"]), before, "nothing landed");
     assert_eq!(
-        std::fs::read_to_string(dir.join("list.txt")).unwrap().lines().count(),
+        std::fs::read_to_string(dir.join("list.txt"))
+            .unwrap()
+            .lines()
+            .count(),
         10
     );
     w.finish().await;
@@ -420,13 +449,17 @@ async fn a_task_that_edits_lines_an_earlier_task_landed_lands_without_a_hold() {
     let script = editing();
     let w = World::new(Setup::new(&script)).await;
     w.send("Ship it").await;
-    w.until("the change lands", |s| done(s, "Change the list")).await;
+    w.until("the change lands", |s| done(s, "Change the list"))
+        .await;
     let s = w.state();
     let b = titled(&s, "Change the list");
     assert!(
         !w.log().iter().any(|e| matches!(
             &e.event,
-            ProjectEvent::Action { event: x100_core::action::ActionEvent::Held, .. }
+            ProjectEvent::Action {
+                event: x100_core::action::ActionEvent::Held,
+                ..
+            }
         )),
         "nothing was held"
     );
@@ -508,9 +541,14 @@ async fn a_landing_that_conflicts_with_main_goes_back_to_its_assignee() {
     let s = w.state();
     assert!(done(&s, "First colour"));
     let second = s.task(titled(&s, "Second colour")).unwrap();
-    assert!(matches!(second.state, TaskState::InProgress(ref a) if a.assignee == agent(&s, "Coder")));
     assert!(
-        second.conflict.as_deref().is_some_and(|c| c.contains("colour.txt")),
+        matches!(second.state, TaskState::InProgress(ref a) if a.assignee == agent(&s, "Coder"))
+    );
+    assert!(
+        second
+            .conflict
+            .as_deref()
+            .is_some_and(|c| c.contains("colour.txt")),
         "{:?}",
         second.conflict
     );
@@ -518,6 +556,9 @@ async fn a_landing_that_conflicts_with_main_goes_back_to_its_assignee() {
         std::fs::read_to_string(w.project_dir().join("colour.txt")).unwrap(),
         "red\n"
     );
-    assert!(second.merge.is_none() || s.merge_of(second.task.id).map(|v| v.stage()) != Some(MergeStage::Landing));
+    assert!(
+        second.merge.is_none()
+            || s.merge_of(second.task.id).map(|v| v.stage()) != Some(MergeStage::Landing)
+    );
     w.finish().await;
 }

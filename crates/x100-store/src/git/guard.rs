@@ -27,6 +27,24 @@ pub struct DroppedHunk {
     pub net: u32,
 }
 
+/// A hunk being read: where its removed lines start in `base`, those lines, and how many it adds.
+struct Open {
+    start: u32,
+    lines: Vec<(u32, String)>,
+    added: u32,
+}
+
+impl Open {
+    /// The hunk as dropped lines, if it removes more than it adds.
+    fn dropped(self) -> Option<DroppedHunk> {
+        let net = (self.lines.len() as u32).saturating_sub(self.added);
+        (net > 0).then_some(DroppedHunk {
+            lines: self.lines,
+            net,
+        })
+    }
+}
+
 impl Git {
     /// The lines `commit` drops of `base`: each deleted file whole, and each hunk of a changed or
     /// moved file that removes more lines than it adds. Renames are followed, so a file moved is
@@ -115,34 +133,30 @@ impl Git {
         let o = run(&self.project, args, &[])?;
         let text = String::from_utf8_lossy(&o.stdout);
         let mut hunks = Vec::new();
-        let mut current: Option<(u32, Vec<(u32, String)>, u32)> = None;
-        let close = |c: Option<(u32, Vec<(u32, String)>, u32)>, hunks: &mut Vec<DroppedHunk>| {
-            if let Some((_, lines, added)) = c {
-                let net = (lines.len() as u32).saturating_sub(added);
-                if net > 0 {
-                    hunks.push(DroppedHunk { lines, net });
-                }
-            }
-        };
+        let mut current: Option<Open> = None;
         for line in text.lines() {
             if let Some(header) = line.strip_prefix("@@ -") {
-                close(current.take(), &mut hunks);
+                hunks.extend(current.take().and_then(Open::dropped));
                 let start = header
                     .split([',', ' '])
                     .next()
                     .and_then(|n| n.parse::<u32>().ok())
                     .unwrap_or(0);
-                current = Some((start, Vec::new(), 0));
-            } else if let Some((start, lines, added)) = current.as_mut() {
+                current = Some(Open {
+                    start,
+                    lines: Vec::new(),
+                    added: 0,
+                });
+            } else if let Some(open) = current.as_mut() {
                 if let Some(removed) = line.strip_prefix('-') {
-                    let n = *start + lines.len() as u32;
-                    lines.push((n, removed.to_owned()));
+                    let n = open.start + open.lines.len() as u32;
+                    open.lines.push((n, removed.to_owned()));
                 } else if line.starts_with('+') {
-                    *added += 1;
+                    open.added += 1;
                 }
             }
         }
-        close(current.take(), &mut hunks);
+        hunks.extend(current.and_then(Open::dropped));
         Ok(hunks)
     }
 

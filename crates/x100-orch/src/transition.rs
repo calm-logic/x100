@@ -52,7 +52,11 @@ impl std::fmt::Display for Transitioned {
                 title,
                 commit,
                 ..
-            } => write!(f, "landed  {code} {title}: {}", &commit.0[..commit.0.len().min(10)]),
+            } => write!(
+                f,
+                "landed  {code} {title}: {}",
+                &commit.0[..commit.0.len().min(10)]
+            ),
             Transitioned::OnMain { code, title, .. } => write!(f, "on main {code} {title}"),
             Transitioned::Listed {
                 code, title, why, ..

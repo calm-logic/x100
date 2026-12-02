@@ -121,7 +121,10 @@ async fn accepted_work_off_main_lands_task_by_task_and_a_conflict_is_listed() {
         matches!(&done[1], Transitioned::Listed { title, why, .. } if title == "Write beta" && why.contains("beta.txt")),
         "{lines:#?}"
     );
-    assert_eq!(std::fs::read_to_string(dir.join("alpha.txt")).unwrap(), "alpha\n");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("alpha.txt")).unwrap(),
+        "alpha\n"
+    );
     assert_eq!(
         std::fs::read_to_string(dir.join("beta.txt")).unwrap(),
         "the builder's beta\n"

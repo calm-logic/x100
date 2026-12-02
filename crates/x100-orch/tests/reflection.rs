@@ -1182,9 +1182,10 @@ steps = [
 
     w.orch.resume(w.project).await.unwrap();
     let resumed = w.state().seq().unwrap().0;
-    w.until("the approved landing lands, and the builder's task closes, after the resume", |s| {
-        matches!(s.task(task).map(|t| &t.state), Some(TaskState::Done(..)))
-    })
+    w.until(
+        "the approved landing lands, and the builder's task closes, after the resume",
+        |s| matches!(s.task(task).map(|t| &t.state), Some(TaskState::Done(..))),
+    )
     .await;
     w.clock_to(at(due, 24 + 1)).await;
     w.until("the reflection is reported", |s| {
