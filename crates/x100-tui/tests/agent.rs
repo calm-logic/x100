@@ -236,7 +236,12 @@ fn an_agent_that_runs_agents_shows_its_own_thread_one_switch_away() {
     let text = o.wait("Product's own thread", |s| {
         s.contains("↳ Input") && s.contains("Turn 1 ended")
     });
-    assert!(text.contains("tools"), "{text}");
+    // What x100 did about its calls stands in the thread, and its calls are rows that open.
+    assert!(
+        text.contains("◆ x100 · tool delegate") && text.contains("◆ x100 · tool comment"),
+        "{text}"
+    );
+    assert!(text.contains("›_ Used "), "{text}");
     // Waits and jobs, from the same state.
     o.screen.press(KeyCode::Char('w'));
     let text = o.screen.text();
