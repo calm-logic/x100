@@ -92,7 +92,7 @@ pub(super) fn wait(
     let in_progress = at
         .state
         .task(task)
-        .is_some_and(|t| matches!(t.state, TaskState::InProgress(_)));
+        .is_some_and(|t| matches!(t.state, TaskState::Pending(_)) || t.state.worked_by().is_some());
     let mut events: Vec<_> = in_progress
         .then(|| {
             (
@@ -171,10 +171,9 @@ pub(super) fn wait(
 /// its own agents, or further down by that agent handing it on again.
 fn handed_on_by(at: &At, task: TaskId) -> bool {
     at.state.task(task).is_some_and(|t| match &t.state {
-        TaskState::Queued(a)
-        | TaskState::InProgress(a)
-        | TaskState::InReview(a, _)
-        | TaskState::Promoting(a, _) => a.handed_on_by(at.id()),
+        TaskState::Pending(a) | TaskState::InProgress(a) | TaskState::InReview(a, ..) => {
+            a.handed_on_by(at.id())
+        }
         _ => false,
     })
 }

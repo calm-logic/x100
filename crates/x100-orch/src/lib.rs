@@ -98,7 +98,7 @@ use x100_router::Installed;
 use x100_store::{DaemonLog, ProjectStore};
 
 pub use access::Private;
-pub use builder::{Refused, Sent};
+pub use builder::{BuilderVerdict, Refused, Sent};
 pub use desk::hold::HOLD as WAIT_HOLD;
 pub use desk::{Desk, Refusal};
 pub use egress::EgressEnd;
@@ -503,6 +503,23 @@ impl Orchestrator {
     ) -> Result<(), Refused> {
         let ctx = self.ctx(project)?;
         blocking(move || builder::set_task_size(&ctx, task, size, why)).await
+    }
+
+    /// The builder approves or cancels a report that waits on its review, such as the chief's
+    /// report on the builder's own task. An approved one lands what it holds.
+    pub async fn review(
+        &self,
+        project: ProjectId,
+        task: TaskId,
+        verdict: builder::BuilderVerdict,
+    ) -> Result<(), Refused> {
+        let ctx = self.ctx(project)?;
+        let c = Arc::clone(&ctx);
+        let lands = blocking(move || builder::review(&c, task, verdict)).await?;
+        if lands {
+            check::drive(Arc::clone(&self.shared), ctx, task).await;
+        }
+        Ok(())
     }
 
     /// The builder runs a check that could not run once more.

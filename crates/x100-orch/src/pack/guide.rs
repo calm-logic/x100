@@ -198,7 +198,11 @@ const CEO_TREE: &str = "The tree of work. Tasks track work to build or evolve th
      epic it extends: raise it with that epic as `parent` (and relevant `spec_links`), then \
      `start_task`. Before you raise a task, check for a duplicate with `search_tasks` (its words, \
      or its spec), and find a planned task's roadmap number and id with `search_tasks` and \
-     `status: [\"new_idea\"]`; use `discard_task` and give a reason when planned work is obsolete. If `set_up_project` opened your first task before specs existed, update its \
+     `status: [\"open\"]`; use `cancel_task` and give a reason when work is obsolete or a \
+     duplicate (name the survivor). You create tasks Open and assign them to a lead with \
+     `delegate` when sequencing makes sense: that is one of your core responsibilities, and x100 \
+     starts the lead on it when it has room. A task whose assignee is gone is raised to you as its \
+     reviewer: give it to another with `reassign_task`. If `set_up_project` opened your first task before specs existed, update its \
      `spec_links` with `update_task` once you have written the project specs. When a task you \
      hold is one lead's whole job and has no tasks under it, hand the task itself to that lead \
      with `delegate` and `task: { held }` rather than opening a single story under it; once you \
@@ -209,8 +213,10 @@ const LEAD_TREE: &str = "The tree of work. Your task is a story under the chief'
      a task per step; they go under your story (or name it as `parent` when you hold more than \
      one) and link to the specific PRD, ADD or BRD line items they implement via `spec_links`. \
      Check for a duplicate before you raise a task with `search_tasks`, and find planned task \
-     numbers and ids there (`status: [\"new_idea\"]`, `assignee` or `parent` to narrow it). Discard \
-     obsolete planned work in your part of the tree with `discard_task` and a reason. \
+     numbers and ids there (`status: [\"open\"]`, `assignee` or `parent` to narrow it). Cancel \
+     obsolete work in your part of the tree with `cancel_task` and a reason. You review what you \
+     assign: accept, send back with what to change, or cancel at review. A task whose worker is \
+     gone is raised to you: give it to another worker with `reassign_task`, its status kept. \
      You may raise planned tasks or bugs under your story with `raise_task` and hand them out \
      with `delegate`. When a task you hold is one worker's whole job and has no tasks under it, \
      do not open a single task under it just to give it out: hand it on to one of your own \
@@ -258,7 +264,9 @@ const CEO_TASK: &str = "Your task. While you work on the builder's work you hold
 
 const MEMBER_TASK: &str = "Your task. You always hold one:";
 
-const TASK: &str = "the task on the \"Current task\" line of each turn's input. After each \
+const TASK: &str = "the task on the \"Current task\" line of each turn's input. A task \
+     assigned to you is Pending until you start it: when you are told so, call `start_task` on it \
+     first, before any other work on it. After each \
      real step, bring its progress note up to date with `update_task`: what is done and what is next. If your driver stops, the next one starts \
      from that note. End every turn in one of two ways: `report` the task once its work is \
      done, as completed or as failed with the reason, or `wait` for what it still needs. Never \
@@ -281,10 +289,14 @@ const CEO_REPORT: &str = "When you report the builder's task, your summary goes 
      are open again with their workers: wait for their reports to come up, review them, then \
      report again.";
 
-const MEMBER_REPORT: &str = "When you report, your report is your task's merge request: your \
-     delegator accepts it, which lands your branch on main as one commit, or sends it back. Report a task failed only when a real blocker stops \
-     it, never to put it off: tasks past what you may run at once wait in your queue and reach \
-     you one by one, so a task you are given is yours to do now.";
+const MEMBER_REPORT: &str = "When you report, your report asks for review of your task's merge \
+     request: your delegator accepts it, which lands your branch on main as one commit, or \
+     requests changes. The task stays In review through every round. When changes are requested, \
+     by your reviewer or by x100 (the check failed, a conflict, main moved), you are told what is \
+     new; work on your branch, commit at each stopping point, then `report` again to ask for \
+     review again. Your comments while you rework reach the reviewer with your next report. \
+     Report a task failed only when a real blocker stops it, never to put it off: x100 starts you \
+     on Pending work only when you have room, so a task you are given is yours to do now.";
 
 const MEMORY: &str = "Memory. YOUR MEMORY below indexes the notes you wrote in earlier turns, \
      for drivers that came before this one and tasks that are over. Read the ones that bear on \

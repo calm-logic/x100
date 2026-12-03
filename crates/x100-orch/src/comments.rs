@@ -287,6 +287,13 @@ pub(crate) fn post_with_options(
                 if let Some(o) = owner {
                     if Party::Agent(o) != by {
                         notify(o);
+                    } else if state
+                        .task(*t)
+                        .and_then(|r| r.state.review())
+                        .is_some_and(|r| r.workers_turn())
+                    {
+                        // The worker reworks after changes were requested: its comments reach
+                        // the reviewer with its next request for review, which alone wakes it.
                     } else {
                         // Assignee commented on their own task: alert the task's supervisor/delegator.
                         if let Some(Party::Agent(delegator)) = state

@@ -153,8 +153,8 @@ pub fn card(p: &ProjectState, task: TaskId, seq: x100_core::event::Seq, failed: 
     }
     match &rec.state {
         TaskState::Done(..) => Card::Done,
-        TaskState::Discarded(_) => Card::Discarded,
-        TaskState::Promoting(..) => match p.merge_of(task).map(|v| v.stage()) {
+        TaskState::Cancelled(..) => Card::Discarded,
+        s if s.approved() => match p.merge_of(task).map(|v| v.stage()) {
             Some(MergeStage::Held) => match p.merge_of(task).and_then(|v| v.remade) {
                 Some(r) if r.carries == Carries::Different => Card::ReviewAgain,
                 _ => Card::Review,
@@ -270,7 +270,9 @@ impl Review {
             }
         }
         let report = match &rec.state {
-            x100_core::task::TaskState::Promoting(_, r) => Some(r.summary.clone()),
+            x100_core::task::TaskState::InReview(_, r, x100_core::task::ReviewState::Approved) => {
+                Some(r.summary.clone())
+            }
             _ => None,
         };
         Some(Review {

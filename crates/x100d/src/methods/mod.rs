@@ -86,6 +86,7 @@ pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
         Call::SendBackMerge(p) => out(chat::send_back(hub, p).await),
         Call::CheckAgain(p) => out(chat::check_again(hub, p).await),
         Call::ChangeTaskSize(p) => out(chat::set_task_size(hub, p).await),
+        Call::ReviewReport(p) => out(chat::review_report(hub, p).await),
         Call::ReadTaskSeries(p) => out(daemon::task_series(hub, p).await),
         Call::ReadTaskTimes(p) => out(daemon::task_times(hub, p).await),
         Call::UploadFile(p) => out(files::upload(hub, p).await),

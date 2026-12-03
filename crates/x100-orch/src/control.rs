@@ -58,10 +58,10 @@ pub(crate) fn stop(
     let tops: Vec<TaskId> = match target {
         StopTarget::Task(task) => match state.task(task).map(|t| &t.state) {
             None => return Err(Refused::NotFound(format!("no task {task}"))),
-            Some(TaskState::InProgress(_)) => vec![task],
+            Some(_) if worked_on(state, task).is_some() => vec![task],
             Some(other) => {
                 return Err(Refused::WrongState(format!(
-                    "task {task} is {}: only work in progress can be stopped",
+                    "task {task} is {}: only work its worker has the turn on can be stopped",
                     other.name()
                 )));
             }
@@ -80,10 +80,10 @@ pub(crate) fn stop(
         agents.push(agent);
     }
     for task in &tasks {
-        if let Some(TaskState::InProgress(a)) = state.task(*task).map(|t| &t.state)
-            && !agents.contains(&a.assignee)
+        if let Some(a) = worked_on(state, *task)
+            && !agents.contains(&a)
         {
-            agents.push(a.assignee);
+            agents.push(a);
         }
     }
     let stop = Stop {
@@ -93,7 +93,10 @@ pub(crate) fn stop(
     };
     let mut events = vec![(Actor::Builder, ProjectEvent::Stopped(stop.clone()))];
     for task in &tops {
-        if let Some(TaskState::InProgress(a)) = state.task(*task).map(|t| &t.state)
+        if let Some(a) = state
+            .task(*task)
+            .map(|t| &t.state)
+            .and_then(TaskState::assignment)
             && let Party::Agent(delegator) = a.delegator
             && !stop.agents.contains(&delegator)
         {
@@ -129,6 +132,16 @@ pub(crate) fn start_again(state: &ProjectState, target: StopTarget) -> Result<Ev
     )])
 }
 
+/// The agent at work on `task`: its worker while the turn is its, or once x100 started it on the
+/// task still Pending.
+fn worked_on(state: &ProjectState, task: TaskId) -> Option<AgentId> {
+    let t = state.task(task)?;
+    match &t.state {
+        TaskState::Pending(a) if t.scheduled == Some(a.assignee) => Some(a.assignee),
+        s => s.worked_by(),
+    }
+}
+
 /// `tops` and every task in progress below them, each once, the tops first.
 fn in_progress_under(state: &ProjectState, tops: &[TaskId]) -> Vec<TaskId> {
     let mut seen = BTreeSet::new();
@@ -142,7 +155,7 @@ fn in_progress_under(state: &ProjectState, tops: &[TaskId]) -> Vec<TaskId> {
         let Some(record) = state.task(task) else {
             continue;
         };
-        if matches!(record.state, TaskState::InProgress(_)) {
+        if worked_on(state, task).is_some() {
             out.push(task);
         }
         next.extend(record.children.iter().rev().copied());
@@ -171,12 +184,12 @@ mod tests {
         for task in &held {
             assert!(stop.tasks.contains(task));
         }
-        // Every task covered is in progress, and its assignee is held.
+        // Every task covered is its worker's to work on, and its worker is held.
         for task in &stop.tasks {
-            let Some(TaskState::InProgress(a)) = s.task(*task).map(|t| &t.state) else {
-                panic!("{task} is not in progress");
+            let Some(a) = worked_on(&s, *task) else {
+                panic!("{task} is not its worker's turn");
             };
-            assert!(stop.agents.contains(&a.assignee));
+            assert!(stop.agents.contains(&a));
         }
         assert!(
             stop.agents.contains(&f.backend),

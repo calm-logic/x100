@@ -11,7 +11,7 @@ use x100_core::inbox::InboxItem;
 use x100_core::message::Route;
 use x100_core::party::Party;
 use x100_core::stuck::StuckWork;
-use x100_core::task::{Outcome, TaskFailure, TaskState};
+use x100_core::task::{Outcome, ReviewState, TaskFailure, TaskState};
 use x100_core::time::Timestamp;
 use x100_core::wait::WaitEnd;
 
@@ -128,7 +128,10 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
     match item {
         InboxItem::Task { task } => match state.task(*task) {
             Some(t) => {
-                let mine = matches!(&t.state, TaskState::InProgress(a) if a.assignee == reader);
+                let mine = match &t.state {
+                    TaskState::Pending(a) => a.assignee == reader,
+                    s => s.worked_by() == Some(reader),
+                };
                 let mut text = format!("A task for you: {}\nTask: {task}", t.task.title);
                 // The id alone: the title of the task above is in the start pack's CURRENT TASK,
                 // and here it would read as if that task had arrived too.
@@ -150,6 +153,13 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                     t.task.ask,
                     attachments(state, &t.task.attachments)
                 ));
+                if let TaskState::Cancelled(..) = &t.state {
+                    text.push_str(&format!(
+                        "\nIt was cancelled: {}. Stop any work on it; nothing of it lands.",
+                        t.discarded.as_deref().unwrap_or("no reason given")
+                    ));
+                    return text;
+                }
                 // A task that has moved on since this item was sent is someone else's to act on.
                 if !mine {
                     if let Some(a) = t.state.assignment().filter(|a| a.assignee != reader) {
@@ -162,13 +172,35 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                     }
                     return text;
                 }
-                if let Some(note) = &t.sent_back {
-                    text.push_str(&format!("\nIt was sent back to you: {note}"));
-                }
-                if let Some(conflict) = &t.conflict {
+                if let TaskState::Pending(_) = &t.state {
                     text.push_str(&format!(
-                        "\nIts merge failed, so it is back with you to resolve: {conflict}"
+                        "\nIt is Pending: call `start_task` on {task} first, then work on it."
                     ));
+                }
+                if let Some(ReviewState::ChangesRequested(by)) = t.state.review() {
+                    text.push_str(&format!(
+                        "\nIt is In review, {}: your turn. Work on your branch, then `report` it \
+                         to ask for review again.",
+                        by.words()
+                    ));
+                    if let Some(note) = &t.sent_back {
+                        text.push_str(&format!("\nIts reviewer asked: {note}"));
+                    }
+                    if let Some(conflict) = &t.conflict {
+                        text.push_str(&format!(
+                            "\nIts merge failed, so it is back with you to resolve: {conflict}"
+                        ));
+                    }
+                    text.push_str(&since_review(state, reader, t));
+                }
+                let open_below = t
+                    .children
+                    .iter()
+                    .any(|c| state.task(*c).is_some_and(|r| !r.state.is_finished()));
+                if !t.children.is_empty() && !open_below && t.state.worked_by() == Some(reader) {
+                    text.push_str(
+                        "\nEvery task under it is done: `report` it to ask for its review.",
+                    );
                 }
                 // Only a task handed on has a report by someone other than whoever holds it now.
                 let reported_by = t.thread.iter().rev().find_map(|e| match &e.said {
@@ -252,6 +284,18 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                 if !attached_items.is_empty() {
                     text.push_str(&format!("\nEvidence items:\n{}", attached_items.join("\n")));
                 }
+                let rounds = t
+                    .thread
+                    .iter()
+                    .filter(|e| matches!(e.said, Said::Report { .. }))
+                    .count();
+                if rounds > 1 {
+                    text.push_str(&format!(
+                        "\nReview requested again: round {rounds}. What is new since your last \
+                         review:"
+                    ));
+                    text.push_str(&since_review(state, reader, t));
+                }
                 if report.is_some_and(|r| matches!(r.outcome, Outcome::Failed(_))) {
                     text.push_str(
                         "\nSend it back with `review` (`send_back`, clarifying what is needed or \
@@ -266,9 +310,9 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
             None => format!("A report on a task that is not in the log.\nReport on: {task}"),
         },
         InboxItem::Raised { task } => match state.task(*task) {
-            Some(t) if matches!(t.state, TaskState::Discarded(_)) => {
+            Some(t) if matches!(t.state, TaskState::Cancelled(..)) => {
                 format!(
-                    "A planned task was discarded: {}\nTask: {task}",
+                    "A planned task was cancelled: {}\nTask: {task}",
                     t.task.title
                 )
             }
@@ -510,8 +554,8 @@ fn stuck_text(state: &ProjectState, at: Timestamp, work: &[StuckWork]) -> String
                 format!(
                     "{} task{} waiting in the queue of {}{slots} for {waited}, in the order they \
                      start: {}. Its tasks in progress are not finishing. Wait, look at what holds \
-                     it, or give a queued task to another worker (`discard_task`, then \
-                     `delegate` it again).\nAgent: {worker}",
+                     it, or give a Pending task to another worker with `reassign_task`.\nAgent: \
+                     {worker}",
                     tasks.len(),
                     if tasks.len() == 1 { "" } else { "s" },
                     party(state, Party::Agent(*worker)),
@@ -525,6 +569,33 @@ fn stuck_text(state: &ProjectState, at: Timestamp, work: &[StuckWork]) -> String
                  with it and the daemon tries it again by itself; the builder is shown it. If the \
                  work cannot wait, tell whoever gave it to you.\nAgent: {agent}",
                 party(state, Party::Agent(*agent))
+            ),
+            StuckWork::Open { tasks, .. } => {
+                let open: Vec<String> = tasks.iter().map(|t| task_line(*t)).collect();
+                format!(
+                    "{} task{} Open with nobody assigned, the oldest for {waited}: {}. Triage \
+                     them: assign each with `delegate` when its turn comes, or cancel it with \
+                     `cancel_task` and a reason.",
+                    tasks.len(),
+                    if tasks.len() == 1 { "" } else { "s" },
+                    open.join("; ")
+                )
+            }
+            StuckWork::Gone {
+                task,
+                agent,
+                retired,
+                ..
+            } => format!(
+                "{} is {} for {waited}, and holds {}, which you review. Its status stays as it \
+                 is: give it to another agent with `reassign_task`, or cancel it.\nAgent: {agent}",
+                party(state, Party::Agent(*agent)),
+                if *retired {
+                    "retired"
+                } else {
+                    "stopped by the builder"
+                },
+                task_line(*task)
             ),
             StuckWork::Driver { agent, .. } => format!(
                 "{} has waited {waited} for a driver, longer than it was expected to: {}. Its \
@@ -932,4 +1003,39 @@ fn paths_named(state: &ProjectState, message: x100_core::id::MessageId, body: &s
         ));
     }
     out
+}
+
+/// What others said on `t`'s thread since its last report but one, the round before this: the
+/// comments of everyone but `reader`, each once. A woken agent reads only what is new.
+fn since_review(state: &ProjectState, reader: AgentId, t: &x100_core::fold::TaskRecord) -> String {
+    let reports: Vec<_> = t
+        .thread
+        .iter()
+        .filter(|e| matches!(e.said, Said::Report { .. }))
+        .map(|e| e.seq)
+        .collect();
+    // While changes are requested the round began with the last report; once review is asked
+    // again, with the one before it.
+    let from = match t.state.review() {
+        Some(ReviewState::ChangesRequested(_)) => reports.last().copied(),
+        _ => reports.iter().rev().nth(1).copied(),
+    };
+    let lines: Vec<String> = t
+        .thread
+        .iter()
+        .filter(|e| from.is_none_or(|f| e.seq > f))
+        .filter_map(|e| match &e.said {
+            Said::Comment(c) if c.by != Party::Agent(reader) => {
+                Some(format!("- {}: {}", party(state, c.by), c.body.trim()))
+            }
+            Said::Check(run) if !run.outcome.passed() => {
+                Some(format!("- The check `{}` failed.", run.of.command))
+            }
+            _ => None,
+        })
+        .collect();
+    if lines.is_empty() {
+        return String::new();
+    }
+    format!("\nNew on its thread:\n{}", lines.join("\n"))
 }

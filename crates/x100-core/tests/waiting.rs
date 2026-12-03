@@ -293,7 +293,8 @@ fn a_stuck_agent_waits_until_a_driver_is_found_or_its_report_is_reviewed() {
             agent: f.backend,
             why: Stuck::GaveUp {
                 task: f.api,
-                failure: TaskFailure::NoProgress { turns: 5 }
+                failure: TaskFailure::NoProgress { turns: 5 },
+                builders: false,
             }
         }
     );
@@ -1138,6 +1139,7 @@ fn a_failed_report_waits_until_its_delegator_reviews_it() {
             why: Stuck::GaveUp {
                 task: f.api,
                 failure,
+                builders: false,
             },
         }]
     );

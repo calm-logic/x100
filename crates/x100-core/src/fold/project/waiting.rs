@@ -116,7 +116,13 @@ pub enum Stuck {
     /// turns without reporting or waiting. Leaves when the
     /// delegator reviews the report, or for the builder's own task, when the builder writes to
     /// the chief after it.
-    GaveUp { task: TaskId, failure: TaskFailure },
+    GaveUp {
+        task: TaskId,
+        failure: TaskFailure,
+        /// The builder reviews it, as the chief's report on the builder's own task: the builder
+        /// approves or cancels it from here.
+        builders: bool,
+    },
     /// The chief has nothing to do, or only a reflection, idle or waiting in it, which takes up
     /// nothing the builder asked for, and messages of the builder's it was reminded of are still
     /// neither answered nor taken up as work: it ran out of reminders. Leaves when it answers
@@ -173,6 +179,8 @@ pub enum Act {
     TryAgain,
     /// Run the after-merge command again, on main as it is.
     RunAfterMerge,
+    /// Cancel a report the builder reviews.
+    Cancel,
 }
 
 impl Waiting {
@@ -210,6 +218,10 @@ impl Waiting {
                 why: Stuck::Unanswered { .. },
                 ..
             } => &[Act::Answer, Act::LookAtAgent],
+            WaitingKind::Stuck {
+                why: Stuck::GaveUp { builders: true, .. },
+                ..
+            } => &[Act::Approve, Act::Cancel, Act::LookAtAgent],
             WaitingKind::Stuck { .. } => &[Act::LookAtAgent],
             WaitingKind::Stopped { .. } => &[Act::StartAgain],
             WaitingKind::Paused => &[Act::Resume],
@@ -387,7 +399,9 @@ impl ProjectState {
             });
         }
         for t in self.tasks.values() {
-            let TaskState::InReview(assignment, report) = &t.state else {
+            let TaskState::InReview(assignment, report, crate::task::ReviewState::Requested) =
+                &t.state
+            else {
                 continue;
             };
             let Outcome::Failed(failure) = &report.outcome else {
@@ -415,6 +429,7 @@ impl ProjectState {
                     why: Stuck::GaveUp {
                         task: t.task.id,
                         failure: failure.clone(),
+                        builders: assignment.reviewer() == Party::Builder,
                     },
                 },
                 since: reported.map_or(t.opened, |r| r.at),

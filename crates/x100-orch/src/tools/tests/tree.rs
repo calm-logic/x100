@@ -6,7 +6,7 @@ use x100_core::comment::Target;
 use x100_core::inbox::InboxItem;
 use x100_core::party::Party;
 use x100_core::spec::{SpecKind, SpecPart, SpecStatus};
-use x100_core::task::{Level, TaskState};
+use x100_core::task::{Level, TaskEvent, TaskState};
 
 use super::*;
 
@@ -81,7 +81,7 @@ fn a_request_becomes_an_epic_tied_to_a_spec_with_stories_under_it() {
     );
     let epic = opened(&s.state, "The plant catalogue");
     let rec = s.state.task(epic).unwrap();
-    assert_eq!(rec.state, TaskState::NewIdea, "planned until taken up");
+    assert_eq!(rec.state, TaskState::Open, "planned until taken up");
     assert_eq!(
         rec.task.serves,
         brd(Some("Plant catalogue")),
@@ -749,10 +749,12 @@ fn task_comments_alert_assignee_supervisor_and_mentions_bidirectionally() {
             _ => None,
         })
         .collect();
-    // Supervisor (tech) AND @mentioned (frontend) are alerted; author (backend) is NOT alerted.
+    // The API is In review with changes requested, Backend's turn: its comment reaches Tech, its
+    // reviewer, with its next report, not now. The @mentioned (frontend) is alerted; the author
+    // (backend) is not.
     assert!(
-        alerted.contains(&s.f.tech),
-        "supervisor alerted: {alerted:?}"
+        !alerted.contains(&s.f.tech),
+        "the reviewer is not woken by rework comments: {alerted:?}"
     );
     assert!(
         alerted.contains(&s.f.frontend),
@@ -790,7 +792,7 @@ fn review_discard_closes_task_without_merge_and_update_project_settings_is_tier1
     let rec = after.task(s.f.api).unwrap();
     assert!(matches!(
         rec.state,
-        x100_core::task::TaskState::Discarded(Some(_))
+        x100_core::task::TaskState::Cancelled(Some(_), Some(_))
     ));
     assert_eq!(
         rec.discarded.as_deref(),
@@ -863,7 +865,8 @@ fn a_lead_hands_a_task_it_holds_with_nothing_under_it_to_its_own_worker() {
         assert!(why.contains("not one of your workers"), "{why}");
     }
 
-    s.state = s.folds(s.f.tech, &hand(footer, s.f.frontend));
+    // Settled, as the desk does it: x100 starts Frontend on the Pending task.
+    s.state = s.settles(s.f.tech, &hand(footer, s.f.frontend));
     let handed = s.state.task(footer).unwrap();
     assert_eq!(
         handed.task.parent,
@@ -871,8 +874,8 @@ fn a_lead_hands_a_task_it_holds_with_nothing_under_it_to_its_own_worker() {
         "no task opened under it"
     );
     assert!(handed.children.is_empty());
-    let TaskState::InProgress(a) = &handed.state else {
-        panic!("still in progress: {:?}", handed.state);
+    let TaskState::Pending(a) = &handed.state else {
+        panic!("Pending for Frontend: {:?}", handed.state);
     };
     assert_eq!(
         (a.delegator, a.assignee),
@@ -941,50 +944,34 @@ fn a_lead_hands_a_task_it_holds_with_nothing_under_it_to_its_own_worker() {
         x100_core::id::ActionId::from_u128(0xa1),
         Ok(x100_core::git::CommitId("0".repeat(40))),
     );
+    // Its landing wakes nobody: Tech, which handed it on, reviewed it, and it is Done.
     assert!(
-        landed.iter().any(|(_, e)| matches!(e,
+        !landed.iter().any(|(_, e)| matches!(
+            e,
             x100_core::event::ProjectEvent::Agent {
-                agent,
-                event: x100_core::agent::AgentEvent::Delivered {
-                    what: InboxItem::Task { task },
-                    ..
-                },
-            } if *agent == s.f.tech && *task == footer)),
+                event: x100_core::agent::AgentEvent::Delivered { .. },
+                ..
+            }
+        )),
         "{landed:?}"
     );
-
-    // Accepted and merged, the task is the lead's again, to report to the chief.
     s.state = s.folds(s.f.tech, &accept);
-    let back = s.state.task(footer).unwrap();
+    let done = s.state.task(footer).unwrap();
     assert!(
-        matches!(&back.state, TaskState::InProgress(a)
-            if a.assignee == s.f.tech
-                && a.delegator == Party::Agent(s.f.ceo)
-                && a.handed_from.is_none()),
+        matches!(&done.state, TaskState::Done(a, _) if a.assignee == s.f.frontend),
         "{:?}",
-        back.state
+        done.state
     );
-    assert!(open(&s.state, s.f.tech) && !open(&s.state, s.f.frontend));
-    // Fernleaf leaves Tech's accepted landing page merging, and a report waits for it to land.
-    let seq = s.state.seq().unwrap().0 + 1;
-    s.state
-        .apply(&Envelope {
-            seq: Seq(seq),
-            at: s.clock.now(),
-            by: x100_core::party::Actor::Daemon,
-            event: x100_core::event::ProjectEvent::Task {
-                task: s.f.landing,
-                event: x100_core::task::TaskEvent::Merged {
-                    commit: x100_core::git::CommitId("1".repeat(40)),
-                },
-            },
-        })
-        .expect("the landing page lands");
-    s.state = s.folds(s.f.tech, &report);
-    assert!(matches!(
-        s.state.task(footer).unwrap().state,
-        TaskState::InReview(ref a, _) if a.delegator == Party::Agent(s.f.ceo)
-    ));
+    assert!(!open(&s.state, s.f.tech) && !open(&s.state, s.f.frontend));
+    // The chief, above Tech, is asked to review nothing.
+    assert!(
+        !s.state
+            .agent(s.f.ceo)
+            .unwrap()
+            .items
+            .values()
+            .any(|i| *i == InboxItem::Report { task: footer })
+    );
 }
 
 #[test]
@@ -993,7 +980,7 @@ fn discarding_planned_work_requires_a_manager_with_the_branch() {
     let chief = s.f.ceo;
     s.state = s.folds(chief, &raise("Outside Tech", None, brd(Some("Waitlist"))));
     let outside = opened(&s.state, "Outside Tech");
-    let discard = |task, reason: &str| ToolCall::DiscardTask {
+    let discard = |task, reason: &str| ToolCall::CancelTask {
         task,
         reason: reason.to_owned(),
     };
@@ -1011,27 +998,27 @@ fn discarding_planned_work_requires_a_manager_with_the_branch() {
     );
     assert!(
         s.refused(chief, &discard(s.f.site, "Obsolete"))
-            .contains("only a planned or a queued task")
+            .contains("cancel it first")
     );
 
     s.state = s.folds(s.f.tech, &raise("Tech's suggestion", Some(s.f.site), None));
     let inside = opened(&s.state, "Tech's suggestion");
     s.state = s.folds(s.f.tech, &discard(inside, "  Superseded  "));
     let rec = s.state.task(inside).unwrap();
-    assert_eq!(rec.state, TaskState::Discarded(None));
+    assert_eq!(rec.state, TaskState::Cancelled(None, None));
     assert_eq!(rec.discarded.as_deref(), Some("Superseded"));
     assert!(
         s.refused(chief, &discard(inside, "Again"))
-            .contains("Discarded")
+            .contains("Cancelled")
     );
     assert!(
         s.refused(chief, &raise("Invisible work", Some(inside), None))
-            .contains("discarded")
+            .contains("cancelled")
     );
 }
 
 #[test]
-fn a_planned_parent_cannot_hide_work_that_was_taken_up() {
+fn a_planned_parent_cancelled_takes_its_pending_children_and_wakes_nobody() {
     let mut s = with_sections();
     let chief = s.f.ceo;
     s.state = s.folds(s.f.tech, &raise("Planned branch", Some(s.f.site), None));
@@ -1041,17 +1028,39 @@ fn a_planned_parent_cannot_hide_work_that_was_taken_up() {
         &delegate_under(s.f.backend, "Live child", Some(parent)),
     );
     let child = opened(&s.state, "Live child");
-    // Backend has the API in progress, so the child waits in its queue: still work given out.
-    let why = s.refused(
-        chief,
-        &ToolCall::DiscardTask {
-            task: parent,
-            reason: "Superseded".into(),
-        },
-    );
+    assert!(matches!(
+        s.state.task(child).unwrap().state,
+        TaskState::Pending(_)
+    ));
+    let plan = s
+        .call(
+            chief,
+            &ToolCall::CancelTask {
+                task: parent,
+                reason: "Superseded".into(),
+            },
+        )
+        .expect("cancelled");
+    let cancelled: Vec<_> = plan
+        .events
+        .iter()
+        .filter_map(|(_, e)| match e {
+            x100_core::event::ProjectEvent::Task {
+                task,
+                event: TaskEvent::Cancelled { .. },
+            } => Some(*task),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(cancelled, [parent, child]);
     assert!(
-        why.contains(&child.to_string()) && why.contains("Queued"),
-        "{why}"
+        !plan.events.iter().any(|(_, e)| matches!(
+            e,
+            x100_core::event::ProjectEvent::Agent {
+                event: x100_core::agent::AgentEvent::Delivered { .. },
+                ..
+            }
+        )),
+        "nobody had started either"
     );
-    assert_eq!(s.state.task(parent).unwrap().state, TaskState::NewIdea);
 }

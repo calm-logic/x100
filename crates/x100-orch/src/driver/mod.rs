@@ -948,11 +948,17 @@ pub(crate) fn ready_for(
     task: Option<TaskId>,
     items: &[InboxItemId],
 ) -> Result<Ready, String> {
-    let (git, hands_out, refresh) = ctx.store.log.with_state(|s| {
+    let (git, hands_out, refresh, taken_over) = ctx.store.log.with_state(|s| {
         let refresh = task
             .filter(|t| branches::delivered(s, agent, *t, items))
             .map(|t| s.task_branches(t).find(|b| b.worker == agent).map(|b| b.id));
-        (git_of(s), branches::hands_out(s, agent), refresh)
+        let taken_over = task.and_then(|t| s.task(t)).and_then(|r| r.reassigned_from);
+        (
+            git_of(s),
+            branches::hands_out(s, agent),
+            refresh,
+            taken_over,
+        )
     });
     if let Some(t) = task {
         return branches::ready_task(
@@ -961,6 +967,7 @@ pub(crate) fn ready_for(
             agent,
             t,
             refresh,
+            taken_over,
             &*ctx.clock,
         );
     }

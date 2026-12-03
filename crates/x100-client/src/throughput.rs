@@ -4,7 +4,7 @@
 
 use x100_core::task_history::throughput::{Throughput, label};
 
-/// One record per bucket: start, opened, done, discarded, reflections closed, open at the end.
+/// One record per bucket: start, opened, done, cancelled, reflections closed, open at the end.
 /// Then `total` with the same counts, open at the start and open at the end.
 pub fn records(t: &Throughput) -> Vec<String> {
     let mut out: Vec<String> = t
@@ -16,7 +16,7 @@ pub fn records(t: &Throughput) -> Vec<String> {
                 label(t.bucket, r.start),
                 r.opened,
                 r.done,
-                r.discarded,
+                r.cancelled,
                 r.reflections_closed,
                 r.open_at_end
             )
@@ -25,7 +25,7 @@ pub fn records(t: &Throughput) -> Vec<String> {
     let s = &t.totals;
     out.push(format!(
         "total\t{}\t{}\t{}\t{}\t{}\t{}",
-        s.opened, s.done, s.discarded, s.reflections_closed, s.open_at_start, s.open_at_end
+        s.opened, s.done, s.cancelled, s.reflections_closed, s.open_at_start, s.open_at_end
     ));
     out
 }
@@ -36,7 +36,7 @@ pub fn table(t: &Throughput) -> String {
     let mut out = format!(
         "Tasks per {} (UTC), from {} to {} (not included). Done counts a task once, at its first \
          merge. Reflections closed are counted apart and never in done. Open at the start: {}.\n\n\
-         | {} | opened | done | discarded | reflections closed | open at end |\n\
+         | {} | opened | done | cancelled | reflections closed | open at end |\n\
          |---|---:|---:|---:|---:|---:|\n",
         t.bucket,
         label(t.bucket, t.from),
@@ -50,14 +50,14 @@ pub fn table(t: &Throughput) -> String {
             label(t.bucket, r.start),
             r.opened,
             r.done,
-            r.discarded,
+            r.cancelled,
             r.reflections_closed,
             r.open_at_end
         ));
     }
     out.push_str(&format!(
         "| total | {} | {} | {} | {} | {} |\n",
-        s.opened, s.done, s.discarded, s.reflections_closed, s.open_at_end
+        s.opened, s.done, s.cancelled, s.reflections_closed, s.open_at_end
     ));
     out
 }
@@ -76,7 +76,7 @@ mod tests {
             start: Timestamp::from_millis(DEC_1 + n * DAY),
             opened: c[0],
             done: c[1],
-            discarded: c[2],
+            cancelled: c[2],
             reflections_closed: c[3],
             open_at_end: c[4],
         };
@@ -88,7 +88,7 @@ mod tests {
             totals: Totals {
                 opened: 6,
                 done: 3,
-                discarded: 3,
+                cancelled: 3,
                 reflections_closed: 1,
                 open_at_start: 2,
                 open_at_end: 1,
@@ -115,7 +115,7 @@ mod tests {
             "Tasks per day (UTC), from 2026-12-01 to 2026-12-03 (not included). Done counts a \
              task once, at its first merge. Reflections closed are counted apart and never in \
              done. Open at the start: 2.\n\n\
-             | day | opened | done | discarded | reflections closed | open at end |\n\
+             | day | opened | done | cancelled | reflections closed | open at end |\n\
              |---|---:|---:|---:|---:|---:|\n\
              | 2026-12-01 | 4 | 1 | 1 | 1 | 3 |\n\
              | 2026-12-02 | 2 | 2 | 2 | 0 | 1 |\n\

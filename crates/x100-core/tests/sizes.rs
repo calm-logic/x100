@@ -98,6 +98,10 @@ impl Log {
             task,
             TaskEvent::Delegated(Assignment::new(delegator, assignee, Effort::Medium)),
         );
+        // An agent's assignee starts what it is given; the builder's work starts at once.
+        if delegator != Party::Builder {
+            self.task_by(Actor::Agent(assignee), task, TaskEvent::Started);
+        }
     }
 
     fn drive(&mut self, driver: DriverId, agent: AgentId) {
@@ -380,21 +384,21 @@ fn only_the_delegator_or_the_builder_may_change_a_size() {
     assert_eq!(s.size_authority(LOOSE, agent(TECH)), Err(refusal(LOOSE)));
 }
 
-/// Once the work is merged or discarded a size is no longer an estimate to change.
+/// Once the work is merged or cancelled a size is no longer an estimate to change.
 #[test]
-fn a_size_is_not_changed_once_the_work_is_done_or_discarded() {
+fn a_size_is_not_changed_once_the_work_is_done_or_cancelled() {
     let mut log = project();
     log.task_by(
         Actor::Agent(TECH),
         IDEA,
-        TaskEvent::Discarded {
+        TaskEvent::Cancelled {
             reason: "No need.".into(),
         },
     );
     assert_eq!(
         log.state.size_authority(IDEA, Actor::Builder),
         Err(format!(
-            "task {IDEA} is Discarded: it has no size to change"
+            "task {IDEA} is Cancelled: it has no size to change"
         ))
     );
     log.task_by(
@@ -494,8 +498,8 @@ fn outcomes_hold_the_size_beside_turns_send_backs_and_the_time_to_done() {
             time_to_done: Some(done_after),
         }
     );
-    assert_eq!(opened, Timestamp::from_millis(9_000));
-    assert_eq!(done_after, Duration::from_millis(1_000 * merged.0 - 9_000));
+    assert_eq!(opened, Timestamp::from_millis(10_000));
+    assert_eq!(done_after, Duration::from_millis(1_000 * merged.0 - 10_000));
     // Every task has one, oldest first, and a task nobody sized shows none.
     let all = log.state.outcomes();
     assert_eq!(

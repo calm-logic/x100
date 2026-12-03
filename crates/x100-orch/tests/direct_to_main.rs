@@ -15,7 +15,7 @@ use x100_core::action::{Decision, Request};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::{MergeStage, ProjectState};
 use x100_core::id::{ActionId, TaskId};
-use x100_core::task::{TaskEvent, TaskState};
+use x100_core::task::{ChangesBy, ReviewState, TaskEvent, TaskState};
 
 const CYCLE: &str = r#"
 [harness]
@@ -466,7 +466,11 @@ async fn a_landing_held_by_the_guard_and_sent_back_lands_nothing() {
         .await
         .unwrap();
     let s = w.state();
-    assert!(matches!(s.task(b).unwrap().state, TaskState::InProgress(_)));
+    assert_eq!(
+        s.task(b).unwrap().state.review(),
+        Some(ReviewState::ChangesRequested(ChangesBy::Builder)),
+        "the builder's send back requests changes; it stays In review"
+    );
     assert_eq!(git(&dir, &["rev-parse", "HEAD"]), before, "nothing landed");
     assert_eq!(
         std::fs::read_to_string(dir.join("list.txt"))
@@ -583,8 +587,11 @@ async fn a_landing_that_conflicts_with_main_goes_back_to_its_assignee() {
     let s = w.state();
     assert!(done(&s, "First colour"));
     let second = s.task(titled(&s, "Second colour")).unwrap();
-    assert!(
-        matches!(second.state, TaskState::InProgress(ref a) if a.assignee == agent(&s, "Coder"))
+    assert_eq!(second.state.worked_by(), Some(agent(&s, "Coder")));
+    assert_eq!(
+        second.state.review(),
+        Some(ReviewState::ChangesRequested(ChangesBy::Conflict)),
+        "x100 requests changes for the conflict; it stays In review"
     );
     assert!(
         second

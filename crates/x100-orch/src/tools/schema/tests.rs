@@ -237,7 +237,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
             ToolCall::SearchTasks {
                 filter: TaskFilter {
                     query: Some("roadmap".into()),
-                    status: vec![TaskStatus::NewIdea, TaskStatus::Assigned],
+                    status: vec![TaskStatus::Open, TaskStatus::InProgress],
                     assignee: vec!["Tech".into(), agent(2).to_string()],
                     parent: Some("T-001".into()),
                     under: Some("T-002".into()),
@@ -262,9 +262,13 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
             size: x100_core::size::Size::new(5).unwrap(),
             why: "Unknowns turned up.".into(),
         }],
-        Tool::DiscardTask => vec![ToolCall::DiscardTask {
+        Tool::CancelTask => vec![ToolCall::CancelTask {
             task,
             reason: "Superseded".into(),
+        }],
+        Tool::ReassignTask => vec![ToolCall::ReassignTask {
+            task,
+            to: x100_core::id::AgentId::from_u128(2),
         }],
         Tool::RaiseTask => vec![
             ToolCall::RaiseTask {

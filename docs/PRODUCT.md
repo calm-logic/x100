@@ -100,7 +100,7 @@ These are the product's behaviour, not suggestions. Other documents cite them by
    main chat. The chief may create both manager workers (including leads) and non-manager workers directly under
    it. When a worker's report is incomplete or fails checks, its manager sends it back across as many internal
    rounds as needed until it is finished, or discards a losing competing strategy (`Discard`) without merging,
-   which ends the task Discarded, never Done. The
+   which ends the task Cancelled, never Done. The
    chief still answers the builder's questions itself, and may read the code and run it to decide. x100 enforces
    that what the chief writes itself is never merged: it works on no task of its own, and only a task's branch
    lands.
@@ -109,21 +109,20 @@ These are the product's behaviour, not suggestions. Other documents cite them by
    branch's diff against main, the check, the review thread); its delegator's accept, send back and discard are
    approve, request changes and close. Accepting squashes the branch onto main as one commit, "T-<n>: <title>",
    the report's summary and "Closes T-<n>". There is no lead branch in between, and a task is Done exactly when
-   its work is on main. A parent (an epic or a story) is reported once its children are Done or Discarded; its
+   its work is on main. A parent (an epic or a story) is reported once its children are Done or Cancelled; its
    review is a real review of what they landed, and a send-back returns it to its assignee, who raises follow-up
    children and reports it again. A landing that would delete more than a few lines another task landed, or a
    file another task added, waits for the builder, naming each such task and what would go.
 5. A lead or worker is not started until there is work for it.
 6. Each manager is autonomous inside its budget and effort range, can create manager and non-manager workers under
    it, and can run parallel copies of a single durable worker (`max_concurrency > 1`) across competing tasks in
-   separate per-task branches and sandboxes. A worker that manages no one is given no more tasks than its
-   `max_concurrency` at once: a task delegated past that is Queued, with nothing delivered and no branch made,
-   and the delegator is told its place. When a report, a discard or the builder's stop of a task frees a slot,
-   the next queued task starts: urgent first, then normal, then later, and the one queued first within each. A
-   lead or a manager worker is given every task it is delegated, since it holds tasks while it waits on the
-   work it gave out. A send-back always goes to its assignee, even past its limit, and nothing is promoted to it
-   until it is back under. A queued task can be discarded with `discard_task`. Workers are told to report a task
-   failed only for a real blocker, never to put work off.
+   separate per-task branches and sandboxes. **Decided by the owner, 2026-12-01:** scheduling is x100's job, not
+   the managers'. Every task delegated is Pending, with nothing delivered and no branch made, and the delegator
+   is told its place. x100 starts each agent on its Pending work as it has room, 1 In progress and 3 In review
+   by default: urgent first, then normal, then later, and the one assigned first within each. The agent calls
+   `start_task`, which makes it In progress. Changes requested always go to their assignee, even past its limit.
+   A task can be cancelled with `cancel_task` from any status, and given to another agent with `reassign_task`,
+   its status kept. Workers are told to report a task failed only for a real blocker, never to put work off.
 7. Non-chief managers are encouraged to delegate and reuse a durable team of workers, though x100 does not hard
    block them from editing code themselves. Non-manager workers (`manager: false`) cannot create workers, raise
    tasks, delegate, or review reports in x100 (their driving coding agent may still use internal subagents inside
@@ -427,16 +426,19 @@ Each item is tagged:
 - **v1** Status rolls up the tree: a branch is in progress while anything in it is, planned while nothing is
   and something is a new idea, and done once all of it is. A task whose failed report was accepted is
   finished but not done: the roll-up counts it as failed ("2 of 6 done, 1 failed").
-- **v1** Statuses, in order: New idea, Queued, In progress, Assigned, waiting, In review, Promoting, Done,
-  Discarded. The tab also says Stopped for work in progress that a stop of the builder's holds, "Failed, in
-  review" for a report that the work could not be done, and Failed once such a report is accepted.
-  **Decided (owner, 2026-12-01).** In progress means its assignee is actively on it; in the owner's words,
-  "otherwise, it should fall back to a status like 'assigned - waiting' if it was in progress but then the worker
-  crashed or otherwise went inactive without updating status to 'in review'". A task under which work is in
-  progress shows In progress too. A task whose report its delegator discarded at review is Discarded, not Done,
-  and is never counted as done. Every interface, the agents' task tools and the builder's MCP `tasks` show the
-  same status and filter by it (`assigned` for Assigned, waiting). `ARCHITECTURE.md`, "Task", says exactly
-  when an assignee is on a task.
+- **v1** Statuses, in order: Open, Pending, In progress, In review, Done, Cancelled. **Decided by the owner,
+  2026-12-01:** tasks behave like issues and statuses only move forward. Open is created and not assigned;
+  Pending is refined, sized and assigned, and its worker has not started; In progress is started by the worker;
+  In review is the worker's merge request; Done is merged into main by the reviewer; Cancelled is closed with a
+  reason (declined, duplicate of T-x, superseded, rejected at review) from any status. In review shows its
+  review state beside it, as a pull request does: "In review · review requested", "· changes requested", "·
+  check failed", "· conflict", "· needs rebase", "· approved". Review rounds never send the task back to In
+  progress. Whether anyone is on a task is shown apart from its status, as "waiting" on work whose worker has
+  the turn and is not on it now; the status "Assigned, waiting" is gone. The tab also says Stopped for work in
+  progress that a stop of the builder's holds, "Failed, in review" for a report that the work could not be
+  done, and Failed once such a report is accepted. Every interface, the agents' task tools and the builder's
+  MCP `tasks` show the same status and filter by it. `ARCHITECTURE.md`, "Task", has the rules, who is woken by
+  what, the scheduler and liveness.
 - **v1** The Tasks tab is a living roadmap. **Decided (owner, 2026-11-17).** In the owner's words: "old /
   fully completed tasks are out of sight while currently-working and next-planning status tasks are visible,
   collapsable, and drillable (to see the thread/leave comments)". The tab draws the tree with Task, Workers (face
@@ -472,15 +474,15 @@ Each item is tagged:
   desktop app, terminal interface or protocol; the builder communicates through the project chat or comments, and
   the chief or leads organise the work into tasks. Workers do not raise tasks either: their own steps go to
   `update_task`, and bugs or follow-ups they discover go to their lead via `message`, `comment` or their `report`.
-- **v1** Use `search_tasks` with `status: ["new_idea"]` to find a planned task's roadmap number and id, and
+- **v1** Use `search_tasks` with `status: ["open"]` to find a planned task's roadmap number and id, and
   `search_tasks` again to check for a duplicate before raising one: it filters by words (in the title,
   description and comments), status, assignees, parent, any task above, spec, priorities, sizes, levels and when a
   task was opened, across every state, as the Tasks tab does. `read_task` reads one task in full by id or number. The chief can
-  call `discard_task` anywhere, and other managers can discard tasks in a branch they hold or
-  where they hand out the task. Discard the planned task and its planned descendants with a
-  reason. They leave the roadmap, and the reason remains in the Log and task details. Numbers
-  keep their original opening order, including discarded tasks. A task discarded at review stays in the
-  roadmap as Discarded, with its assignee, report and evidence, folded away with finished work.
+  call `cancel_task` anywhere, a task's reviewer on its own tasks, and other managers in a branch they hold or
+  where they hand out the task. A cancel takes the Open and Pending tasks under it, with a reason that stays in
+  the Log and task details; a duplicate names its survivor ("duplicate of T-270"). Numbers keep their original
+  opening order, including cancelled tasks. A cancelled task stays in the roadmap as Cancelled, with any
+  assignee, report and evidence it had, folded away with finished work.
 - **v1** A task may carry a **size** from 1 to 5 (PRD-115, owner request): an estimate of the amount of work, how
   uncertain it is, the back-and-forth it will need and what it depends on. 1 is very simple (a contained change
   with one obvious way to do it), 2 simple, 3 medium, 4 complex and 5 very complex, which is split into stories

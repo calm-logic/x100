@@ -74,7 +74,8 @@ pub struct AgentRecord {
     pub items: BTreeMap<InboxItemId, InboxItem>,
     /// Its wait on its inbox, when it waits. An earlier build's log can hold more than one.
     pub waits: BTreeMap<WaitId, Wait>,
-    /// Tasks assigned to it and in progress, the one it took up last at the end.
+    /// The tasks it has the turn on: In progress, In review with changes requested, and Pending
+    /// once x100 started it on them. The last is the one it took up last.
     pub open_tasks: Vec<TaskId>,
     /// Tasks delegated to it that wait for a slot of its, in the order they were queued. The
     /// order they are promoted in is [`crate::fold::ProjectState::queue`].
@@ -166,10 +167,17 @@ pub struct TaskRecord {
     pub handed_notes: BTreeMap<AgentId, Progress>,
     /// Its place in the queue when capacity is short, as its delegator marked it.
     pub priority: Priority,
-    /// When it last went into its assignee's queue, if it ever did: among queued tasks of one
-    /// priority, the one queued first is promoted first.
+    /// When it was last assigned, if it ever was: among Pending tasks of one priority, x100
+    /// starts the worker on the one assigned first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queued: Option<Queueing>,
+    /// The assignee x100 last started on it (`TaskEvent::Scheduled`). Another assignee, after a
+    /// reassignment or a new assignment, has not been started on it yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scheduled: Option<AgentId>,
+    /// The agent it was last reassigned from, whose branch its new assignee takes over.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reassigned_from: Option<AgentId>,
     /// Its estimated size from 1 to 5, as its raiser or delegator set it or as it was changed
     /// since. A task nobody sized has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -188,9 +196,9 @@ pub struct TaskRecord {
     /// When it last became Done, so how long it took. Cleared when the builder reopens it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub done_at: Option<Timestamp>,
-    /// The note of the last time it was sent back, while it is back in progress.
+    /// The note of the last time it was sent back, while changes are requested.
     pub sent_back: Option<String>,
-    /// The conflict of the last failed merge, while it is back in progress.
+    /// Why its last approved merge failed, while changes are requested.
     pub conflict: Option<String>,
     pub merged: Option<CommitId>,
     /// The tasks opened under it, in the order they were opened.
@@ -209,7 +217,7 @@ pub struct TaskRecord {
     /// The latest merge action proposed for it.
     #[serde(default)]
     pub merge: Option<crate::id::ActionId>,
-    /// The merge made ready for it while it is Promoting. A merge an earlier build did was never
+    /// The merge made ready for it while it is approved. A merge an earlier build did was never
     /// made ready.
     #[serde(default)]
     pub candidate: Option<Candidate>,
@@ -217,7 +225,7 @@ pub struct TaskRecord {
     /// and merged again has more than one, and the writer of a line may be found through any.
     #[serde(default)]
     pub merges: Vec<CommitId>,
-    /// The builder's approval of its merge while it is Promoting, and the candidate it speaks for.
+    /// The builder's approval of its merge while it is approved, and the candidate it speaks for.
     /// An approval an earlier build recorded holds none.
     #[serde(default)]
     pub approved: Option<Approved>,

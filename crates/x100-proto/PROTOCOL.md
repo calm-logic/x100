@@ -1146,7 +1146,7 @@ Errors: none
 
 ### `projects.get`
 
-One project's state as a one-off read. A task's `state` is `new_idea`, `discarded` with `null` for a planned task closed or with its assignment and report for one discarded at review, or one of `queued`, `in_progress`, `in_review`, `promoting` and `done` with its assignment: `queued` is delegated to a worker that manages no one and has no slot free, which is given it when one frees. Such a task has `queued` (`seq`, `at`) for when it went into the queue, and its assignee's record lists it under `queued`; both are left out when empty.
+One project's state as a one-off read. A task's `state` is `open`, `cancelled` with the assignment it had (or `null`) and the report it was cancelled at review with (or `null`), or one of `pending`, `in_progress`, `in_review` and `done` with its assignment; `in_review` also carries its report and its review state, `requested`, `approved` or `changes_requested` with why (`reviewer`, `builder`, `check`, `conflict` or `rebase`). Statuses only move forward. `pending` is assigned and not started by its assignee; such a task has `queued` (`seq`, `at`) for when it was assigned, `scheduled` once x100 started its assignee on it, and its assignee's record lists it under `queued`; each is left out when empty. A task reassigned has `reassigned_from`.
 
 Params type `GetProject`, result type `x100_core::fold::ProjectState`.
 
@@ -1642,7 +1642,7 @@ Errors: not_found, wrong_state
 
 ### `projects.stop`
 
-The builder stops a task with its whole branch of the tree, or an agent with every task it holds. Every driver working under it ends at once, its work stays on its branch and in its worktree, and the task's delegator is told. Answered once those drivers have ended. A stopped task holds no slot of its worker's, so the worker's next queued task is promoted; a stopped agent is promoted nothing until it is started again. A queued task is not in progress, so it cannot be stopped itself.
+The builder stops a task with its whole branch of the tree, or an agent with every task it holds. Every driver working under it ends at once, its work stays on its branch and in its worktree, and the task's delegator is told. Answered once those drivers have ended. A stopped task holds no room of its worker's, so x100 starts the worker on its next Pending task; a stopped agent is started on nothing until it is started again. A Pending task is not started, so it cannot be stopped itself.
 
 Params type `StopWork`, result type `Done`.
 
@@ -1879,7 +1879,7 @@ Errors: not_found, wrong_state, rejected
 
 ### `tasks.set_size`
 
-The builder sets or changes a task's size, 1 to 5, and says why: the change is an event by the builder and shows in the task's timeline. A size outside 1 to 5 is `invalid_params`; an empty reason, or the size the task already has, is `rejected`; a task that is Done or Discarded is `wrong_state`. The agents change a size with their `set_task_size` tool, and only a task's delegator may.
+The builder sets or changes a task's size, 1 to 5, and says why: the change is an event by the builder and shows in the task's timeline. A size outside 1 to 5 is `invalid_params`; an empty reason, or the size the task already has, is `rejected`; a task that is Done or Cancelled is `wrong_state`. The agents change a size with their `set_task_size` tool, and only a task's delegator may.
 
 Params type `ChangeTaskSize`, result type `Done`.
 
@@ -1898,9 +1898,33 @@ Errors: not_found, wrong_state, rejected
 {}
 ```
 
+### `tasks.review`
+
+The builder approves or cancels a report that waits on its review: the chief's report on the builder's own task, which stays In review when it reports the work failed. Approving lands what the task holds, if anything, and the task is Done once it has landed; cancelling closes it Cancelled with the reason. A task whose report waits on anyone else's review, or that is not In review with review requested, is `wrong_state`; a cancel with no reason is `rejected`.
+
+Params type `ReviewReport`, result type `Done`.
+
+Errors: not_found, wrong_state, rejected
+
+```json params
+{
+  "project": "prj_01M74XBRM00000000000000001",
+  "task": "tsk_01M74XBRM00000000000000005",
+  "verdict": {
+    "cancel": {
+      "reason": "Superseded by the new brief."
+    }
+  }
+}
+```
+
+```json result
+{}
+```
+
 ### `tasks.series`
 
-How many of the project's tasks stood in each status at the end of each bucket of a range back from now (`24h`, `7d`, `30d` or `all`, from the project's first event), oldest bucket first: what the Tasks view's chart draws. Worked out by replaying the log, so nothing of it is stored; a status is the one every interface shows, In progress split from Assigned by whether anyone was on the task at the bucket's end. Only the tasks `filter` passes then are counted: the Tasks view's filter, as `search_tasks` reads it, so a status filter keeps the tasks in those statuses at each bucket's end. The bucket follows the range when `bucket_ms` is left out: an hour for a day, six hours for a week, a day for a month, and for all of it the smallest of a minute, five, fifteen, an hour, six hours, a day, a week or thirty days that keeps it to sixty buckets. More than 400 buckets is `rejected`.
+How many of the project's tasks stood in each status at the end of each bucket of a range back from now (`24h`, `7d`, `30d` or `all`, from the project's first event), oldest bucket first: what the Tasks view's chart draws. Worked out by replaying the log, so nothing of it is stored; a status is the one every interface shows: Open, Pending, In progress, In review, Done or Cancelled at the bucket's end. Only the tasks `filter` passes then are counted: the Tasks view's filter, as `search_tasks` reads it, so a status filter keeps the tasks in those statuses at each bucket's end. The bucket follows the range when `bucket_ms` is left out: an hour for a day, six hours for a week, a day for a month, and for all of it the smallest of a minute, five, fifteen, an hour, six hours, a day, a week or thirty days that keeps it to sixty buckets. More than 400 buckets is `rejected`.
 
 Params type `ReadTaskSeries`, result type `x100_core::task_history::Series`.
 
@@ -1929,7 +1953,7 @@ Errors: not_found, rejected
     {
       "counts": [
         {
-          "status": "new_idea",
+          "status": "open",
           "tasks": 3
         }
       ],
@@ -1939,7 +1963,7 @@ Errors: not_found, rejected
     {
       "counts": [
         {
-          "status": "new_idea",
+          "status": "open",
           "tasks": 1
         },
         {
@@ -1990,7 +2014,7 @@ Errors: not_found
 
 ### `tasks.throughput`
 
-The project's tasks over time, read from the task events in its log: for each hour or day (UTC) of the range, how many tasks were opened, done (at a task's first merge, once) and discarded, how many reflections closed (never in done), and how many tasks were open at the bucket's end, with totals. It counts the tasks the Tasks view's filter passes at each bucket's end, as `tasks.series` does. The range is widened to whole buckets and defaults to the project's whole life in days. A range that ends before it starts, or of more than 10,000 buckets, is `invalid_params`. The CLI and the builder's MCP server show this answer.
+The project's tasks over time, read from the task events in its log: for each hour or day (UTC) of the range, how many tasks were opened, done (at a task's first merge, once) and cancelled, how many reflections closed (never in done), and how many tasks were open at the bucket's end, with totals. It counts the tasks the Tasks view's filter passes at each bucket's end, as `tasks.series` does. The range is widened to whole buckets and defaults to the project's whole life in days. A range that ends before it starts, or of more than 10,000 buckets, is `invalid_params`. The CLI and the builder's MCP server show this answer.
 
 Params type `TaskThroughput`, result type `x100_core::task_history::throughput::Throughput`.
 
@@ -2014,7 +2038,7 @@ Errors: not_found, rejected
   "from": 1796083200000,
   "rows": [
     {
-      "discarded": 1,
+      "cancelled": 1,
       "done": 1,
       "open_at_end": 1,
       "opened": 4,
@@ -2022,7 +2046,7 @@ Errors: not_found, rejected
       "start": 1796083200000
     },
     {
-      "discarded": 2,
+      "cancelled": 2,
       "done": 2,
       "open_at_end": 0,
       "opened": 2,
@@ -2032,7 +2056,7 @@ Errors: not_found, rejected
   ],
   "to": 1796256000000,
   "totals": {
-    "discarded": 3,
+    "cancelled": 3,
     "done": 3,
     "open_at_end": 0,
     "open_at_start": 0,

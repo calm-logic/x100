@@ -1148,7 +1148,7 @@ fn a_queued_task_is_in_its_workers_queue_and_its_managers_list_of_workers() {
                 spec_ids: vec![],
                 codebases: vec![],
             },
-            opening: Opening::Queued(x100_core::task::Assignment::new(
+            opening: Opening::Delegated(x100_core::task::Assignment::new(
                 Party::Agent(tech),
                 f.backend,
                 x100_core::effort::Effort::Low,
@@ -1164,10 +1164,10 @@ fn a_queued_task_is_in_its_workers_queue_and_its_managers_list_of_workers() {
     );
     let manager = pack_of(&s, tech);
     assert!(
-        manager.contains("; tasks: 1 of 1 active, 1 queued"),
+        manager.contains("; tasks: 0 of 1 in progress, 1 of 3 in review, 1 pending"),
         "{manager}"
     );
-    // A lead is given everything it is delegated, so its own slots are not shown.
+    // A lead is started on everything it is given, so its own room is not shown.
     let chief = pack_of(&s, f.ceo);
     assert!(!chief.contains("; tasks: "), "{chief}");
 }

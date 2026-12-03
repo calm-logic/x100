@@ -237,7 +237,14 @@ pub fn times(
     events: impl IntoIterator<Item = Envelope<ProjectEvent>>,
 ) -> Result<Vec<TaskTimes>, String> {
     let mut state = ProjectState::default();
-    let mut out: Vec<(TaskTimes, Option<std::mem::Discriminant<TaskState>>)> = Vec::new();
+    #[allow(clippy::type_complexity)]
+    let mut out: Vec<(
+        TaskTimes,
+        Option<(
+            std::mem::Discriminant<TaskState>,
+            Option<crate::task::ReviewState>,
+        )>,
+    )> = Vec::new();
     let mut at: std::collections::HashMap<TaskId, usize> = std::collections::HashMap::new();
     for e in events {
         let changes = state.apply(&e).map_err(|e| e.to_string())?;
@@ -256,7 +263,8 @@ pub fn times(
                 out.len() - 1
             });
             let (t, was) = &mut out[i];
-            let now = std::mem::discriminant(&task.state);
+            // A review round keeps the task In review: its review state tells the rounds apart.
+            let now = (std::mem::discriminant(&task.state), task.state.review());
             if *was == Some(now) {
                 continue;
             }
@@ -266,12 +274,13 @@ pub fn times(
                     t.started.get_or_insert(e.at);
                     t.finished = None;
                 }
-                TaskState::InReview(..) => {
+                TaskState::InReview(_, _, crate::task::ReviewState::Requested) => {
                     t.reported = Some(e.at);
                     t.finished = None;
                 }
-                TaskState::Done(..) | TaskState::Discarded(_) => t.finished = Some(e.at),
-                TaskState::Promoting(..) | TaskState::NewIdea | TaskState::Queued(_) => {
+                TaskState::InReview(..) => t.finished = None,
+                TaskState::Done(..) | TaskState::Cancelled(..) => t.finished = Some(e.at),
+                TaskState::Open | TaskState::Pending(_) => {
                     t.finished = None;
                 }
             }

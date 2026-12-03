@@ -74,7 +74,7 @@ fn waiting(state: &ProjectState, git: &Git) -> Vec<TaskId> {
     };
     let mut out: Vec<(bool, Option<x100_core::time::Timestamp>, usize, TaskId)> = state
         .tasks()
-        .filter(|t| !matches!(t.state, TaskState::Discarded(_)))
+        .filter(|t| !matches!(t.state, TaskState::Cancelled(..)))
         .filter_map(|t| {
             let last = t.merges.last()?;
             let on_main = git.is_ancestor(last, &main).unwrap_or(false);

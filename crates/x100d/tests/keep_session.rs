@@ -618,7 +618,7 @@ async fn a_turn_that_neither_reports_nor_waits_still_fails_its_task() {
         .await;
     // `create_project` sets the limit to one turn without progress.
     r.until(project, "the task is reported failed", |p| {
-        matches!(p.task(task).map(|t| &t.state), Some(TaskState::InReview(_, report)) if matches!(report.outcome, x100_core::task::Outcome::Failed(_)))
+        matches!(p.task(task).map(|t| &t.state), Some(TaskState::InReview(_, report, _)) if matches!(report.outcome, x100_core::task::Outcome::Failed(_)))
             .then_some(())
     })
     .await;

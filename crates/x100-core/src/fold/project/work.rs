@@ -400,9 +400,9 @@ impl ProjectState {
         if let Some(a) = state.assignment() {
             self.gate.assigned(a.assignee);
         }
-        if let TaskState::InProgress(a) = &state {
-            self.agent_mut(a.assignee)?.open_tasks.push(task.id);
-            ch.part(ProjectPart::Team).record(Record::Agent(a.assignee));
+        if let Some(agent) = state.worked_by() {
+            self.agent_mut(agent)?.open_tasks.push(task.id);
+            ch.part(ProjectPart::Team).record(Record::Agent(agent));
         }
         let queued = queued_with(&state);
         if let Some(a) = queued {
@@ -419,6 +419,8 @@ impl ProjectState {
                     seq: s.seq,
                     at: s.at,
                 }),
+                scheduled: None,
+                reassigned_from: None,
                 // Tasks are never removed, so this counts every task opened before it.
                 seq: self.tasks.len(),
                 progress: None,
@@ -475,8 +477,21 @@ impl ProjectState {
             self.gate.assigned(a.assignee);
         }
         let (was_queued, now_queued) = (queued_with(&rec.state), queued_with(&next));
-        let before = in_progress(&rec.state);
-        let after = in_progress(&next);
+        let scheduled = match event {
+            TaskEvent::Scheduled => next.assignment().map(|a| a.assignee),
+            TaskEvent::Delegated(_) if matches!(next, TaskState::Pending(_)) => None,
+            // Its new assignee has not been started on it: the scheduler tells it.
+            TaskEvent::Reassigned { .. } => rec.state.assignment().map(|a| a.assignee),
+            // Back with the agent that handed it on, which is told by what ended the hand-over.
+            _ if next.assignment().map(|a| a.assignee)
+                != rec.state.assignment().map(|a| a.assignee) =>
+            {
+                next.assignment().map(|a| a.assignee)
+            }
+            _ => rec.scheduled,
+        };
+        let before = held_by(&rec.state, rec.scheduled);
+        let after = held_by(&next, scheduled);
         if was_queued != now_queued {
             if let Some(was) = was_queued {
                 self.agent_mut(was)?.queued.retain(|t| *t != id);
@@ -540,14 +555,17 @@ impl ProjectState {
             TaskEvent::SpecIdsSet(ids) => rec.spec_ids_override = Some(ids.clone()),
             TaskEvent::Delegated(a) => {
                 rec.stated.get_or_insert(a.effort);
+                if matches!(next, TaskState::Pending(_)) {
+                    rec.queued = Some(Queueing {
+                        seq: s.seq,
+                        at: s.at,
+                    });
+                }
             }
-            TaskEvent::Queued(a) => {
-                rec.stated.get_or_insert(a.effort);
-                rec.queued = Some(Queueing {
-                    seq: s.seq,
-                    at: s.at,
-                });
+            TaskEvent::Reassigned { .. } => {
+                rec.reassigned_from = rec.state.assignment().map(|a| a.assignee);
             }
+
             TaskEvent::Reported(report) => {
                 rec.sent_back = None;
                 rec.conflict = None;
@@ -583,17 +601,13 @@ impl ProjectState {
                 rec.returns += 1;
                 rec.send_backs += 1;
             }
-            // A handed task's discard closes only the hand-over: the task goes on.
-            TaskEvent::Reviewed(Verdict::Discard { reason })
-                if matches!(next, TaskState::Discarded(_)) =>
+            // A handed task's cancel closes only the hand-over: the task goes on.
+            TaskEvent::Reviewed(Verdict::Discard { reason }) | TaskEvent::Cancelled { reason }
+                if matches!(next, TaskState::Cancelled(..)) =>
             {
                 rec.discarded = Some(reason.clone());
             }
-            // A queued task handed on goes back to its hander, and goes on.
-            TaskEvent::Discarded { reason } if matches!(next, TaskState::Discarded(_)) => {
-                rec.discarded = Some(reason.clone());
-            }
-            TaskEvent::MergeFailed { conflict } => {
+            TaskEvent::MergeFailed { conflict, .. } => {
                 rec.conflict = Some(conflict.clone());
                 rec.returns += 1;
             }
@@ -602,6 +616,7 @@ impl ProjectState {
                 rec.merges.push(commit.clone());
             }
             TaskEvent::Reopened { note } => {
+                rec.discarded = None;
                 rec.sent_back = Some(note.clone());
                 rec.returns += 1;
                 rec.done_at = None;
@@ -611,7 +626,7 @@ impl ProjectState {
         if matches!(next, TaskState::Done(..)) && !matches!(rec.state, TaskState::Done(..)) {
             rec.done_at = Some(s.at);
         }
-        if !matches!(next, TaskState::Promoting(..)) {
+        if !next.approved() {
             rec.candidate = None;
             rec.approved = None;
         }
@@ -623,6 +638,7 @@ impl ProjectState {
         if let Some(note) = back_with.and_then(|agent| rec.handed_notes.remove(&agent)) {
             rec.progress = Some(note);
         }
+        rec.scheduled = scheduled;
         rec.state = next;
         ch.part(ProjectPart::Tasks)
             .part(ProjectPart::Team)
@@ -767,22 +783,23 @@ impl ProjectState {
 fn state_effort(opening: &Opening) -> Option<crate::effort::Effort> {
     match opening {
         Opening::Raised => None,
-        Opening::Delegated(a) | Opening::Queued(a) => Some(a.effort),
+        Opening::Delegated(a) => Some(a.effort),
     }
 }
 
-/// The assignee of a queued task.
+/// The agent a task is open work of: its worker while the turn is its (In progress, or In review
+/// with changes requested), and while x100 has started it on the task still Pending.
+fn held_by(state: &TaskState, scheduled: Option<AgentId>) -> Option<AgentId> {
+    match state {
+        TaskState::Pending(a) if scheduled == Some(a.assignee) => Some(a.assignee),
+        s => s.worked_by(),
+    }
+}
+
+/// The assignee of a Pending task.
 fn queued_with(state: &TaskState) -> Option<AgentId> {
     match state {
-        TaskState::Queued(a) => Some(a.assignee),
-        _ => None,
-    }
-}
-
-/// The assignee of a task in progress.
-fn in_progress(state: &TaskState) -> Option<AgentId> {
-    match state {
-        TaskState::InProgress(a) => Some(a.assignee),
+        TaskState::Pending(a) => Some(a.assignee),
         _ => None,
     }
 }

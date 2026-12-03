@@ -16,30 +16,28 @@ use x100_core::fold::{ProjectState, Rollup, Stuck, TaskRecord, Waiting, WaitingK
 use x100_core::id::{AgentId, EvidenceId, FileId, SpecDocId, TaskId};
 use x100_core::party::{Actor, Party};
 use x100_core::spec::{SpecKind, SpecPart};
-use x100_core::task::{Level, Outcome, Phase, TaskState};
+use x100_core::task::{Level, Outcome, Phase, ReviewState, TaskState};
 use x100_core::task_search::{Matcher, Numbered, OPEN, TaskFilter, TaskStatus, ancestors};
 
 use crate::words;
 
-/// A task's own status, as its row shows it.
+/// A task's own status, as its row shows it: the status, with the review state beside In review.
+/// Whether anyone is on it now is the row's `live` flag, apart from the status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
-    Discarded,
-    NewIdea,
-    /// Delegated to a worker with no slot free, waiting for one.
-    Queued,
-    /// In progress, and its assignee is on it now, or work under it is.
+    Cancelled,
+    Open,
+    /// Assigned, and its assignee has not started it.
+    Pending,
     InProgress,
-    /// In progress, and nobody is on it now.
-    Assigned,
     /// In progress, and a stop of the builder's covers it.
     Stopped,
-    /// Reported and waiting for its delegator's review; `failed` when the report says it could
+    /// Its merge request is open, with its review state; `failed` when the report says it could
     /// not be done.
     InReview {
+        review: ReviewState,
         failed: bool,
     },
-    Promoting,
     Done,
     /// Closed with a failed report its delegator accepted: finished, and nothing it asked for done.
     Failed,
@@ -49,32 +47,40 @@ impl Status {
     pub fn of(p: &ProjectState, t: &TaskRecord) -> Status {
         let failed = |r: &x100_core::task::Report| matches!(r.outcome, Outcome::Failed(_));
         match &t.state {
-            TaskState::NewIdea => Status::NewIdea,
-            TaskState::Discarded(_) => Status::Discarded,
-            TaskState::Queued(_) => Status::Queued,
+            TaskState::Open => Status::Open,
+            TaskState::Cancelled(..) => Status::Cancelled,
+            TaskState::Pending(_) => Status::Pending,
             TaskState::InProgress(_) if p.stop_covering(t.task.id).is_some() => Status::Stopped,
-            TaskState::InProgress(_) => match TaskStatus::of(p, t) {
-                TaskStatus::InProgress => Status::InProgress,
-                _ => Status::Assigned,
+            TaskState::InProgress(_) => Status::InProgress,
+            TaskState::InReview(_, r, review) => Status::InReview {
+                review: *review,
+                failed: failed(r),
             },
-            TaskState::InReview(_, r) => Status::InReview { failed: failed(r) },
-            TaskState::Promoting(..) => Status::Promoting,
             TaskState::Done(_, r) if failed(r) => Status::Failed,
             TaskState::Done(..) => Status::Done,
         }
     }
 
     pub fn label(self) -> &'static str {
+        use x100_core::task::ChangesBy as By;
         match self {
-            Status::NewIdea => "New idea",
-            Status::Discarded => "Discarded",
-            Status::Queued => "Queued",
+            Status::Open => TaskStatus::Open.label(),
+            Status::Cancelled => TaskStatus::Cancelled.label(),
+            Status::Pending => TaskStatus::Pending.label(),
             Status::InProgress => TaskStatus::InProgress.label(),
-            Status::Assigned => TaskStatus::Assigned.label(),
             Status::Stopped => "Stopped",
-            Status::InReview { failed: false } => "In review",
-            Status::InReview { failed: true } => "Failed, in review",
-            Status::Promoting => "Promoting",
+            Status::InReview { failed: true, .. } => "Failed, in review",
+            Status::InReview { review, .. } => match review {
+                ReviewState::Requested => "In review \u{b7} review requested",
+                ReviewState::Approved => "In review \u{b7} approved",
+                ReviewState::ChangesRequested(By::Reviewer) => "In review \u{b7} changes requested",
+                ReviewState::ChangesRequested(By::Builder) => {
+                    "In review \u{b7} changes requested by the builder"
+                }
+                ReviewState::ChangesRequested(By::Check) => "In review \u{b7} check failed",
+                ReviewState::ChangesRequested(By::Conflict) => "In review \u{b7} conflict",
+                ReviewState::ChangesRequested(By::Rebase) => "In review \u{b7} needs rebase",
+            },
             Status::Done => "Done",
             Status::Failed => "Failed",
         }
@@ -346,8 +352,8 @@ impl Walk<'_> {
     fn visit(&mut self, t: &TaskRecord, depth: usize, drawn: bool) -> usize {
         let p = self.p;
         let id = t.task.id;
-        // A planned task closed holds no work to show; one discarded at review shows as Discarded.
-        if matches!(t.state, TaskState::Discarded(None)) {
+        // A planned task closed holds no work to show; one cancelled at review shows as Cancelled.
+        if matches!(t.state, TaskState::Cancelled(_, None)) {
             return 0;
         }
         let Some(rollup) = p.rollup(id) else {
@@ -817,7 +823,7 @@ impl Thread {
                     task_code(number),
                     Status::of(p, t).label()
                 );
-                if let (TaskState::Discarded(_), Some(reason)) = (&t.state, &t.discarded) {
+                if let (TaskState::Cancelled(..), Some(reason)) = (&t.state, &t.discarded) {
                     about.push_str(&format!(" \u{b7} {reason}"));
                 }
                 let links = t.spec_links();

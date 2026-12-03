@@ -24,6 +24,7 @@ pub enum Tool {
     TasksOverTime,
     Task,
     SetTaskSize,
+    ReviewReport,
     TaskThroughput,
     MergeDiff,
     ReviewMerge,
@@ -423,9 +424,9 @@ pub const TOOLS: &[Spec] = &[
             opt(
                 "status",
                 Kind::OneOrMany,
-                "Only tasks in these states: new_idea, queued, in_progress (its assignee is on it \
-                 now), assigned (in progress, nobody on it now), in_review, promoting, done, \
-                 discarded.",
+                "Only tasks in these states: open (nobody assigned), pending (assigned, not \
+                 started), in_progress, in_review (with its review state: review requested, \
+                 changes requested or approved), done, cancelled.",
             ),
             opt(
                 "assignee",
@@ -513,10 +514,36 @@ pub const TOOLS: &[Spec] = &[
         ],
     },
     Spec {
+        tool: Tool::ReviewReport,
+        name: "review_report",
+        about: "Approve or cancel a report that waits on your review: the chief's report on your \
+                own task, which stays In review when it reports the work failed. `approve` lands \
+                what the task holds, if anything, and it is Done; `cancel` closes it Cancelled \
+                with `reason`. `inbox` lists the reports waiting on you.",
+        params: &[
+            PROJECT,
+            req(
+                "task",
+                Kind::Text,
+                "The task's id (tsk_...) or number (T-004).",
+            ),
+            req(
+                "verdict",
+                Kind::OneOf(&["approve", "cancel"]),
+                "approve, or cancel with a reason.",
+            ),
+            opt(
+                "reason",
+                Kind::Text,
+                "Why it is cancelled: needed to cancel.",
+            ),
+        ],
+    },
+    Spec {
         tool: Tool::TaskThroughput,
         name: "task_throughput",
         about: "The project's tasks over time, from its log: for each UTC day or hour, how many \
-                tasks were opened, done and discarded, how many reflections closed, and how many \
+                tasks were opened, done and cancelled, how many reflections closed, and how many \
                 were open at its end, with totals. Done counts a task once, at its first merge; \
                 reflections are never in done; a reopened task is open again. The filters are the \
                 `tasks` tool's, read at each bucket's end as the Tasks view's chart reads them. \
@@ -549,8 +576,8 @@ pub const TOOLS: &[Spec] = &[
             opt(
                 "status",
                 Kind::OneOrMany,
-                "Only tasks in these states at a bucket's end: new_idea, queued, in_progress, \
-                 assigned, in_review, promoting, done, discarded.",
+                "Only tasks in these states at a bucket's end: open, pending, in_progress, \
+                 in_review, done, cancelled.",
             ),
             opt(
                 "assignee",

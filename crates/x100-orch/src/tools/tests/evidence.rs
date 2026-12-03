@@ -39,13 +39,13 @@ fn record(task: TaskId, target: Target) -> ToolCall {
 
 /// Tech's report of its story, folded on the scene as it would be once the work under the story is
 /// in, the scene itself left as it was. Fernleaf leaves Tech's accepted landing page merging, and
-/// Backend's API under the story in progress or reported: a report waits for the work it accepted
+/// Backend's API under the story sent back or reported: a report waits for the work it accepted
 /// (R7) and for the work delegated under it, so the landing page lands, and Backend's API is
 /// reported if it is not yet, accepted and landed.
 fn tech_reports(s: &mut Scene) -> ProjectState {
     let before = s.state.clone();
     let api = s.f.api;
-    if matches!(s.state.task(api).unwrap().state, TaskState::InProgress(_)) {
+    if s.state.task(api).unwrap().state.worked_by() == Some(s.f.backend) {
         s.state = s.folds(s.f.backend, &report(api, None));
     }
     s.state = s.folds(
@@ -56,7 +56,10 @@ fn tech_reports(s: &mut Scene) -> ProjectState {
         },
     );
     for task in [s.f.landing, api] {
-        if matches!(s.state.task(task).unwrap().state, TaskState::Promoting(..)) {
+        if matches!(
+            s.state.task(task).unwrap().state,
+            TaskState::InReview(_, _, x100_core::task::ReviewState::Approved)
+        ) {
             merged(s, task);
         }
     }
@@ -118,9 +121,7 @@ fn evidence_by(s: &mut Scene, agent: AgentId, task: TaskId, id: u128) -> FileId 
 
 fn reported(state: &ProjectState, task: TaskId) -> Shown {
     match &state.task(task).unwrap().state {
-        TaskState::InReview(_, r) | TaskState::Done(_, r) | TaskState::Promoting(_, r) => {
-            r.shown.clone()
-        }
+        TaskState::InReview(_, r, _) | TaskState::Done(_, r) => r.shown.clone(),
         other => panic!("not reported: {other:?}"),
     }
 }

@@ -202,7 +202,7 @@ fn sample() -> Log {
     );
     log.task(
         DROPPED,
-        TaskEvent::Discarded {
+        TaskEvent::Cancelled {
             reason: "Not wanted.".into(),
         },
     );
@@ -233,7 +233,7 @@ fn numbers_are_the_roadmap_s_whatever_the_filter() {
     let found = search(
         &log.state,
         TaskFilter {
-            status: vec![TaskStatus::NewIdea],
+            status: vec![TaskStatus::Open],
             ..Default::default()
         },
     );
@@ -252,12 +252,12 @@ fn status_takes_any_of_the_listed_states() {
     let found = search(
         &log.state,
         TaskFilter {
-            status: vec![TaskStatus::Discarded, TaskStatus::Assigned],
+            status: vec![TaskStatus::Cancelled, TaskStatus::Pending],
             ..Default::default()
         },
     );
     assert_eq!(numbers(&found), vec![3, 5]);
-    // The delegated task never reached its worker, so nobody is on it: it is not in progress.
+    // The delegated task was never started by its worker: it is Pending, not In progress.
     let on = search(
         &log.state,
         TaskFilter {
@@ -268,7 +268,7 @@ fn status_takes_any_of_the_listed_states() {
     assert_eq!(numbers(&on), Vec::<usize>::new());
     assert_eq!(
         TaskStatus::of(&log.state, log.state.task(DROPPED).unwrap()),
-        TaskStatus::Discarded
+        TaskStatus::Cancelled
     );
 }
 
@@ -437,7 +437,7 @@ fn filters_combine_and_a_task_must_pass_them_all() {
         &log.state,
         TaskFilter {
             parent: Some("T-001".into()),
-            status: vec![TaskStatus::NewIdea],
+            status: vec![TaskStatus::Open],
             query: Some("form".into()),
             ..Default::default()
         },

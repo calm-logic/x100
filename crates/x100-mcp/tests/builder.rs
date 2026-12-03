@@ -395,7 +395,7 @@ async fn the_builder_runs_a_project_over_mcp() {
     let none = call(
         &mcp,
         "tasks",
-        json!({ "query": "demo page", "status": ["discarded"] }),
+        json!({ "query": "demo page", "status": ["cancelled"] }),
     )
     .await;
     assert_eq!(none, "No tasks match.", "{none}");
@@ -1876,7 +1876,7 @@ fn throughput_script() -> String {
     let team = "  { call = { form_team = ";
     assert_eq!(REVIEW.matches(team).count(), 1);
     let spare = r#"  { call = { raise_task = { title = "Spare page", ask = "A page nobody needs.", attachments = [], parent = "{{input:Task for the builder}}" } }, save = "spare" },
-  { call = { discard_task = { task = "{{spare.task}}", reason = "One page is enough." } } },
+  { call = { cancel_task = { task = "{{spare.task}}", reason = "One page is enough." } } },
 "#;
     let script = REVIEW.replacen(team, &format!("{spare}{team}"), 1);
     let first = script.find("[[turn]]").expect("a turn");
@@ -2014,7 +2014,7 @@ async fn task_throughput_counts_first_merges_and_reflections_apart_over_mcp_and_
             let p = s.projects.get(&id)?;
             let ids: Vec<_> = p
                 .tasks()
-                .filter(|t| !matches!(t.state, x100_core::task::TaskState::Discarded(_)))
+                .filter(|t| !matches!(t.state, x100_core::task::TaskState::Cancelled(..)))
                 .map(|t| t.task.id)
                 .collect();
             (ids.len() == 3 && ids.iter().all(|t| done(p, *t))).then_some(())
@@ -2059,7 +2059,7 @@ async fn task_throughput_counts_first_merges_and_reflections_apart_over_mcp_and_
         start,
         opened: c[0],
         done: c[1],
-        discarded: c[2],
+        cancelled: c[2],
         reflections_closed: c[3],
         open_at_end: c[4],
     };
@@ -2071,7 +2071,7 @@ async fn task_throughput_counts_first_merges_and_reflections_apart_over_mcp_and_
     let totals = Totals {
         opened: 5,
         done: 3,
-        discarded: 1,
+        cancelled: 1,
         reflections_closed: 1,
         open_at_start: 0,
         open_at_end: 0,
@@ -2174,7 +2174,7 @@ async fn task_throughput_counts_first_merges_and_reflections_apart_over_mcp_and_
     assert_eq!(json, by_hour);
     // The filters are the Tasks view's: only the discarded spare page passes.
     assert_eq!(
-        cli(&["--status", "discarded"]),
+        cli(&["--status", "cancelled"]),
         format!("{d0}\t1\t0\t1\t0\t0\n{d1}\t0\t0\t0\t0\t0\ntotal\t1\t0\t1\t0\t0\t0\n")
     );
 

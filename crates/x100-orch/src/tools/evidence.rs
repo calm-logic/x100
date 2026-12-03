@@ -172,9 +172,7 @@ pub(super) fn shown(
                 .state
                 .subtasks(task)
                 .filter_map(|t| match &t.state {
-                    TaskState::InReview(_, r)
-                    | TaskState::Promoting(_, r)
-                    | TaskState::Done(_, r) => match &r.shown {
+                    TaskState::InReview(_, r, _) | TaskState::Done(_, r) => match &r.shown {
                         Shown::Missing { why, .. } => Some(why.clone()),
                         _ => None,
                     },

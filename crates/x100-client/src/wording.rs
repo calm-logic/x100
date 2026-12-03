@@ -474,15 +474,15 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             };
             match opening {
                 Opening::Raised => format!("Raised the task {}{place}", quote(&task.title)),
-                Opening::Delegated(a) => format!(
+                Opening::Delegated(a) if a.starts_at_once() => format!(
                     "Gave {} the task {}{place}",
                     n.agent(a.assignee),
                     quote(&task.title)
                 ),
-                Opening::Queued(a) => format!(
-                    "Queued the task {}{place} for {}, who has no slot free",
-                    quote(&task.title),
-                    n.agent(a.assignee)
+                Opening::Delegated(a) => format!(
+                    "Assigned {} the task {}{place}, Pending until it starts it",
+                    n.agent(a.assignee),
+                    quote(&task.title)
                 ),
             }
         }
@@ -1175,12 +1175,18 @@ pub fn waiting_on_inbox(deadline: Timestamp) -> String {
 fn task_event(n: &Names, task: TaskId, event: &TaskEvent) -> String {
     let title = n.task(task);
     match event {
-        TaskEvent::Delegated(a) => format!("Gave {title} to {}", n.agent(a.assignee)),
-        TaskEvent::Queued(a) => format!(
-            "Queued {title} for {}, who has no slot free",
+        TaskEvent::Delegated(a) if a.starts_at_once() => {
+            format!("Gave {title} to {}", n.agent(a.assignee))
+        }
+        TaskEvent::Delegated(a) => format!(
+            "Assigned {title} to {}, Pending until it starts it",
             n.agent(a.assignee)
         ),
-        TaskEvent::Promoted => format!("Started {title}: a slot of its assignee's freed"),
+        TaskEvent::Started => format!("Started {title}: In progress"),
+        TaskEvent::Scheduled => format!("Started its assignee on {title}: it had room"),
+        TaskEvent::Reassigned { assignee } => {
+            format!("Gave {title} to {}, its status kept", n.agent(*assignee))
+        }
         TaskEvent::ProgressNoted(p) => match p.done {
             Some(done) => format!(
                 "Progress on {title}, {}%: {}",
@@ -1234,18 +1240,20 @@ fn task_event(n: &Names, task: TaskId, event: &TaskEvent) -> String {
             },
             snippet(&r.summary)
         ),
-        TaskEvent::Reviewed(Verdict::Accept) => format!("Accepted the work on {title}"),
+        TaskEvent::Reviewed(Verdict::Accept) => format!("Approved the work on {title}"),
         TaskEvent::Reviewed(Verdict::SendBack { note, .. }) => {
-            format!("Sent {title} back: {}", snippet(note))
+            format!("Requested changes on {title}: {}", snippet(note))
         }
         TaskEvent::Reviewed(Verdict::Discard { reason }) => {
-            format!("Discarded {title} without merging: {}", snippet(reason))
+            format!("Cancelled {title} at review: {}", snippet(reason))
         }
-        TaskEvent::Discarded { reason } => format!("Discarded {title}: {}", snippet(reason)),
+        TaskEvent::Cancelled { reason } => format!("Cancelled {title}: {}", snippet(reason)),
         TaskEvent::Merged { .. } => format!("Merged the work on {title}"),
-        TaskEvent::MergeFailed { conflict } => {
-            format!("The merge of {title} did not happen: {}", snippet(conflict))
-        }
+        TaskEvent::MergeFailed { conflict, by } => format!(
+            "The merge of {title} did not happen, {}: {}",
+            by.words(),
+            snippet(conflict)
+        ),
         TaskEvent::Closed => reflection_end(n, task),
         TaskEvent::Reopened { .. } => {
             format!("Opened {title} again for the builder's comments on its lines")

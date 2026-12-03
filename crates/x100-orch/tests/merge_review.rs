@@ -535,13 +535,17 @@ async fn a_line_comment_reaches_the_worker_and_its_next_report_carries_the_chang
         .await
         .unwrap();
     let s = w.state();
-    assert!(matches!(
-        s.task(task).unwrap().state,
-        TaskState::InProgress(_)
-    ));
+    assert!(
+        s.task(task)
+            .unwrap()
+            .state
+            .review()
+            .is_some_and(|r| r.workers_turn()),
+        "the builder's send back requests changes; it stays In review"
+    );
     for t in [written, built] {
         assert!(
-            matches!(s.task(t).unwrap().state, TaskState::InProgress(_)),
+            s.task(t).unwrap().state.worked_by().is_some(),
             "{t} is open again"
         );
     }
@@ -599,10 +603,13 @@ async fn a_failing_check_stops_the_landing_and_the_worker_is_told_why() {
     w.send("Ship it").await;
     let task = site(&w).await;
     w.until("the check ran and sent the task back", |s| {
-        matches!(
-            s.task(task).map(|t| &t.state),
-            Some(TaskState::InProgress(_))
-        ) && s.task(task).is_some_and(|t| t.conflict.is_some())
+        s.task(task).is_some_and(|t| {
+            t.state.review()
+                == Some(x100_core::task::ReviewState::ChangesRequested(
+                    x100_core::task::ChangesBy::Check,
+                ))
+                && t.conflict.is_some()
+        })
     })
     .await;
     let s = w.state();
@@ -784,7 +791,7 @@ async fn a_check_that_times_out_or_cannot_start_is_the_builders_and_runs_again_o
     ));
     assert!(matches!(
         s.task(task).unwrap().state,
-        TaskState::Promoting(..)
+        TaskState::InReview(_, _, x100_core::task::ReviewState::Approved)
     ));
     assert!(
         w.state().task(task).unwrap().returns == 0,
@@ -1294,7 +1301,7 @@ async fn a_merge_is_not_started_in_a_pause_and_a_running_check_is_let_end() {
     let s = w.state();
     assert!(matches!(
         s.task(task).unwrap().state,
-        TaskState::Promoting(..)
+        TaskState::InReview(_, _, x100_core::task::ReviewState::Approved)
     ));
     assert_eq!(head(&w), before, "nothing lands in the pause");
     w.orch.resume(w.project).await.unwrap();
@@ -1610,7 +1617,7 @@ fn log_conflict(w: &World, task: TaskId) -> String {
         .find_map(|e| match &e.event {
             ProjectEvent::Task {
                 task: t,
-                event: TaskEvent::MergeFailed { conflict },
+                event: TaskEvent::MergeFailed { conflict, .. },
             } if *t == task => Some(conflict.clone()),
             _ => None,
         })
@@ -1780,10 +1787,10 @@ async fn a_comment_on_a_removed_line_reaches_the_agent_whose_task_removed_it() {
         .send_back(w.project, task, String::new())
         .await
         .unwrap();
-    assert!(matches!(
-        w.state().task(written).unwrap().state,
-        TaskState::InProgress(_)
-    ));
+    assert!(
+        w.state().task(written).unwrap().state.worked_by().is_some(),
+        "it is its worker's turn again"
+    );
     w.finish().await;
 }
 
@@ -1968,7 +1975,7 @@ async fn an_approved_merge_made_again_with_another_change_is_held_again_and_land
     assert_eq!(head(&w), moved, "nothing landed on the approval");
     assert!(matches!(
         s.task(task).unwrap().state,
-        TaskState::Promoting(..)
+        TaskState::InReview(_, _, x100_core::task::ReviewState::Approved)
     ));
     assert_eq!(s.action(first).unwrap().state, ActionState::Failed);
     let again = candidate(&s, task);

@@ -294,8 +294,10 @@ async fn a_nearly_spent_window_queues_new_workers_until_its_reset_then_starts_th
     run.client.request(SetClock { at: resets }).await.unwrap();
     run.until("every queued task is reported", |s| {
         ["w-later", "w-urgent", "w-normal"].iter().all(|title| {
-            s.tasks()
-                .any(|t| t.task.title == *title && !matches!(t.state, TaskState::InProgress(_)))
+            s.tasks().any(|t| {
+                t.task.title == *title
+                    && matches!(t.state, TaskState::InReview(..) | TaskState::Done(..))
+            })
         })
     })
     .await;

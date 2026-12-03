@@ -97,6 +97,7 @@ impl App {
                 self.info("Press X again to stop every project's work now");
             }
             KeyCode::Char('a') => self.decide_item(item, Decision::Approved),
+            KeyCode::Char('x') => self.cancel_report(item),
             KeyCode::Char('d') => self.decide_item(item, Decision::Denied),
             KeyCode::Char('b') => {
                 if let Some(Item {
@@ -187,6 +188,37 @@ impl App {
         }
     }
 
+    /// Cancels a report the builder reviews.
+    fn cancel_report(&mut self, item: Option<Item>) {
+        let Some(Item {
+            project: Some(project),
+            waiting,
+        }) = item
+        else {
+            return;
+        };
+        let WaitingKind::Stuck {
+            why:
+                Stuck::GaveUp {
+                    task,
+                    builders: true,
+                    ..
+                },
+            ..
+        } = waiting.kind
+        else {
+            return self.fail("Only a report you review is cancelled");
+        };
+        let client = self.client.clone();
+        self.spawn(async move {
+            let verdict = x100_proto::ReportVerdict::Cancel {
+                reason: "Cancelled by the builder.".into(),
+            };
+            client.review_report(project, task, verdict).await?;
+            Ok("Cancelled".into())
+        });
+    }
+
     fn decide_item(&mut self, item: Option<Item>, decision: Decision) {
         let Some(Item {
             project: Some(project),
@@ -195,6 +227,26 @@ impl App {
         else {
             return;
         };
+        // A report the builder reviews is approved through its review, not a held action.
+        if decision == Decision::Approved
+            && let WaitingKind::Stuck {
+                why:
+                    Stuck::GaveUp {
+                        task,
+                        builders: true,
+                        ..
+                    },
+                ..
+            } = waiting.kind
+        {
+            let client = self.client.clone();
+            self.spawn(async move {
+                let verdict = x100_proto::ReportVerdict::Approve;
+                client.review_report(project, task, verdict).await?;
+                Ok("Approved".into())
+            });
+            return;
+        }
         let (WaitingKind::Held { action, .. } | WaitingKind::Merge { action, .. }) = waiting.kind
         else {
             return self.fail("Only a held action or merge is approved or denied");
@@ -364,5 +416,6 @@ fn key_of(a: Act) -> &'static str {
         Act::Resume => "r resume",
         Act::TryAgain => "t try again",
         Act::RunAfterMerge => "m run again",
+        Act::Cancel => "x cancel",
     }
 }
