@@ -1,15 +1,15 @@
 //! The Team tab: a unified agent detail view focused on one agent (defaulting to the chief).
 //!
 //! Every level looks the same: the focused agent is shown centered in the middle over its direct
-//! subagents, with its resizable terminal and reflection below (collapsed to a latest-thought
+//! subagents, with its thread and reflection below (collapsed to a latest-thought
 //! strip by default when the agent runs subagents). When focused on any sub-worker below the
 //! chief, a clickable hierarchy of parent agents starting with the chief sits at the top as
 //! breadcrumbs, allowing smooth transitions up or down the organisation.
 
-use x100_client::output_log as log;
 mod look;
-mod output;
+mod raw;
 mod row;
+mod threads;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -25,7 +25,8 @@ use x100_core::fold::{ProjectPart, ProjectState};
 use x100_core::id::{AgentId, ProjectId};
 
 pub use look::{LookPicker, LookTab};
-pub use output::{AgentOutput, SegmentShown};
+pub use raw::{RawShown, RawState};
+pub use threads::{ItemShown, ThreadPane};
 pub use row::{AgentHeader, AgentModel, AgentRow, RowEvent};
 
 use crate::reflection::Reflection;
@@ -34,10 +35,10 @@ use crate::session::{Session, SessionEvent};
 use crate::{face, theme, widgets};
 
 /// Default share of the split body height given to the expanded terminal section.
-const DEFAULT_TERMINAL_SHARE: f32 = 0.45;
+const DEFAULT_THREAD_SHARE: f32 = 0.45;
 /// Minimum heights for the top team pane and bottom terminal pane while resizing, in pixels.
 const MIN_TEAM_HEIGHT: f32 = 160.;
-const MIN_TERMINAL_HEIGHT: f32 = 96.;
+const MIN_THREAD_HEIGHT: f32 = 96.;
 /// Dragging the divider below this distance from the bottom collapses the terminal to its strip.
 const COLLAPSE_THRESHOLD: f32 = 64.;
 /// Height of the collapsed bottom strip showing the agent's most recent thought.
@@ -53,16 +54,16 @@ pub struct TeamView {
     rows: HashMap<AgentId, Entity<AgentRow>>,
     /// The direct subagents listed under the focused agent.
     listed: Vec<AgentId>,
-    output: Option<Entity<AgentOutput>>,
-    _output_observer: Option<Subscription>,
-    /// The agent's memories, skills and trials, under its output.
+    threads: Option<Entity<ThreadPane>>,
+    _threads_observer: Option<Subscription>,
+    /// The agent's memories, skills and trials, under its thread.
     reflection: Option<Entity<Reflection>>,
     /// User override for whether the bottom terminal pane is expanded; `None` uses the default
     /// (collapsed to the latest-thought strip when the agent has subagents, expanded otherwise).
-    terminal_open: Option<bool>,
+    thread_open: Option<bool>,
     /// Fraction of the split body height given to the bottom terminal pane when expanded.
-    terminal_share: f32,
-    resizing_terminal: Rc<Cell<bool>>,
+    thread_share: f32,
+    resizing_thread: Rc<Cell<bool>>,
     split_bounds: Rc<RefCell<Bounds<Pixels>>>,
     /// The popover that changes the focused agent's look, while it is open.
     picker: Option<(Entity<LookPicker>, Subscription)>,
@@ -85,12 +86,12 @@ impl TeamView {
             header: None,
             rows: HashMap::new(),
             listed: Vec::new(),
-            output: None,
-            _output_observer: None,
+            threads: None,
+            _threads_observer: None,
             reflection: None,
-            terminal_open: None,
-            terminal_share: DEFAULT_TERMINAL_SHARE,
-            resizing_terminal: Rc::new(Cell::new(false)),
+            thread_open: None,
+            thread_share: DEFAULT_THREAD_SHARE,
+            resizing_thread: Rc::new(Cell::new(false)),
             split_bounds: Rc::new(RefCell::new(Bounds::default())),
             picker: None,
             want_picker: false,
@@ -116,28 +117,28 @@ impl TeamView {
     }
 
     /// Whether the bottom terminal pane is currently expanded.
-    pub fn terminal_open(&self) -> bool {
-        self.terminal_open.unwrap_or(self.listed.is_empty())
+    pub fn thread_open(&self) -> bool {
+        self.thread_open.unwrap_or(self.listed.is_empty())
     }
 
     /// Expands or collapses the bottom terminal pane.
-    pub fn set_terminal_open(&mut self, open: bool, cx: &mut Context<Self>) {
-        self.terminal_open = Some(open);
+    pub fn set_thread_open(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.thread_open = Some(open);
         if !open {
-            self.resizing_terminal.set(false);
+            self.resizing_thread.set(false);
         }
         cx.notify();
     }
 
     /// Toggles the bottom terminal pane between expanded and its collapsed thought strip.
-    pub fn toggle_terminal(&mut self, cx: &mut Context<Self>) {
-        let next = !self.terminal_open();
-        self.set_terminal_open(next, cx);
+    pub fn toggle_thread(&mut self, cx: &mut Context<Self>) {
+        let next = !self.thread_open();
+        self.set_thread_open(next, cx);
     }
 
     /// Fraction of the split body height currently given to the expanded terminal pane.
-    pub fn terminal_share(&self) -> f32 {
-        self.terminal_share
+    pub fn thread_share(&self) -> f32 {
+        self.thread_share
     }
 
     /// The rows listed now, in order.
@@ -145,8 +146,8 @@ impl TeamView {
         self.listed.iter().map(|a| self.rows[a].clone()).collect()
     }
 
-    pub fn output(&self) -> Option<Entity<AgentOutput>> {
-        self.output.clone()
+    pub fn threads(&self) -> Option<Entity<ThreadPane>> {
+        self.threads.clone()
     }
 
     pub fn reflection(&self) -> Option<Entity<Reflection>> {
@@ -186,17 +187,17 @@ impl TeamView {
         self.picker = None;
         self.want_picker = false;
         self.focus = normalized;
-        self.terminal_open = None;
-        self.resizing_terminal.set(false);
+        self.thread_open = None;
+        self.resizing_thread.set(false);
         self.header = None;
-        self.output = None;
-        self._output_observer = None;
+        self.threads = None;
+        self._threads_observer = None;
         self.reflection = None;
         self.relist(cx);
         cx.notify();
     }
 
-    fn resize_terminal_to(&mut self, y: Pixels, cx: &mut Context<Self>) {
+    fn resize_thread_to(&mut self, y: Pixels, cx: &mut Context<Self>) {
         let bounds = *self.split_bounds.borrow();
         let height = f32::from(bounds.size.height);
         if height <= 0. {
@@ -204,19 +205,19 @@ impl TeamView {
         }
         let bottom_px = f32::from(bounds.bottom() - y);
         if bottom_px < COLLAPSE_THRESHOLD {
-            if self.terminal_open() {
-                self.terminal_open = Some(false);
+            if self.thread_open() {
+                self.thread_open = Some(false);
                 cx.notify();
             }
             return;
         }
-        let min_share = (MIN_TERMINAL_HEIGHT / height).clamp(0.15, 0.5);
+        let min_share = (MIN_THREAD_HEIGHT / height).clamp(0.15, 0.5);
         let max_share = (1. - MIN_TEAM_HEIGHT / height).clamp(min_share, 0.85);
         let share = (bottom_px / height).clamp(min_share, max_share);
-        let opened = !self.terminal_open();
-        self.terminal_open = Some(true);
-        if opened || (share - self.terminal_share).abs() > 1e-4 {
-            self.terminal_share = share;
+        let opened = !self.thread_open();
+        self.thread_open = Some(true);
+        if opened || (share - self.thread_share).abs() > 1e-4 {
+            self.thread_share = share;
             cx.notify();
         }
     }
@@ -230,14 +231,14 @@ impl TeamView {
         select::clear(window, cx);
         cx.stop_propagation();
         if event.click_count >= 2 {
-            self.resizing_terminal.set(false);
-            self.terminal_share = DEFAULT_TERMINAL_SHARE;
-            self.terminal_open = Some(true);
+            self.resizing_thread.set(false);
+            self.thread_share = DEFAULT_THREAD_SHARE;
+            self.thread_open = Some(true);
             cx.notify();
             return;
         }
-        self.resizing_terminal.set(true);
-        self.resize_terminal_to(event.position.y, cx);
+        self.resizing_thread.set(true);
+        self.resize_thread_to(event.position.y, cx);
         cx.notify();
     }
 
@@ -299,15 +300,15 @@ impl TeamView {
         // Keep the focused agent's terminal and reflection live so the collapsed strip always
         // reflects its latest thought and expanding it is instant.
         if self
-            .output
+            .threads
             .as_ref()
             .is_none_or(|o| o.read(cx).agent() != agent)
         {
             let reflection = session.clone();
-            let output = cx.new(|cx| AgentOutput::new(session, project, agent, cx));
-            let observer = cx.observe(&output, |_, _, cx| cx.notify());
-            self.output = Some(output);
-            self._output_observer = Some(observer);
+            let threads = cx.new(|cx| ThreadPane::new(session, project, agent, cx));
+            let observer = cx.observe(&threads, |_, _, cx| cx.notify());
+            self.threads = Some(threads);
+            self._threads_observer = Some(observer);
             self.reflection = Some(cx.new(|cx| Reflection::new(reflection, project, agent, cx)));
         }
         let changed = children != self.listed;
@@ -479,15 +480,15 @@ impl TeamView {
 
     /// The clickable strip at the top of the bottom terminal section (and its entire collapsed
     /// state), showing the agent's most recent thought and an expand/collapse chevron.
-    fn terminal_strip(&self, open: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn thread_strip(&self, open: bool, cx: &mut Context<Self>) -> AnyElement {
         let thought = self
-            .output
+            .threads
             .as_ref()
-            .and_then(|o| o.read(cx).latest_thought().map(str::to_owned));
+            .and_then(|o| o.read(cx).latest_thought());
         let has_thought = thought.is_some();
         let summary = thought.unwrap_or_else(|| "No thoughts yet".to_owned());
-        widgets::clickable("terminal-strip")
-            .debug_selector(|| "terminal-strip".into())
+        widgets::clickable("thread-strip")
+            .debug_selector(|| "thread-strip".into())
             .flex_none()
             .h(px(STRIP_HEIGHT))
             .w_full()
@@ -496,7 +497,7 @@ impl TeamView {
             .flex()
             .items_center()
             .gap(px(8.))
-            .on_click(cx.listener(|this, _, _, cx| this.toggle_terminal(cx)))
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_thread(cx)))
             .child(
                 div()
                     .flex_none()
@@ -505,7 +506,7 @@ impl TeamView {
             )
             .child(
                 div()
-                    .debug_selector(|| "terminal-latest-thought".into())
+                    .debug_selector(|| "thread-latest-thought".into())
                     .flex_1()
                     .min_w_0()
                     .overflow_hidden()
@@ -523,28 +524,28 @@ impl TeamView {
             .into_any_element()
     }
 
-    /// The bottom terminal and reflection column, taking `self.terminal_share` of the split body.
-    fn terminal_pane(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some(output) = self.output.clone() else {
+    /// The bottom terminal and reflection column, taking `self.thread_share` of the split body.
+    fn thread_pane(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(threads) = self.threads.clone() else {
             return div().into_any_element();
         };
         div()
-            .debug_selector(|| "drill-output".into())
+            .debug_selector(|| "drill-thread".into())
             .w_full()
             .flex_none()
-            .h(relative(self.terminal_share))
+            .h(relative(self.thread_share))
             .flex()
             .flex_col()
             .bg(gpui::rgb(crate::term::BACKGROUND))
-            .child(self.terminal_strip(true, cx))
+            .child(self.thread_strip(true, cx))
             .child(
                 div()
-                    .debug_selector(|| "drill-own-output".into())
+                    .debug_selector(|| "drill-own-thread".into())
                     .flex_1()
                     .min_h_0()
                     .w_full()
                     .overflow_hidden()
-                    .child(output),
+                    .child(threads),
             )
             // A skill can run to pages, so its share is bounded and scrolls; the output above
             // keeps the rest.
@@ -567,20 +568,20 @@ impl TeamView {
     /// Two-section vertical split with the focused agent detail on top and its terminal on the
     /// bottom, resizable by dragging between them.
     fn split_body(&self, cx: &mut Context<Self>) -> AnyElement {
-        let open = self.terminal_open();
+        let open = self.thread_open();
         let split_bounds = self.split_bounds.clone();
-        let resizing = self.resizing_terminal.clone();
+        let resizing = self.resizing_thread.clone();
         let is_resizing = resizing.get();
         let team_entity = cx.entity();
         let handle = if open {
             div()
-                .id("terminal-resize-handle")
-                .debug_selector(|| "terminal-resize-handle".into())
-                .group("terminal-resize")
+                .id("thread-resize-handle")
+                .debug_selector(|| "thread-resize-handle".into())
+                .group("thread-resize")
                 .absolute()
                 .left_0()
                 .right_0()
-                .top(relative(1. - self.terminal_share))
+                .top(relative(1. - self.thread_share))
                 .mt(px(-4.))
                 .h(px(8.))
                 .cursor(CursorStyle::ResizeRow)
@@ -592,13 +593,13 @@ impl TeamView {
                         .h(px(2.))
                         .w_full()
                         .when(is_resizing, |d| d.bg(theme::muted()))
-                        .group_hover("terminal-resize", |s| s.bg(gpui::rgba(0xffffff44))),
+                        .group_hover("thread-resize", |s| s.bg(gpui::rgba(0xffffff44))),
                 )
         } else {
             div()
-                .id("terminal-resize-handle")
-                .debug_selector(|| "terminal-resize-handle".into())
-                .group("terminal-resize")
+                .id("thread-resize-handle")
+                .debug_selector(|| "thread-resize-handle".into())
+                .group("thread-resize")
                 .absolute()
                 .left_0()
                 .right_0()
@@ -613,7 +614,7 @@ impl TeamView {
                         .h(px(2.))
                         .w_full()
                         .when(is_resizing, |d| d.bg(theme::muted()))
-                        .group_hover("terminal-resize", |s| s.bg(gpui::rgba(0xffffff44))),
+                        .group_hover("thread-resize", |s| s.bg(gpui::rgba(0xffffff44))),
                 )
         };
         div()
@@ -623,9 +624,9 @@ impl TeamView {
             .flex_col()
             .child(self.team_pane(cx))
             .child(if open {
-                self.terminal_pane(cx)
+                self.thread_pane(cx)
             } else {
-                self.terminal_strip(false, cx)
+                self.thread_strip(false, cx)
             })
             // Tracks split bounds and window-wide pointer drags so fast drags never drop.
             .child(
@@ -641,7 +642,7 @@ impl TeamView {
                             }
                             if event.pressed_button == Some(MouseButton::Left) {
                                 entity.update(cx, |this, cx| {
-                                    this.resize_terminal_to(event.position.y, cx);
+                                    this.resize_thread_to(event.position.y, cx);
                                 });
                             } else {
                                 active.set(false);

@@ -38,6 +38,8 @@ pub mod roadmap;
 pub mod task_view;
 /// Threads as text: the list of them, and the rows of one.
 pub mod threads;
+/// A thread as a builder reads it: the items, summary rows and cards both interfaces draw.
+pub mod thread_view;
 /// Task throughput over time, as the CLI and the builder's MCP server word it.
 pub mod throughput;
 pub mod timeline;
