@@ -19,7 +19,6 @@ use std::time::Duration;
 use common::*;
 use gpui::{Entity, VisualTestContext, WindowHandle};
 use x100_app::notice::Outcome;
-use x100_app::reflection::{Reflection, TrialCard};
 use x100_app::settings::{Reflected, ReflectionPart, SettingsView};
 use x100_app::shell::Shell;
 use x100_app::tabs::{MainPanel, Tab};
@@ -404,53 +403,6 @@ fn trial_before_commit_and_reflect_now_reach_the_daemon_and_the_trials_show_on_t
         .expect("the reflection is done and its trials have ended");
     idle(&o.run, &o.client, o.project, o.ceo);
 
-    // The chief's page: its head, over the worker it handed the greeting to, and then its
-    // output, which an agent with agents under it shows when asked.
-    click(&mut o.vcx, "tab-Team");
-    pump_until(&mut o.vcx, "the chief's head is drawn", |vcx| {
-        bounds(vcx, "head").is_some()
-    });
-    click(&mut o.vcx, "head");
-    pump_until(&mut o.vcx, "the chief's terminal strip is shown", |vcx| {
-        bounds(vcx, "thread-strip").is_some()
-    });
-    click(&mut o.vcx, "thread-strip");
-    let team = o.vcx.read(|cx| o.main().read(cx).team().clone());
-    let reflection: Entity<Reflection> = o
-        .vcx
-        .read(|cx| team.read(cx).reflection())
-        .expect("the chief's page");
-    let mut trials: Vec<TrialCard> = Vec::new();
-    pump_until(&mut o.vcx, "the CEO's page lists both trials", |vcx| {
-        trials = vcx.read(|cx| reflection.read(cx).listed(cx).trials);
-        trials.len() == 2 && trials.iter().all(|t| t.state != "Running")
-    });
-    let card = |name: &str| {
-        trials
-            .iter()
-            .find(|t| t.change == format!("A new skill, {name}"))
-            .unwrap_or_else(|| panic!("no trial of {name}: {trials:#?}"))
-    };
-    let (helpful, unhelpful) = (card("greeting"), card("noise"));
-    assert_eq!(helpful.state, "Committed", "{helpful:#?}");
-    assert_eq!(
-        helpful.without,
-        "Without the change: 3 of 6 checks passed over 3 runs, $0.01"
-    );
-    assert_eq!(
-        helpful.with,
-        "With the change: 6 of 6 checks passed over 3 runs, $0.01"
-    );
-    assert_eq!(helpful.why, None);
-    assert_eq!(unhelpful.state, "Dropped", "{unhelpful:#?}");
-    assert_eq!(
-        unhelpful.without,
-        "Without the change: 3 of 6 checks passed over 3 runs, $0.01"
-    );
-    assert_eq!(
-        unhelpful.with,
-        "With the change: 3 of 6 checks passed over 3 runs, $0.01"
-    );
     // The reason is the daemon's, word for word.
     let why = o
         .state()
@@ -459,7 +411,6 @@ fn trial_before_commit_and_reflect_now_reach_the_daemon_and_the_trials_show_on_t
         .and_then(|t| t.why.clone())
         .expect("the daemon says why it dropped the change");
     assert!(why.starts_with("no better on any measure"), "{why}");
-    assert_eq!(unhelpful.why, Some(format!("Dropped: {why}")));
 }
 
 #[test]

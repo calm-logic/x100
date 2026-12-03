@@ -95,6 +95,7 @@ pub struct ThreadUi {
     /// The subagents opened one under another, from the run: the last is the thread shown.
     pub path: Vec<ThreadKey>,
     loaded: Option<Loaded>,
+    concurrent: HashMap<ThreadKey, Loaded>,
     pub history: HashMap<ThreadKey, View>,
     reading: Option<JoinHandle<()>>,
     pub history_error: Option<String>,
@@ -120,6 +121,9 @@ fn backoff(tries: u32) -> std::time::Duration {
 
 impl Drop for ThreadUi {
     fn drop(&mut self) {
+        for run in self.concurrent.values() {
+            run.follow.abort();
+        }
         if let Some(job) = &self.reading {
             job.abort();
         }
@@ -153,6 +157,7 @@ impl ThreadUi {
             run: None,
             path: Vec::new(),
             loaded: None,
+            concurrent: HashMap::new(),
             history: HashMap::new(),
             reading: None,
             history_error: None,
@@ -209,6 +214,11 @@ impl ThreadUi {
         let again = self.listing.take().unwrap_or(false);
         if let Ok(threads) = result {
             self.listed = true;
+            self.history.retain(|key, _| {
+                let old = self.infos.iter().find(|i| &i.key == key);
+                let new = threads.iter().find(|i| &i.key == key);
+                new.is_some() && old == new
+            });
             self.infos = threads;
             self.sync(p, d);
         }
@@ -245,6 +255,13 @@ impl ThreadUi {
     }
 
     /// The thread shown, as rows have arrived of it.
+    pub fn prior_view(&self, key: &ThreadKey) -> Option<&View> {
+        self.concurrent
+            .get(key)
+            .map(|l| &l.view)
+            .or_else(|| self.history.get(key))
+    }
+
     pub fn view(&self) -> Option<&View> {
         self.loaded.as_ref().map(|l| &l.view)
     }
@@ -267,6 +284,17 @@ impl ThreadUi {
         if self.loaded.as_ref().map(|l| &l.key) != want.as_ref() {
             self.load(want);
         }
+        if self.path.is_empty() {
+            let active = self.runs(p).active;
+            for run in active {
+                if !self.loaded.as_ref().is_some_and(|l| l.key == run.key)
+                    && !self.concurrent.contains_key(&run.key)
+                {
+                    let live = self.follow(run.key.clone());
+                    self.concurrent.insert(run.key, live);
+                }
+            }
+        }
         if self.raw_on {
             self.ensure_screen(p, d);
         }
@@ -277,6 +305,14 @@ impl ThreadUi {
             old.follow.abort();
         }
         let Some(key) = key else { return };
+        self.loaded = Some(
+            self.concurrent
+                .remove(&key)
+                .unwrap_or_else(|| self.follow(key)),
+        );
+    }
+
+    fn follow(&self, key: ThreadKey) -> Loaded {
         let (client, tx, project, token) = (
             self.client.clone(),
             self.tx.clone(),
@@ -328,17 +364,22 @@ impl ThreadUi {
                 tokio::time::sleep(backoff(tries)).await;
             }
         });
-        self.loaded = Some(Loaded {
+        Loaded {
             key,
             view: View::default(),
             notice: None,
             follow,
-        });
+        }
     }
 
     /// Says whether the thread is being followed, or why it is not.
     pub fn following(&mut self, key: &ThreadKey, notice: Option<String>) {
-        if let Some(loaded) = self.loaded.as_mut().filter(|l| &l.key == key) {
+        if let Some(loaded) = self
+            .loaded
+            .as_mut()
+            .filter(|l| &l.key == key)
+            .or_else(|| self.concurrent.get_mut(key))
+        {
             loaded.notice = notice;
         }
     }
@@ -362,7 +403,12 @@ impl ThreadUi {
     }
 
     pub fn row(&mut self, key: &ThreadKey, row: Row) {
-        let Some(loaded) = self.loaded.as_mut().filter(|l| &l.key == key) else {
+        let Some(loaded) = self
+            .loaded
+            .as_mut()
+            .filter(|l| &l.key == key)
+            .or_else(|| self.concurrent.get_mut(key))
+        else {
             return;
         };
         // What changes how a thread stands is told to the list of threads.
@@ -401,6 +447,7 @@ impl ThreadUi {
                     && tv::is_work(project, &i.key)
                     && Some(&i.key) != current.as_ref()
                     && !self.history.contains_key(&i.key)
+                    && !self.concurrent.contains_key(&i.key)
             })
             .map(|i| i.key.clone());
         let Some(key) = key else { return };
@@ -429,16 +476,25 @@ impl ThreadUi {
 
     /// Opens the thread of the subagent a call started, with the way back to this one.
     pub fn open_child(&mut self, call: &str, p: &ProjectState, d: &DaemonState) {
-        let Some(parent) = self.shown_key(p) else {
+        let Some(parent) = self
+            .infos
+            .iter()
+            .find(|i| !i.key.is_child() && call.starts_with(&format!("{}:subagent:", i.key)))
+            .map(|i| i.key.clone())
+            .or_else(|| self.shown_key(p))
+        else {
             return;
         };
         if parent.is_child() {
             return;
         }
+        let call = call
+            .strip_prefix(&format!("{parent}:subagent:"))
+            .unwrap_or(call);
         let key = parent.child(call.to_owned());
         // The run stays what it is while the child is open, even while the view follows the
         // current run: another run starting must not move the view out from under it.
-        self.run.get_or_insert_with(|| parent.clone());
+        self.run = Some(parent);
         self.path.push(key);
         self.sync(p, d);
     }

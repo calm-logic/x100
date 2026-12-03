@@ -60,7 +60,7 @@ pub fn named(p: &ProjectState, found: Ref) -> Option<Named> {
         Ref::Message(id) => {
             let m = p.message(id)?;
             Some(link(match m.message.route {
-                Route::BuilderToCeo => "your message".to_owned(),
+                Route::BuilderToCeo | Route::BuilderToAgent { .. } => "your message".to_owned(),
                 Route::CeoToBuilder => "the chief's message".to_owned(),
                 Route::DaemonToBuilder => "x100's notice".to_owned(),
                 Route::Between { from, .. } => format!("message from {}", role(p, from)),
@@ -109,6 +109,7 @@ pub fn place(p: &ProjectState, found: Ref) -> Option<Place> {
             on => Place::Thread(on),
         },
         Ref::Message(id) => match p.message(id)?.message.route {
+            Route::BuilderToAgent { to } => Place::Agent(to),
             Route::Between { from, .. } => Place::Agent(from),
             _ => Place::Chat,
         },

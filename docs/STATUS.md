@@ -5,6 +5,11 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Agent pages and conversations (2026-12-03).** The chief page shows the working hierarchy and recent idle
+  agent. Each worker and lead opens on its conversation. The desktop's Memory, Skills and Events buttons
+  open a side pane. The desktop and terminal use the shared thread model for run dividers, folded work and
+  builder messages. The builder can steer a worker through its inbox or post on its current task.
+
 - **Threads, cut 1b: the views (2026-12-03, branch `feat/threads-1b` from d169f315).** **Decided by the owner,
   2026-12-03:** agents and subagents are shown as threads, not as terminals, in the manner of a T3 Code thread (the
   owner's reference screenshot: plain assistant blocks, work folded into one summary row, thinking as a row of its

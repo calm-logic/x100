@@ -656,6 +656,9 @@ impl ProjectState {
         if self.messages.contains_key(&m.id) {
             return Err((Some(record), Corrupt::Duplicate));
         }
+        if let Route::BuilderToAgent { to } = m.route {
+            self.agent_mut(to)?;
+        }
         if let Route::Between { from, to } = m.route {
             self.agent_mut(from)?;
             self.agent_mut(to)?;
@@ -680,7 +683,10 @@ impl ProjectState {
         if m.route == Route::CeoToBuilder {
             self.builder_answered(ch);
         }
-        if !matches!(m.route, Route::Between { .. }) {
+        if !matches!(
+            m.route,
+            Route::Between { .. } | Route::BuilderToAgent { .. }
+        ) {
             self.chat.push(ChatEntry {
                 seq: s.seq,
                 at: s.at,

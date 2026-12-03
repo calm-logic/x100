@@ -447,40 +447,9 @@ fn the_first_message_creates_the_project_and_the_team_tab_follows_the_organisati
     let crumb = bounds(&mut vcx, "crumb-0").expect("Chief breadcrumb at top");
     let head = bounds(&mut vcx, "head").expect("focused agent centered below breadcrumbs");
     assert!(crumb.bottom() <= head.top() + gpui::px(4.));
-    // An agent with a team starts with its thread collapsed to the bottom strip; clicking
-    // expands the split (team on top, thread on bottom) and dragging resizes the split.
-    assert!(!vcx.read(|cx| team.read(cx).thread_open()));
-    assert!(bounds(&mut vcx, "thread-strip").is_some());
-    assert!(bounds(&mut vcx, "drill-thread").is_none());
-    click(&mut vcx, "thread-strip");
-    assert!(vcx.read(|cx| team.read(cx).thread_open()));
-    let top_pane = bounds(&mut vcx, "agent-detail-pane").expect("team pane above terminal");
-    let bottom_pane = bounds(&mut vcx, "drill-thread").expect("expanded terminal pane");
-    assert!(top_pane.bottom() <= bottom_pane.top() + gpui::px(1.));
-    let share_before = vcx.read(|cx| team.read(cx).thread_share());
-    let divider = bounds(&mut vcx, "thread-resize-handle").expect("thread resize handle");
-    vcx.simulate_mouse_down(
-        divider.center(),
-        gpui::MouseButton::Left,
-        gpui::Modifiers::none(),
-    );
-    vcx.simulate_mouse_move(
-        gpui::point(divider.center().x, divider.center().y - gpui::px(70.)),
-        gpui::MouseButton::Left,
-        gpui::Modifiers::none(),
-    );
-    vcx.simulate_mouse_up(
-        gpui::point(divider.center().x, divider.center().y - gpui::px(70.)),
-        gpui::MouseButton::Left,
-        gpui::Modifiers::none(),
-    );
-    pump(&mut vcx);
-    assert!(
-        vcx.read(|cx| team.read(cx).thread_share()) > share_before,
-        "dragging the split divider upward grows the terminal section"
-    );
-    click(&mut vcx, "thread-strip");
-    assert!(!vcx.read(|cx| team.read(cx).thread_open()));
+    assert!(bounds(&mut vcx, "thread-strip").is_none());
+    assert!(bounds(&mut vcx, "thread-input").is_some());
+    click(&mut vcx, "crumb-0");
     click(&mut vcx, "agent-Backend");
     assert_eq!(
         names(&rows(&vcx, &team)),
@@ -491,6 +460,7 @@ fn the_first_message_creates_the_project_and_the_team_tab_follows_the_organisati
         [role(&p, "Chief"), role(&p, "Tech"), role(&p, "Backend")]
     );
     assert!(bounds(&mut vcx, "crumb-1").is_some() && bounds(&mut vcx, "crumb-2").is_none());
+    click(&mut vcx, "crumb-0");
     click(&mut vcx, "agent-Migrations");
     let (rows_now, output) = vcx.read(|cx| {
         let t = team.read(cx);
@@ -792,47 +762,11 @@ fn a_new_project_is_named_when_its_ceo_sets_it_up_and_another_waits_for_its_mess
         listed(window, vcx) == (vec!["Fernleaf".into()], "x100 \u{b7} Fernleaf".into())
     });
 
-    // The CEO's own terminal sits collapsed at the bottom under its leads; expanding it shows
-    // its output and skills, which stay bounded under the output and never draw over it.
-    // The pane is open by itself only while no lead is listed, so it is looked at once the
-    // leads are: looked at before, it could close as they came in, after the test chose not to
-    // click it open.
-    pump_until(
-        &mut vcx,
-        "the CEO's terminal strip is shown under its leads",
-        |vcx| {
-            bounds(vcx, "thread-strip").is_some() && vcx.read(|cx| !team.read(cx).rows().is_empty())
-        },
-    );
-    if !vcx.read(|cx| team.read(cx).thread_open()) {
-        click(&mut vcx, "thread-strip");
-    }
-    pump_until(&mut vcx, "the CEO's terminal is open", |vcx| {
-        vcx.read(|cx| team.read(cx).thread_open())
+    click(&mut vcx, "pane-Skills");
+    pump_until(&mut vcx, "the chief's skills pane is visible", |vcx| {
+        bounds(vcx, "agent-pane").is_some()
     });
-    pump_until(&mut vcx, "the CEO's skills are listed", |vcx| {
-        vcx.read(|cx| {
-            team.read(cx).reflection().is_some_and(|r| {
-                r.read(cx)
-                    .listed(cx)
-                    .skills
-                    .iter()
-                    .any(|s| s.body.is_some())
-            })
-        })
-    });
-    // They are folded to five rows until opened, and the output has the room.
-    assert!(bounds(&mut vcx, "drill-reflection").unwrap().size.height < px(190.));
-    click(&mut vcx, "section-skills");
-    let own = bounds(&mut vcx, "drill-own-thread").expect("the output");
-    let skills = bounds(&mut vcx, "drill-reflection").expect("the skills");
-    let column = bounds(&mut vcx, "drill-thread").expect("the column");
-    assert!(own.bottom() <= skills.top(), "{own:?} {skills:?}");
-    assert!(
-        own.size.height * 2.5 >= column.size.height,
-        "the output keeps room above skills: {own:?} in {column:?}"
-    );
-
+    assert!(bounds(&mut vcx, "team-table").is_some());
     // "+ New project" opens the start of another, which exists only once its message is sent.
     click(&mut vcx, "new-project");
     pump_until(&mut vcx, "the start of a new project", |vcx| {

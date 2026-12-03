@@ -3,7 +3,6 @@
 //! Space, ← and →; Enter opens a task's thread. The rows are `x100_client::roadmap`'s, so the
 //! desktop app shows the same ones.
 
-use ratatui::text::Span;
 use x100_client::roadmap::{Folding, Roadmap, Row, Status, Thread, What, Who};
 use x100_core::comment::Target as On;
 use x100_core::task::Phase;
@@ -194,18 +193,19 @@ pub fn thread(c: &Ctx, on: On, runs: &[x100_core::thread::ThreadInfo]) -> Page {
             Who::Builder => "      ",
             Who::Agent { .. } | Who::Daemon => "  ",
         };
-        page.line(spans(vec![
-            span(indent.to_owned(), DIM),
-            span(
-                e.who.name().to_owned(),
-                match e.who {
-                    Who::Builder => GOOD.add_modifier(ratatui::style::Modifier::BOLD),
-                    Who::Agent { .. } => ACCENT.add_modifier(ratatui::style::Modifier::BOLD),
-                    Who::Daemon => DIM.add_modifier(ratatui::style::Modifier::BOLD),
-                },
-            ),
-            Span::styled(format!(" {did} · {}", e.at), DIM),
-        ]));
+        let author = format!("{} {did} · {}", e.who.name(), e.at);
+        super::thread::message_block(
+            &mut page,
+            &author,
+            match e.who {
+                Who::Builder => GOOD,
+                Who::Agent { .. } => ACCENT,
+                Who::Daemon => DIM,
+            },
+            body,
+            "",
+            c.width,
+        );
         if let What::Comment {
             answers: Some(a), ..
         } = &e.what
@@ -235,9 +235,7 @@ pub fn thread(c: &Ctx, on: On, runs: &[x100_core::thread::ThreadInfo]) -> Page {
         if let What::Recording { name, how, .. } = &e.what {
             page.paragraph(&format!("▶ {name}: {how}"), indent, c.width);
         }
-        if !body.is_empty() {
-            page.paragraph(body, indent, c.width);
-        }
+
         if let What::Comment { evidence, .. } = &e.what {
             for ev in evidence {
                 let mut line = format!("[{} · {}] {}", ev.kind, ev.environment, ev.summary);

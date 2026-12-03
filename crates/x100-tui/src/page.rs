@@ -15,6 +15,7 @@ pub const BAD: Style = Style::new().fg(Color::Red);
 /// What a selectable line stands for, and so what a key acts on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
+    IdleAgents,
     Agent(AgentId),
     Driver(DriverId),
     Task(TaskId),

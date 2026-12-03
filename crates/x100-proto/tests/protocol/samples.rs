@@ -929,6 +929,15 @@ pub fn samples() -> Vec<Sample> {
             Done {},
         ),
         s(
+            SteerAgent {
+                project: prj,
+                agent: agt,
+                body: "Check the new copy.".into(),
+                attachments: vec![],
+            },
+            Done {},
+        ),
+        s(
             ReadInbox {
                 project: prj,
                 agent: agt,

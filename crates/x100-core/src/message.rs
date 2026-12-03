@@ -105,6 +105,9 @@ pub fn asks_nothing(body: &str) -> bool {
 #[serde(rename_all = "snake_case")]
 pub enum Route {
     BuilderToCeo,
+    BuilderToAgent {
+        to: AgentId,
+    },
     CeoToBuilder,
     /// The daemon's notice in the chat, such as the project reaching its budget, which a CEO turn
     /// could not be paid for.

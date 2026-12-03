@@ -4,7 +4,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui::{
-    AnyElement, Context, FollowMode, FontWeight, SharedString, StyleRefinement, Window, div, list,
+    AnyElement, Context, FollowMode, FontWeight, SharedString, StyleRefinement, Window, div,
     prelude::*, px,
 };
 use x100_client::thread_view::{
@@ -286,15 +286,56 @@ impl ThreadPane {
                 .child(select::label(text))
         };
         let body = match shown.item {
+            Item::Posted(post) => {
+                let id: SharedString = key.clone().into();
+                let parsed = crate::refs::parse(&self.session, self.project, &post.text, cx);
+                let md = if let Some((_, main)) = &self.chat {
+                    parsed.render_with_refs(&id, crate::refs::on_ref(main.clone()))
+                } else {
+                    parsed.render(&id)
+                };
+                let previews = post
+                    .files
+                    .iter()
+                    .map(|file| {
+                        let image = self.session.update(cx, |s, cx| {
+                            s.image(self.project, file.id, &file.media_type, cx)
+                        });
+                        crate::chat::attach::preview(file, image)
+                    })
+                    .collect::<Vec<_>>();
+                crate::thread::message_block(post.author == "You")
+                    .child(
+                        div()
+                            .text_size(px(theme::TINY))
+                            .text_color(theme::dim())
+                            .child(post.author),
+                    )
+                    .child(md)
+                    .children(previews)
+                    .when(post.answered, |d| d.child("Answered"))
+                    .when_some(
+                        post.question.zip(self.chat.as_ref()),
+                        |d, (id, (composer, _))| {
+                            let composer = composer.clone();
+                            d.child(
+                                crate::glass::primary("answer", "Answer")
+                                    .selector("answer")
+                                    .on_click(move |_, window, cx| {
+                                        composer.update(cx, |c, cx| {
+                                            c.answer(id, cx);
+                                            c.focus(window, cx);
+                                        })
+                                    }),
+                            )
+                        },
+                    )
+                    .into_any_element()
+            }
             Item::Message { text, .. } => {
                 let id: SharedString = format!("message-{key}").into();
                 let md = self.markdown(&key, &text).render(&id);
-                div()
-                    .w_full()
-                    .px(px(6.))
-                    .py(px(6.))
-                    .text_size(px(theme::TEXT))
-                    .text_color(theme::text())
+                crate::thread::message_block(false)
                     .child(md)
                     .into_any_element()
             }
@@ -341,7 +382,7 @@ impl ThreadPane {
                 let mut calls: Vec<AnyElement> = Vec::new();
                 if open {
                     for (n, t) in work.tools.iter().enumerate() {
-                        let call_key = format!("call:{}", t.call);
+                        let call_key = format!("{key}:call:{}", t.call);
                         let call_open = self.is_open(&call_key);
                         let ck = call_key.clone();
                         let failed = matches!(t.result, Some((_, true)));
@@ -539,7 +580,7 @@ impl ThreadPane {
                         .child(line(tv::action_line(&a))),
                 )
                 .into_any_element(),
-            Item::RunBoundary(text) => separator(text, theme::dim()),
+            Item::RunBoundary { title: text, .. } => separator(text, theme::dim()),
             Item::Separator(at, what) => {
                 let colour = match &what {
                     Separator::TurnEnded(x100_core::transcript::TurnEnd::Failed { .. }) => {
@@ -558,7 +599,7 @@ impl ThreadPane {
     }
 
     fn thread_body(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        if self.loaded.is_none() {
+        if self.loaded.is_none() && self.drawn.is_empty() {
             return div()
                 .p(px(14.))
                 .text_size(px(theme::SMALL))
@@ -594,7 +635,10 @@ impl ThreadPane {
                     .flex_1()
                     .min_h_0()
                     .w_full()
-                    .child(list(self.list.clone(), cx.processor(Self::item)).size_full()),
+                    .child(crate::thread::thread_list(
+                        self.list.clone(),
+                        cx.processor(Self::item),
+                    )),
             )
             // Scrolled up, the way back to the newest.
             .when(behind, |d| {
@@ -717,7 +761,7 @@ impl Render for ThreadPane {
             .bg(theme::bg())
             .overflow_hidden()
             .children(self.title(cx))
-            .child(self.bar(cx))
+            .when(self.chat.is_none(), |d| d.child(self.bar(cx)))
             .children(
                 self.history_error
                     .clone()

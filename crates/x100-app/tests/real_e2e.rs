@@ -627,9 +627,6 @@ fn observe(vcx: &mut VisualTestContext, team: &Entity<TeamView>, seen: &mut Seen
     {
         seen.ceo_working_on = Some(label);
     }
-    if !vcx.read(|cx| team.read(cx).thread_open()) && bounds(vcx, "thread-strip").is_some() {
-        team.update(vcx, |t, cx| t.set_thread_open(true, cx));
-    }
     if let Some(pane) = vcx.read(|cx| team.read(cx).threads()) {
         // The terminal is behind the thread's toggle: the CEO's is drawn once it is switched on.
         if !vcx.read(|cx| pane.read(cx).raw_on()) {

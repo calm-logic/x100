@@ -57,7 +57,11 @@ pub enum Item {
     Subagent(Subagent),
     /// What x100 did about an action of the driver's.
     Action(ActionBlock),
-    RunBoundary(String),
+    RunBoundary {
+        at: Option<Timestamp>,
+        title: String,
+    },
+    Posted(Posted),
     /// A turn or a driver changing.
     Separator(Stamp, Separator),
     /// The start pack the driver began from.
@@ -354,6 +358,118 @@ pub fn first_line(text: &str) -> String {
         .unwrap_or_default()
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Posted {
+    pub author: String,
+    pub at: Timestamp,
+    pub text: String,
+    pub files: Vec<x100_core::file::FileRef>,
+    pub question: Option<x100_core::id::MessageId>,
+    pub answered: bool,
+}
+
+impl Item {
+    fn timestamp(&self) -> Option<Timestamp> {
+        match self {
+            Self::Input { at, .. }
+            | Self::Thinking { at, .. }
+            | Self::Message { at, .. }
+            | Self::Pack(at, _) => Some(*at),
+            Self::Posted(msg) => Some(msg.at),
+            Self::Work(w) => w.tools.first().map(|t| t.at),
+            Self::Delegated(t) => Some(t.at),
+            Self::Subagent(s) => Some(s.at),
+            Self::Action(a) => Some(a.at),
+            Self::Separator(at, _) => Some(at.at),
+            Self::RunBoundary { at, .. } => *at,
+        }
+    }
+}
+
+/// Inserts messages at the point they were posted, including messages waiting for a first turn.
+pub fn with_posts(
+    mut items: Vec<Shown>,
+    project: &ProjectState,
+    agent: x100_core::id::AgentId,
+    chief_chat: bool,
+) -> Vec<Shown> {
+    use x100_core::fold::ChatItem;
+    use x100_core::message::Route;
+    let mut posts = Vec::new();
+    let message = |m: &x100_core::fold::MessageRecord, author: &str| Shown {
+        key: format!("message:{}", m.message.id),
+        item: Item::Posted(Posted {
+            author: author.into(),
+            at: m.at,
+            text: crate::questions::display(&m.message),
+            files: m
+                .message
+                .attachments
+                .iter()
+                .filter_map(|id| project.file(*id).map(|r| r.file.clone()))
+                .collect(),
+            question: (m.message.is_builder_question() && m.reply.is_none())
+                .then_some(m.message.id),
+            answered: m.message.is_builder_question() && m.reply.is_some(),
+        }),
+    };
+    if chief_chat {
+        for entry in project.chat() {
+            match &entry.item {
+                ChatItem::Message(id) => {
+                    if let Some(m) = project.message(*id) {
+                        let who = match m.message.route {
+                            Route::BuilderToCeo => "You",
+                            Route::CeoToBuilder => "Chief",
+                            _ => "x100",
+                        };
+                        posts.push(message(m, who));
+                    }
+                }
+                ChatItem::Report { task, report } => {
+                    let card = crate::review::card(
+                        project,
+                        *task,
+                        entry.seq,
+                        !matches!(report.outcome, x100_core::task::Outcome::Completed),
+                    );
+                    posts.push(Shown {
+                        key: format!("report:{}", entry.seq.0),
+                        item: Item::Posted(Posted {
+                            author: format!("Chief · {}", card.words()),
+                            at: entry.at,
+                            text: report.summary.clone(),
+                            files: vec![],
+                            question: None,
+                            answered: false,
+                        }),
+                    });
+                }
+            }
+        }
+    }
+    posts.extend(
+        project
+            .messages()
+            .filter(|m| matches!(m.message.route, Route::BuilderToAgent{to} if to == agent))
+            .map(|m| message(m, "You")),
+    );
+    posts.sort_by_key(|row| row.item.timestamp());
+    let mut entries = items.drain(..).peekable();
+    let mut merged = Vec::new();
+    for post in posts {
+        while entries
+            .peek()
+            .is_some_and(|row| row.item.timestamp() <= post.item.timestamp())
+        {
+            merged.push(entries.next().unwrap());
+        }
+        merged.push(post);
+    }
+    merged.extend(entries);
+    merged
+}
+
 /// Reads a historical run in bounded requests, keeping tool calls and their results together
 /// when they land on opposite sides of a page boundary.
 pub async fn read_run(
@@ -383,14 +499,22 @@ pub async fn read_run(
 }
 
 pub fn run_items(project: &ProjectState, info: &ThreadInfo, view: &View) -> Vec<Shown> {
-    let mut title = run_title(project, info);
+    let mut title = match project.driver(info.key.driver).map(|d| &d.driver.why) {
+        Some(StartReason::Wake) => "Woken by its inbox".into(),
+        Some(StartReason::Handoff(_)) => "Driver handoff".into(),
+        Some(StartReason::Resumed { .. }) => "Session resumed".into(),
+        _ => run_title(project, info),
+    };
     if let Some(at) = info.started {
         title.push_str(" · ");
         title.push_str(&words::moment(at));
     }
     let mut rows = vec![Shown {
         key: format!("{}:boundary", info.key),
-        item: Item::RunBoundary(title),
+        item: Item::RunBoundary {
+            at: info.started,
+            title,
+        },
     }];
     rows.extend(items(view).into_iter().map(|mut row| {
         row.key = format!("{}:{}", info.key, row.key);

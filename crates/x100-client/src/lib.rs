@@ -509,6 +509,23 @@ impl Client {
         Ok(created.project)
     }
 
+    pub async fn steer(
+        &self,
+        project: ProjectId,
+        agent: x100_core::id::AgentId,
+        body: String,
+        attachments: Vec<FileId>,
+    ) -> Result<(), ClientError> {
+        self.request(x100_proto::SteerAgent {
+            project,
+            agent,
+            body,
+            attachments,
+        })
+        .await?;
+        Ok(())
+    }
+
     /// Sends a message to the CEO, answering `in_reply_to` if it is one of its questions.
     pub async fn send_chat(
         &self,

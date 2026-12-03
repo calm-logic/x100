@@ -194,6 +194,11 @@ impl App {
                 }),
                 None => self.fail("That is not an amount of dollars"),
             },
+            Then::Steer(agent) if !text.trim().is_empty() => self.spawn(async move {
+                client.steer(project, agent, text, vec![]).await?;
+                Ok("Message sent".into())
+            }),
+            Then::Steer(_) => {}
             Then::Comment(on) if !text.is_empty() => self.spawn(async move {
                 client.comment(project, on, text, None).await?;
                 Ok("Comment left: its owner is woken to answer in the thread".into())

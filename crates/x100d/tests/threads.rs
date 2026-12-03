@@ -690,3 +690,39 @@ async fn a_subagent_known_only_by_its_start_and_its_gap_is_still_a_thread_that_r
     assert_eq!(page.info.key, child.key);
     r.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn builder_steering_records_the_recipient_and_queues_the_message_atomically() {
+    use x100_client::ClientError;
+    use x100_core::message::Route;
+    use x100_proto::ErrorCode;
+
+    let rig = Rig::start().await;
+    let body = "Please check the revised drawing.";
+    let before = rig.store.log.with_state(|s| s.chat().len());
+    for (agent, text, expected) in [
+        (AgentId::from_u128(848), body, ErrorCode::NotFound),
+        (rig.agent, " ", ErrorCode::Rejected),
+    ] {
+        let result = rig
+            .client
+            .steer(rig.project, agent, text.into(), vec![])
+            .await;
+        assert!(matches!(result, Err(ClientError::Rpc(error)) if error.code == expected));
+    }
+    rig.client
+        .steer(rig.project, rig.agent, body.into(), vec![])
+        .await
+        .unwrap();
+    rig.store.log.with_state(|s| {
+        let message=s.messages().find(|m|m.message.body == body).expect("the builder message was recorded");
+        assert_eq!(message.message.route, Route::BuilderToAgent {to:rig.agent});
+        assert_eq!(s.chat().len(),before);
+        let rows=x100_client::thread_view::with_posts(Vec::new(),s,rig.agent,false);
+        assert!(rows.iter().any(|row|matches!(&row.item,x100_client::thread_view::Item::Posted(post) if post.author=="You" && post.text==body)));
+    });
+    let events = rig.store.log.read_after(None, 1000).unwrap();
+    assert!(events.windows(2).any(|pair| matches!((&pair[0].event,&pair[1].event),
+        (ProjectEvent::MessageSent(m),ProjectEvent::Agent {agent,event:x100_core::agent::AgentEvent::Delivered{what:x100_core::inbox::InboxItem::Message{message},..}}) if *agent==rig.agent && *message==m.id)));
+    rig.finish().await;
+}

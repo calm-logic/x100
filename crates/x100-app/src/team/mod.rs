@@ -43,6 +43,9 @@ pub struct TeamView {
     _threads_observer: Option<Subscription>,
     /// The agent's memories, skills and trials, under its thread.
     reflection: Option<Entity<Reflection>>,
+    input: Entity<crate::input::TextInput>,
+    sending: Option<crate::notice::Outcome>,
+    task_target: Option<x100_core::id::TaskId>,
     idle_expanded: bool,
     /// The popover that changes the focused agent's look, while it is open.
     picker: Option<(Entity<LookPicker>, Subscription)>,
@@ -58,7 +61,16 @@ impl TeamView {
                 this.changed(change, cx);
             }
         });
+        let input = cx.new(|cx| crate::input::TextInput::new("Message this agent", true, cx));
+        let submit = cx.subscribe(&input, |this, _, event, cx| {
+            if *event == crate::input::InputEvent::Submit {
+                this.send(cx);
+            }
+        });
         let mut view = Self {
+            input,
+            sending: None,
+            task_target: None,
             session,
             project,
             focus: None,
@@ -71,7 +83,7 @@ impl TeamView {
             idle_expanded: false,
             picker: None,
             want_picker: false,
-            _subscriptions: vec![subscription],
+            _subscriptions: vec![subscription, submit],
         };
         view.relist(cx);
         view
@@ -138,6 +150,9 @@ impl TeamView {
         self.picker = None;
         self.want_picker = false;
         self.focus = normalized;
+        self.task_target = None;
+        self.sending = None;
+        self.input.update(cx, |i, cx| i.set_text("", cx));
         self.header = None;
         self.threads = None;
         self._threads_observer = None;
@@ -334,9 +349,11 @@ impl TeamView {
             .unwrap_or_default();
         div()
             .id("team-table")
+            .debug_selector(|| "team-table".into())
             .flex_1()
             .overflow_y_scroll()
             .children(rows.into_iter().map(|(row, name, status)| {
+                let label = name.clone();
                 widgets::clickable(format!("agent-{}", row.agent))
                     .debug_selector(move || format!("agent-{name}"))
                     .w_full()
@@ -346,11 +363,7 @@ impl TeamView {
                     .gap(px(10.))
                     .when(row.idle, |d| d.text_color(theme::dim()))
                     .child(if row.idle { "○" } else { "●" })
-                    .child(
-                        self.state(cx, |p| p.agent(row.agent).map(|a| a.role.clone()))
-                            .flatten()
-                            .unwrap_or_default(),
-                    )
+                    .child(label)
                     .child(status)
                     .on_click(cx.listener(move |this, _, _, cx| this.open(Some(row.agent), cx)))
             }))
@@ -371,6 +384,52 @@ impl TeamView {
             .into_any_element()
     }
 
+    fn send(&mut self, cx: &mut Context<Self>) {
+        let Some(agent) = self.focus else { return };
+        let body = self.input.read(cx).text().to_owned();
+        if body.trim().is_empty() || self.sending == Some(crate::notice::Outcome::Working) {
+            return;
+        }
+        let project = self.project;
+        let client = self.session.read(cx).client().clone();
+        let target = self.task_target;
+        if target.is_some()
+            && target
+                != self
+                    .state(cx, |p| p.row(agent)?.task.map(|r| r.task.id))
+                    .flatten()
+        {
+            self.task_target = None;
+            cx.notify();
+            return;
+        }
+        let draft = body.clone();
+        self.sending = Some(crate::notice::Outcome::Working);
+        crate::notice::run(
+            cx,
+            async move {
+                if let Some(task) = target {
+                    client
+                        .comment(project, x100_core::comment::Target::Task(task), body, None)
+                        .await
+                        .map(|_| ())
+                } else {
+                    client.steer(project, agent, body, vec![]).await
+                }
+            },
+            move |this, result, cx| {
+                if this.focus == Some(agent) {
+                    if result.is_ok() && this.input.read(cx).text() == draft {
+                        this.input.update(cx, |i, cx| i.set_text("", cx));
+                    }
+                    this.sending = result.err();
+                    cx.notify();
+                }
+            },
+        );
+        cx.notify();
+    }
+
     fn detail(&self, cx: &mut Context<Self>) -> AnyElement {
         let pane = self.reflection.as_ref().and_then(|r| r.read(cx).pane);
         let task = self.focus.and_then(|id| {
@@ -380,6 +439,7 @@ impl TeamView {
             })
             .flatten()
         });
+        let task_id = task.as_ref().map(|(id, _)| *id);
         div()
             .size_full()
             .flex()
@@ -428,6 +488,7 @@ impl TeamView {
                         d.child(
                             div()
                                 .id("agent-pane")
+                                .debug_selector(|| "agent-pane".into())
                                 .w(px(320.))
                                 .p(px(12.))
                                 .overflow_y_scroll()
@@ -435,6 +496,26 @@ impl TeamView {
                         )
                     }),
             )
+            .when(self.drilled(), |d| {
+                d.children(task_id.map(|id| {
+                    widgets::clickable("message-target")
+                        .child(if self.task_target == Some(id) {
+                            "To current task ▾"
+                        } else {
+                            "To agent ▾"
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.task_target = (this.task_target != Some(id)).then_some(id);
+                            cx.notify();
+                        }))
+                }))
+                .child(crate::thread::composer(
+                    &self.input,
+                    self.sending.as_ref(),
+                    "Send",
+                    cx.listener(|this, _, _, cx| this.send(cx)),
+                ))
+            })
             .into_any_element()
     }
 }

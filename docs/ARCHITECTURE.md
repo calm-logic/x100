@@ -4142,7 +4142,7 @@ in `docs/BENCHMARK.md`, and what Track C, learning across tasks, measures.
   at least one. The fold lists the chief's proposals under the open reflection. The chief applying team changes
   itself is R3, in [The chief reshapes the team](#the-chief-reshapes-the-team).
 - **What the builder sees.** The Log says why each reflection started and on how many signals, each proposal with
-  the events it cites, and at its end what it proposed and how each fared. An agent's page has a Signals section,
+  the events it cites, and at its end what it proposed and how each fared. An agent's page has an Events pane,
   a task's row its signals, and Settings the three switches and the schedule, in the app and the terminal
   interface.
 
@@ -4558,10 +4558,13 @@ the model picker and chat thought headers, sidebar items, tab bar items, left-dr
 secondary actions) use `widgets::clickable` / `widgets::clickable_active`, resting at
 `theme::INTERACTIVE_IDLE_OPACITY` and brightening to full white on hover. The sidebar is resizable by dragging
 between it and the chat panel, shows each project's agent count as a number beside an agent icon, and opens
-Settings for every project from a gear icon in its bottom-left corner. The Team tab keeps only the Agents view
-(no Drivers/History or team/output switchers) and splits an agent's view into a resizable top/bottom layout: the
-agent's team on top and its thread and reflection on the bottom, collapsed by default to a bottom strip showing
-the agent's most recent thought. GPUI has no radial gradient, blur or rounded clip, so the glass's inside
+Settings for every project from a gear icon in its bottom-left corner. The chief's Team page reads its rows from `x100_client::team_view`. Worker and chief
+conversations assemble run blocks and project messages with `x100_client::thread_view`. Task and spec
+discussions use the same message block and scrolling list in the app. The worker header opens Memory,
+Skills and Events beside the thread, keeping the reader's place. A task link stays above the scrolling area.
+`agents.steer` records the builder's message and its inbox delivery in one append under the project writer.
+The recipient's next turn reads the message and its attachment references through its usual inbox path.
+GPUI has no radial gradient, blur or rounded clip, so the glass's inside
 (its highlight, drifting light, pointer glow and ripples) is worked out pixel by pixel as the mock's CSS would
 draw it and painted as one image clipped to the pill, again only when what it shows changes; the rim and glows
 are GPUI shadows. The first run opens with a short shape morph into the message box.

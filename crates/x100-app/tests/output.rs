@@ -86,8 +86,6 @@ fn started(run: &mut Run) -> (Client, ProjectId, WindowHandle<Shell>, VisualTest
 fn an_agent_three_levels_down_shows_its_thread_as_it_works() {
     let mut run = Run::start();
     let (client, project, window, mut vcx) = started(&mut run);
-    open(&mut vcx, "agent-Tech");
-    open(&mut vcx, "agent-Backend");
     open(&mut vcx, "agent-Migrations");
     let team = team(window, &vcx, project);
     let pane = pane(&vcx, &team);
@@ -164,7 +162,6 @@ fn research_carries_on_in_a_run_of_its_own_after_a_change_of_driver() {
     let mut run = Run::start();
     let (client, project, window, mut vcx) = started(&mut run);
     run.settle(&client, project);
-    open(&mut vcx, "agent-Product");
     open(&mut vcx, "agent-Research");
     let team = team(window, &vcx, project);
     let pane = pane(&vcx, &team);
@@ -231,89 +228,22 @@ fn an_agent_that_runs_agents_shows_its_own_thread_too() {
     let (client, project, window, mut vcx) = started(&mut run);
     run.settle(&client, project);
     let team = team(window, &vcx, project);
-    let p = state(&client, project);
-    let ceo = p.project().unwrap().ceo;
-    pump_until(&mut vcx, "the CEO's leads are listed", |vcx| {
-        bounds(vcx, "agent-Tech").is_some()
+    pump_until(&mut vcx, "the chief table is shown", |vcx| {
+        bounds(vcx, "team-table").is_some()
     });
-    // The CEO runs three leads, so its thread starts collapsed to a bottom strip showing its
-    // latest thought.
-    assert!(!vcx.read(|cx| team.read(cx).thread_open()));
-    assert!(bounds(&mut vcx, "thread-strip").is_some());
-    assert!(bounds(&mut vcx, "drill-thread").is_none());
-
-    // Clicking the strip expands the CEO's thread under its leads without hiding them.
-    click(&mut vcx, "thread-strip");
-    assert!(vcx.read(|cx| team.read(cx).thread_open()));
-    let pane = pane(&vcx, &team);
-    assert_eq!(vcx.read(|cx| pane.read(cx).agent()), ceo);
-    pump_until(&mut vcx, "the CEO's turn is shown", |vcx| {
-        items(vcx, &pane).iter().any(|i| i.text == "Turn 1 ended")
-    });
-    assert!(
-        bounds(&mut vcx, "agent-Tech").is_some(),
-        "its leads stay visible in the top section"
-    );
-
-    // The strip over an open thread names the thread, and does not say its last words twice.
-    // Dragged tall, the thread leaves the team above it short: what is there starts at the top
-    // of its pane and scrolls, and is not cut off at the top where it could not be reached.
-    let divider = bounds(&mut vcx, "thread-resize-handle").expect("the resize handle");
-    let (down, up) = (
-        divider.center(),
-        gpui::point(divider.center().x, divider.center().y - gpui::px(800.)),
-    );
-    vcx.simulate_mouse_down(down, gpui::MouseButton::Left, gpui::Modifiers::none());
-    vcx.simulate_mouse_move(up, gpui::MouseButton::Left, gpui::Modifiers::none());
-    vcx.simulate_mouse_up(up, gpui::MouseButton::Left, gpui::Modifiers::none());
-    vcx.run_until_parked();
-    let team_pane = bounds(&mut vcx, "agent-detail-pane").expect("the team above the thread");
-    let first = bounds(&mut vcx, "agent-Tech").map(|b| b.top());
-    assert!(
-        team_pane.size.height < gpui::px(260.),
-        "the team pane was not made short: {team_pane:?}"
-    );
-    let head = bounds(&mut vcx, "head").expect("the focused agent's head");
-    assert!(
-        head.top() >= team_pane.top() - gpui::px(1.),
-        "the head is cut off above its pane: {head:?} in {team_pane:?} ({first:?})"
-    );
-
-    // Its memories, skills and trials are folded; opening one keeps for this agent only.
-    let open_sections = |vcx: &VisualTestContext, team: &Entity<TeamView>| {
-        vcx.read(|cx| {
-            let r = team.read(cx).reflection().expect("a reflection");
-            r.read(cx).sections(cx).map(|s| s.open)
-        })
-    };
-    assert_eq!(open_sections(&vcx, &team), [false; 5]);
-    click(&mut vcx, "section-skills");
-    assert_eq!(
-        open_sections(&vcx, &team),
-        [false, false, true, false, false]
-    );
-    click(&mut vcx, "thread-strip");
-    assert!(!vcx.read(|cx| team.read(cx).thread_open()));
-    assert!(bounds(&mut vcx, "agent-Tech").is_some());
-
-    // The same for a lead that runs a worker, and going back to the CEO resets to collapsed.
-    open(&mut vcx, "agent-Tech");
-    assert!(!vcx.read(|cx| team.read(cx).thread_open()));
-    assert!(bounds(&mut vcx, "agent-Backend").is_some());
-    click(&mut vcx, "thread-strip");
+    for name in ["pane-Memory", "pane-Skills", "pane-Events"] {
+        click(&mut vcx, name);
+        assert!(bounds(&mut vcx, "agent-pane").is_some());
+        click(&mut vcx, name);
+        assert!(bounds(&mut vcx, "agent-pane").is_none());
+    }
     let tech = role(&state(&client, project), "Tech");
-    assert_eq!(
-        open_sections(&vcx, &team),
-        [false; 5],
-        "another agent opens with all folded"
-    );
-    let pane = vcx
-        .read(|cx| team.read(cx).threads())
-        .expect("Tech's thread");
-    assert_eq!(vcx.read(|cx| pane.read(cx).agent()), tech);
-    click(&mut vcx, "crumb-0");
-    assert!(!vcx.read(|cx| team.read(cx).thread_open()));
-    assert!(bounds(&mut vcx, "agent-Tech").is_some());
+    team.update(&mut vcx, |team, cx| team.open(Some(tech), cx));
+    pump_until(&mut vcx, "a lead opens on its own thread", |vcx| {
+        bounds(vcx, "thread-list").is_some()
+    });
+    assert!(bounds(&mut vcx, "thread-input").is_some());
+    assert!(bounds(&mut vcx, "thread-strip").is_none());
 }
 
 #[test]

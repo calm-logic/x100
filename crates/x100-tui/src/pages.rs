@@ -37,7 +37,11 @@ impl App {
                 width,
                 colours: self.colours,
             };
-            let mut lines = views::team::header(&c, agent.id);
+            let mut lines = if agent.mode == AgentMode::Children {
+                Vec::new()
+            } else {
+                views::team::header(&c, agent.id)
+            };
             let modes = [
                 (AgentMode::Children, "c agents"),
                 (AgentMode::Thread, "h thread"),
@@ -59,6 +63,13 @@ impl App {
                 .join(" ");
             lines.push(Line::styled(bar, DIM));
             if agent.mode == AgentMode::Thread {
+                lines.push(Line::styled("i message agent", DIM));
+                if let Some(task) = c.p.row(agent.id).and_then(|row| row.task) {
+                    lines.push(Line::styled(
+                        format!("t open task · T message task · {}", task.task.title),
+                        DIM,
+                    ));
+                }
                 lines.extend(views::thread::header(&c, &agent.thread));
             }
             lines
@@ -79,13 +90,13 @@ impl App {
                 colours: self.colours,
             };
             match ui.tab {
-                Tab::Chat => views::chat::page(&c),
+                Tab::Chat => views::chat::page(&c, ui.chief_thread.as_ref()),
                 Tab::Held => views::held::page(&c),
                 Tab::Team => match &ui.agent {
                     None if ui.drivers => views::team::drivers(&c),
                     None => views::team::page(&c),
                     Some(a) => match a.mode {
-                        AgentMode::Children => views::team::children(&c, a.id),
+                        AgentMode::Children => views::team::children(&c, a.id, a.idle_expanded),
                         AgentMode::Thread => views::thread::page(&c, &a.thread),
                         AgentMode::Waits => views::team::waits(&c, a.id),
                         AgentMode::Memories => views::agent::memories(&c, &a.memories),

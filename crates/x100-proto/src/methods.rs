@@ -485,6 +485,9 @@ methods! {
     /// Replaces the driver acting for an agent. The work hands off the way any handoff does.
     ReplaceDriver, "agents.replace_driver", ReplaceDriver => Done, [NotFound, WrongState];
 
+    /// Sends a builder message to the named agent through its inbox.
+    SteerAgent, "agents.steer", SteerAgent => Done, [NotFound, Rejected];
+
     /// What has been delivered to an agent and not yet handled. Among the items, `turn_failed`
     /// tells an agent that a turn of its own failed after its driver started, with the driver's
     /// failure in the daemon's own words and the items that turn held, which wait again; and

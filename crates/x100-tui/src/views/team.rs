@@ -180,7 +180,28 @@ pub fn drivers(c: &Ctx) -> Page {
 }
 
 /// The agent's own page when it runs agents: the trail, and the agents under it.
-pub fn children(c: &Ctx, agent: AgentId) -> Page {
+pub fn children(c: &Ctx, agent: AgentId, expanded: bool) -> Page {
+    if c.p.project().is_some_and(|p| p.ceo == agent) {
+        let mut page = Page::new();
+        let (rows, more) = x100_client::team_view::hierarchy(c.p, expanded);
+        for row in rows {
+            if let Some(mut line) = agent_line(c, row.agent, row.depth) {
+                if row.idle {
+                    for span in &mut line.spans {
+                        span.style = DIM;
+                    }
+                }
+                page.row(line, Target::Agent(row.agent));
+            }
+        }
+        if more {
+            page.row(
+                Line::styled(if expanded { "Show fewer" } else { "…" }, DIM),
+                Target::IdleAgents,
+            );
+        }
+        return page;
+    }
     let mut page = Page::new();
     for child in ordered(c, agent) {
         tree(c, &mut page, child, 0);

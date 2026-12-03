@@ -8,11 +8,11 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use gpui::{Modifiers, TestAppContext, prelude::*};
+use gpui::{TestAppContext, prelude::*};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixListener;
 use tokio::sync::mpsc;
-use x100_app::reflection::{Listed, Reflection, Section};
+use x100_app::reflection::{Listed, Pane, Reflection};
 use x100_app::session::Session;
 use x100_client::{Client, Options};
 use x100_core::event::{Envelope, ProjectEvent, Seq};
@@ -26,7 +26,7 @@ use x100_core::testing::{FERNLEAF, START, daemon_log, deploy_skill, fernleaf};
 use x100_core::time::Timestamp;
 use x100_proto::{
     Call, ErrorCode, Id, LogPage, Memories, MemoryNote, Message, Page, Response, RpcError,
-    ScratchNote, SkillInfo, Skills, Snapshot, Trials,
+    ScratchNote, SkillInfo, Skills, Snapshot,
 };
 
 const WAIT: Duration = Duration::from_secs(20);
@@ -228,10 +228,6 @@ async fn serve(listener: UnixListener, w: Arc<World>, asked: Arc<Mutex<Vec<Strin
                     ))
                 }
                 Call::ListSkills(_) => send(ok(id, serde_json::to_value(skills(&w)).unwrap())),
-                Call::ListTrials(_) => {
-                    let trials = w.snapshot.projects[&FERNLEAF].trials().cloned().collect();
-                    send(ok(id, serde_json::to_value(Trials { trials }).unwrap()))
-                }
                 Call::Unsubscribe(_) => send(ok(id, serde_json::json!({}))),
                 _ => send(err(id, ErrorCode::NotFound, "not scripted")),
             }
@@ -272,13 +268,11 @@ fn an_agents_page_lists_its_notes_and_skills_from_the_repositories() {
         vcx.run_until_parked();
         std::thread::sleep(Duration::from_millis(5));
         let listed = vcx.read(|cx| view.read(cx).listed(cx));
-        let asked_trials = asked.lock().unwrap().contains(&"trials.list".to_owned());
         if listed.notes.len() == 3
             && !listed.scratchpad.is_empty()
             && listed.notes.iter().all(|n| n.body.is_some())
             && !listed.memory.scratchpad.history.is_empty()
             && listed.skills.len() == 3
-            && asked_trials
         {
             break listed;
         }
@@ -351,32 +345,6 @@ fn an_agents_page_lists_its_notes_and_skills_from_the_repositories() {
     assert!(asked.contains(&"memories.list".to_owned()), "{asked:?}");
     assert!(asked.contains(&"skills.list".to_owned()), "{asked:?}");
 
-    // The trial of the deploy skill is about an agent that loaded it, with each arm's scores. The
-    // other trial, of another agent's own skill, is not about this one.
-    assert_eq!(listed.trials.len(), 1, "{:#?}", listed.trials);
-    let t = &listed.trials[0];
-    assert_eq!(t.change, "A change to the skill deploy");
-    assert_eq!(t.state, "Committed");
-    assert!(
-        t.without
-            .starts_with("Without the change: 6 of 9 checks passed over 3 runs"),
-        "{t:#?}"
-    );
-    assert!(
-        t.with
-            .starts_with("With the change: 9 of 9 checks passed over 3 runs"),
-        "{t:#?}"
-    );
-    assert_eq!(t.why, None);
-
-    // Each part is folded to its row, with how many it holds, and draws no cards.
-    let counts = |vcx: &gpui::VisualTestContext| {
-        vcx.read(|cx| {
-            view.read(cx)
-                .sections(cx)
-                .map(|s| (s.section, s.count, s.open))
-        })
-    };
     // The signals are the state's own, about this agent's work, newest first.
     let mine: Vec<_> = w.snapshot.projects[&FERNLEAF]
         .signals()
@@ -396,81 +364,21 @@ fn an_agents_page_lists_its_notes_and_skills_from_the_repositories() {
         "{:#?}",
         listed.signals[0]
     );
-    assert_eq!(
-        counts(&vcx),
-        [
-            (Section::LongTerm, 3, false),
-            (Section::Scratchpad, 1, false),
-            (Section::Skills, 3, false),
-            (Section::Trials, 1, false),
-            (Section::Signals, mine.len(), false)
-        ]
-    );
-    for row in [
-        "section-long-term",
-        "section-scratchpad",
-        "section-skills",
-        "section-trials",
-        "section-signals",
+    assert!(vcx.debug_bounds("section-trials").is_none());
+    for (kind, shown, hidden) in [
+        (Pane::Memory, "note-0", "skill-0"),
+        (Pane::Skills, "skill-0", "scratch-0"),
+        (Pane::Events, "signal-0", "skill-0"),
     ] {
-        assert!(vcx.debug_bounds(row).is_some(), "{row}");
-    }
-    for card in [
-        "note-0",
-        "scratch-0",
-        "history-scratchpad",
-        "skill-0",
-        "trial-0",
-    ] {
-        assert!(
-            vcx.debug_bounds(card).is_none(),
-            "{card} drawn while folded"
-        );
-    }
-    let folded = vcx.debug_bounds("section-skills").unwrap().top();
-
-    // A click opens one part and shows its cards; the others stay folded.
-    let click = |vcx: &mut gpui::VisualTestContext, row: &'static str| {
-        let b = vcx.debug_bounds(row).unwrap();
-        vcx.simulate_click(b.center(), Modifiers::none());
+        view.update(&mut vcx, |r, cx| {
+            r.pane = Some(kind);
+            cx.notify();
+        });
         vcx.run_until_parked();
-    };
-    click(&mut vcx, "section-long-term");
-    assert!(vcx.debug_bounds("note-0").is_some() && vcx.debug_bounds("note-1").is_some());
-    assert!(vcx.debug_bounds("history-long-term").is_some());
-    assert!(
-        vcx.debug_bounds("scratch-0").is_none(),
-        "the tiers fold apart"
-    );
-    assert!(vcx.debug_bounds("skill-0").is_none());
-    assert!(
-        vcx.debug_bounds("section-skills").unwrap().top() > folded,
-        "the cards push the next row down"
-    );
-    click(&mut vcx, "section-scratchpad");
-    assert!(vcx.debug_bounds("scratch-0").is_some());
-    assert!(vcx.debug_bounds("usage-scratchpad").is_some());
-    assert!(vcx.debug_bounds("history-scratchpad").is_some());
-    // Folded again, so the later parts have the window's room.
-    click(&mut vcx, "section-long-term");
-    click(&mut vcx, "section-scratchpad");
-    click(&mut vcx, "section-skills");
-    assert!(vcx.debug_bounds("skill-2").is_some());
-    click(&mut vcx, "section-trials");
-    assert!(vcx.debug_bounds("trial-0").is_some());
-    assert!(vcx.debug_bounds("signal-0").is_none());
-    click(&mut vcx, "section-signals");
-    assert!(vcx.debug_bounds("signal-0").is_some());
-    assert_eq!(
-        counts(&vcx).map(|(_, _, open)| open),
-        [false, false, true, true, true]
-    );
-
-    // Data arriving again leaves them open, and a second click folds one.
-    vcx.update(|_, cx| view.update(cx, |_, cx| cx.notify()));
-    vcx.run_until_parked();
-    assert!(vcx.debug_bounds("skill-0").is_some());
-    click(&mut vcx, "section-skills");
-    assert!(vcx.debug_bounds("skill-0").is_none());
-    assert!(vcx.debug_bounds("trial-0").is_some());
+        assert!(vcx.debug_bounds(shown).is_some(), "{shown}");
+        assert!(vcx.debug_bounds(hidden).is_none(), "{hidden}");
+        if kind == Pane::Memory {
+            assert!(vcx.debug_bounds("scratch-0").is_some());
+        }
+    }
 }

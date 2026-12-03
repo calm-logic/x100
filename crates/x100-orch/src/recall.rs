@@ -359,6 +359,9 @@ fn by(state: &x100_core::fold::ProjectState, e: &Envelope<ProjectEvent>) -> Stri
             Route::BuilderToCeo => "from the builder to the chief".into(),
             Route::CeoToBuilder => "from the chief to the builder".into(),
             Route::DaemonToBuilder => "from the daemon to the builder".into(),
+            Route::BuilderToAgent { to } => {
+                format!("from the builder to {}", who(state, Party::Agent(to)))
+            }
             Route::Between { from, to } => format!(
                 "from {} to {}",
                 who(state, Party::Agent(from)),
