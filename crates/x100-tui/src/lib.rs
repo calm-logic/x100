@@ -2,7 +2,6 @@
 //! single commands for scripts. It holds no state of its own beyond what is open.
 
 mod agent_edits;
-pub mod ansi;
 mod answers;
 pub mod app;
 pub mod args;
@@ -17,10 +16,10 @@ pub mod look;
 pub mod msg;
 pub mod needs;
 mod objective_edits;
-pub mod output;
 pub mod page;
 mod pages;
 pub mod remember;
 mod review;
 pub mod run;
+pub mod thread;
 pub mod views;

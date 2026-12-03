@@ -345,12 +345,26 @@ impl App {
             .copied()
             .unwrap_or(0)
             .min(targets.len().saturating_sub(1));
-        ui.sel.insert(ui.tab, want);
+        // A selection on its way to the end (see `ON_THE_NEWEST`) stays there as the page grows.
+        if ui.sel.get(&ui.tab).is_none_or(|s| *s < crate::app::ON_THE_NEWEST) {
+            ui.sel.insert(ui.tab, want);
+        }
         let selected_line = targets.get(want).map(|(i, _)| *i);
         let off = ui.off.entry(ui.tab).or_insert(0);
         let max_top = len.saturating_sub(h);
         let top = if tail {
             *off = (*off).min(max_top);
+            // After the selection moved, the offset that shows it.
+            if std::mem::take(&mut ui.reveal)
+                && let Some(line) = selected_line
+            {
+                let top = max_top - *off;
+                if line < top {
+                    *off = max_top - line;
+                } else if line >= top + h {
+                    *off = max_top.saturating_sub(line + 1 - h);
+                }
+            }
             max_top - *off
         } else {
             let mut top = (*off).min(max_top);
@@ -380,15 +394,15 @@ impl App {
             .collect();
         frame.render_widget(Paragraph::new(lines), area);
 
-        let agent_output = matches!(&ui.agent, Some(a) if a.mode == crate::app::AgentMode::Output);
-        if ui.tab == Tab::Team && agent_output {
+        let agent_thread = matches!(&ui.agent, Some(a) if a.mode == crate::app::AgentMode::Thread);
+        if ui.tab == Tab::Team && agent_thread {
             let id = ui.id;
             let client = self.client.clone();
             if let (Some(a), Some(p)) = (
                 self.project_ui_mut().and_then(|u| u.agent.as_mut()),
                 client.project(id),
             ) {
-                a.output.resize(&p, area.width, area.height);
+                a.thread.resize(&p, area.width, area.height);
             }
         }
     }

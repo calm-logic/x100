@@ -259,11 +259,31 @@ pub fn call_line(t: &Tool) -> String {
             return format!("{short} {}", one_line(v, 300));
         }
     }
+    // A daemon tool's input is a nested object, and its JSON in full would fill the line with ids.
+    if let Some(v) = telling(&t.input) {
+        return format!("{short} {}", one_line(v, 300));
+    }
     match &t.input {
         Value::Null => short.to_owned(),
         Value::Object(o) if o.is_empty() => short.to_owned(),
         other => format!("{short} {}", one_line(&other.to_string(), 300)),
     }
+}
+
+/// The fields that say what a call is about, most telling first.
+const TELLING: [&str; 8] = [
+    "command", "path", "summary", "title", "note", "body", "error", "message",
+];
+
+/// The first telling string field anywhere in `value`.
+fn telling(value: &Value) -> Option<&str> {
+    let Value::Object(map) = value else {
+        return None;
+    };
+    TELLING
+        .iter()
+        .find_map(|key| map.get(*key)?.as_str())
+        .or_else(|| map.values().find_map(telling))
 }
 
 /// The call's input as a reader opens it: the command or the arguments as they were.

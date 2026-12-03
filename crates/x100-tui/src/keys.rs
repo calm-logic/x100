@@ -8,7 +8,7 @@ use x100_proto::{ReplaceDriver, StopDriver};
 use crate::app::{AgentMode, AgentUi, App, MemoryRead, Prompt, TABS, Tab, Then, Where};
 use crate::input::Input;
 use crate::msg::Msg;
-use crate::output::Output;
+use crate::thread::ThreadUi;
 use crate::page::Target;
 use crate::pages::follows_end;
 
@@ -318,8 +318,11 @@ impl App {
         if count == 0 {
             self.scroll(delta);
         } else {
+            // A page that opens on its newest row keeps its selection past the end until the
+            // reader moves it.
             let at = ui.sel.entry(ui.tab).or_insert(0);
-            *at = (*at as isize + delta).clamp(0, count as isize - 1) as usize;
+            *at = ((*at).min(count - 1) as isize + delta).clamp(0, count as isize - 1) as usize;
+            ui.reveal = true;
         }
         true
     }
@@ -648,7 +651,29 @@ impl App {
                     }
                 }
             }
+            // In a subagent's thread, Esc goes back to the thread that started it.
+            (Some(a), KeyCode::Esc) if a.mode == AgentMode::Thread && !a.thread.path.is_empty() => {
+                self.thread_act(|t, p, d| {
+                    t.back(p, d);
+                });
+            }
             (Some(_), KeyCode::Esc) => self.close_agent(),
+            (Some(a), KeyCode::Enter) if a.mode == AgentMode::Thread => match self.selected() {
+                Some(Target::Subagent(call)) => self.thread_act(move |t, p, d| t.open_child(&call, p, d)),
+                Some(Target::Fold(key)) => {
+                    if let Some(a) = self.project_ui_mut().and_then(|u| u.agent.as_mut()) {
+                        a.thread.toggle(&key);
+                    }
+                }
+                _ => {}
+            },
+            (Some(a), KeyCode::Char(c @ ('[' | ']'))) if a.mode == AgentMode::Thread => {
+                let by = if c == '[' { -1 } else { 1 };
+                self.thread_act(move |t, p, d| t.step_run(by, p, d));
+            }
+            (Some(a), KeyCode::Char('R')) if a.mode == AgentMode::Thread => {
+                self.thread_act(|t, p, d| t.toggle_raw(p, d));
+            }
             (Some(a), KeyCode::Enter) if a.mode == AgentMode::Children => {
                 if let Some(Target::Agent(id)) = self.selected() {
                     self.open_agent(id);
@@ -675,7 +700,7 @@ impl App {
             (Some(_), KeyCode::Char(c)) => {
                 let mode = match c {
                     'c' => AgentMode::Children,
-                    'o' => AgentMode::Output,
+                    'h' => AgentMode::Thread,
                     'w' => AgentMode::Waits,
                     'm' => AgentMode::Memories,
                     'k' => AgentMode::Skills,
@@ -687,6 +712,21 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    /// Does something to the open agent's thread, with the state it reads.
+    fn thread_act(&mut self, f: impl FnOnce(&mut ThreadUi, &x100_core::fold::ProjectState, &x100_core::fold::DaemonState)) {
+        let client = self.client.clone();
+        let Some(ui) = self.project_ui_mut() else {
+            return;
+        };
+        let id = ui.id;
+        let Some(a) = ui.agent.as_mut() else { return };
+        client.with_state(|s| {
+            if let Some(p) = s.projects.get(&id) {
+                f(&mut a.thread, p, &s.daemon);
+            }
+        });
     }
 
     fn replace_driver(&mut self, project: x100_core::id::ProjectId, agent: AgentId) {
@@ -715,15 +755,18 @@ impl App {
             id,
             chosen: false,
             mode: if runs {
-                AgentMode::Output
+                AgentMode::Thread
             } else {
                 AgentMode::Children
             },
-            output: Output::open(client, project, id, token, tx, handle),
+            thread: ThreadUi::open(client, project, id, token, tx, handle),
             memories: None,
             skills: None,
         });
-        ui.sel.insert(Tab::Team, 0);
+        ui.sel.insert(
+            Tab::Team,
+            if runs { crate::app::ON_THE_NEWEST } else { 0 },
+        );
         ui.off.insert(Tab::Team, 0);
     }
 
@@ -753,7 +796,14 @@ impl App {
         a.mode = mode;
         a.chosen = true;
         let agent = a.id;
-        ui.sel.insert(Tab::Team, 0);
+        ui.sel.insert(
+            Tab::Team,
+            if mode == AgentMode::Thread {
+                crate::app::ON_THE_NEWEST
+            } else {
+                0
+            },
+        );
         ui.off.insert(Tab::Team, 0);
         match mode {
             AgentMode::Memories => {

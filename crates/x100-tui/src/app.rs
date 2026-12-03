@@ -15,7 +15,7 @@ use x100_proto::{Memories, Skills};
 use crate::input::Input;
 use crate::logfeed::{CATCH_UP, LogFeed, PAGE, Read};
 use crate::msg::Msg;
-use crate::output::Output;
+use crate::thread::ThreadUi;
 use crate::remember::Remember;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -156,10 +156,14 @@ pub struct ReviewUi {
     pub whole: std::collections::BTreeSet<(String, u32, bool)>,
 }
 
+/// A selection past every row, so that it is the newest row of a page that grows. A page that
+/// opens on its newest row starts there.
+pub const ON_THE_NEWEST: usize = usize::MAX / 4;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AgentMode {
     Children,
-    Output,
+    Thread,
     Waits,
     Memories,
     Skills,
@@ -180,10 +184,10 @@ pub struct MemoryRead {
 pub struct AgentUi {
     pub id: AgentId,
     pub mode: AgentMode,
-    /// The builder chose what is shown. Until then it is the agents the agent runs, or its output
+    /// The builder chose what is shown. Until then it is the agents the agent runs, or its thread
     /// if it runs none, whichever is so now.
     pub chosen: bool,
-    pub output: Output,
+    pub thread: ThreadUi,
     pub memories: Option<Result<MemoryRead, String>>,
     pub skills: Option<Result<Skills, String>>,
 }
@@ -207,6 +211,8 @@ pub struct ProjectUi {
     pub back: Vec<AgentId>,
     pub log: LogFeed,
     pub wants_older: bool,
+    /// The selection moved on a page that follows its end: bring it into view once.
+    pub reveal: bool,
     pub prompt: Option<Prompt>,
     /// The thread open in place of the Tasks tab's list, and the tab it is open in.
     pub thread: Option<(Tab, x100_core::comment::Target)>,
@@ -230,6 +236,7 @@ impl ProjectUi {
             back: Vec::new(),
             log: LogFeed::default(),
             wants_older: false,
+            reveal: false,
             prompt: None,
             thread: None,
             review: None,
@@ -497,18 +504,23 @@ impl App {
                     a.skills = Some(result.map_err(|e| e.to_string()));
                 }
             }
-            Msg::Entry { token, entry } => {
+            Msg::Threads { token, result } => {
                 let client = self.client.clone();
-                if let Some(a) = self.output_mut(token) {
+                if let Some((t, project)) = self.thread_mut(token) {
                     client.with_state(|s| {
-                        if let Some(p) = s.projects.get(&a.1) {
-                            a.0.entry(entry, p, &s.daemon);
+                        if let Some(p) = s.projects.get(&project) {
+                            t.threads_arrived(result, p, &s.daemon);
                         }
                     });
                 }
             }
+            Msg::ThreadRow { token, key, row } => {
+                if let Some((t, _)) = self.thread_mut(token) {
+                    t.row(&key, row);
+                }
+            }
             Msg::TerminalOpened { token, driver } => {
-                if let Some((o, _)) = self.output_mut(token) {
+                if let Some((o, _)) = self.thread_mut(token) {
                     o.terminal_opened(driver);
                 }
             }
@@ -517,7 +529,7 @@ impl App {
                 driver,
                 chunk,
             } => {
-                if let Some((o, _)) = self.output_mut(token) {
+                if let Some((o, _)) = self.thread_mut(token) {
                     o.chunk(driver, chunk);
                 }
             }
@@ -536,7 +548,7 @@ impl App {
                 no_terminal,
                 error,
             } => {
-                if let Some((o, _)) = self.output_mut(token) {
+                if let Some((o, _)) = self.thread_mut(token) {
                     o.terminal_refused(driver, no_terminal, &error);
                 }
             }
@@ -550,18 +562,18 @@ impl App {
             .filter(|a| a.id == agent)
     }
 
-    fn output_mut(&mut self, token: u64) -> Option<(&mut Output, ProjectId)> {
+    fn thread_mut(&mut self, token: u64) -> Option<(&mut ThreadUi, ProjectId)> {
         let ui = self.project_ui_mut()?;
         let id = ui.id;
         ui.agent
             .as_mut()
-            .map(|a| &mut a.output)
+            .map(|a| &mut a.thread)
             .filter(|o| o.token() == token)
             .map(|o| (o, id))
     }
 
     /// Takes a change of the client's state: dots on tabs that are not open, the open agent's
-    /// output catching up, the log reading what is new.
+    /// threads listed again, the log reading what is new.
     pub fn on_change(&mut self, change: &Change) {
         self.refresh_needs();
         self.review_stale();
@@ -569,6 +581,9 @@ impl App {
         match change {
             Change::Reset => {
                 self.sync_homebox_projects();
+                if let Some(a) = self.project_ui_mut().and_then(|u| u.agent.as_mut()) {
+                    a.thread.relist();
+                }
                 if let Some(ui) = self.project_ui_mut() {
                     ui.log.reset();
                     let id = ui.id;
@@ -589,12 +604,14 @@ impl App {
                 }
                 let id = ui.id;
                 if let Some(a) = &mut ui.agent {
+                    if changes.parts.contains(&x100_core::fold::ProjectPart::Team) {
+                        a.thread.relist();
+                    }
                     client.with_state(|s| {
                         if let Some(p) = s.projects.get(&id) {
-                            a.output.pump(p, &s.daemon);
                             if !a.chosen {
                                 a.mode = if p.children(a.id).is_empty() {
-                                    AgentMode::Output
+                                    AgentMode::Thread
                                 } else {
                                     AgentMode::Children
                                 };

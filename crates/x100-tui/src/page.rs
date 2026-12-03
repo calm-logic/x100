@@ -31,6 +31,10 @@ pub enum Target {
     /// A path given to the project's agents, by the path it shows.
     Grant(std::path::PathBuf),
     Skill(x100_core::memory::SkillRef),
+    /// A row of a thread that opens and folds, by its key.
+    Fold(String),
+    /// A subagent in a thread, by the call that started it: Enter opens its thread.
+    Subagent(String),
     /// A change in the history of the team, by the event that made it.
     TeamChange(x100_core::event::Seq),
     /// A line of a merge's diff, by its file and its number in the merge, or for a line the

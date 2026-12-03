@@ -12,6 +12,7 @@ pub mod settings;
 pub mod specs;
 pub mod tasks;
 pub mod team;
+pub mod thread;
 
 use x100_core::fold::{DaemonState, ProjectState};
 

@@ -5,7 +5,7 @@ use x100_core::event::{Envelope, ProjectEvent};
 use x100_core::file::FileRef;
 use x100_core::id::{AgentId, DriverId, ProjectId};
 use x100_core::terminal::Chunk;
-use x100_core::transcript::Entry;
+use x100_core::thread::{Row, ThreadInfo, ThreadKey};
 use x100_proto::Skills;
 
 use crate::app::MemoryRead;
@@ -25,9 +25,16 @@ pub enum Msg {
         page: usize,
         result: Result<x100_core::review::MergeDiff, ClientError>,
     },
-    Entry {
+    /// The agent's threads, listed.
+    Threads {
         token: u64,
-        entry: Entry,
+        result: Result<Vec<ThreadInfo>, ClientError>,
+    },
+    /// A row of the thread followed.
+    ThreadRow {
+        token: u64,
+        key: ThreadKey,
+        row: Row,
     },
     /// A terminal driver's subscription was taken.
     TerminalOpened {

@@ -3,8 +3,7 @@
 use ratatui::text::Line;
 
 use crate::app::{AgentMode, App, ProjectUi, Tab};
-use crate::output::{Output, Segment};
-use crate::page::{DIM, Page, WARN};
+use crate::page::{DIM, Page};
 use crate::views::{self, Ctx};
 
 /// Whether a tab shows its newest lines at the bottom and is read upwards.
@@ -14,32 +13,9 @@ pub fn follows_end(ui: &ProjectUi) -> bool {
         // A thread is read from its newest entry, as the chat is.
         Tab::Tasks if ui.review.is_some() => false,
         Tab::Tasks | Tab::Specs => ui.open_thread().is_some(),
-        Tab::Team => matches!(&ui.agent, Some(a) if a.mode == AgentMode::Output),
+        Tab::Team => matches!(&ui.agent, Some(a) if a.mode == AgentMode::Thread),
         _ => false,
     }
-}
-
-fn output_page(o: &Output) -> Page {
-    let mut page = Page::new();
-    if o.segments.is_empty() {
-        page.styled("No driver has worked for this agent yet.", DIM);
-    }
-    for s in &o.segments {
-        match s {
-            Segment::Log(log) => {
-                for line in log.lines() {
-                    page.line(line);
-                }
-            }
-            Segment::Screen(s) => {
-                page.styled(format!("━━ {}", s.marker), WARN);
-                for row in s.rows() {
-                    page.text(row.trim_end().to_owned());
-                }
-            }
-        }
-    }
-    page
 }
 
 impl App {
@@ -64,7 +40,7 @@ impl App {
             let mut lines = views::team::header(&c, agent.id);
             let modes = [
                 (AgentMode::Children, "c agents"),
-                (AgentMode::Output, "o output"),
+                (AgentMode::Thread, "h thread"),
                 (AgentMode::Waits, "w waits and jobs"),
                 (AgentMode::Memories, "m memory"),
                 (AgentMode::Skills, "k skills"),
@@ -83,6 +59,9 @@ impl App {
                 .collect::<Vec<_>>()
                 .join(" ");
             lines.push(Line::styled(bar, DIM));
+            if agent.mode == AgentMode::Thread {
+                lines.extend(views::thread::header(&c, &agent.thread));
+            }
             lines
         })
     }
@@ -108,7 +87,7 @@ impl App {
                     None => views::team::page(&c),
                     Some(a) => match a.mode {
                         AgentMode::Children => views::team::children(&c, a.id),
-                        AgentMode::Output => output_page(&a.output),
+                        AgentMode::Thread => views::thread::page(&c, &a.thread),
                         AgentMode::Waits => views::team::waits(&c, a.id),
                         AgentMode::Memories => views::agent::memories(&c, &a.memories),
                         AgentMode::Skills => views::agent::skills(&c, a.id, &a.skills),
