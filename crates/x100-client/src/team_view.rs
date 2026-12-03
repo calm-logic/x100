@@ -51,3 +51,45 @@ pub fn hierarchy(project: &ProjectState, expanded: bool) -> (Vec<TeamRow>, bool)
     );
     (working, more)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_chief_table_indents_the_team_and_expands_the_idle_agents() {
+        let fixture = x100_core::testing::fernleaf();
+        for end in (1..=fixture.log.len()).rev() {
+            let project = ProjectState::fold(&fixture.log[..end]).unwrap();
+            let (expanded, more) = hierarchy(&project, true);
+            if !more || !expanded.iter().any(|r| !r.idle && r.depth >= 2) {
+                continue;
+            }
+            let (short, more) = hierarchy(&project, false);
+            assert!(more);
+            let idle = expanded.iter().filter(|r| r.idle).collect::<Vec<_>>();
+            assert!(idle.len() >= 2);
+            assert_eq!(short.last().unwrap().agent, idle[0].agent);
+            assert_eq!(short.iter().filter(|r| r.idle).count(), 1);
+            for row in &expanded {
+                assert_eq!(row.depth + 1, project.trail(row.agent).len());
+            }
+            let last_use = |r: &TeamRow| {
+                project
+                    .agent(r.agent)
+                    .unwrap()
+                    .drivers
+                    .iter()
+                    .filter_map(|id| project.driver(*id))
+                    .map(|d| d.ended.unwrap_or(d.started))
+                    .max()
+            };
+            assert!(
+                idle.windows(2)
+                    .all(|pair| last_use(pair[0]) >= last_use(pair[1]))
+            );
+            return;
+        }
+        panic!("fixture needs working grandchildren and at least two idle agents");
+    }
+}
