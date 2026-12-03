@@ -21,8 +21,21 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   - The guide and the `review`, `report`, `delegate`, `raise_task`, `write_spec`, `upsert_spec` and
     `write_spec_doc` texts carry the rules; [ARCHITECTURE.md](ARCHITECTURE.md#review-the-merge-request-in-the-report-and-coverage).
   - Stored shape: `Report` gains `coverage` and `change`, and `ToolCall` gains `read_merge_request` and
-    `report.coverage`, all defaulting empty, so older logs read unchanged and need no migration. Fixtures
-    replaced from this build.
+    `report.coverage`, all defaulting empty, so older logs read unchanged and need no migration: the previous
+    fixtures (277fcb17) fold to what their build folded under this build. Fixtures replaced from this build
+    (7509c432); its reports carry `change`.
+  - Tests: x100-orch `review_sees_work` (a lead's inbox item carries the merge request and coverage, not met
+    first; `read_merge_request` gives the diff and a file at the reported commit, on real git); unit tests in
+    `tools::tests::coverage` (a missing linked spec item refused by name, made-up evidence refused, an item not
+    met shown first, who may read a merge request, the tool texts); `pack::tests::reviewers_read_the_work_and_task_writers_name_the_hard_inputs`;
+    x100-mcp `a_reported_task_shows_its_merge_request_and_coverage_not_met_first`; x100-sandbox contract test
+    above. Scripted reports on tasks that link a spec item now give coverage (`swarm`, `thread_edges`, x100d
+    `rating`).
+  - Workspace run (Linux/WSL2, no `X100_SKIP`, none SKIPPED): 1,794 passed, 4 failed, 19 ignored. x100-orch
+    `direct_to_main` `children_land_on_main_as_accepted…` and `evidence` `a_page_is_reported_only_with_its_recording…`
+    timed out under the run's load and passed 2 of 2 alone; x100-store `crash` ("the child rarely got anywhere")
+    passed 2 of 2 alone; x100-tui `daemon_settings` `running_without_a_sandbox_asks…` failed 1 of 2 alone, in
+    code this change does not touch, and was not run on main. Not verified on macOS.
 - **"Fix subagents" holds every agent to the chat pick's model, and a turn queued on room starts once room frees
   (2026-12-02, owner's requests, branch `feat/fix-subagents`).**
   - The model picker's bottom left has a "Fix subagents" checkbox (off and disabled on Auto). With it on, every
