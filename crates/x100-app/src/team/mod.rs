@@ -370,6 +370,7 @@ impl TeamView {
             .when(more, |d| {
                 d.child(
                     widgets::clickable("idle-agents")
+                        .debug_selector(|| "idle-agents".into())
                         .child(if self.idle_expanded {
                             "Show fewer"
                         } else {
@@ -469,6 +470,7 @@ impl TeamView {
             .children(self.picker.as_ref().map(|(p, _)| p.clone()))
             .children(task.map(|(id, title)| {
                 widgets::clickable("current-task")
+                    .debug_selector(|| "current-task".into())
                     .child(title)
                     .on_click(cx.listener(move |_, _, _, cx| cx.emit(id)))
             }))
@@ -499,6 +501,7 @@ impl TeamView {
             .when(self.drilled(), |d| {
                 d.children(task_id.map(|id| {
                     widgets::clickable("message-target")
+                        .debug_selector(|| "message-target".into())
                         .child(if self.task_target == Some(id) {
                             "To current task ▾"
                         } else {
