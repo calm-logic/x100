@@ -141,26 +141,27 @@ fn raw(page: &mut Page, t: &ThreadUi) {
     }
 }
 
-fn open_row(
-    page: &mut Page,
-    key: &str,
+/// A row of a thread that opens and folds.
+struct OpenRow<'a> {
+    key: &'a str,
     open: bool,
     indent: usize,
-    glyph: &str,
-    text: &str,
-    width: usize,
+    glyph: &'a str,
+    text: &'a str,
     style: ratatui::style::Style,
-) {
-    let chevron = if open { "▴" } else { "▾" };
-    let room = width.saturating_sub(indent + 6);
+}
+
+fn open_row(page: &mut Page, width: usize, row: OpenRow) {
+    let chevron = if row.open { "▴" } else { "▾" };
+    let room = width.saturating_sub(row.indent + 6);
     page.row(
         spans(vec![
-            span(" ".repeat(indent), DIM),
-            span(format!("{glyph} "), DIM),
-            span(clip(text, room), style),
+            span(" ".repeat(row.indent), DIM),
+            span(format!("{} ", row.glyph), DIM),
+            span(clip(row.text, room), row.style),
             span(format!(" {chevron}"), DIM),
         ]),
-        Target::Fold(key.to_owned()),
+        Target::Fold(row.key.to_owned()),
     );
 }
 
@@ -188,20 +189,33 @@ fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool) {
         Item::Input { text, .. } => {
             open_row(
                 page,
-                &shown.key,
-                open,
-                0,
-                "↳",
-                &format!("Input · {}", first_line(text)),
                 w,
-                DIM,
+                OpenRow {
+                    key: &shown.key,
+                    open,
+                    indent: 0,
+                    glyph: "↳",
+                    text: &format!("Input · {}", first_line(text)),
+                    style: DIM,
+                },
             );
             if open {
                 block(page, text, 2, w, Default::default());
             }
         }
         Item::Thinking { text, .. } => {
-            open_row(page, &shown.key, open, 0, "◌", &first_line(text), w, DIM);
+            open_row(
+                page,
+                w,
+                OpenRow {
+                    key: &shown.key,
+                    open,
+                    indent: 0,
+                    glyph: "◌",
+                    text: &first_line(text),
+                    style: DIM,
+                },
+            );
             if open {
                 block(page, text, 2, w, DIM);
             }
@@ -223,7 +237,18 @@ fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool) {
             if work.running() {
                 text.push_str(" · running");
             }
-            open_row(page, &shown.key, open, 0, glyph, &text, w, DIM);
+            open_row(
+                page,
+                w,
+                OpenRow {
+                    key: &shown.key,
+                    open,
+                    indent: 0,
+                    glyph,
+                    text: &text,
+                    style: DIM,
+                },
+            );
             if open {
                 for call in &work.tools {
                     let key = format!("call:{}", call.call);
@@ -231,13 +256,15 @@ fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool) {
                     let failed = matches!(call.result, Some((_, true)));
                     open_row(
                         page,
-                        &key,
-                        call_open,
-                        2,
-                        "•",
-                        &call_line(call),
                         w,
-                        if failed { BAD } else { DIM },
+                        OpenRow {
+                            key: &key,
+                            open: call_open,
+                            indent: 2,
+                            glyph: "•",
+                            text: &call_line(call),
+                            style: if failed { BAD } else { DIM },
+                        },
                     );
                     if call_open {
                         block(page, &call_input(call), 4, w, Default::default());

@@ -175,7 +175,7 @@ impl Open {
     }
 
     /// Switches runs with `key` until the screen holds `text`, at most twice round.
-    fn to_run_saying(&mut self, text: &str) -> String {
+    fn on_the_run_saying(&mut self, text: &str) -> String {
         for key in [']', '[', ']'] {
             let shown = self
                 .screen
@@ -216,7 +216,7 @@ fn an_agent_in_two_runs_at_once_switches_between_them() {
     );
 
     // Each run's thread is its own task's.
-    let a = o.to_run_saying("Strategy A is under way.");
+    let a = o.on_the_run_saying("Strategy A is under way.");
     capture("thread-run-a", &a);
     assert!(!a.contains("Strategy B is under way."), "{a}");
     assert!(a.contains("Weighing index scans against a hash."), "{a}");
@@ -262,7 +262,7 @@ fn a_subagents_thread_opens_from_its_card_and_escape_returns_to_the_run_it_came_
     } else {
         "toolu_a"
     };
-    let other = o.to_run_saying(run);
+    let other = o.on_the_run_saying(run);
     assert!(other.contains(card), "{other}");
     assert_eq!(o.path(), 0);
 

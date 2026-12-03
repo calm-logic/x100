@@ -742,7 +742,7 @@ fn a_subagents_thread_opens_from_its_card_and_the_way_back_is_the_run_it_came_fr
     p.until("run 2's card is shown", |p| {
         p.has("subagent", "look around · Done")
     });
-    assert_eq!(p.trail(), [run2.clone()]);
+    assert_eq!(p.trail(), std::slice::from_ref(&run2));
     assert!(
         p.texts().iter().all(|(k, _)| k != "work"),
         "{:#?}",
@@ -764,7 +764,7 @@ fn a_subagents_thread_opens_from_its_card_and_the_way_back_is_the_run_it_came_fr
     p.until("run 2's thread is back", |p| {
         p.has("message", "Back with the prices.")
     });
-    assert_eq!(p.trail(), [run2.clone()]);
+    assert_eq!(p.trail(), std::slice::from_ref(&run2));
     assert!(!p.has("message", "The prices are in prices.csv."));
 
     // Another run's subagent: open run 1, then its card. Back is run 1, not the newest run,
@@ -840,7 +840,7 @@ fn an_agent_in_two_runs_at_once_switches_between_them() {
     p.until("run 1's thread is shown", |p| {
         p.has("message", "Shown in the thread, not on the screen.")
     });
-    assert_eq!(p.trail(), [run1.clone()]);
+    assert_eq!(p.trail(), std::slice::from_ref(&run1));
     assert!(!p.has("message", "The prices are in prices.csv."));
     // It is running, and its subagent has not ended: the foot says what it waits on.
     p.until("the foot says what it waits on", |p| {

@@ -624,14 +624,14 @@ impl App {
                         a.thread.relist();
                     }
                     client.with_state(|s| {
-                        if let Some(p) = s.projects.get(&id) {
-                            if !a.chosen {
-                                a.mode = if p.children(a.id).is_empty() {
-                                    AgentMode::Thread
-                                } else {
-                                    AgentMode::Children
-                                };
-                            }
+                        if let Some(p) = s.projects.get(&id)
+                            && !a.chosen
+                        {
+                            a.mode = if p.children(a.id).is_empty() {
+                                AgentMode::Thread
+                            } else {
+                                AgentMode::Children
+                            };
                         }
                     });
                 }

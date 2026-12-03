@@ -457,7 +457,7 @@ fn the_first_message_creates_the_project_and_the_team_tab_follows_the_organisati
     let top_pane = bounds(&mut vcx, "agent-detail-pane").expect("team pane above terminal");
     let bottom_pane = bounds(&mut vcx, "drill-thread").expect("expanded terminal pane");
     assert!(top_pane.bottom() <= bottom_pane.top() + gpui::px(1.));
-    let share_before = vcx.read(|cx| team.read(cx).terminal_share());
+    let share_before = vcx.read(|cx| team.read(cx).thread_share());
     let divider = bounds(&mut vcx, "terminal-resize-handle").expect("terminal resize handle");
     vcx.simulate_mouse_down(
         divider.center(),
@@ -476,7 +476,7 @@ fn the_first_message_creates_the_project_and_the_team_tab_follows_the_organisati
     );
     pump(&mut vcx);
     assert!(
-        vcx.read(|cx| team.read(cx).terminal_share()) > share_before,
+        vcx.read(|cx| team.read(cx).thread_share()) > share_before,
         "dragging the split divider upward grows the terminal section"
     );
     click(&mut vcx, "thread-strip");
