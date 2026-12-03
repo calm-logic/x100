@@ -5,23 +5,21 @@ use std::collections::BTreeMap;
 use super::project::{Project, ProjectState};
 use super::records::{
     ActionRecord, AgentRecord, ChatEntry, DriverRecord, FileRecord, JobRecord, MessageRecord,
-    SkillRecord, SpecRecord, Spent, TaskRecord, TrialRecord,
+    SkillRecord, SpecRecord, Spent, TaskRecord,
 };
 use crate::action::{ActionState, Permit};
 use crate::agent::{AgentState, Position};
 use crate::driver::{Purpose, StartReason};
 use crate::effort::EffortRange;
 use crate::event::Seq;
-use crate::id::{ActionId, AgentId, DriverId, FileId, JobId, MessageId, TaskId, TrialId};
+use crate::id::{ActionId, AgentId, DriverId, FileId, JobId, MessageId, TaskId};
 use crate::job::{JobState, ProjectJob};
 use crate::ledger::{Budgets, Payer};
-use crate::memory::SkillScope;
 use crate::message::Route;
 use crate::money::{Money, Percent, Usage};
 use crate::party::Party;
 use crate::spec::SpecKind;
 use crate::task::{ReviewState, TaskState};
-use crate::trial::TrialChange;
 
 /// One row of the Team tab: an agent, what it is on, and what drives it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -159,7 +157,6 @@ fn cache_hit_rate(u: &Usage) -> Option<Percent> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BudgetView {
     pub project: BudgetLine,
-    pub lab: BudgetLine,
     /// Every lead the team has had. A retired lead's line keeps its spend and stops.
     pub leads: BTreeMap<AgentId, BudgetLine>,
     pub agents: BTreeMap<AgentId, Spent>,
@@ -277,14 +274,6 @@ impl ProjectState {
 
     pub fn file(&self, id: FileId) -> Option<&FileRecord> {
         self.files.get(&id)
-    }
-
-    pub fn trials(&self) -> impl Iterator<Item = &TrialRecord> {
-        self.trials.values()
-    }
-
-    pub fn trial(&self, id: TrialId) -> Option<&TrialRecord> {
-        self.trials.get(&id)
     }
 
     /// Skill changes that reached a main branch, by a trial or directly, the latest per skill.
@@ -537,22 +526,6 @@ impl ProjectState {
         })
     }
 
-    /// The trials about `agent`'s skills or memories: its own skills, the shared skills it has
-    /// loaded, and compactions of its memory. Whether each changed it is in its state.
-    pub fn trials_about(&self, agent: AgentId) -> impl Iterator<Item = &TrialRecord> {
-        let loaded: Vec<_> = self
-            .agents
-            .get(&agent)
-            .map(|a| a.skills.iter().map(|l| l.skill.clone()).collect())
-            .unwrap_or_default();
-        self.trials.values().filter(move |t| match &t.trial.change {
-            TrialChange::EditSkill { skill, .. } | TrialChange::NewSkill { skill, .. } => {
-                skill.scope == SkillScope::Agent(agent) || loaded.contains(skill)
-            }
-            TrialChange::CompactMemory { agent: a, .. } => *a == agent,
-        })
-    }
-
     /// Whether the Tasks tab puts a live dot on a task: its assignee is on it, by
     /// [`Self::assignee_on`], and at work.
     pub fn task_is_live(&self, task: TaskId) -> bool {
@@ -706,7 +679,6 @@ impl ProjectState {
         let cache = self.cache_summary(&project.team);
         Some(BudgetView {
             project: line(Payer::Project, budgets.project),
-            lab: line(Payer::Lab, budgets.lab),
             leads,
             agents: self.agents.values().map(|a| (a.id, a.spent)).collect(),
             usage: self.usage,

@@ -9,7 +9,7 @@ use crate::after_merge::AfterMerge;
 use crate::git::CommitId;
 use crate::id::HarnessId;
 use crate::integration::HomeboxLink;
-use crate::money::{Money, Percent};
+use crate::money::Money;
 use crate::review::{CheckCommand, MergeReview, Review};
 use crate::sandbox::SandboxSetup;
 use crate::signal::{AutoTrigger, ReflectEvery, ReflectionSettings};
@@ -30,12 +30,6 @@ pub struct Settings {
     pub ask_me_about: AskMeAbout,
     /// The most the project may spend on models, in total.
     pub budget: Money,
-    /// The lab's cap, as a share of the project's budget.
-    pub lab_share: Percent,
-    /// Reflection's skill edits, new skills and memory compactions are committed only when a
-    /// trial in the lab supports them. Off, they are committed directly. Corrections of notes
-    /// against the log are never put on trial.
-    pub trial_before_commit: bool,
     /// The harness accounts the builder allows in this project. Every model an allowed harness
     /// offers may run, so the models follow what each harness reports and no setting names one.
     pub allowed: BTreeSet<HarnessId>,
@@ -61,10 +55,6 @@ pub struct Settings {
 }
 
 impl Settings {
-    pub fn lab_cap(&self) -> Money {
-        self.lab_share.of(self.budget)
-    }
-
     /// Which merges wait for the builder: the one rule the gate holds merges by.
     pub fn merge_review(&self) -> MergeReview {
         self.review.merges_in_force(self.ask_me_about)
@@ -76,8 +66,6 @@ impl Settings {
 pub enum SettingChange {
     AskMeAbout(AskMeAbout),
     Budget(Money),
-    LabShare(Percent),
-    TrialBeforeCommit(bool),
     /// Turning one off hands the work of any driver using it to another driver.
     Allow {
         harness: HarnessId,

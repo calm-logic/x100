@@ -10,7 +10,7 @@ use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{DaemonEvent, Envelope, ProjectEvent, Seq};
 use x100_core::fold::{Corrupt, DaemonState, FoldError, ProjectState, Record};
 use x100_core::git::CommitId;
-use x100_core::id::{AgentId, DriverId, TrialId};
+use x100_core::id::{AgentId, DriverId};
 use x100_core::ledger::LeadsOverTotal;
 use x100_core::machine::{MachineKind, Rejected};
 use x100_core::memory::SkillVersion;
@@ -255,45 +255,19 @@ fn a_second_driver_acting_for_an_agent_is_an_error() {
 }
 
 #[test]
-fn a_skill_change_without_a_committed_trial_is_an_error() {
-    let f = fernleaf();
-    let event = ProjectEvent::SkillCommitted {
-        skill: x100_core::testing::deploy_skill(),
-        version: SkillVersion(4),
-        commit: CommitId("c".into()),
-        trial: Some(f.discarded_trial),
-    };
-    let (mut state, e) = appended(&f, Actor::Daemon, event);
-    assert_eq!(
-        state.apply(&e).unwrap_err().cause,
-        Corrupt::TrialNotCommitted
-    );
-
-    let event = ProjectEvent::MemoryCompacted {
-        agent: f.tech,
-        commit: CommitId("c".into()),
-        trial: Some(TrialId::from_u128(404)),
-    };
-    let (mut state, e) = appended(&f, Actor::Daemon, event);
-    assert_eq!(state.apply(&e).unwrap_err().cause, Corrupt::Unknown);
-}
-
-#[test]
 fn a_direct_skill_change_needs_no_trial_and_a_trial_it_names_must_be_committed() {
     let f = fernleaf();
     let direct = ProjectEvent::SkillCommitted {
         skill: x100_core::testing::deploy_skill(),
         version: SkillVersion(9),
         commit: CommitId("c".into()),
-        trial: None,
     };
     let (mut state, e) = appended(&f, Actor::Daemon, direct);
     state.apply(&e).expect("a direct commit is accepted");
-    assert_eq!(state.skills().last().unwrap().trial, None);
+    assert_eq!(state.skills().last().unwrap().version, SkillVersion(9));
     let compaction = ProjectEvent::MemoryCompacted {
         agent: f.tech,
         commit: CommitId("c".into()),
-        trial: None,
     };
     let (mut state, e) = appended(&f, Actor::Daemon, compaction);
     state.apply(&e).expect("so is a direct compaction");

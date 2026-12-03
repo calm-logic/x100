@@ -161,12 +161,12 @@ pub const TOOLS: &[Spec] = &[
         about: "Change one project setting. `change` is one of the forms `settings` shows, for \
                 example {\"ask_me_about\": \"every_decision\"} (nothing, high_risk_only, \
                 medium_and_up, every_decision), {\"budget\": 40000000} (micro-dollars), \
-                {\"lab_share\": 10}, {\"allow\": {\"harness\": \"hns_...\", \"allowed\": true}}, \
+                {\"allow\": {\"harness\": \"hns_...\", \"allowed\": true}}, \
                 {\"merge_review\": \"main\"} (none, main, all, or null to follow Ask me about), \
                 {\"check\": {\"command\": \"cargo test\", \"dir\": \"\", \"limit\": {\"secs\": 5400, \
                 \"nanos\": 0}, \"network\": false, \"gates\": \"main\"}} or null, {\"sandbox\": \
                 {...}} (the whole setup, as `settings` shows it), {\"remote_repo\": false}, \
-                {\"trial_before_commit\": false}, {\"reshape_team\": false}, \
+                {\"reshape_team\": false}, \
                 {\"after_merge\": {\"command\": \"make install\", \"on_host\": false, \"timeout\": \
                 {\"secs\": 3600, \"nanos\": 0}, \"quiet_for\": {\"secs\": 300, \"nanos\": 0}, \
                 \"network\": false}} or null (the command run after x100 merges into main; \

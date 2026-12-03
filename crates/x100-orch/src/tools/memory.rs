@@ -80,7 +80,7 @@ pub(crate) enum MemoryPlan {
     },
     /// Reflection's change, committed to main at once since the project does not trial changes.
     Commit {
-        change: x100_core::trial::TrialChange,
+        change: x100_core::memory::MemoryChange,
     },
 }
 

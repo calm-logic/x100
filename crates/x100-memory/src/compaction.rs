@@ -1,4 +1,4 @@
-//! What the lab needs of the repositories: reading a change on trial where it is and main
+//! What the lab needs of the repositories: reading a change being prepared where it is and main
 //! elsewhere, measuring an agent's memory before and after a compaction, turning a compaction into
 //! the note changes it makes, and merging a compaction into main note by note.
 
@@ -129,7 +129,7 @@ impl Memory {
         Ok(changes)
     }
 
-    /// Merges a compaction on trial into main note by note, and deletes the branch. Notes the
+    /// Merges a compaction being prepared into main note by note, and deletes the branch. Notes the
     /// agent wrote on main meanwhile stay, and the index is remade from the result, so the index
     /// itself never conflicts. A note changed both on main and on the branch since the branch
     /// began is a conflict: nothing is changed and the branch is kept.
@@ -159,7 +159,7 @@ impl Memory {
             if main.get(path) != was {
                 return Err(Error::Conflict {
                     branch: branch.to_owned(),
-                    why: format!("{path} changed on main while the compaction was on trial"),
+                    why: format!("{path} changed on main while the compaction was being prepared"),
                 });
             }
             let name = NoteName(path.trim_start_matches(&format!("{DIR}/")).to_owned());

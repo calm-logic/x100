@@ -1,4 +1,4 @@
-//! What the lab reads and merges, against real git in a temporary directory: a change on trial is
+//! What the lab reads and merges, against real git in a temporary directory: a change being prepared is
 //! read where it is and main elsewhere, a compaction is measured and turned into note changes, and
 //! a compaction merges note by note around what the agent wrote on main meanwhile.
 
@@ -21,7 +21,7 @@ fn at(ms: u64) -> Timestamp {
 }
 
 fn branch() -> Target {
-    Target::Branch("trial/t1".into())
+    Target::Branch("reflection/t1".into())
 }
 
 fn three_notes(mem: &Memory) {
@@ -65,7 +65,7 @@ fn a_change_on_trial_is_read_on_its_branch_and_main_is_read_elsewhere() {
     mem.remember(other, &note("x"), "y", &[], at(1)).unwrap();
     assert_eq!(mem.notes_on(other, &branch()).unwrap().len(), 1);
 
-    // The shared skills have no trial branch: a skill is read at main.
+    // The shared skills have no reflection branch: a skill is read at main.
     mem.ensure_shared().unwrap();
     let skill = SkillRef {
         scope: SkillScope::Shared,
@@ -153,7 +153,7 @@ fn a_compaction_merges_around_a_note_written_on_main_meanwhile() {
         .unwrap();
     mem.change_notes(agent(), &branch(), &changes, at(2000), "compact")
         .unwrap();
-    // The agent writes a note on main while the compaction is on trial; both change the index.
+    // The agent writes a note on main while the compaction is being prepared; both change the index.
     mem.remember(
         agent(),
         &note("new"),
@@ -162,7 +162,7 @@ fn a_compaction_merges_around_a_note_written_on_main_meanwhile() {
         at(3000),
     )
     .unwrap();
-    mem.merge_notes(agent(), "trial/t1", at(4000))
+    mem.merge_notes(agent(), "reflection/t1", at(4000))
         .expect("the index is remade, so it does not conflict");
     let mut names: Vec<String> = mem
         .notes(agent())
@@ -203,12 +203,12 @@ fn a_note_changed_on_both_sides_is_a_conflict_and_changes_nothing() {
     .unwrap();
     let main = mem.notes(agent()).unwrap();
     assert!(matches!(
-        mem.merge_notes(agent(), "trial/t1", at(4000)),
+        mem.merge_notes(agent(), "reflection/t1", at(4000)),
         Err(Error::Conflict { .. })
     ));
     assert_eq!(mem.notes(agent()).unwrap(), main);
     assert_eq!(
         mem.branches(SkillScope::Agent(agent())).unwrap(),
-        ["trial/t1"]
+        ["reflection/t1"]
     );
 }

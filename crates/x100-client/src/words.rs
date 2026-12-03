@@ -313,21 +313,6 @@ pub fn spec_status(status: SpecStatus) -> &'static str {
     }
 }
 
-/// Where a trial stands, in the app's reflection view and the terminal's: a dropped trial is
-/// "Dropped", as the Log says.
-pub fn trial_state(state: x100_core::trial::TrialState) -> &'static str {
-    use x100_core::trial::{TrialState as S, Verdict};
-    match state {
-        S::Proposed => "Proposed",
-        S::Running => "Running",
-        S::Scored(Verdict::Supports) => "Scored: supports the change",
-        S::Scored(Verdict::DoesNotSupport) => "Scored: does not support the change",
-        S::Committed => "Committed",
-        S::Discarded => "Dropped",
-        S::Stopped => "Stopped",
-    }
-}
-
 /// The chief's chat pick: a model and effort the builder chose, or Auto, and whether every other
 /// agent is fixed to its model. A pick may leave either to the router.
 pub fn chat_pick(pick: Option<&x100_core::message::ChatPick>) -> String {

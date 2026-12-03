@@ -117,7 +117,6 @@ ids! {
     /// A comment on a task or a file.
     CommentId => "cmt";
     /// A reflection trial.
-    TrialId => "trl";
     /// A single model turn with no tools and no agent, made by the gate's classifier or the lab's
     /// judge.
     OneOffCallId => "one";

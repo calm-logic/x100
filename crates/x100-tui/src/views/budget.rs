@@ -193,18 +193,6 @@ pub fn page(c: &Ctx, room: Option<&x100_proto::MachineRoom>) -> Page {
         }
         page.row(spans(parts), Target::Lead(*id));
     }
-    page.blank().heading("Lab");
-    let mut lab = vec![
-        span(
-            format!("  {}", meter(share(v.lab.spent, v.lab.budget))),
-            DIM,
-        ),
-        span(format!(" {}", of(&v.lab)), Default::default()),
-    ];
-    if v.lab.stopped {
-        lab.push(span("  Stopped at its budget", BAD));
-    }
-    page.line(spans(lab));
     page.blank().heading("Spend per agent");
     let mut agents: Vec<_> = c.p.agents().collect();
     let ceo = c.p.project().map(|p| p.ceo);
@@ -350,7 +338,7 @@ mod tests {
     use x100_core::fold::{DaemonState, ProjectState};
     use x100_core::id::{AgentId, OneOffCallId};
     use x100_core::ledger::{Charge, ChargeSource, CostBasis, Payer};
-    use x100_core::money::{Percent, Usage};
+    use x100_core::money::Usage;
     use x100_core::objective::{
         Direction, EvalOutcome, Objective, Round, RoundEnd, RoundEvent, RoundNo, Score, Scored,
     };
@@ -382,10 +370,10 @@ mod tests {
                 settings: Settings {
                     ask_me_about: AskMeAbout::HighRiskOnly,
                     budget: Money::from_dollars(50),
-                    lab_share: Percent::new(10).unwrap(),
+
                     review: Default::default(),
                     sandbox: Default::default(),
-                    trial_before_commit: false,
+
                     remote_repo: false,
                     after_merge: None,
                     reflection: Default::default(),

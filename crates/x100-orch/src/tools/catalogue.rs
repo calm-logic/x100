@@ -793,7 +793,7 @@ impl Tool {
                 "Chief only, for reflection. Read the project's log from event `from` (its number, \
                  as `search_log` shows it) to `to` or the end, at most 200 events a call: \
                  messages, tasks and reports in words, every other event as its record, with \
-                 drivers, failures, charges and trials among them. This is the ground truth \
+                 drivers, failures and charges among them. This is the ground truth \
                  notes are checked against."
             }
             Tool::ReadMemories => {
@@ -803,15 +803,8 @@ impl Tool {
                  and reflection. This does not count as the agent reading them."
             }
             Tool::ProposeChange => {
-                "Chief only, for reflection. One of three. `trial`: a change to a skill (an edit or \
-                 a new one) or a compaction of an agent's memory, with an eval set: past tasks \
-                 that ended accepted, script or rubric checks to run on them, and for a \
-                 compaction, probe questions whose answers are in the notes now. If the \
-                 project's \"trial before commit\" setting is off, the change is committed at \
-                 once; if it is on, it is tried in the lab, both with and without it, each at \
-                 least three times, and committed only if it helps, and the verdict comes to \
-                 your inbox. `correction`: rewrite a note the log shows to be wrong, citing the \
-                 events that show it; never put on trial. `team`: a change to the team (add a lead, fold \
+                "Chief only, for reflection. Use `memory` to commit a skill change or memory compaction. `correction`: rewrite a note the log shows to be wrong, citing the \
+                 events that show it. `team`: a change to the team (add a lead, fold \
                  one into another, promote a worker, retire one, rewrite a charter), with the \
                  telemetry that prompted it; it waits for the builder's approval, unless the project \
                  lets you change the team yourself, when one change a reflection proposes is \

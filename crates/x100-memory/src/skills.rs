@@ -186,7 +186,7 @@ impl Memory {
         self.skills_section_on(agent, always, hidden, &Target::Main)
     }
 
-    /// The same as [`Memory::skills_section`] with a trial branch in place of main, for a lab
+    /// The same as [`Memory::skills_section`] with a reflection branch in place of main, for a lab
     /// driver that tries a change. A repository that has no such branch is read at main.
     pub fn skills_section_on(
         &self,

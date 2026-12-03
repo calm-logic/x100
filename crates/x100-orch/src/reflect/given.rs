@@ -65,14 +65,6 @@ fn why(s: &ProjectState, trigger: Trigger) -> String {
 
 pub(crate) fn ask(s: &ProjectState, trigger: Trigger, title: &str, from: Seq, to: Seq) -> String {
     let signals: Vec<&Signal> = s.new_signals().collect();
-    let trials = s.project().is_some_and(|p| p.settings.trial_before_commit);
-    let setting = if trials {
-        "on: each skill change or compaction you propose is tried in the lab, on past tasks or \
-         probe questions, with and without it, and committed only if it helps"
-    } else {
-        "off: each skill change or compaction you propose is committed at once, as a commit the \
-         builder can see and revert"
-    };
     let team = if s
         .project()
         .is_some_and(|p| p.settings.reflection.reshape_team)
@@ -88,7 +80,7 @@ pub(crate) fn ask(s: &ProjectState, trigger: Trigger, title: &str, from: Seq, to
     let accepted = if accepted.is_empty() {
         "No task has ended accepted yet, so there is nothing to replay.\n".to_owned()
     } else {
-        format!("Tasks that ended accepted, newest first, which a trial can replay:\n{accepted}")
+        format!("Tasks that ended accepted, newest first, for context:\n{accepted}")
     };
     format!(
         "{title}\n\nWhy now: {}\n\n{}\n\
@@ -96,23 +88,22 @@ pub(crate) fn ask(s: &ProjectState, trigger: Trigger, title: &str, from: Seq, to
          remember, with `read_memories`: it shows each agent's long-term notes and, apart from \
          them, its scratchpad. The log is the ground truth. Then:\n\
          - Check each note against the log. Correct a note the log shows to be wrong with \
-         `propose_change` (a correction), citing the events that show it. Corrections are never \
-         put on trial.\n\
+         `propose_change` (a correction), citing the events that show it. Corrections cite their source events.\n\
          - Go through each scratchpad. An entry the log bears out that a later task will need \
          is a discovery worth keeping: `promote` it into a note of its agent (with `prune` to \
          take it out), which records where it came from. An entry the log shows false or \
          done with: `scratch_prune` it. `promote` only adds a note from an entry; every other \
          change to long-term notes is a `propose_change`.\n\
-         - Compact a memory that has grown, keeping what is used: `propose_change` (a trial of \
+         - Compact a memory that has grown, keeping what is used: `propose_change` (a change to \
          compact_memory), with probe questions whose answers are in the notes now.\n\
-         - Improve a skill that would have helped, or write a new one: `propose_change` (a trial \
+         - Improve a skill that would have helped, or write a new one: `propose_change` (a change \
          of edit_skill or new_skill), with past tasks that ended accepted and checks to run on \
          them.\n\
          - Propose a change to the team only with the telemetry that shows the need: \
          `propose_change` (team): add a lead, fold one into another, promote a worker, retire \
          one, or rewrite a charter. {team}\n\
          Each proposal names in `signals` the events of the signals above that prompted it, so \
-         the builder can see why. The project's \"trial before commit\" setting is {setting}. \
+         the builder can see why. Skill changes and memory compactions are committed directly. \
          Quote decisions and terms word for word rather than summarise them.\n\
          This reflection runs beside your other work and never comes before the builder: a \
          message or a task from the builder is answered first. You change notes and skills and \

@@ -1,14 +1,3 @@
-//! A daemon as a child process on the fake harness, with a project that has done one piece of
-//! work: the builder's task, which the chief briefed as "Write the greeting." and handed to a
-//! Greetings lead, whose worker wrote it, so each ended accepted and the worker's can be replayed. The CEO remembered three notes on the way, one of them wrong.
-//!
-//! The script's lab turns come first. A lab driver's pack begins "LAB RUN", and a skill on trial
-//! is in it in full, so a scripted driver can do better with a change than without it: given the
-//! skill that says GREETING-HELPS it writes what the check looks for, and otherwise it does not.
-//! The CEO's reflection turn is the test's own. The daemon runs on the fake clock, with a seed.
-#![allow(dead_code)]
-
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -16,19 +5,16 @@ use crate::common::*;
 use x100_client::Client;
 use x100_core::driver::Purpose;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
-use x100_core::fold::ProjectState;
-use x100_core::id::{AgentId, DriverId, ProjectId, TaskId};
-use x100_core::ledger::{Charge, Payer};
+use x100_core::id::{AgentId, ProjectId, TaskId};
 use x100_core::task::TaskState;
-use x100_core::trial::TrialState;
-use x100_proto::{LogId, LogPage, Page, ReadLog, ReadStartPack};
+use x100_proto::{LogId, LogPage, Page, ReadLog};
 
 /// Trials run several lab drivers each.
 pub const LONG: Duration = Duration::from_secs(180);
 
 /// What the lab drivers and the CEO do before reflecting. `reflection` is the steps of the CEO's
 /// reflection turn, `lab` any further lab turns, put first.
-pub fn script(reflection: &str, lab: &str) -> String {
+pub fn script(reflection: &str) -> String {
     format!(
         r##"
 [harness]
@@ -39,38 +25,6 @@ model = "fake-small"
 context_window = 200000
 efforts = ["low", "medium", "high"]
 price = {{ input = 1.0, output = 5.0 }}
-
-{lab}
-
-# A lab driver replaying the brief with the helpful skill in its pack writes what the check wants.
-[[turn]]
-when = {{ start_pack_contains = "GREETING-HELPS", input_contains = "Write the greeting" }}
-repeat = true
-steps = [
-  {{ write = "greeting.txt", content = "hello" }},
-  {{ usage = {{ input = 10, output = 5, cost_micros = 2000 }} }},
-  {{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "wrote hello" }} }} }},
-]
-
-# Any other lab driver replaying it writes something else.
-[[turn]]
-when = {{ start_pack_contains = "LAB RUN", input_contains = "Write the greeting" }}
-repeat = true
-steps = [
-  {{ write = "greeting.txt", content = "hi" }},
-  {{ usage = {{ input = 10, output = 5, cost_micros = 2000 }} }},
-  {{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "wrote hi" }} }} }},
-]
-
-# A probe is answered from the note `deploys` as the arm's branch holds it.
-[[turn]]
-when = {{ start_pack_contains = "LAB RUN", input_contains = "Question:" }}
-repeat = true
-steps = [
-  {{ call = {{ read_note = {{ note = "deploys" }} }}, save = "n" }},
-  {{ usage = {{ input = 10, output = 5, cost_micros = 1000 }} }},
-  {{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "{{{{n}}}}" }} }} }},
-]
 
 [[turn]]
 when = {{ input_contains = "\nBRIEF" }}
@@ -159,14 +113,12 @@ fn args(env: &Env) -> Vec<std::ffi::OsString> {
 }
 
 pub struct Rig {
-    pub env: Env,
-    pub daemon: DaemonProc,
+    pub _env: Env,
+    pub _daemon: DaemonProc,
     pub client: Client,
     pub project: ProjectId,
     pub ceo: AgentId,
     pub dir: PathBuf,
-    /// The brief, done and accepted.
-    pub brief: TaskId,
 }
 
 impl Rig {
@@ -182,7 +134,7 @@ impl Rig {
             .send_chat(project, "BRIEF", vec![], None)
             .await
             .unwrap();
-        let brief = client
+        client
             .wait_for(WAIT, |s| {
                 s.projects
                     .get(&project)?
@@ -193,32 +145,15 @@ impl Rig {
             .expect("the brief is done and accepted");
         let dir = PathBuf::from(env.project_dir(name));
         let rig = Rig {
-            env,
-            daemon,
+            _env: env,
+            _daemon: daemon,
             client,
             project,
             ceo,
             dir,
-            brief,
         };
         rig.idle().await;
         rig
-    }
-
-    /// Stops the daemon cleanly and starts it again on the same data, with a new client.
-    pub async fn restart(&mut self) {
-        self.daemon.terminate();
-        self.daemon = DaemonProc::spawn(args(&self.env));
-        self.client = self.env.client().await;
-        let project = self.project;
-        self.client
-            .wait_for(WAIT, |s| s.projects.get(&project).map(|_| ()))
-            .await
-            .expect("the project is back");
-    }
-
-    pub fn state(&self) -> ProjectState {
-        self.client.project(self.project).expect("the project")
     }
 
     /// Waits until the CEO has nothing waiting and no lab driver is live.
@@ -238,22 +173,6 @@ impl Rig {
             .expect("the project goes quiet");
     }
 
-    pub async fn set_trials(&self, on: bool) {
-        self.client
-            .set_trial_before_commit(self.project, on)
-            .await
-            .unwrap();
-        self.client
-            .wait_for(WAIT, |s| {
-                let p = s.projects.get(&self.project)?.project()?;
-                (p.settings.trial_before_commit == on).then_some(())
-            })
-            .await
-            .unwrap();
-    }
-
-    /// Reflect now, and waits until the reflection is reported, every trial has ended and the
-    /// project is quiet.
     pub async fn reflect(&self) -> TaskId {
         let task = self
             .client
@@ -264,10 +183,7 @@ impl Rig {
             .wait_for(LONG, |s| {
                 let p = s.projects.get(&self.project)?;
                 let done = matches!(p.task(task)?.state, TaskState::Done(..));
-                let settled = p
-                    .trials()
-                    .all(|t| !matches!(t.state, TrialState::Proposed | TrialState::Running));
-                (done && settled).then_some(())
+                done.then_some(())
             })
             .await
             .expect("the reflection is done and its trials have ended");
@@ -297,92 +213,6 @@ impl Rig {
             all.extend(events);
         }
     }
-
-    pub async fn pack(&self, driver: DriverId) -> String {
-        self.client
-            .request(ReadStartPack {
-                project: self.project,
-                driver,
-            })
-            .await
-            .expect("the driver's start pack")
-            .text
-    }
-
-    /// The lab drivers the log records.
-    pub fn lab_drivers(&self) -> Vec<x100_core::fold::DriverRecord> {
-        self.state()
-            .drivers()
-            .filter(|d| d.driver.purpose != Purpose::Work)
-            .cloned()
-            .collect()
-    }
-}
-
-/// Every charge in the log, in order, as the bytes of its record.
-pub fn ledger(events: &[Envelope<ProjectEvent>], lab: bool) -> Vec<String> {
-    events
-        .iter()
-        .filter_map(|e| match &e.event {
-            ProjectEvent::Charged(c @ Charge { payer, .. }) if (*payer == Payer::Lab) == lab => {
-                Some(serde_json::to_string(&(e.seq, c)).unwrap())
-            }
-            _ => None,
-        })
-        .collect()
-}
-
-/// Every file under `dir` but the memory and skill repositories and git's own records, by path,
-/// with its bytes. These are what a trial must never touch.
-pub fn files(dir: &Path) -> BTreeMap<String, Vec<u8>> {
-    fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<String, Vec<u8>>) {
-        let Ok(entries) = std::fs::read_dir(dir) else {
-            return;
-        };
-        for e in entries.flatten() {
-            let path = e.path();
-            let rel = path
-                .strip_prefix(root)
-                .unwrap()
-                .to_string_lossy()
-                .into_owned();
-            if rel == ".git" || rel == ".x100/agents" || rel == ".x100/skills" {
-                continue;
-            }
-            let Ok(kind) = e.file_type() else { continue };
-            if kind.is_dir() {
-                walk(root, &path, out);
-            } else if kind.is_symlink() {
-                out.insert(
-                    rel,
-                    std::fs::read_link(&path)
-                        .unwrap()
-                        .into_os_string()
-                        .into_encoded_bytes(),
-                );
-            } else {
-                out.insert(rel, std::fs::read(&path).unwrap());
-            }
-        }
-    }
-    let mut out = BTreeMap::new();
-    walk(dir, dir, &mut out);
-    out
-}
-
-/// The project repository's refs, but each agent's checkpoint, which every turn moves.
-pub fn refs(dir: &Path) -> String {
-    let o = std::process::Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(["for-each-ref", "--format=%(refname) %(objectname)"])
-        .output()
-        .unwrap();
-    String::from_utf8_lossy(&o.stdout)
-        .lines()
-        .filter(|l| !l.starts_with("refs/x100/checkpoints/"))
-        .collect::<Vec<_>>()
-        .join("\n")
 }
 
 pub fn git(dir: &Path, args: &[&str]) -> String {

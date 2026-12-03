@@ -63,10 +63,10 @@ pub fn bare(level: AskMeAbout) -> (ProjectState, AgentId) {
             settings: Settings {
                 ask_me_about: level,
                 budget: Money::from_dollars(50),
-                lab_share: Percent::new(10).expect("a percentage"),
+
                 review: Default::default(),
                 sandbox: Default::default(),
-                trial_before_commit: false,
+
                 remote_repo: false,
                 after_merge: None,
                 reflection: Default::default(),

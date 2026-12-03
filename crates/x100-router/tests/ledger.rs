@@ -7,11 +7,10 @@ use x100_core::agent::{Agent, Position};
 use x100_core::driver::{Driver, Purpose, StartReason, View};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::ProjectEvent;
-use x100_core::id::{AgentId, DriverId, TrialId};
+use x100_core::id::{AgentId, DriverId};
 use x100_core::ledger::{BudgetReached, ChargeSource, CostBasis, Payer};
 use x100_core::money::{Money, Usage};
 use x100_core::party::Actor;
-use x100_core::trial::Arm;
 use x100_router::bill;
 
 fn worker(p: &mut Project, id: u128, parent: AgentId) -> AgentId {
@@ -67,18 +66,12 @@ fn each_turn_is_charged_to_the_line_that_pays_for_its_agent() {
     let under_lead = worker(&mut p, 10, lead);
     let below_that = worker(&mut p, 11, under_lead);
     let under_ceo = worker(&mut p, 12, ceo);
-    let lab = Purpose::Lab {
-        trial: TrialId::from_u128(1),
-        arm: Arm::Changed,
-        run: 1,
-    };
     let cases = [
         (ceo, Purpose::Work, Payer::Project),
         (lead, Purpose::Work, Payer::Lead(lead)),
         (under_lead, Purpose::Work, Payer::Lead(lead)),
         (below_that, Purpose::Work, Payer::Lead(lead)),
         (under_ceo, Purpose::Work, Payer::Project),
-        (lead, lab, Payer::Lab),
     ];
     for (agent, purpose, payer) in cases {
         let d = driver(agent, purpose);

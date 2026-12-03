@@ -12,9 +12,9 @@ use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::Seq;
 use x100_core::evidence::{Step, Target};
 use x100_core::file::ContentHash;
-use x100_core::git::CommitId;
 use x100_core::id::{AgentId, CommentId, FileId, JobId, MessageId, TaskId};
 use x100_core::job::{Interval, Schedule};
+use x100_core::memory::MemoryChange;
 use x100_core::memory::{NoteName, SkillName, SkillRef, SkillScope};
 use x100_core::money::{Money, Percent};
 use x100_core::process::ProcessName;
@@ -27,7 +27,6 @@ use x100_core::time::Timestamp;
 use x100_core::tool::{
     AgentOutcome, Delegated, Delegatee, JobRequest, Proposal, Recipient, ToolCall,
 };
-use x100_core::trial::{Check, EvalItem, EvalSet, TrialChange};
 
 use super::schema;
 use crate::tools::Tool;
@@ -844,51 +843,24 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
         ],
         Tool::ReadMemories => vec![ToolCall::ReadMemories { agent: agent(2) }],
         Tool::ProposeChange => vec![
-            ToolCall::ProposeChange(Proposal::Trial {
-                change: TrialChange::EditSkill {
+            ToolCall::ProposeChange(Proposal::Memory {
+                change: MemoryChange::EditSkill {
                     skill: skill(SkillScope::Shared),
                     body: "Steps.".into(),
                 },
-                eval: EvalSet {
-                    items: vec![
-                        EvalItem::PastTask {
-                            task,
-                            checkpoint: CommitId("0123abcd".into()),
-                        },
-                        EvalItem::Check(Check::Script {
-                            command: "cargo test".into(),
-                        }),
-                        EvalItem::Check(Check::Rubric {
-                            text: "Clear.".into(),
-                        }),
-                        EvalItem::Probe {
-                            question: "Which port?".into(),
-                            answer: "5173".into(),
-                        },
-                    ],
-                    runs_per_arm: 3,
-                },
                 signals: Vec::new(),
             }),
-            ToolCall::ProposeChange(Proposal::Trial {
-                change: TrialChange::NewSkill {
+            ToolCall::ProposeChange(Proposal::Memory {
+                change: MemoryChange::NewSkill {
                     skill: skill(SkillScope::Agent(agent(9))),
                     body: "Steps.".into(),
                 },
-                eval: EvalSet {
-                    items: vec![],
-                    runs_per_arm: 1,
-                },
                 signals: Vec::new(),
             }),
-            ToolCall::ProposeChange(Proposal::Trial {
-                change: TrialChange::CompactMemory {
+            ToolCall::ProposeChange(Proposal::Memory {
+                change: MemoryChange::CompactMemory {
                     agent: agent(2),
                     notes: vec![(NoteName("stack".into()), "Vite.".into())],
-                },
-                eval: EvalSet {
-                    items: vec![],
-                    runs_per_arm: 1,
                 },
                 signals: Vec::new(),
             }),

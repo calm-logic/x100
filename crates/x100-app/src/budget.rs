@@ -845,14 +845,6 @@ impl Render for BudgetTab {
                     .child("No leads yet."),
             )
         })
-        .child(section("Lab"))
-        .child(line(
-            "Lab".into(),
-            None,
-            share(v.lab.spent, v.lab.budget),
-            of(&v.lab),
-            v.lab.stopped.then_some(AT_BUDGET),
-        ))
         .child(section("Spend by agent"))
         .children(m.agents.iter().map(|(id, role, look)| {
             let spent = v.agents.get(id).map_or(Money::ZERO, |s| s.cost);

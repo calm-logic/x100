@@ -71,7 +71,7 @@ impl Memory {
 
     /// Applies `changes` to an agent's notes on `target` as one commit, with the index remade from
     /// the result. `None` if nothing changed. Reflection compacts memory with this, on main or on a
-    /// trial branch.
+    /// reflection branch.
     pub fn change_notes(
         &self,
         agent: AgentId,
@@ -146,7 +146,7 @@ impl Memory {
         self.index_on(agent, &Target::Main)
     }
 
-    /// The agent's index on a trial branch, or at main if the agent has no such branch.
+    /// The agent's index on a reflection branch, or at main if the agent has no such branch.
     pub fn index_on(&self, agent: AgentId, target: &Target) -> Result<String> {
         let repo = self.agent_repo(agent);
         if !repo.exists() {
@@ -166,7 +166,7 @@ impl Memory {
         self.note_on(agent, name, &Target::Main)
     }
 
-    /// One note on a trial branch, or on main if the agent has no such branch, as a lab driver
+    /// One note on a reflection branch, or on main if the agent has no such branch, as a lab driver
     /// reads it.
     pub fn note_on(&self, agent: AgentId, name: &NoteName, target: &Target) -> Result<Note> {
         let name = format::note_name(name)?;
@@ -195,7 +195,7 @@ impl Memory {
         self.notes_on(agent, &Target::Main)
     }
 
-    /// Every note on a trial branch, or on main if the agent has no such branch, newest first.
+    /// Every note on a reflection branch, or on main if the agent has no such branch, newest first.
     pub fn notes_on(&self, agent: AgentId, target: &Target) -> Result<Vec<Note>> {
         let repo = self.agent_repo(agent);
         if !repo.exists() {

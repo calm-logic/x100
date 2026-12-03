@@ -27,7 +27,6 @@ use x100_core::task::{
     Verdict,
 };
 use x100_core::time::Timestamp;
-use x100_core::trial::{self, Arm, RunScore, TrialEvent, TrialState, Verdict as TrialVerdict};
 use x100_core::wait::{Wait, WaitEnd};
 
 #[test]
@@ -697,69 +696,4 @@ fn a_task_handed_on_comes_back_to_whoever_handed_it() {
     let reported = task::next(&in_progress, &E::Reported(done.clone())).unwrap();
     let approved = task::next(&reported, &E::Reviewed(Verdict::Accept)).unwrap();
     assert_eq!(task::next(&approved, &merged), Ok(S::Done(held, done)));
-}
-
-#[test]
-fn trial_transitions() {
-    use TrialEvent as E;
-    use TrialState as S;
-    let discarded = || E::Discarded { why: "why".into() };
-    let stopped = || E::Stopped { why: "why".into() };
-    let supports = S::Scored(TrialVerdict::Supports);
-    let does_not = S::Scored(TrialVerdict::DoesNotSupport);
-    let states = [
-        S::Proposed,
-        S::Running,
-        supports,
-        does_not,
-        S::Committed,
-        S::Discarded,
-        S::Stopped,
-    ];
-    let run = E::RunFinished(RunScore {
-        arm: Arm::Changed,
-        run: 1,
-        checks_passed: 3,
-        checks_total: 3,
-        tool_errors: 0,
-        turns: 4,
-        duration: Duration::from_secs(30),
-        cost: Money::from_micros(1_000),
-        judged: None,
-    });
-    let commit = E::Committed {
-        commit: CommitId("abc".into()),
-    };
-    let events = [
-        E::Started,
-        run.clone(),
-        E::Scored(TrialVerdict::Supports),
-        E::Scored(TrialVerdict::DoesNotSupport),
-        commit.clone(),
-        discarded(),
-        stopped(),
-    ];
-    let accepted = [
-        (S::Proposed, E::Started, S::Running),
-        (S::Running, run, S::Running),
-        (S::Running, E::Scored(TrialVerdict::Supports), supports),
-        (
-            S::Running,
-            E::Scored(TrialVerdict::DoesNotSupport),
-            does_not,
-        ),
-        (S::Running, stopped(), S::Stopped),
-        (supports, commit, S::Committed),
-        (does_not, discarded(), S::Discarded),
-        // A change the runs supported that main can no longer take.
-        (supports, discarded(), S::Discarded),
-    ];
-    check_table(
-        MachineKind::Trial,
-        trial::next,
-        |s| s.name(),
-        &states,
-        &events,
-        &accepted,
-    );
 }

@@ -90,7 +90,6 @@ pub(crate) fn write_skill(
             skill,
             version,
             commit: commit.clone(),
-            trial: None,
         },
     )])?;
     Ok((version, commit))

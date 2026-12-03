@@ -456,12 +456,6 @@ fn project_facts(s: &ProjectState) -> Map<String, Value> {
             "name": f.file.name,
             "size": f.file.size,
         })))),
-        "trials": keyed(s.trials().map(|t| (t.trial.id.to_string(), json!({
-            "change": name(&t.trial.change),
-            "state": t.state.name(),
-            "runs": t.runs.len(),
-            "committed": t.commit.is_some(),
-        })))),
         "skills": s.skills().iter().map(|k| serde_json::to_value(&k.skill).unwrap()).collect::<Vec<_>>(),
         // Derived by the fold, never stored: a fixture from a build that had them pins what later
         // builds make of the same log.

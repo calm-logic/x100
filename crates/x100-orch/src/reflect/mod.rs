@@ -10,9 +10,9 @@ pub(crate) use start::{at_score, reflect, schedule_job, scheduled, started};
 
 use x100_core::event::{ProjectEvent, Seq};
 use x100_core::id::AgentId;
+use x100_core::memory::MemoryChange;
 use x100_core::memory::NoteName;
 use x100_core::time::Timestamp;
-use x100_core::trial::TrialChange;
 use x100_memory::{Memory, Target};
 use x100_store::ProjectStore;
 
@@ -107,12 +107,12 @@ pub(crate) fn correct(
 /// commit once it is found to leave the memory smaller with an index that lists every note.
 pub(crate) fn commit(
     memory: &Memory,
-    change: &TrialChange,
+    change: &MemoryChange,
     now: Timestamp,
 ) -> Result<Done, String> {
     match change {
-        TrialChange::EditSkill { skill, body } | TrialChange::NewSkill { skill, body } => {
-            let new = matches!(change, TrialChange::NewSkill { .. });
+        MemoryChange::EditSkill { skill, body } | MemoryChange::NewSkill { skill, body } => {
+            let new = matches!(change, MemoryChange::NewSkill { .. });
             skill_exists(memory, skill, new)?;
             let message = format!("skill {}: reflection's change", skill.name.0);
             let (version, commit) = memory
@@ -128,12 +128,11 @@ pub(crate) fn commit(
                     skill: skill.clone(),
                     version,
                     commit,
-                    trial: None,
                 }],
                 reply,
             })
         }
-        TrialChange::CompactMemory { agent, notes } => {
+        MemoryChange::CompactMemory { agent, notes } => {
             let changes = memory.compaction(*agent, notes).map_err(failed)?;
             let branch = format!("reflection/compact-{}", now.as_millis());
             let target = Target::Branch(branch.clone());
@@ -161,7 +160,6 @@ pub(crate) fn commit(
                 events: vec![ProjectEvent::MemoryCompacted {
                     agent: *agent,
                     commit,
-                    trial: None,
                 }],
                 reply,
             })

@@ -16,9 +16,7 @@ use crate::event::Seq;
 use crate::evidence::EvidenceItem;
 use crate::file::FileRef;
 use crate::git::CommitId;
-use crate::id::{
-    ActionId, AgentId, DriverId, InboxItemId, MessageId, SpecId, TaskId, TrialId, WaitId,
-};
+use crate::id::{ActionId, AgentId, DriverId, InboxItemId, MessageId, SpecId, TaskId, WaitId};
 use crate::inbox::{Inbox, InboxItem};
 use crate::job::{Job, JobState};
 use crate::memory::{NoteName, SkillRef, SkillVersion};
@@ -33,7 +31,6 @@ use crate::size::{Size, SizeChange};
 use crate::spec::{SpecDocument, SpecRevision, Specification};
 use crate::task::{Progress, Report, Task, TaskState};
 use crate::time::Timestamp;
-use crate::trial::{RunScore, Trial, TrialState};
 use crate::wait::Wait;
 
 /// Money and tokens spent.
@@ -434,24 +431,10 @@ pub struct FileRecord {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TrialRecord {
-    pub trial: Trial,
-    pub state: TrialState,
-    pub proposed: Timestamp,
-    /// Every run of both arms, in the order they finished.
-    pub runs: Vec<RunScore>,
-    pub commit: Option<CommitId>,
-    /// Why it was discarded or stopped.
-    pub why: Option<String>,
-}
-
-/// A skill change that reached the main branch, with the trial that put it there if one did.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkillRecord {
     pub skill: SkillRef,
     pub version: SkillVersion,
     pub commit: CommitId,
-    pub trial: Option<TrialId>,
 }
 
 /// A reflection the chief was given: why it started, what it covered, and what it proposed.

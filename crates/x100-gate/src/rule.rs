@@ -453,21 +453,6 @@ table! {
         Low,
         "Nothing went out: the proxy refuses this host.",
     );
-    EGRESS_LAB_READ = row(
-        "egress.lab.read",
-        "a lab driver's request that only reads (GET, HEAD, OPTIONS)",
-        Other,
-        Low,
-        "A trial run may read what its work needs; it holds no credential and writes nothing.",
-    );
-    EGRESS_LAB_WRITE = row(
-        "egress.lab.write",
-        "a lab driver's request that would write",
-        Other,
-        Low,
-        "Refused and sent nowhere: a trial run never writes outside the lab, whatever the level.",
-    );
-
     // Commands a harness's permission hook stopped. See `command` for how a command is read.
 
     CMD_ORDINARY = row(

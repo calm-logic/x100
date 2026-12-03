@@ -236,7 +236,6 @@ impl<'a> Ask<'a> {
         let view = world.project.budget();
         let spend = view.map(|v| Spend {
             project: v.project.spent,
-            lab: v.lab.spent,
             leads: v.leads.iter().map(|(id, l)| (*id, l.spent)).collect(),
         });
         Ask {

@@ -195,7 +195,7 @@ fn a_change_on_a_trial_branch_is_not_on_main_until_it_is_merged() {
     assert_eq!(on_main.version.0, 1);
     assert!(on_main.text.contains("version: 1"));
 
-    let branch = Target::Branch("trial/deploy-edit".into());
+    let branch = Target::Branch("reflection/deploy-edit".into());
     let (v2, c2) = mem
         .write_skill(
             &shared("deploy"),
@@ -222,7 +222,7 @@ fn a_change_on_a_trial_branch_is_not_on_main_until_it_is_merged() {
     );
     assert_eq!(
         mem.branches(SkillScope::Shared).unwrap(),
-        vec!["trial/deploy-edit"]
+        vec!["reflection/deploy-edit"]
     );
     assert!(
         mem.skill(&shared("deploy"), &branch)
@@ -231,7 +231,7 @@ fn a_change_on_a_trial_branch_is_not_on_main_until_it_is_merged() {
             .contains("then check")
     );
 
-    let merged = mem.merge(SkillScope::Shared, "trial/deploy-edit").unwrap();
+    let merged = mem.merge(SkillScope::Shared, "reflection/deploy-edit").unwrap();
     let now = mem.skill(&shared("deploy"), &Target::Main).unwrap();
     assert_eq!(now.version.0, 2);
     assert!(now.text.contains("then check"));
@@ -256,7 +256,7 @@ fn a_change_on_a_trial_branch_is_not_on_main_until_it_is_merged() {
 fn discarding_a_branch_drops_its_change_and_main_never_saw_it() {
     let dir = tempfile::tempdir().unwrap();
     let mem = Memory::new(dir.path());
-    let branch = Target::Branch("trial/new".into());
+    let branch = Target::Branch("reflection/new".into());
     mem.write_skill(
         &shared("fresh"),
         &skill_text("fresh", "A new one.", "Do it."),
@@ -265,10 +265,10 @@ fn discarding_a_branch_drops_its_change_and_main_never_saw_it() {
     )
     .unwrap();
     assert!(mem.skill(&shared("fresh"), &Target::Main).is_err());
-    mem.discard(SkillScope::Shared, "trial/new").unwrap();
+    mem.discard(SkillScope::Shared, "reflection/new").unwrap();
     assert!(mem.skill(&shared("fresh"), &branch).is_err());
-    assert!(mem.discard(SkillScope::Shared, "trial/new").is_err());
-    for bad in ["main", "../x", "trial/", "trial/a..b"] {
+    assert!(mem.discard(SkillScope::Shared, "reflection/new").is_err());
+    for bad in ["main", "../x", "reflection/", "reflection/a..b"] {
         assert!(mem.discard(SkillScope::Shared, bad).is_err(), "{bad}");
     }
 }
@@ -281,7 +281,7 @@ fn a_memory_compaction_can_wait_on_a_branch_too() {
         .unwrap();
     mem.remember(agent(), &note("b"), "Second.", &[], at(2))
         .unwrap();
-    let branch = Target::Branch("trial/compact".into());
+    let branch = Target::Branch("reflection/compact".into());
     let changes = [
         NoteChange::Write {
             name: note("ab"),
@@ -295,7 +295,7 @@ fn a_memory_compaction_can_wait_on_a_branch_too() {
         .unwrap()
         .unwrap();
     assert_eq!(mem.notes(agent()).unwrap().len(), 2, "main still has both");
-    mem.merge(SkillScope::Agent(agent()), "trial/compact")
+    mem.merge(SkillScope::Agent(agent()), "reflection/compact")
         .unwrap();
     let names: Vec<String> = mem
         .notes(agent())
@@ -359,7 +359,7 @@ fn a_lab_driver_can_be_given_the_pack_sections_as_a_trial_branch_would_make_them
         "add",
     )
     .unwrap();
-    let branch = Target::Branch("trial/changed".into());
+    let branch = Target::Branch("reflection/changed".into());
     mem.write_skill(
         &shared("deploy"),
         &skill_text("deploy", "Changed.", "Steps."),

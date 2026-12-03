@@ -32,6 +32,7 @@ use x100_core::id::*;
 use x100_core::inbox::InboxItem;
 use x100_core::job::{DaemonJob, Interval, Job, JobEvent, ProjectJob, Schedule};
 use x100_core::ledger::{BudgetReached, Charge, ChargeSource, CostBasis, Payer};
+use x100_core::memory::MemoryChange;
 use x100_core::memory::{NoteName, SkillName, SkillRef, SkillScope, SkillVersion};
 use x100_core::message::{Message, Route};
 use x100_core::money::{LongContext, Money, Percent, Price, Rates, Usage};
@@ -49,7 +50,6 @@ use x100_core::spec::{SpecKind, SpecPart, SpecRevision, SpecStatus};
 use x100_core::task::{Assignment, Opening, Outcome, Report, Task, TaskEvent, TaskFailure};
 use x100_core::time::Timestamp;
 use x100_core::tool::{Delegated, Delegatee, ToolCall};
-use x100_core::trial::{Arm, Check, EvalItem, EvalSet, RunScore, Trial, TrialChange, TrialEvent};
 use x100_core::wait::Wait;
 
 fn agent(n: u128) -> AgentId {
@@ -83,10 +83,10 @@ fn project_events() -> Vec<ProjectEvent> {
     let settings = Settings {
         ask_me_about: AskMeAbout::HighRiskOnly,
         budget: Money::from_dollars(50),
-        lab_share: Percent::new(10).unwrap(),
+
         review: Default::default(),
         sandbox: Default::default(),
-        trial_before_commit: false,
+
         remote_repo: false,
         after_merge: None,
         reflection: Default::default(),
@@ -670,54 +670,14 @@ fn project_events() -> Vec<ProjectEvent> {
             commit: commit(),
             pruned: true,
         },
-        P::TrialProposed(Trial {
-            id: TrialId::from_u128(1),
-            change: TrialChange::EditSkill {
-                skill: skill(),
-                body: "Do it this way.".into(),
-            },
-            eval: EvalSet {
-                items: vec![
-                    EvalItem::PastTask {
-                        task: TaskId::from_u128(1),
-                        checkpoint: commit(),
-                    },
-                    EvalItem::Check(Check::Rubric {
-                        text: "Is it clear?".into(),
-                    }),
-                    EvalItem::Probe {
-                        question: "Which database?".into(),
-                        answer: "Postgres".into(),
-                    },
-                ],
-                runs_per_arm: 3,
-            },
-            branch: "trial/1".into(),
-        }),
-        P::Trial {
-            trial: TrialId::from_u128(1),
-            event: TrialEvent::RunFinished(RunScore {
-                arm: Arm::Baseline,
-                run: 1,
-                checks_passed: 2,
-                checks_total: 3,
-                tool_errors: 1,
-                turns: 5,
-                duration: Duration::from_secs(40),
-                cost: Money::from_micros(900),
-                judged: Some(70),
-            }),
-        },
         P::SkillCommitted {
             skill: skill(),
             version: SkillVersion(3),
             commit: commit(),
-            trial: Some(TrialId::from_u128(1)),
         },
         P::MemoryCompacted {
             agent: agent(1),
             commit: commit(),
-            trial: Some(TrialId::from_u128(2)),
         },
         P::CredentialUsed(CredentialUse {
             credential: CredentialRef::from_u128(1),
@@ -1431,8 +1391,6 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::ScratchUpdated { .. } => "ScratchUpdated",
         P::ScratchPruned { .. } => "ScratchPruned",
         P::ScratchPromoted { .. } => "ScratchPromoted",
-        P::TrialProposed(_) => "TrialProposed",
-        P::Trial { .. } => "Trial",
         P::SkillCommitted { .. } => "SkillCommitted",
         P::MemoryCompacted { .. } => "MemoryCompacted",
         P::CredentialUsed(_) => "CredentialUsed",
@@ -1519,7 +1477,7 @@ where
 
 #[test]
 fn every_project_event_round_trips() {
-    round_trip(&project_events(), project_variant, 83);
+    round_trip(&project_events(), project_variant, 81);
 }
 
 #[test]

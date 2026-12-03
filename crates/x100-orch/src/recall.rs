@@ -45,7 +45,6 @@ pub(crate) fn ensure_shared(ctx: &crate::ctx::ProjectCtx) {
                             skill: s.skill,
                             version: s.version,
                             commit: s.commit,
-                            trial: None,
                         },
                     )
                 })

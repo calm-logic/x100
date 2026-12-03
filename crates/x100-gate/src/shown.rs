@@ -325,7 +325,7 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
         }
         T::ReadLog { .. } => "Read the project's log".to_owned(),
         T::ReadMemories { agent: a } => format!("Read {}'s memories", agent(state, *a)),
-        T::ProposeChange(Proposal::Trial { .. }) => "Propose a trial of a skill or memory".into(),
+        T::ProposeChange(Proposal::Memory { .. }) => "Propose a skill or memory change".into(),
         T::ProposeChange(Proposal::Correction { agent: a, note, .. }) => format!(
             "Correct {}'s note {} against the log",
             agent(state, *a),

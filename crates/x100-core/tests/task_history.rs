@@ -14,7 +14,7 @@ use x100_core::evidence::Shown;
 use x100_core::git::CommitId;
 use x100_core::id::{AgentId, DriverId, InboxItemId, TaskId};
 use x100_core::inbox::InboxItem;
-use x100_core::money::{Money, Percent};
+use x100_core::money::Money;
 use x100_core::party::{Actor, Party};
 use x100_core::project::Settings;
 use x100_core::task::{Assignment, Opening, Outcome, Report, Task, TaskEvent, Verdict};
@@ -147,10 +147,10 @@ fn project() -> Log {
         settings: Settings {
             ask_me_about: AskMeAbout::MediumAndUp,
             budget: Money::from_micros(10_000_000),
-            lab_share: Percent::new(10).unwrap(),
+
             review: Default::default(),
             sandbox: Default::default(),
-            trial_before_commit: false,
+
             remote_repo: false,
             after_merge: None,
             allowed: BTreeSet::new(),

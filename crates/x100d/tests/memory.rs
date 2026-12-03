@@ -417,7 +417,7 @@ async fn remember_and_load_skill_round_trip_through_the_files_and_each_is_a_comm
     )));
     assert!(events.iter().any(|(_, e)| matches!(
         e,
-        ProjectEvent::SkillCommitted { skill, trial: None, commit, .. }
+        ProjectEvent::SkillCommitted { skill, commit, .. }
             if skill.name.0 == "deploy" && commit.0 == written.commit.0
     )));
 

@@ -35,7 +35,7 @@ use self::trail::Trail;
 use super::records::{
     ActionRecord, AgentRecord, ChatEntry, DriverRecord, EvidenceEntry, FileRecord, JobRecord,
     MessageRecord, ReflectionRecord, SkillRecord, SpecDocRecord, SpecItemRecord, SpecRecord, Spent,
-    TaskRecord, TrialRecord,
+    TaskRecord,
 };
 use super::{Changes, Corrupt, Fail, FoldError, Record, expected_after, on, unknown};
 use crate::after_merge::AfterMergeRecord;
@@ -47,7 +47,7 @@ use crate::environment::Environment;
 use crate::event::{Envelope, ProjectEvent, Seq};
 use crate::id::{
     ActionId, AgentId, BranchId, CodebaseId, DriverId, EnvironmentId, EvidenceId, FileId, JobId,
-    MessageId, SpecDocId, SpecId, TaskId, TrialId,
+    MessageId, SpecDocId, SpecId, TaskId,
 };
 use crate::job::ProjectJob;
 use crate::ledger::{Budgets, Spend};
@@ -158,7 +158,6 @@ pub struct ProjectState {
     pub(super) actions: BTreeMap<ActionId, ActionRecord>,
     pub(super) specs: BTreeMap<SpecKind, SpecRecord>,
     pub(super) files: BTreeMap<FileId, FileRecord>,
-    pub(super) trials: BTreeMap<TrialId, TrialRecord>,
     pub(super) skills: Vec<SkillRecord>,
     pub(super) spend: Spend,
     pub(super) usage: Usage,
@@ -618,15 +617,12 @@ impl ProjectState {
                 skill,
                 version,
             } => self.skill_loaded(agent, skill, version, ch),
-            P::TrialProposed(t) => self.trial_proposed(s, t, ch),
-            P::Trial { trial, event } => self.trial_event(trial, event, ch),
             P::SkillCommitted {
                 skill,
                 version,
                 commit,
-                trial,
-            } => self.skill_committed(skill, version, commit, trial, ch),
-            P::MemoryCompacted { agent, trial, .. } => self.memory_compacted(agent, trial, ch),
+            } => self.skill_committed(skill, version, commit, ch),
+            P::MemoryCompacted { agent, .. } => self.memory_compacted(agent, ch),
             P::ObjectiveSet { objective, hidden } => self.objective_set(objective, hidden, ch),
             P::ObjectiveCleared => self.objective_cleared(ch),
             P::RoundOpened(round) => self.round_opened(s, round, ch),
@@ -811,8 +807,6 @@ impl ProjectState {
         match change {
             SettingChange::AskMeAbout(level) => settings.ask_me_about = *level,
             SettingChange::Budget(total) => settings.budget = *total,
-            SettingChange::LabShare(share) => settings.lab_share = *share,
-            SettingChange::TrialBeforeCommit(on) => settings.trial_before_commit = *on,
             SettingChange::Allow { harness, allowed } => {
                 if *allowed {
                     settings.allowed.insert(*harness);
@@ -854,10 +848,7 @@ impl ProjectState {
             primary.repository = Some(full_name.clone());
         }
         ch.part(ProjectPart::Settings);
-        if matches!(
-            change,
-            SettingChange::Budget(_) | SettingChange::LabShare(_)
-        ) {
+        if matches!(change, SettingChange::Budget(_)) {
             ch.part(ProjectPart::Budget);
         }
         Ok(())

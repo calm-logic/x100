@@ -207,14 +207,14 @@ fn tool(n: &Names, call: &ToolCall) -> String {
         ToolCall::ReadMemories { agent } => format!("read {}'s memories", n.agent(*agent)),
         ToolCall::ProposeChange(p) => {
             let what = match p {
-                x100_core::tool::Proposal::Trial { change, .. } => match change {
-                    x100_core::trial::TrialChange::EditSkill { skill, .. } => {
+                x100_core::tool::Proposal::Memory { change, .. } => match change {
+                    x100_core::memory::MemoryChange::EditSkill { skill, .. } => {
                         format!("propose an edit to skill {}", skill.name.0)
                     }
-                    x100_core::trial::TrialChange::NewSkill { skill, .. } => {
+                    x100_core::memory::MemoryChange::NewSkill { skill, .. } => {
                         format!("propose a new skill {}", skill.name.0)
                     }
-                    x100_core::trial::TrialChange::CompactMemory { agent, .. } => {
+                    x100_core::memory::MemoryChange::CompactMemory { agent, .. } => {
                         format!("propose compacting {}'s memory", n.agent(*agent))
                     }
                 },

@@ -6,11 +6,11 @@ use x100_core::agent::Position;
 use x100_core::event::{ProjectEvent, Seq};
 use x100_core::id::AgentId;
 use x100_core::ledger::Budgets;
+use x100_core::memory::MemoryChange;
 use x100_core::memory::{NoteName, SkillScope};
 use x100_core::party::{Actor, Party};
 use x100_core::team::{Team, TeamChange, TeamChanged, TeamOp, TeamStep};
 use x100_core::tool::Proposal;
-use x100_core::trial::TrialChange;
 
 use super::memory::MemoryPlan;
 use super::{At, Plan, Refusal, who};
@@ -65,7 +65,7 @@ pub(crate) fn propose(at: &At, proposal: &Proposal) -> Result<Plan, Refusal> {
             sources,
             ..
         } => correction(at, *agent, note, body, sources),
-        Proposal::Trial { change, .. } => {
+        Proposal::Memory { change, .. } => {
             need_code_dir(at)?;
             check_change(at, change)?;
             Ok(memory(MemoryPlan::Commit {
@@ -136,9 +136,9 @@ fn correction(
 }
 
 /// What the state alone can say of a change. Whether a skill exists is the repository's to say.
-fn check_change(at: &At, change: &TrialChange) -> Result<(), Refusal> {
+fn check_change(at: &At, change: &MemoryChange) -> Result<(), Refusal> {
     match change {
-        TrialChange::EditSkill { skill, body } | TrialChange::NewSkill { skill, body } => {
+        MemoryChange::EditSkill { skill, body } | MemoryChange::NewSkill { skill, body } => {
             if let SkillScope::Agent(owner) = skill.scope {
                 at.live_agent(owner)?;
             }
@@ -146,7 +146,7 @@ fn check_change(at: &At, change: &TrialChange) -> Result<(), Refusal> {
                 return Err("the skill is empty".into());
             }
         }
-        TrialChange::CompactMemory { agent, notes } => {
+        MemoryChange::CompactMemory { agent, notes } => {
             at.live_agent(*agent)?;
             if notes.is_empty() {
                 return Err(

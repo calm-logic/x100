@@ -46,7 +46,6 @@ Two rules hold throughout:
 | [Evidence](#evidence) | Recordings of finished work, and the rule a report keeps. |
 | [Integrations](#integrations) | Homebox and GitHub, and deploying. |
 | [Memory, skills and reflection](#memory-skills-and-reflection) | Per-agent memory, skills and the files on disk. |
-| [Evals, trials and the lab](#evals-trials-and-the-lab) | Testing a change before committing it. |
 | [Outcome signals and reflection without a button](#outcome-signals-and-reflection-without-a-button) | What reflection learns from, and when the chief reflects by itself. |
 | [The chief reshapes the team](#the-chief-reshapes-the-team) | Team changes the chief applies itself under a setting, their history, and revert. |
 | [Store](#store), [Protocol](#protocol), [API resources](#api-resources) | Persistence and what clients talk to. |
@@ -121,7 +120,6 @@ says it is a link (not "another daemon is running").
 | `x100-recorder` | Evidence recordings: a headless Chrome or Chromium on the builder's machine plays steps on a page and the frames become a GIF. |
 | `x100-orch` | Agents: the chief, lead and worker behaviour, delegation, the inbox, waits, the start pack, handoff between drivers, the tools agents are given, messaging, reporting, and the objective's rounds and eval. |
 | `x100-memory` | The memory and skill repositories. |
-| `x100-lab` | Reflection: evals, trials, the lab they run in, scoring, and the rule for committing a change. |
 | `x100d` | The daemon binary. Wires the crates together, runs the job clock and serves the protocol. |
 | `x100-client` | What every interface shares: the connection to the daemon and the state each tab draws from. |
 | `x100-app` | The desktop interface, in GPUI. |
@@ -3920,85 +3918,6 @@ the fold.
   what the desktop's two sections, the terminal's memory page and the MCP `memory` tool draw from; none derives a
   row or a sentence of its own. No stored event or daemon method changes, so no migration.
 
-## Evals, trials and the lab
-
-**decided (owner, 2026-11-11)** Reflection is driven by evals. The chief uses evals, data and checks to decide
-which skills and team arrangements to use. It can test a change before committing it, for example by running a
-lead with and without a skill and comparing what happens. The chief has its own private environment for this, and
-what it does there is visible to the builder.
-
-**decided (owner, 2026-11-12)** Whether a trial gates a change is a project setting, "trial before commit", off
-by default. Off, reflection commits its changes directly, each as a git commit and an event the builder can see
-and revert. On, a skill edit, a new skill or a compaction is committed only if its trial supports it. A
-correction, where reflection fixes a note the log shows to be wrong and cites the events, is never put on trial
-under either setting. The default may change after experiments with both.
-
-**proposed** How a trial works, when the setting is on or the chief chooses to run one:
-
-- **Trial.** A record with a proposed change (a skill edit, a new skill, a memory compaction), an eval set, two
-  arms (as things are, and with the change), the runs of each arm, their scores, a verdict and a decision. Every
-  step is an event.
-- **Eval set.** Tasks to run and how to score them. Three sources, in order of trust:
-  1. Past tasks from this project's own event log that ended in an accepted result, replayed from the checkpoint
-     they started at, scored by the checks that passed then (tests, builds, the gate's record).
-  2. Checks the chief writes for the trial: a script, or a short rubric for a judging model when no script can
-     decide.
-  3. For memory compaction, probe questions whose answers are in the notes before compaction, asked again after.
-- **Lab.** Each run of each arm gets a fresh sandbox made from a checkpoint, and a driver started from the
-  agent's start pack with or without the change. Lab drivers are marked as such. Their sandboxes have no route to
-  credentials and no outbound writes, and nothing in them is ever merged. Their cost goes to a lab line in the
-  ledger with its own cap, inside the project budget, and the router refuses a lab driver past that cap.
-- **Scoring.** Checks first: did it pass, how many tool errors, how many turns, how long, how much it cost. A
-  judged rubric only where no check exists. Each arm runs more than once, because results vary between runs.
-- **Rule.** A change is committed only when the changed arm is no worse on any check and better on at least one
-  measure by a set margin, across the repeated runs. Otherwise it is discarded. Either way the trial is kept.
-- **Commit.** The proposed change lives on a branch of the memory or skills repository while it is on trial.
-  Committing merges it. Discarding deletes the branch. Agents only ever load from the main branch.
-- **Seeing it.** Trials appear in the Log, and each agent's view lists the trials that changed its skills or
-  memories, with both arms' scores.
-
-In v1, trials can gate skills and memories. A team change is proposed to the builder as a held action, with the
-telemetry that prompted it attached, unless the project lets the chief apply it itself (R3). Trials of team shape
-come later, since each one means running the same work twice with two teams.
-
-**As built (M14).** `x100-lab` holds the eval set's checks and the commit rule. `x100-orch` runs the trials.
-
-- **Reflect now** opens a reflection task for the chief, which gets `read_log` and `propose_change`. Since R2 it
-  runs beside the chief's other work and is refused only while another reflection is open; see
-  [Outcome signals and reflection without a button](#outcome-signals-and-reflection-without-a-button). With the setting off, each proposal is committed at once with
-  `trial: None`. With it on, a skill edit, a new skill or a compaction becomes a trial. A correction must cite
-  events in the log and is committed directly under either setting.
-- **Eval set.** The daemon checks and completes the chief's set. At most 5 items, and 3 to 10 runs per arm. A past
-  task must be done and accepted, and its checkpoint is the one the log records for its assignee's first turn on
-  it, not one the chief names. A skill change needs at least one past task. A compaction needs at least one probe
-  whose answer is in the notes before compaction.
-- **One run.** Each item is done by its own lab driver in a fresh sandbox. A past task scores one check for a
-  completed report and one per script that exits 0 in that sandbox within 300 seconds. A probe scores one check.
-  A rubric is marked 0 to 100 by a judging lab driver. Tool errors, turns, time and cost are summed.
-- **Rule.** Both arms finish every run. The changed arm is no worse on checks or on the judge's mark. It is
-  better on at least one measure by a tenth of the baseline's total, and every changed run is at least as good on
-  that measure as every baseline run. The last part keeps noise in time from committing a change that did
-  nothing.
-- **Compaction.** Tried only if it leaves the memory smaller and the index within its limit, otherwise discarded
-  with no run. Committed only when every probe is answered in every changed run. It is merged note by note, so a
-  note written meanwhile is kept.
-- **Isolation.** The sandbox is over a copy: the checkpoint's tree exported under the daemon's data directory as
-  a new one-commit repository, destroyed after the run. The project is only read. The lab's proxy route makes the
-  vault refuse every credential. Reads go out under gate row `egress.lab.read` without judging, writes are
-  refused under `egress.lab.write`, and the sandbox has no other way out. Charges go to the lab line. The lab
-  stops a trial before the run that would pass the cap.
-- **One trial per project at a time.** A trial cut off by the daemon stopping is Stopped on the next start and
-  its branch deleted. A merge conflict discards the change with the reason.
-- **Team change.** A held action that shows each change and the telemetry behind it. Approving it appends the
-  change as one event. An agent at work is not retired. Since R3 the chief may apply it itself under a setting:
-  see [The chief reshapes the team](#the-chief-reshapes-the-team).
-- **Seeing it.** `trials.list` gives every trial with both arms' scores. The chief's page lists them all, since a
-  new shared skill belongs to no agent until one loads it. Lab drivers' transcripts are kept for the builder and
-  left out of work packs.
-- **Limit.** A lab driver on a harness that uses an API key cannot reach its model, because the vault refuses
-  lab drivers every credential, the provider's key included. Login harnesses work. Whether a lab route may use
-  the key for its provider's host alone is the owner's call.
-
 ## Outcome signals and reflection without a button
 
 **decided (owner, 2026-11-17)** What reflection learns from is named and recorded: a report sent back, work
@@ -4811,7 +4730,6 @@ None of these blocks work. Each is built as written unless the owner says otherw
    driver it replaces when the task needs no more.
 9. Trial before commit is off for a new project. A trial runs each arm three times, and a change needs to be no
    worse on every check and at least a tenth better on one measure to be committed.
-10. The lab's cap is a tenth of the project budget.
 11. Team changes are not put on trial in v1.
 12. Accepting a task merges the assignee's branch into its delegator's, and the chief's report merges its branch
     into the project's main branch.

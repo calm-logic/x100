@@ -76,8 +76,6 @@ Every client is a view onto the same daemon, so each shows the same projects, ch
 | Delegate | Give a task to a worker below you. It reports back to you. A task you hold with nothing under it can be handed on whole, with no new task opened: once you accept the work, the task is back with you to report. Handing it on, even further down, takes nobody's wait away: each delegator above is woken by the report that comes to it, and keeps its own progress note on the task. |
 | Job | Something x100 does at a set time or on a repeat: wake a worker, or delegate a task to it. |
 | Skill | A reusable, versioned instruction set a worker can load. |
-| Trial | A test the chief runs before changing how the team works: the same tasks done with and without the change, compared. |
-| Lab | The chief's private space for running trials. Nothing in it touches the project. |
 | Memory | Long-term memory: a curated note a worker keeps between tasks, which reflection and its managers look after. |
 | Scratchpad | A worker's short-term memory: a few short entries it jots as it works, which expire and which its manager can read and promote into a note. Kept apart from memory. |
 | Objective | A number the builder wants raised or lowered: a command x100 runs on the project's main branch, in a sandbox of its own, which prints a score. |
@@ -1097,18 +1095,7 @@ say whether its teams climb better than a lone agent or a team that never change
   none without something new: there is no cap per reflection.
 - **v1** Reflection checks its notes against the log. A note the log shows to be wrong is corrected, with the
   events that show it.
-- **v1** Trial before commit, a project setting, off by default.
-  - Off: reflection commits its changes directly, and the builder can see and revert each one.
-  - On: the chief runs a trial first, for example the same tasks given to a lead with a skill and without it,
-    compared on checks, cost and time. It commits the change only if the trial supports it, and drops it
-    otherwise.
-  - Corrections are never put on trial.
-- **v1** The chief has a lab for trials: a private environment where it can try skills, memories and ways of
-  working against real past tasks from the project. Nothing done in the lab reaches the project's code, files
-  or accounts, and lab spend has its own cap inside the project budget.
-- **v1** Trials are visible. For each one the builder can see what was proposed, what it was tested on, how
-  each side scored, and whether it was committed or dropped. The chief runs trials in the background without
-  asking, but never out of sight.
+- **v1** Reflection commits skill changes and memory compactions directly. The builder can inspect and revert each commit.
 - **later** **decided (owner, 2026-11-28)** Skills are shared across projects, with the builder's approval per
   project: a skill one project wrote reaches another only once the builder approves it for that project. Building
   it is a later task.
@@ -1159,7 +1146,7 @@ Product decisions only the owner can make. Technical decisions are in `ARCHITECT
 these by number.
 
 2. **What reflection may change without asking.** Answered by the owner's decision of 2026-11-17: memories and
-   skills freely (or after a trial, by "trial before commit"), and team shape only with the builder's agreement
+   skills directly, and team shape only with the builder's agreement
    unless the builder turns on "The chief reshapes the team".
 
 Questions 1 (which roles exist), 3 (sharing skills across projects) and 4 (the category's name) were decided by

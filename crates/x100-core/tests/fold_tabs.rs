@@ -17,7 +17,6 @@ use x100_core::process::ProcessName;
 use x100_core::spec::{SpecKind, SpecStatus};
 use x100_core::task::TaskState;
 use x100_core::testing::{Fernleaf, MACHINE, fernleaf, gpt, opus, sonnet};
-use x100_core::trial::TrialState;
 
 fn scenario() -> (Fernleaf, ProjectState) {
     let f = fernleaf();
@@ -168,19 +167,8 @@ fn an_agents_view_shows_its_skills_and_the_trials_about_them() {
     let tech = s.agent(f.tech).unwrap();
     assert_eq!(tech.skills.len(), 1);
     assert_eq!(tech.skills[0].skill.name.0, "deploy");
-    let about_tech: Vec<_> = s.trials_about(f.tech).map(|t| t.trial.id).collect();
-    assert_eq!(about_tech, vec![f.committed_trial]);
-    let about_frontend: Vec<_> = s.trials_about(f.frontend).map(|t| t.trial.id).collect();
-    assert_eq!(about_frontend, vec![f.committed_trial, f.discarded_trial]);
-
-    let committed = s.trial(f.committed_trial).unwrap();
-    assert_eq!(committed.state, TrialState::Committed);
-    assert_eq!(committed.runs.len(), 6);
-    assert!(committed.commit.is_some());
-    let discarded = s.trial(f.discarded_trial).unwrap();
-    assert_eq!(discarded.state, TrialState::Discarded);
     assert_eq!(s.skills().len(), 1);
-    assert_eq!(s.skills()[0].trial, Some(f.committed_trial));
+    assert_eq!(s.skills()[0].skill, tech.skills[0].skill);
 }
 
 #[test]
@@ -284,12 +272,8 @@ fn the_budget_tab_shows_spend_against_each_budget() {
     let (f, s) = scenario();
     let b = s.budget().unwrap();
     assert_eq!(b.project.budget, Money::from_dollars(50));
-    assert_eq!(b.project.spent, dollars(7_685_090));
+    assert_eq!(b.project.spent, dollars(7_325_090));
     assert!(!b.project.stopped);
-
-    // Lab runs: twelve runs at three cents, against a tenth of the total.
-    assert_eq!(b.lab.spent, dollars(360_000));
-    assert_eq!(b.lab.budget, Money::from_dollars(5));
 
     let tech = b.leads[&f.tech];
     assert_eq!(tech.budget, Money::from_dollars(18));

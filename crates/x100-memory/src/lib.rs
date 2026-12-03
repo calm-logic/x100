@@ -11,7 +11,7 @@
 //! ```
 //!
 //! Each repository has a `main` branch, which agents load from and which is checked out, and
-//! `trial/...` branches for changes that are on trial. Every change is a commit, and the commit is
+//! `reflection/...` branches for changes that are being prepared. Every change is a commit, and the commit is
 //! returned so the caller can put it in an event. Nothing but this crate reads or writes these
 //! files. Its interface is what a later storage engine with several writers will stand behind, so
 //! it speaks in notes, skills and commits and not in paths.
@@ -27,7 +27,7 @@ mod notes;
 mod repo;
 mod scratchpad;
 mod skills;
-mod trial;
+mod compaction;
 
 use std::path::{Path, PathBuf};
 
@@ -39,7 +39,7 @@ pub use notes::{Note, NoteChange, NoteHit};
 pub use repo::Target;
 pub use scratchpad::{EXCERPT_CHARS, excerpt, render as render_scratchpad};
 pub use skills::{EXECUTIVE_SUMMARY, Seeded, Skill, builtin_section};
-pub use trial::Size;
+pub use compaction::Size;
 
 use repo::Repo;
 
@@ -93,18 +93,18 @@ impl Memory {
         format::note_name(name)
     }
 
-    /// Merges a trial branch of a skill or memory repository into main, and deletes the branch.
+    /// Merges a reflection branch of a skill or memory repository into main, and deletes the branch.
     /// `scope` names the repository: the shared skills, or an agent's.
     pub fn merge(&self, scope: SkillScope, branch: &str) -> Result<x100_core::git::CommitId> {
         self.skill_repo(scope).merge(branch)
     }
 
-    /// Deletes a trial branch, which drops the change on it.
+    /// Deletes a reflection branch, which drops the change on it.
     pub fn discard(&self, scope: SkillScope, branch: &str) -> Result<()> {
         self.skill_repo(scope).discard(branch)
     }
 
-    /// The trial branches a repository has.
+    /// The reflection branches a repository has.
     pub fn branches(&self, scope: SkillScope) -> Result<Vec<String>> {
         let repo = self.skill_repo(scope);
         if !repo.exists() {

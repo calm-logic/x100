@@ -23,9 +23,6 @@ pub(crate) fn check(
     requester: &Requester,
     via: &Via,
 ) -> Result<(), Refusal> {
-    if matches!(requester.purpose, Purpose::Lab { .. }) {
-        return Err(Refusal::LabDriver);
-    }
     if !credential.visible_to(requester.project) {
         return Err(Refusal::ProjectNotAllowed);
     }
@@ -72,8 +69,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use x100_core::credential::{CredentialScope, Projects};
-    use x100_core::id::{CredentialRef, TrialId};
-    use x100_core::trial::Arm;
+    use x100_core::id::CredentialRef;
 
     use super::*;
 
@@ -149,24 +145,6 @@ mod tests {
             check(&none, &requester(Purpose::Work), &proxy("api.homebox.test")),
             Err(Refusal::ProjectNotAllowed),
             "a credential with no project reaches no driver"
-        );
-    }
-
-    #[test]
-    fn a_lab_driver_gets_nothing() {
-        let lab = requester(Purpose::Lab {
-            trial: TrialId::from_u128(1),
-            arm: Arm::Changed,
-            run: 0,
-        });
-        let all = credential(Projects::All);
-        assert_eq!(
-            check(&all, &lab, &proxy("api.homebox.test")),
-            Err(Refusal::LabDriver)
-        );
-        assert_eq!(
-            check(&all, &lab, &wrapper("homebox")),
-            Err(Refusal::LabDriver)
         );
     }
 }

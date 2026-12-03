@@ -6,44 +6,25 @@
 use x100_core::agent::AgentState;
 use x100_core::effort::EffortRange;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
+use x100_core::memory::MemoryChange;
 use x100_core::memory::NoteName;
 use x100_core::money::Money;
 use x100_core::party::Actor;
-use x100_core::project::SettingChange;
 use x100_core::team::{LeadSpec, TeamChange, TeamStep};
 use x100_core::testing::deploy_skill;
 use x100_core::tool::{Proposal, ToolCall};
-use x100_core::trial::{EvalItem, EvalSet, TrialChange};
 
 use super::{Scene, scene};
 use crate::tools::MemoryPlan;
 
 pub(super) fn edit() -> ToolCall {
-    ToolCall::ProposeChange(Proposal::Trial {
-        change: TrialChange::EditSkill {
+    ToolCall::ProposeChange(Proposal::Memory {
+        change: MemoryChange::EditSkill {
             skill: deploy_skill(),
             body: "---\nname: deploy\ndescription: d\n---\n\nBetter.\n".into(),
         },
-        eval: EvalSet {
-            items: vec![EvalItem::Probe {
-                question: "q".into(),
-                answer: "a".into(),
-            }],
-            runs_per_arm: 3,
-        },
         signals: Vec::new(),
     })
-}
-
-fn trials_on(s: &mut Scene) {
-    let seq = s.state.seq().unwrap().0 + 1;
-    let e = Envelope {
-        seq: Seq(seq),
-        at: s.f.log.last().unwrap().at,
-        by: Actor::Builder,
-        event: ProjectEvent::SettingChanged(SettingChange::TrialBeforeCommit(true)),
-    };
-    s.state.apply(&e).unwrap();
 }
 
 #[test]
@@ -83,14 +64,10 @@ fn reflection_commits_valid_edits_directly() {
     let s = scene();
     let off = s.call(s.f.ceo, &edit()).unwrap();
     assert!(matches!(off.memory, Some(MemoryPlan::Commit { .. })));
-    let empty = ToolCall::ProposeChange(Proposal::Trial {
-        change: TrialChange::CompactMemory {
+    let empty = ToolCall::ProposeChange(Proposal::Memory {
+        change: MemoryChange::CompactMemory {
             agent: s.f.tech,
             notes: vec![],
-        },
-        eval: EvalSet {
-            items: vec![],
-            runs_per_arm: 3,
         },
         signals: Vec::new(),
     });
@@ -98,9 +75,8 @@ fn reflection_commits_valid_edits_directly() {
 }
 
 #[test]
-fn a_correction_cites_events_in_the_log_and_is_never_a_trial() {
-    let mut s = scene();
-    trials_on(&mut s);
+fn a_correction_cites_events_in_the_log() {
+    let s = scene();
     let correct = |sources: Vec<Seq>| {
         ToolCall::ProposeChange(Proposal::Correction {
             agent: s.f.tech,
@@ -228,14 +204,10 @@ fn a_team_change_is_the_one_event_its_approval_appends() {
 }
 
 fn cited(signals: Vec<Seq>) -> ToolCall {
-    let ToolCall::ProposeChange(Proposal::Trial { change, eval, .. }) = edit() else {
+    let ToolCall::ProposeChange(Proposal::Memory { change, .. }) = edit() else {
         unreachable!("edit is a trial")
     };
-    ToolCall::ProposeChange(Proposal::Trial {
-        change,
-        eval,
-        signals,
-    })
+    ToolCall::ProposeChange(Proposal::Memory { change, signals })
 }
 
 #[test]

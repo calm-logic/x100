@@ -9,7 +9,7 @@ use x100_core::effort::EffortRange;
 use x100_core::event::ProjectEvent;
 use x100_core::id::{AgentId, JobId};
 use x100_core::job::{DaemonJob, Interval, ProjectJob, Schedule};
-use x100_core::money::{Money, Percent};
+use x100_core::money::Money;
 use x100_core::party::Actor;
 use x100_core::project::Settings;
 use x100_core::time::{Clock, FakeClock, Timestamp};
@@ -90,10 +90,10 @@ pub fn open_project_on(
                 settings: Settings {
                     ask_me_about: AskMeAbout::HighRiskOnly,
                     budget: Money::from_dollars(1),
-                    lab_share: Percent::new(10).unwrap(),
+
                     review: Default::default(),
                     sandbox: Default::default(),
-                    trial_before_commit: false,
+
                     remote_repo: false,
                     after_merge: None,
                     reflection: Default::default(),

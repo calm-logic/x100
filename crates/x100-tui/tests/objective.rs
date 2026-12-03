@@ -9,7 +9,7 @@ use ratatui::crossterm::event::KeyCode;
 use x100_core::action::AskMeAbout;
 use x100_core::harness::HarnessKind;
 use x100_core::id::ProjectId;
-use x100_core::money::{Money, Percent};
+use x100_core::money::Money;
 use x100_core::objective::{RoundNo, RoundState};
 use x100_core::project::Settings;
 use x100_proto::CreateProject;
@@ -39,10 +39,10 @@ fn climb(run: &Run) -> ProjectId {
         let settings = Settings {
             ask_me_about: AskMeAbout::HighRiskOnly,
             budget: Money::from_dollars(50),
-            lab_share: Percent::new(10).unwrap(),
+
             review: Default::default(),
             sandbox: Default::default(),
-            trial_before_commit: false,
+
             remote_repo: false,
             after_merge: None,
             reflection: Default::default(),

@@ -68,10 +68,10 @@ fn climb() -> Open {
         let settings = Settings {
             ask_me_about: AskMeAbout::HighRiskOnly,
             budget: Money::from_dollars(50),
-            lab_share: Percent::new(10).unwrap(),
+
             review: Default::default(),
             sandbox: Default::default(),
-            trial_before_commit: false,
+
             remote_repo: false,
             after_merge: None,
             reflection: Default::default(),
@@ -330,10 +330,10 @@ fn setback() -> ProjectState {
             settings: Settings {
                 ask_me_about: AskMeAbout::HighRiskOnly,
                 budget: Money::from_dollars(50),
-                lab_share: Percent::new(10).unwrap(),
+
                 review: Default::default(),
                 sandbox: Default::default(),
-                trial_before_commit: false,
+
                 remote_repo: false,
                 after_merge: None,
                 reflection: Default::default(),

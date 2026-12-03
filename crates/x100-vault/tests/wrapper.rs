@@ -9,8 +9,7 @@ use std::path::{Path, PathBuf};
 use common::{VALUE, assert_no_leak, requester};
 use x100_core::credential::{Credential, CredentialScope, Projects, Refusal, UseOutcome, Via};
 use x100_core::driver::Purpose;
-use x100_core::id::{CredentialRef, ProjectId, TrialId};
-use x100_core::trial::Arm;
+use x100_core::id::{CredentialRef, ProjectId};
 use x100_vault::{NoKeychain, SecretValue, Vault, WrapError, WrapRequest, Wrapper};
 
 const VAR: &str = "HOMEBOX_TOKEN";
@@ -206,17 +205,7 @@ async fn a_tool_is_refused_while_the_agents_changes_touch_its_config() {
 }
 
 #[tokio::test]
-async fn a_lab_driver_and_a_project_not_allowed_get_nothing() {
-    let s = setup(Projects::All);
-    let wrapper = Wrapper::new(s.vault.clone());
-    let mut lab = s.request("deploytool", &[]);
-    lab.requester = requester(Purpose::Lab {
-        trial: TrialId::from_u128(1),
-        arm: Arm::Baseline,
-        run: 0,
-    });
-    assert_eq!(refusal(wrapper.run(lab).await), Refusal::LabDriver);
-
+async fn a_project_not_allowed_gets_nothing() {
     let s = setup(Projects::Only(BTreeSet::from([ProjectId::from_u128(1)])));
     let wrapper = Wrapper::new(s.vault.clone());
     assert_eq!(

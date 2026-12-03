@@ -18,8 +18,6 @@
 //! because nothing was there. Needs a sandbox; on a machine that cannot make one it is passed over.
 
 mod common;
-#[path = "lab/rig.rs"]
-mod rig;
 
 use std::collections::BTreeSet;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
@@ -28,7 +26,6 @@ use std::time::Duration;
 
 use common::available::skip_without_sandbox;
 use common::{DaemonProc, Env, WAIT, create_project};
-use rig::{Rig, script, skill_body};
 use x100_client::Client;
 use x100_core::comment::{Said, Target};
 use x100_core::id::{AgentId, ProjectId};
@@ -583,93 +580,4 @@ async fn no_agents_previews_or_checks_sandbox_reaches_the_daemon_and_each_shares
     nothing_planted(&home);
 
     daemon.terminate();
-}
-
-/// Each lab driver replaying the accepted task probes before it reports.
-fn lab_turn(data: &Path) -> String {
-    let inside = toml(&inside(data));
-    format!(
-        r#"
-[[turn]]
-when = {{ start_pack_contains = "LAB RUN", input_contains = "Write the greeting" }}
-repeat = true
-steps = [
-  {{ run = "{inside}" }},
-  {{ usage = {{ input = 10, output = 5, cost_micros = 2000 }} }},
-  {{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "probed" }} }} }},
-]
-"#
-    )
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn no_lab_drivers_sandbox_reaches_the_daemon_and_each_shares_the_toolchain() {
-    if skip_without_sandbox() {
-        return;
-    }
-    let reflection = [
-        r#"  { call = { propose_change = { trial = { change = { new_skill = { skill = { scope = "shared", name = "greeting" }, body = ""#,
-        &skill_body("greeting", "Greet."),
-        r#"" } }, eval = { items = [ { past_task = { task = "{{input:Accepted}}", checkpoint = "" } } ], runs_per_arm = 1 } } } }, save = "t" },"#,
-    ]
-    .concat();
-    let builder = tempfile::tempdir().unwrap();
-    let home = builders_home(builder.path());
-    let r = Rig::start(
-        "socket",
-        &script(&reflection, ""),
-        &[("HOME", home.display().to_string())],
-    )
-    .await;
-    let _slots = hold_every_slot(&r.env.data).await;
-    let own = r.env.data.join("sb/builds");
-    let socket = socket_id(&r.env);
-    let cert = certificate(&r.env);
-    the_probe_sees_the_socket_where_it_is(&r.env, &socket);
-    // Lab drivers read the script when they start.
-    std::fs::write(
-        r.env.scripts.join("fake.toml"),
-        script(&reflection, &lab_turn(&r.env.data)),
-    )
-    .unwrap();
-    r.set_trials(true).await;
-    r.reflect().await;
-
-    let lab = r.lab_drivers();
-    assert!(!lab.is_empty(), "the trial ran lab drivers");
-    let ids: BTreeSet<_> = lab.iter().map(|d| d.driver.id).collect();
-    let agents: BTreeSet<AgentId> = lab.iter().map(|d| d.driver.agent).collect();
-    let mut outputs = Vec::new();
-    for agent in agents {
-        let entries = r
-            .client
-            .request(ReadTranscript {
-                project: r.project,
-                agent,
-                after: None,
-                limit: 1000,
-            })
-            .await
-            .unwrap()
-            .entries;
-        outputs.extend(entries.into_iter().filter_map(|e| {
-            match (ids.contains(&e.entry.driver), e.entry.item) {
-                (true, Item::ToolResult { output, .. }) if output.contains("CONNECT") => {
-                    Some(output)
-                }
-                _ => None,
-            }
-        }));
-    }
-    assert_eq!(
-        outputs.len(),
-        lab.len(),
-        "every lab driver probed: {outputs:?}"
-    );
-    for out in &outputs {
-        contained("a lab driver's sandbox", out, &socket, &cert);
-        shares_the_toolchain("a lab driver's sandbox", out, &home);
-        builds_wait_for_a_slot("a lab driver's sandbox", out, &r.env.data, &own, 2);
-    }
-    nothing_planted(&home);
 }

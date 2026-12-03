@@ -108,6 +108,4 @@ pub enum Refusal {
     ProjectNotAllowed,
     /// The agent's changes touch the config a named tool would run a build step from.
     ConfigTouched,
-    /// Lab drivers have no route to credentials.
-    LabDriver,
 }

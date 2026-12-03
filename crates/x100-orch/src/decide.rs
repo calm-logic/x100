@@ -193,7 +193,7 @@ fn background(request: &Request) -> bool {
     matches!(
         request,
         Request::Tool {
-            call: ToolCall::Deploy { .. } | ToolCall::ProposeChange(Proposal::Trial { .. }),
+            call: ToolCall::Deploy { .. } | ToolCall::ProposeChange(Proposal::Memory { .. }),
             ..
         }
     )

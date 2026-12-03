@@ -7,12 +7,11 @@ use crate::driver::{DriverEvent, RetireReason, StartReason};
 use crate::effort::{Effort, EffortRange};
 use crate::event::ProjectEvent;
 use crate::file::{ContentHash, FileRef};
-use crate::id::{AgentId, DriverId, FileId, JobId, MessageId, TaskId, TrialId};
+use crate::id::{AgentId, DriverId, FileId, JobId, MessageId, TaskId};
 use crate::inbox::InboxItem;
 use crate::job::{Interval, Schedule};
-use crate::memory::{SkillName, SkillRef, SkillScope};
 use crate::message::{Message, Route};
-use crate::money::{Money, Percent};
+use crate::money::Money;
 use crate::party::{Actor, Party};
 use crate::project::{Identity, Settings};
 use crate::spec::{SpecKind, SpecPart, SpecStatus};
@@ -20,7 +19,6 @@ use crate::task::{Assignment, Opening as TaskOpening, Task};
 use crate::team::LeadSpec;
 use crate::testing::{CLAUDE, CODEX, LogBuilder, gpt, opus, sonnet};
 use crate::tool::{JobRequest, Recipient, ToolCall};
-use crate::trial::TrialChange;
 
 /// What the rest of the scenario needs from its opening.
 pub(super) struct Opening {
@@ -47,8 +45,6 @@ pub(super) struct Opening {
     pub(super) competitors_png: FileId,
     pub(super) dc: DriverId,
     pub(super) dt: DriverId,
-    pub(super) committed_trial: TrialId,
-    pub(super) discarded_trial: TrialId,
 }
 
 pub(super) fn opening(b: &mut LogBuilder) -> Opening {
@@ -56,10 +52,10 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
     let settings = Settings {
         ask_me_about: crate::action::AskMeAbout::HighRiskOnly,
         budget: Money::from_dollars(50),
-        lab_share: Percent::new(10).expect("a percentage"),
+
         review: Default::default(),
         sandbox: Default::default(),
-        trial_before_commit: false,
+
         remote_repo: false,
         after_merge: None,
         reflection: Default::default(),
@@ -401,23 +397,17 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
         b.report(dp, prd, "PRD approved.");
     });
     b.went_idle(product);
-    let (mut committed_trial, mut discarded_trial) = (TrialId::from_u128(0), TrialId::from_u128(0));
     b.turn(dc, 50_000, |b| {
         let merge = b.accept(dc, prd);
         b.merge(merge, prd, None);
-        let edit = TrialChange::EditSkill {
-            skill: deploy_skill(),
-            body: "Deploy to staging first.".into(),
-        };
-        committed_trial = b.trial(dc, tech, edit, true);
-        let new = TrialChange::NewSkill {
-            skill: SkillRef {
-                scope: SkillScope::Agent(frontend),
-                name: SkillName("responsive-check".into()),
+        b.push(
+            Actor::Agent(ceo),
+            ProjectEvent::SkillCommitted {
+                skill: deploy_skill(),
+                version: crate::memory::SkillVersion(3),
+                commit: crate::testing::commit("deploy skill"),
             },
-            body: "Check three widths.".into(),
-        };
-        discarded_trial = b.trial(dc, frontend, new, false);
+        );
         b.wait(dc, brief, "PRD in; one skill change committed.", 40);
     });
     b.driver_event(dp, DriverEvent::CompactionStarted);
@@ -447,7 +437,5 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
         competitors_png,
         dc,
         dt,
-        committed_trial,
-        discarded_trial,
     }
 }

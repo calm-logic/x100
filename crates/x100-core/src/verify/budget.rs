@@ -21,7 +21,7 @@ type Admits = fn(&Budgets, &Spend, Payer) -> Result<(), BudgetReached>;
 const PAYERS: [Payer; 3] = [
     Payer::Project,
     Payer::Lead(AgentId::from_u128(1)),
-    Payer::Lab,
+    Payer::Project,
 ];
 const COSTS: [u64; 2] = [1, 3];
 const MAX_COST: u64 = 3;
@@ -32,7 +32,6 @@ fn budgets() -> Budgets {
     // workers.
     Budgets {
         project: Money::from_micros(6),
-        lab: Money::from_micros(2),
         leads: BTreeMap::from([(AgentId::from_u128(1), Money::from_micros(8))]),
     }
 }
@@ -121,15 +120,8 @@ impl Model for Spending {
                         < budgets().project.micros() + MAX_COST * PAYERS.len() as u64
                 },
             ),
-            Property::always(
-                "no lab charge passes the lab's cap by more than one turn",
-                |_, s: &State| s.spent.lab.micros() < budgets().lab.micros() + MAX_COST,
-            ),
             Property::sometimes("the project reaches its total", |_, s: &State| {
                 s.spent.project >= budgets().project
-            }),
-            Property::sometimes("the lab reaches its cap", |_, s: &State| {
-                s.spent.lab >= budgets().lab
             }),
         ]
     }

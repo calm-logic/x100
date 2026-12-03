@@ -33,7 +33,6 @@ use crate::event::{Envelope, ProjectEvent};
 use crate::harness::{ModelName, OneOffCall, OneOffPurpose};
 use crate::id::{
     ActionId, AgentId, CredentialRef, DriverId, FileId, JobId, MessageId, OneOffCallId, TaskId,
-    TrialId,
 };
 use crate::inbox::InboxItem;
 use crate::job::JobEvent;
@@ -82,8 +81,6 @@ pub struct Fernleaf {
     pub failed_driver: DriverId,
     pub takeover_driver: DriverId,
     pub backend_driver: DriverId,
-    pub committed_trial: TrialId,
-    pub discarded_trial: TrialId,
 }
 
 pub const START: Timestamp = Timestamp::from_millis(1_794_387_600_000);
@@ -128,8 +125,6 @@ pub fn fernleaf() -> Fernleaf {
         competitors_png,
         dc,
         dt,
-        committed_trial,
-        discarded_trial,
     } = opening(&mut b);
 
     // Backend starts Migrations, whose first merge conflicts.
@@ -486,7 +481,5 @@ pub fn fernleaf() -> Fernleaf {
         failed_driver: db,
         takeover_driver: db2,
         backend_driver: db3,
-        committed_trial,
-        discarded_trial,
     }
 }

@@ -35,8 +35,7 @@ held           gate          a_held_action_survives_a_restart_and_can_be_decided
 high-risk      gate          at_high_risk_only_a_deploy_waits_for_the_builder_and_the_rest_goes_through
 memory         memory        remember_and_load_skill_round_trip_through_the_files_and_each_is_a_commit_and_an_event
 scratchpad     memory        the_scratchpad_is_recorded_survives_a_driver_replacement_and_is_promoted_with_its_source
-trial          lab           with_the_setting_on_a_helpful_skill_is_committed_and_an_unhelpful_one_dropped
-compaction     lab           a_compaction_is_committed_only_when_it_is_smaller_fits_the_index_and_answers_every_probe
+compaction     reflection_commits reflection_commits_corrections_skill_edits_and_compaction
 vault          vault         a_reference_works_only_where_allowed_and_the_value_is_found_nowhere
 handoff        handoff       a_killed_driver_is_taken_over_by_the_other_provider_which_finishes_the_task
 driver-failed  process       a_driver_that_fails_is_recorded_with_its_reason_and_its_message_is_kept

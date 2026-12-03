@@ -16,6 +16,7 @@ use crate::id::{
     TaskId,
 };
 use crate::job::Schedule;
+use crate::memory::MemoryChange;
 use crate::memory::{NoteName, SkillRef};
 use crate::money::Money;
 use crate::process::ProcessName;
@@ -25,7 +26,6 @@ use crate::spec::{SpecKind, SpecPart, SpecStatus};
 use crate::task::{Covered, Progress, Verdict};
 use crate::team::{LeadSpec, TeamChange};
 use crate::time::Timestamp;
-use crate::trial::{EvalSet, TrialChange};
 
 /// A first-class specification as an agent names it: its id (`spc_...`) or its code (`PRD-105`).
 /// The daemon resolves it against the project's specs when the call is planned, so the task stores
@@ -607,9 +607,8 @@ pub enum JobRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Proposal {
-    Trial {
-        change: TrialChange,
-        eval: EvalSet,
+    Memory {
+        change: MemoryChange,
         #[serde(default)]
         signals: Vec<Seq>,
     },
@@ -668,7 +667,7 @@ impl Proposal {
     /// The events of the signals it cites.
     pub fn signals(&self) -> &[Seq] {
         match self {
-            Proposal::Trial { signals, .. }
+            Proposal::Memory { signals, .. }
             | Proposal::Correction { signals, .. }
             | Proposal::Team { signals, .. } => signals,
         }

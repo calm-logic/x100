@@ -8,7 +8,7 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 use x100_core::id::HarnessId;
-use x100_core::money::{Money, Percent};
+use x100_core::money::Money;
 use x100_core::project::Settings;
 use x100_core::review::{MergeReview, Review};
 use x100_core::signal::{ReflectEvery, ReflectionSettings};
@@ -80,8 +80,7 @@ impl Arm {
         Some(Settings {
             ask_me_about: operator.ask_me_about,
             budget: setup.budget,
-            lab_share: lab_share(),
-            trial_before_commit: false,
+
             remote_repo: false,
             after_merge: None,
             allowed: BTreeSet::from([harness]),
@@ -111,11 +110,6 @@ pub const SOLO_DIFFERS: [(&str, &str); 10] = [
          driver compacted after each accepted task or retired, and the next starts from its \
          start pack, notes and inbox; solo carries all it has seen, until its harness compacts \
          it.",
-    ),
-    (
-        "No share of its budget is kept for the lab.",
-        "Fair in money: every arm has the same budget and every dollar any agent spends counts. \
-         The x100 arms may spend up to a tenth of theirs on trials in the lab, which solo has not.",
     ),
     (
         "Its commands and its tool calls inside its sandbox are not put to the gate.",
@@ -154,11 +148,6 @@ pub const SOLO_DIFFERS: [(&str, &str); 10] = [
          a step.",
     ),
 ];
-
-/// The lab's share of an x100 arm's budget: a new project's.
-pub fn lab_share() -> Percent {
-    Percent::new(10).expect("a percentage")
-}
 
 /// An x100 arm's review settings. No merge waits for the builder: nobody reads one in a run, the
 /// operator's script would answer each unread, and solo has no merge to hold. It is stated

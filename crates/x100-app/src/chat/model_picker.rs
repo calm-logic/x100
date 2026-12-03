@@ -1229,8 +1229,6 @@ mod tests {
         let settings = Settings {
             ask_me_about: AskMeAbout::HighRiskOnly,
             budget: Money::from_dollars(50),
-            lab_share: Percent::new(10).unwrap(),
-            trial_before_commit: false,
             remote_repo: false,
             after_merge: None,
             allowed: BTreeSet::from([claude]),
