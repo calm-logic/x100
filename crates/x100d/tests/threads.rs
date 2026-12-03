@@ -33,7 +33,6 @@ use x100_store::ProjectStore;
 const T0: u64 = 1_794_387_600_000;
 
 struct Rig {
-    handle: x100d::Handle,
     stop: x100d::Stop,
     task: Option<tokio::task::JoinHandle<x100d::Ended>>,
     clock: FakeClock,
@@ -62,7 +61,6 @@ impl Rig {
         let store = handle.project_store(project).expect("the project's stores");
         let agent = client.with_state(|s| s.projects[&project].project().unwrap().ceo);
         Rig {
-            handle,
             stop,
             task: Some(task),
             clock,
@@ -523,7 +521,7 @@ async fn a_subagent_whose_capture_is_partial_says_so_in_the_list_and_on_the_driv
         d,
         20,
         Item::Subagent {
-            call: format!("agent:a9"),
+            call: "agent:a9".to_owned(),
             event: SubEvent::Partial {
                 why: Partial::Unattributed,
             },

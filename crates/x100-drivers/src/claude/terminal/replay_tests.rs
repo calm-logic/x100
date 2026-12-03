@@ -508,7 +508,7 @@ fn a_subagents_file_is_read_as_it_is_written_row_by_row_even_when_a_row_is_half_
         .append(true)
         .open(&file)
         .unwrap()
-        .write_all(all[cut..].as_bytes())
+        .write_all(&all.as_bytes()[cut..])
         .unwrap();
     r.polls(2);
     assert_eq!(r.texts(CALL_A), ["child A says ANSWER-A"], "once, whole");
