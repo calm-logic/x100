@@ -63,6 +63,22 @@ pub fn endpoint(url: &str) -> ToolEndpoint {
     }
 }
 
+/// The outputs with each that carries the harness's own id for it taken out of its wrapper, so a
+/// test says what was said and not which row it was read from. A subagent's stay as they are.
+pub fn plain(outputs: &[DriverOutput]) -> Vec<DriverOutput> {
+    outputs
+        .iter()
+        .map(|o| match o {
+            DriverOutput::Placed {
+                parent: None,
+                output,
+                ..
+            } => (**output).clone(),
+            other => other.clone(),
+        })
+        .collect()
+}
+
 pub async fn next(handle: &mut DriverHandle) -> Option<DriverOutput> {
     tokio::time::timeout(PATIENCE, handle.next())
         .await

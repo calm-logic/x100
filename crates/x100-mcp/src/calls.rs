@@ -19,9 +19,11 @@ use x100_core::id::{
 use x100_core::message::{ChatPick, Route};
 use x100_core::project::SettingChange;
 use x100_core::task_search::{self, TaskFilter};
+use x100_core::thread::ThreadKey;
 use x100_core::transcript::Pos;
 use x100_proto::{
-    PauseProject, ReadTranscript, ResumeProject, SendChat, Snapshot, StartWorkAgain, StopWork,
+    ListThreads, PauseProject, ReadThread, ReadTranscript, ResumeProject, SendChat, Snapshot,
+    StartWorkAgain, StopWork,
 };
 
 use crate::confirm::{self, Confirmations};
@@ -61,6 +63,7 @@ pub async fn call(
             read(c, a, |p, _| Ok(view::chat(p, after)))
         }
         Tool::Activity => activity(c, a).await,
+        Tool::Thread => thread(c, a).await,
         Tool::Specs => read(c, a, |p, _| Ok(view::specs(p))),
         Tool::Spec => {
             let id = a.needed("id");
@@ -83,10 +86,7 @@ pub async fn call(
                 None => read(c, a, |p, _| Ok(view::tasks(p, finished))),
             }
         }
-        Tool::Task => read(c, a, |p, _| {
-            let task = task_id(p, a.needed("task"))?;
-            view::task(p, task).ok_or_else(|| format!("no task {task}"))
-        }),
+        Tool::Task => task(c, a).await,
         Tool::SetTaskSize => set_task_size(c, a).await,
         Tool::ReviewReport => review_report(c, a).await,
         Tool::TaskThroughput => task_throughput(c, a).await,
@@ -694,6 +694,93 @@ async fn memory(c: &Client, a: &Args) -> Result<String, String> {
             view.plain()
         ))
     })
+}
+
+/// A task, then the threads that acted for it, each as `thread` takes it.
+async fn task(c: &Client, a: &Args) -> Result<String, String> {
+    let project = project(c, a)?;
+    let (id, mut text) = read(c, a, |p, _| {
+        let task = task_id(p, a.needed("task"))?;
+        let text = view::task(p, task).ok_or_else(|| format!("no task {task}"))?;
+        Ok((task, text))
+    })?;
+    let listed = c
+        .request(ListThreads {
+            project,
+            agent: None,
+            task: Some(id),
+        })
+        .await
+        .map_err(failed)?;
+    let role = |agent: AgentId| {
+        read(c, a, |p, _| {
+            Ok(p.agent(agent)
+                .map_or_else(|| agent.to_string(), |r| r.role.clone()))
+        })
+        .unwrap_or_else(|_| agent.to_string())
+    };
+    text.push_str("\nThreads that acted for this task (read one with `thread`):\n");
+    text.push_str(&x100_client::threads::list(&listed.threads, &role));
+    Ok(text)
+}
+
+/// The threads of a project, an agent or a task; or one thread, a page at a time.
+async fn thread(c: &Client, a: &Args) -> Result<String, String> {
+    let project = project(c, a)?;
+    let role = |agent: AgentId| {
+        read(c, a, |p, _| {
+            Ok(p.agent(agent)
+                .map_or_else(|| agent.to_string(), |r| r.role.clone()))
+        })
+        .unwrap_or_else(|_| agent.to_string())
+    };
+    let Some(key) = a.text("thread") else {
+        let agent = a.text("agent").map(parse::<AgentId>).transpose()?;
+        let task = a
+            .text("task")
+            .map(|t| read(c, a, |p, _| task_id(p, t)))
+            .transpose()?;
+        let listed = c
+            .request(ListThreads {
+                project,
+                agent,
+                task,
+            })
+            .await
+            .map_err(failed)?;
+        return Ok(format!(
+            "Threads, oldest first. Read one with `thread` thread=<key>.\n{}",
+            x100_client::threads::list(&listed.threads, &role)
+        ));
+    };
+    let key: ThreadKey = key.parse().map_err(|e: String| e)?;
+    let after = match a.text("after") {
+        Some(text) => x100_client::threads::parse_cursor(text)?,
+        None => Default::default(),
+    };
+    let limit = a.number("limit").unwrap_or(60).clamp(1, 200) as u32;
+    let page = c
+        .request(ReadThread {
+            project,
+            thread: key,
+            after,
+            limit,
+        })
+        .await
+        .map_err(failed)?;
+    let show = if a.flag("full").unwrap_or(false) {
+        x100_client::threads::Show::FULL
+    } else {
+        x100_client::threads::Show::BRIEF
+    };
+    Ok(x100_client::threads::page(
+        &page.info,
+        page.slice.rows,
+        page.slice.cursor,
+        page.slice.more,
+        show,
+        &role,
+    ))
 }
 
 async fn activity(c: &Client, a: &Args) -> Result<String, String> {

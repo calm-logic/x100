@@ -24,6 +24,8 @@
 mod children;
 mod hooks;
 mod protocol;
+#[cfg(test)]
+mod replay_tests;
 mod transcript;
 
 use std::os::unix::fs::OpenOptionsExt;

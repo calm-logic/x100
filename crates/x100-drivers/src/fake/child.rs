@@ -9,8 +9,8 @@ use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::sync::mpsc;
 
-use super::script::{FailKind, Script, Step};
-use super::wire::{FromFake, ToFake};
+use super::script::{ChildStep, FailKind, Script, Step};
+use super::wire::{ChildSaid, FromFake, ToFake};
 
 /// The fake harness's entry point: `program <script.toml>`, speaking JSON lines on stdin and
 /// stdout. Exits 0 when its stdin closes.
@@ -67,6 +67,10 @@ struct Player {
     /// The daemon's tools' address and the token, as the driver was given them.
     tools: Option<(String, String)>,
     next_id: u64,
+    /// The source of the next output, set by a `Sourced` step.
+    source: Option<String>,
+    /// The entry the turn in play was chosen from.
+    chosen: Option<usize>,
     inbox: mpsc::UnboundedReceiver<ToFake>,
 }
 
@@ -99,6 +103,8 @@ impl Player {
             resumed: false,
             tools: None,
             next_id: 0,
+            source: None,
+            chosen: None,
             inbox,
         }
     }
@@ -184,6 +190,14 @@ impl Player {
             out(&FromFake::TurnEnded {
                 interrupted: matches!(flow, Flow::Interrupted),
             });
+            // A subagent goes on after the turn that started it.
+            let later = self
+                .chosen
+                .map(|i| self.script.turns[i].after_end.clone())
+                .unwrap_or_default();
+            if matches!(flow, Flow::Done) && !later.is_empty() {
+                return self.steps(&later).await;
+            }
         }
         flow
     }
@@ -214,6 +228,7 @@ impl Player {
             return Flow::Park;
         };
         self.used[index] = true;
+        self.chosen = Some(index);
         self.input = input;
         let steps = self.script.turns[index].steps.clone();
         self.steps(&steps).await
@@ -250,9 +265,41 @@ impl Player {
     async fn step(&mut self, step: &Step) -> Flow {
         match step {
             Step::Text(text) => match self.fill(text) {
-                Ok(text) => out(&FromFake::Text { text }),
+                Ok(text) => out(&FromFake::Text {
+                    text,
+                    source: self.source.take(),
+                }),
                 Err(e) => return lookup_failed(e),
             },
+            Step::Thinking(text) => match self.fill(text) {
+                Ok(text) => out(&FromFake::Thinking {
+                    text,
+                    source: self.source.take(),
+                }),
+                Err(e) => return lookup_failed(e),
+            },
+            Step::Child { call, what } => {
+                let said = match what {
+                    ChildStep::Start { kind, description } => ChildSaid::Start {
+                        kind: kind.clone(),
+                        description: description.clone(),
+                    },
+                    ChildStep::Say(t) => ChildSaid::Say(t.clone()),
+                    ChildStep::Think(t) => ChildSaid::Think(t.clone()),
+                    ChildStep::End(t) => ChildSaid::End(t.clone()),
+                };
+                out(&FromFake::Child {
+                    call: call.clone(),
+                    what: said,
+                    source: self.source.take(),
+                });
+            }
+            Step::Sourced { source, step } => {
+                self.source = Some(source.clone());
+                let flow = Box::pin(self.step(step)).await;
+                self.source = None;
+                return flow;
+            }
             Step::Call { call, save, crash } => {
                 let input = match self.fill_json(call) {
                     Ok(input) => input,

@@ -174,7 +174,7 @@ async fn claude_in_a_terminal_edits_calls_a_tool_keeps_context_and_replays() {
         "{first:#?}"
     );
     assert!(
-        first.contains(&DriverOutput::Text("Done one.".into())),
+        plain(&first).contains(&DriverOutput::Text("Done one.".into())),
         "{first:#?}"
     );
     assert!(
@@ -251,7 +251,7 @@ async fn claude_in_a_terminal_edits_calls_a_tool_keeps_context_and_replays() {
         .unwrap();
     let second = w.until_end().await;
     assert!(
-        second.contains(&DriverOutput::Text("Second turn.".into())),
+        plain(&second).contains(&DriverOutput::Text("Second turn.".into())),
         "{second:#?}"
     );
     assert_eq!(
@@ -581,4 +581,193 @@ async fn claude_in_a_terminal_keeps_a_tool_call_open_as_long_as_x100_holds_one()
         std::fs::read_to_string(&seen).unwrap(),
         format!("{} 0", x100_drivers::MCP_TOOL_TIMEOUT_MS)
     );
+}
+
+/// Two subagents started together with one description, the second slow to answer, and a thought
+/// the model seals: what the real program writes and says of them, with nothing called a provider.
+async fn two_subagents(s: &Setup) {
+    use x100_drivers::testing::Block;
+    let agent = |p: &str| Block::Tool {
+        name: "Agent".into(),
+        input: json!({ "description": "look around", "prompt": p, "subagent_type": "general-purpose" }),
+    };
+    s.provider.reply(Reply::Blocks(vec![
+        Block::Thinking("PARENT-THOUGHT-SUMMARY".into()),
+        Block::RedactedThinking("SEALED-DATA-xyz".into()),
+        Block::Text("Spawning two.".into()),
+        agent("CHILD-A-PROMPT"),
+        agent("CHILD-B-PROMPT"),
+    ]));
+    s.provider.reply_to_first(
+        "CHILD-A-PROMPT",
+        Reply::Blocks(vec![
+            Block::Thinking("CHILD-A-THOUGHT".into()),
+            Block::Tool {
+                name: "Bash".into(),
+                input: json!({ "command": "echo CHILD-BASH", "description": "echo" }),
+            },
+        ]),
+    );
+    s.provider.reply_to_first(
+        "CHILD-A-PROMPT",
+        Reply::Text("child A says ANSWER-A".into()),
+    );
+    s.provider.reply_to_first(
+        "CHILD-B-PROMPT",
+        Reply::After(4000, Box::new(Reply::Text("child B says ANSWER-B".into()))),
+    );
+    s.provider.reply(Reply::Text("Both done.".into()));
+    // What the program says to itself when each subagent reports back after the turn.
+    s.provider.reply(Reply::Text("Noted the first.".into()));
+    s.provider.reply(Reply::Text("Noted the second.".into()));
+}
+
+#[tokio::test]
+async fn claude_in_a_terminal_joins_each_subagent_to_the_call_that_spawned_it() {
+    use x100_core::transcript::{SubEnd, SubEvent};
+    let Some(s) = setup().await else { return };
+    two_subagents(&s).await;
+    let mut w = s.start(s.spec(9)).await;
+    w.handle.turn("Spawn two helpers.").await.unwrap();
+    let mut seen = w.until_end().await;
+    // The slow child outlives the turn: what it does is read on until both have ended.
+    let ended = |seen: &[DriverOutput]| {
+        seen.iter()
+            .filter(|o| {
+                matches!(
+                    placed(o),
+                    Some((
+                        None,
+                        DriverOutput::Subagent {
+                            event: SubEvent::Ended { .. },
+                            ..
+                        }
+                    ))
+                )
+            })
+            .count()
+    };
+    while ended(&seen) < 2 {
+        seen.push(w.next().await.expect("the driver goes on"));
+    }
+
+    // The turn is the driver's alone: one end, no failure, and the two requests of its own.
+    let ends: Vec<_> = seen
+        .iter()
+        .filter(|o| matches!(o, DriverOutput::TurnEnded(_) | DriverOutput::Failed(_)))
+        .collect();
+    assert_eq!(
+        ends,
+        [&DriverOutput::TurnEnded(TurnEnd::Completed)],
+        "{seen:#?}"
+    );
+    let turn_spent = spent(&seen);
+    assert_eq!(turn_spent.len(), 1);
+    assert_eq!(
+        turn_spent[0].usage.input,
+        2 * REPLY_INPUT,
+        "only the driver's own two requests are charged"
+    );
+
+    // The driver's own calls are the two spawns, and no call a subagent made is among them.
+    let own_calls: Vec<(String, String)> = seen
+        .iter()
+        .filter_map(|o| match o {
+            DriverOutput::ToolCall { id, name, input } => {
+                Some((id.clone(), format!("{name} {}", input["prompt"])))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(own_calls.len(), 2, "{own_calls:?}");
+    assert!(own_calls.iter().all(|(_, what)| what.starts_with("Agent ")));
+    let call_for = |prompt: &str| {
+        own_calls
+            .iter()
+            .find(|(_, what)| what.contains(prompt))
+            .map(|(id, _)| id.clone())
+            .unwrap()
+    };
+    let (a, b) = (call_for("CHILD-A-PROMPT"), call_for("CHILD-B-PROMPT"));
+    assert_ne!(a, b);
+
+    // Each subagent's own work is under its own call, though both were given one description.
+    let under = |call: &str| -> Vec<DriverOutput> {
+        seen.iter()
+            .filter_map(|o| match placed(o) {
+                Some((Some(p), inner)) if p == call => Some(inner.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    let (of_a, of_b) = (under(&a), under(&b));
+    assert!(
+        of_a.contains(&DriverOutput::Input("CHILD-A-PROMPT".into())),
+        "{of_a:#?}"
+    );
+    assert!(of_a.contains(&DriverOutput::Text("child A says ANSWER-A".into())));
+    assert!(of_a.contains(&DriverOutput::Thinking("CHILD-A-THOUGHT".into())));
+    assert!(
+        of_a.iter()
+            .any(|o| matches!(o, DriverOutput::ToolCall { name, .. } if name == "Bash"))
+    );
+    assert!(of_a.iter().any(
+        |o| matches!(o, DriverOutput::ToolResult { output, .. } if output.contains("CHILD-BASH"))
+    ));
+    assert!(
+        of_b.contains(&DriverOutput::Input("CHILD-B-PROMPT".into())),
+        "{of_b:#?}"
+    );
+    assert!(of_b.contains(&DriverOutput::Text("child B says ANSWER-B".into())));
+    assert!(
+        !of_b
+            .iter()
+            .any(|o| matches!(o, DriverOutput::ToolCall { .. }))
+    );
+    // Their lifecycles are the driver's, named by the call.
+    let lifecycle = |call: &str| -> Vec<SubEvent> {
+        seen.iter()
+            .filter_map(|o| match placed(o) {
+                Some((None, DriverOutput::Subagent { call: c, event })) if c == call => {
+                    Some(event.clone())
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    for (call, answer) in [(&a, "child A says ANSWER-A"), (&b, "child B says ANSWER-B")] {
+        let events = lifecycle(call);
+        assert!(
+            matches!(&events[0], SubEvent::Started { kind: Some(k), description: Some(d), .. }
+                if k == "general-purpose" && d == "look around"),
+            "{events:#?}"
+        );
+        assert!(
+            matches!(events.last(), Some(SubEvent::Ended { how: SubEnd::Completed { summary: Some(t) } }) if t == answer),
+            "{events:#?}"
+        );
+        assert!(
+            !events.iter().any(|e| matches!(e, SubEvent::Partial { .. })),
+            "{events:#?}"
+        );
+    }
+
+    // The driver's own thinking is kept as thinking, and what the model sealed is nowhere.
+    assert!(seen.iter().any(|o| matches!(placed(o),
+        Some((None, DriverOutput::Thinking(t))) if t == "PARENT-THOUGHT-SUMMARY")));
+    let everything = format!("{seen:?}");
+    for hidden in ["SEALED-DATA-xyz", "signature"] {
+        assert!(
+            !everything.contains(hidden),
+            "{hidden} reached the driver's output"
+        );
+    }
+}
+
+/// An output with the place it was put in: its parent call, and what it is.
+fn placed(o: &DriverOutput) -> Option<(Option<String>, &DriverOutput)> {
+    match o {
+        DriverOutput::Placed { parent, output, .. } => Some((parent.clone(), output)),
+        _ => None,
+    }
 }

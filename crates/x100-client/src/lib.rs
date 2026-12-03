@@ -36,6 +36,8 @@ pub mod paths;
 pub mod review;
 pub mod roadmap;
 pub mod task_view;
+/// Threads as text: the list of them, and the rows of one.
+pub mod threads;
 /// Task throughput over time, as the CLI and the builder's MCP server word it.
 pub mod throughput;
 pub mod timeline;

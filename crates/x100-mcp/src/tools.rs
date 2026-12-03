@@ -17,6 +17,7 @@ pub enum Tool {
     Send,
     Chat,
     Activity,
+    Thread,
     Specs,
     Spec,
     Comment,
@@ -345,6 +346,53 @@ pub const TOOLS: &[Spec] = &[
         ],
     },
     Spec {
+        tool: Tool::Thread,
+        name: "thread",
+        about: "Read a run's thread, as a session of Claude Code or T3 Code reads: what it was \
+                given, what it thought and said, each call with its result, the subagents it \
+                started, and what the gate did about its actions, in the order they happened, \
+                paged. Name one `thread` (agt_.../drv_..., or agt_.../drv_.../<call> for a \
+                subagent) to read it, and follow the `after` it ends with. Without `thread`, \
+                lists the threads of the project, or of one `agent` or `task`, each with its \
+                key, task, model, times, state and whether its capture is partial. A thread \
+                written before threads were kept is one historical transcript.",
+        params: &[
+            PROJECT,
+            opt(
+                "thread",
+                Kind::Text,
+                "The thread's key as the list gives it: agt_.../drv_..., and /<call> for a subagent. \
+                 Left out, lists threads.",
+            ),
+            opt(
+                "agent",
+                Kind::Text,
+                "Listing: only this agent's threads (agt_...).",
+            ),
+            opt(
+                "task",
+                Kind::Text,
+                "Listing: only the threads that acted for this task (tsk_... or T-004).",
+            ),
+            opt(
+                "after",
+                Kind::Text,
+                "Reading: where the last page ended, as it said (two numbers and a comma, as \
+                 `12,345`). Left out, from the start.",
+            ),
+            opt(
+                "limit",
+                Kind::Number,
+                "Reading: at most this many rows (default 60, at most 200).",
+            ),
+            opt(
+                "full",
+                Kind::Flag,
+                "Reading: show long calls, results and thoughts nearly whole.",
+            ),
+        ],
+    },
+    Spec {
         tool: Tool::Specs,
         name: "specs",
         about: "List the project's spec documents and the specifications in each: ids, codes, \
@@ -486,7 +534,8 @@ pub const TOOLS: &[Spec] = &[
         name: "task",
         about: "Read one task: what it asks, its assignee, status and progress, the specs it \
                 serves, its whole thread (comments, reports, checks), its evidence, and its merge \
-                if one waits for you.",
+                if one waits for you. Ends with the run threads that acted for it, which `thread` \
+                reads.",
         params: &[
             PROJECT,
             req(

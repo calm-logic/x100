@@ -25,10 +25,11 @@ use x100_core::ledger::CostBasis;
 use x100_core::money::{Money, Percent, Price, Usage};
 use x100_core::time::Clock;
 use x100_core::tool::ToolCall;
+use x100_core::transcript::{SubEnd, SubEvent};
 
 pub use child::main as child_main;
 use script::{FailKind, Script, ScriptError, UsageSpec};
-use wire::{FromFake, ToFake};
+use wire::{ChildSaid, FromFake, ToFake};
 
 use crate::handle::{DriverHandle, InputError};
 use crate::harness::{CommandLine, DriverSpec, Harness, StartError, ToolEndpoint, check_offered};
@@ -190,7 +191,39 @@ impl Protocol for FakeProtocol {
                 }));
                 return;
             }
-            FromFake::Text { text } => DriverOutput::Text(text),
+            // With a source of its own, the output says so, as a harness that reads its words from
+            // a file does; without one it is the live word it always was.
+            FromFake::Text { text, source } => match source {
+                Some(source) => DriverOutput::Text(text).placed(None, Some(source)),
+                None => DriverOutput::Text(text),
+            },
+            FromFake::Thinking { text, source } => match source {
+                Some(source) => DriverOutput::Thinking(text).placed(None, Some(source)),
+                None => DriverOutput::Thinking(text),
+            },
+            FromFake::Child { call, what, source } => match what {
+                ChildSaid::Start { kind, description } => DriverOutput::Subagent {
+                    call,
+                    event: SubEvent::Started {
+                        kind: Some(kind),
+                        description: Some(description).filter(|d| !d.is_empty()),
+                        model: None,
+                        agent: None,
+                    },
+                }
+                .placed(None, source),
+                ChildSaid::End(summary) => DriverOutput::Subagent {
+                    call,
+                    event: SubEvent::Ended {
+                        how: SubEnd::Completed {
+                            summary: Some(summary),
+                        },
+                    },
+                }
+                .placed(None, source),
+                ChildSaid::Say(text) => DriverOutput::Text(text).placed(Some(call), source),
+                ChildSaid::Think(text) => DriverOutput::Thinking(text).placed(Some(call), source),
+            },
             FromFake::ToolCall {
                 id,
                 name,

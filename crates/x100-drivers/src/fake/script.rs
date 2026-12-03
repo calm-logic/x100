@@ -32,6 +32,14 @@
 //!   # A call made as the process exits with this code, so it is in flight when the driver dies.
 //!   { call = { set_preview = { url = "http://localhost:1" } }, crash = 9 },
 //!   { text = "Delegated {{task}}; its id is {{task.id}} when the reply is JSON." },
+//!   # What the model shows of its thinking, and a subagent's start, words, thought and end,
+//!   # under the call that spawned it. `source` is the harness's own id for the step's output, so
+//!   # the same id said twice is recorded once.
+//!   { thinking = "Weighing the two designs.", source = "row-1" },
+//!   { child = "toolu_a", start = "general-purpose", detail = "look around" },
+//!   { child = "toolu_a", say = "The log is read in x100-store." },
+//!   { child = "toolu_a", think = "Checking the schema." },
+//!   { child = "toolu_a", end = "Found it." },
 //!   { write = "notes/plan.md", content = "plan" },     # a file in the driver's directory
 //!   { run = "cargo test" },                            # a shell command in the directory
 //!   { ask = "Bash", input = { command = "rm -rf build" } },   # a permission request
@@ -66,7 +74,8 @@
 //!   first word of its value. `{{input:Task}}` on the line `Task: tsk_01 (Build the site)` gives
 //!   `tsk_01`. No such line fails the driver, saying which lookup found nothing.
 //!
-//! A turn ends by itself after its last step.
+//! A turn ends by itself after its last step. A turn's `after_end` steps are played after its end
+//! is told, as a subagent goes on after the turn that started it.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -176,6 +185,9 @@ pub struct TurnScript {
     #[serde(default)]
     pub repeat: bool,
     pub steps: Vec<Step>,
+    /// Played after the turn's end is told.
+    #[serde(default)]
+    pub after_end: Vec<Step>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -267,6 +279,17 @@ pub enum FailKind {
 #[serde(try_from = "RawStep")]
 pub enum Step {
     Text(String),
+    Thinking(String),
+    /// A subagent's own doing, under the call that spawned it.
+    Child {
+        call: String,
+        what: ChildStep,
+    },
+    /// A step whose output carries the harness's own id for it.
+    Sourced {
+        source: String,
+        step: Box<Step>,
+    },
     /// With `crash`, the process exits with that code once the call is made, before its reply.
     Call {
         call: Value,
@@ -294,10 +317,25 @@ pub enum Step {
     },
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub enum ChildStep {
+    Start { kind: String, description: String },
+    Say(String),
+    Think(String),
+    End(String),
+}
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawStep {
     text: Option<String>,
+    thinking: Option<String>,
+    child: Option<String>,
+    say: Option<String>,
+    think: Option<String>,
+    start: Option<String>,
+    end: Option<String>,
+    source: Option<String>,
     call: Option<Value>,
     save: Option<String>,
     write: Option<String>,
@@ -318,10 +356,45 @@ struct RawStep {
 impl TryFrom<RawStep> for Step {
     type Error = String;
 
-    fn try_from(raw: RawStep) -> Result<Self, String> {
+    fn try_from(mut raw: RawStep) -> Result<Self, String> {
         let mut steps = Vec::new();
         if let Some(text) = raw.text {
             steps.push(Step::Text(text));
+        }
+        if let Some(text) = raw.thinking {
+            steps.push(Step::Thinking(text));
+        }
+        if let Some(call) = raw.child.take() {
+            let description = raw.detail.take();
+            let what = match (
+                raw.start.take(),
+                raw.say.take(),
+                raw.think.take(),
+                raw.end.take(),
+            ) {
+                (Some(kind), None, None, None) => ChildStep::Start {
+                    kind,
+                    description: description.unwrap_or_default(),
+                },
+                (None, Some(text), None, None) if description.is_none() => ChildStep::Say(text),
+                (None, None, Some(text), None) if description.is_none() => ChildStep::Think(text),
+                (None, None, None, Some(summary)) if description.is_none() => {
+                    ChildStep::End(summary)
+                }
+                _ => {
+                    return Err(
+                        "`child` takes exactly one of `start` (with a `detail`), `say`, `think` and `end`"
+                            .into(),
+                    );
+                }
+            };
+            steps.push(Step::Child { call, what });
+        } else if raw.say.is_some()
+            || raw.think.is_some()
+            || raw.start.is_some()
+            || raw.end.is_some()
+        {
+            return Err("`say`, `think`, `start` and `end` belong with `child`".into());
         }
         let calls = raw.call.is_some();
         if let Some(call) = raw.call {
@@ -378,11 +451,33 @@ impl TryFrom<RawStep> for Step {
         } else if raw.detail.is_some() {
             return Err("`detail` belongs with `fail`".into());
         }
-        match steps.len() {
-            1 => Ok(steps.remove(0)),
-            0 => Err("a step needs one action: text, call, write, run, ask, usage, context, windows, sleep_ms, crash, stall or fail".into()),
-            _ => Err("a step has exactly one action".into()),
-        }
+        finish(steps, raw.source, false)
+    }
+}
+
+/// The one step a raw step is, with the source it names around it.
+fn finish(
+    mut steps: Vec<Step>,
+    source: Option<String>,
+    stray_detail: bool,
+) -> Result<Step, String> {
+    if stray_detail {
+        return Err("`detail` belongs with `fail` or a `child` start".into());
+    }
+    let step = match steps.len() {
+        1 => steps.remove(0),
+        0 => return Err("a step needs one action: text, thinking, child, call, write, run, ask, usage, context, windows, sleep_ms, crash, stall or fail".into()),
+        _ => return Err("a step has exactly one action".into()),
+    };
+    match source {
+        None => Ok(step),
+        Some(source) => match step {
+            Step::Text(_) | Step::Thinking(_) | Step::Child { .. } => Ok(Step::Sourced {
+                source,
+                step: Box::new(step),
+            }),
+            _ => Err("`source` belongs with `text`, `thinking` or a `child` step".into()),
+        },
     }
 }
 

@@ -16,6 +16,20 @@ pub(crate) enum FromFake {
     },
     Text {
         text: String,
+        #[serde(default)]
+        source: Option<String>,
+    },
+    Thinking {
+        text: String,
+        #[serde(default)]
+        source: Option<String>,
+    },
+    /// A subagent's doing under the call that spawned it.
+    Child {
+        call: String,
+        what: ChildSaid,
+        #[serde(default)]
+        source: Option<String>,
     },
     ToolCall {
         id: String,
@@ -49,6 +63,15 @@ pub(crate) enum FromFake {
         detail: String,
         kind: FailKind,
     },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ChildSaid {
+    Start { kind: String, description: String },
+    Say(String),
+    Think(String),
+    End(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

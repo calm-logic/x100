@@ -135,7 +135,7 @@ async fn claude_edits_a_file_reports_usage_and_keeps_context_on_a_second_turn() 
         ),
         "{first:#?}"
     );
-    assert_eq!(first[2], DriverOutput::Text("Edited.".into()));
+    assert_eq!(plain(&first)[2], DriverOutput::Text("Edited.".into()));
     assert!(
         matches!(first[first.len() - 2], DriverOutput::Context(c) if c.window == 1_000_000 && c.used > 0)
     );
@@ -192,7 +192,7 @@ async fn claude_edits_a_file_reports_usage_and_keeps_context_on_a_second_turn() 
         .unwrap();
     let second = until_end(&mut handle).await;
     assert!(
-        second.contains(&DriverOutput::Text("Second turn.".into())),
+        plain(&second).contains(&DriverOutput::Text("Second turn.".into())),
         "{second:#?}"
     );
     assert!(second.iter().any(|o| matches!(o, DriverOutput::ToolResult { output, is_error: false, .. } if output == "pong")), "{second:#?}");
