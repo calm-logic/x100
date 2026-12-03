@@ -116,7 +116,12 @@ impl Transcripts {
         let mut g = self.lock();
         let pos = g.next_pos(agent)?;
         let text = serde_json::to_string(&entry).expect("an entry serialises");
-        let tx = g.conn.transaction()?;
+        // The write lock is taken before the check, not after it: a transaction that reads first
+        // and then writes is refused at once, with no wait, when the project's log wrote between
+        // the two, since both are in one database.
+        let tx = g
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         if let Some(source) = &entry.source {
             let seen: bool = tx.query_row(
                 &format!(

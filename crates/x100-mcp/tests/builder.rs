@@ -2182,3 +2182,198 @@ async fn task_throughput_counts_first_merges_and_reflections_apart_over_mcp_and_
     let _ = server.wait().await;
     drop(daemon);
 }
+
+const THREAD_SCRIPT: &str = r##"
+[harness]
+name = "fake-threads"
+
+[[model]]
+model = "fake-one"
+context_window = 200000
+cache_lifetime_secs = 604800
+efforts = ["low", "medium", "high", "max"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { start_pack_contains = "PROJECT: not set up yet", input_contains = "Show a thread" }
+steps = [
+  { call = { set_up_project = { name = "Threads", intent = "Show a thread.", brief = "Show a thread." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Show a thread" }
+steps = [
+  { thinking = "Is a helper worth it here?", source = "t-1" },
+  { run = "true" },
+  { text = "Asking a helper to look.", source = "t-2" },
+  { child = "run-1", start = "Explore", detail = "look around" },
+  { child = "run-1", say = "The log is read in x100-store.", source = "c-1" },
+  { call = { scratch_write = { text = "helpers are cheap" } } },
+  { text = "That is the turn." },
+]
+after_end = [
+  { child = "run-1", say = "And served by x100d.", source = "c-2" },
+  { child = "run-1", end = "Found where the log is read." },
+]
+
+[[turn]]
+repeat = true
+steps = [{ text = "noted" }]
+"##;
+
+/// The first line of `text` that holds `needle`.
+fn line_with<'a>(text: &'a str, needle: &str) -> &'a str {
+    text.lines()
+        .find(|l| l.contains(needle))
+        .unwrap_or_else(|| panic!("no line with {needle} in\n{text}"))
+}
+
+/// The thread key a list line starts with: `- agt_…/drv_…[/call] · …`.
+fn key_of(line: &str) -> String {
+    line.trim_start_matches("- ")
+        .split(" · ")
+        .next()
+        .unwrap()
+        .to_owned()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_is_read_as_a_thread_with_its_subagent_linked_and_the_task_lists_its_threads() {
+    let Session {
+        daemon: _daemon,
+        mut server,
+        mcp,
+    } = session(THREAD_SCRIPT).await;
+    let folder = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let dir = folder.path().canonicalize().unwrap().display().to_string();
+    let created = call(&mcp, "new_project", json!({ "dir": dir })).await;
+    let project = id_in(&created, "Created project", "prj_");
+    call(&mcp, "send", json!({ "message": "Show a thread" })).await;
+
+    // The chief's turn, and the subagent that goes on after it, are done once the list says the
+    // subagent ended.
+    let started = Instant::now();
+    let listed = loop {
+        let listed = call(&mcp, "thread", json!({ "project": project })).await;
+        if listed.contains("ended (completed)") {
+            break listed;
+        }
+        assert!(started.elapsed() < WAIT, "no thread ended:\n{listed}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    let child_line = line_with(&listed, "Explore");
+    let child = key_of(child_line);
+    assert!(child.ends_with("/run-1"), "{child_line}");
+    assert!(child_line.contains("\"look around\""), "{child_line}");
+    assert!(!child_line.contains("PARTIAL"), "{child_line}");
+    let chief = child.trim_end_matches("/run-1").to_owned();
+    let chief_line = listed
+        .lines()
+        .find(|l| key_of(l) == chief)
+        .unwrap_or_else(|| panic!("no line for {chief}:\n{listed}"));
+    assert!(chief_line.contains("Chief"), "{chief_line}");
+    assert!(chief_line.contains("fake-one"), "{chief_line}");
+    assert!(
+        chief_line.contains("tsk_"),
+        "the task it acted for: {chief_line}"
+    );
+
+    // The run's own thread, read whole: what it was given, thought and said, each call, the
+    // subagent linked at its call, and the gate's steps for its daemon tool call.
+    let whole = call(
+        &mcp,
+        "thread",
+        json!({ "project": project, "thread": chief, "limit": 200 }),
+    )
+    .await;
+    for want in [
+        "input:",
+        "thinks:\n    Is a helper worth it here?",
+        "says:\n    Asking a helper to look.",
+        "calls run {\"command\":\"true\"}",
+        "subagent Explore \"look around\"",
+        &format!("its thread: {child}"),
+        "gate: tool scratch_write",
+        "Caught up.",
+    ] {
+        assert!(whole.contains(want), "no {want:?} in\n{whole}");
+    }
+    assert!(
+        !whole.contains("The log is read in x100-store."),
+        "a subagent's words are its own thread's:\n{whole}"
+    );
+    // Its own thread: its words, the late ones too, and none of the chief's.
+    let own = call(
+        &mcp,
+        "thread",
+        json!({ "project": project, "thread": child }),
+    )
+    .await;
+    assert!(own.contains("The log is read in x100-store."), "{own}");
+    assert!(own.contains("And served by x100d."), "{own}");
+    assert!(!own.contains("Is a helper worth it here?"), "{own}");
+
+    // Paged three rows at a time by the cursor it gives, the pages read what the whole read did.
+    let (mut after, mut paged) = (String::new(), String::new());
+    loop {
+        let mut args = json!({ "project": project, "thread": chief, "limit": 3 });
+        if !after.is_empty() {
+            args["after"] = after.clone().into();
+        }
+        let page = call(&mcp, "thread", args).await;
+        let next = page
+            .lines()
+            .find(|l| l.starts_with("More: ") || l.starts_with("Caught up."))
+            .unwrap_or_else(|| panic!("no way to read on:\n{page}"))
+            .to_owned();
+        paged.push_str(&page);
+        paged.push('\n');
+        let Some(cursor) = next
+            .rsplit("after=")
+            .next()
+            .filter(|_| next.contains("after="))
+        else {
+            panic!("no cursor in {next}")
+        };
+        after = cursor.trim().to_owned();
+        if next.starts_with("Caught up.") {
+            break;
+        }
+    }
+    for want in ["Is a helper worth it here?", "Asking a helper to look."] {
+        assert_eq!(
+            paged.matches(want).count(),
+            1,
+            "{want} once across the pages:\n{paged}"
+        );
+    }
+    // The gate's steps of the one action come each in the page that holds it: none is lost.
+    assert!(
+        paged.matches("gate: tool scratch_write").count() >= 1
+            && paged.contains("proposed")
+            && paged.contains("carried out"),
+        "{paged}"
+    );
+
+    // The task lists the threads that acted for it, with the same keys.
+    let tasks = call(&mcp, "tasks", json!({ "project": project })).await;
+    let task = id_in(&tasks, "Show a thread", "tsk_");
+    let task_text = call(&mcp, "task", json!({ "project": project, "task": task })).await;
+    assert!(
+        task_text.contains("Threads that acted for this task"),
+        "{task_text}"
+    );
+    assert!(task_text.contains(&child), "{task_text}");
+    assert!(task_text.contains(&chief), "{task_text}");
+    // And the list narrows to a task or an agent.
+    let by_task = call(&mcp, "thread", json!({ "project": project, "task": task })).await;
+    assert!(by_task.contains(&chief), "{by_task}");
+    let (bad, is_error) = try_call(
+        &mcp,
+        "thread",
+        json!({ "project": project, "thread": "agt_1" }),
+    )
+    .await;
+    assert!(is_error && bad.contains("not a thread"), "{bad}");
+    let _ = server.kill().await;
+}
