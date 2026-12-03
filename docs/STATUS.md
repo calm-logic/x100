@@ -5,6 +5,29 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Threads, cut 1a: data, ingestion, the thread model, the protocol and the builder's MCP (2026-12-03, branch
+  `feat/threads-1a` from a66ee924).** **Decided by the owner, 2026-12-03:** agents and subagents are shown as threads,
+  not as terminals (`docs/ARCHITECTURE.md`, "Threads"). A transcript entry now names its task, turn, spawning call and
+  source (all optional, so older rows read as historical threads with no migration); `Input`, `Thinking` and
+  `Subagent` items are new. The Claude Code terminal adapter reads each subagent's file and meta file and joins it to
+  its call by the ids Claude Code writes, and no longer records a subagent's tool call as the driver's or lets its
+  `StopFailure` fail the driver's turn (both seen on this version's first run); the stream adapter does the same from
+  `parent_tool_use_id`. The store stores a source once and reads threads through expression indexes. `threads.list`,
+  `threads.read` and `threads.subscribe` read and follow a thread over one cursor into the transcript and the project's
+  log; the MCP has `thread`, and `task` lists a task's threads. Checked: recorded Claude Code 2.1.333 sessions replayed
+  (`x100-drivers` `claude::terminal::replay_tests`, `claude::stream::tests`) and a live run of the real program against
+  the fake provider (`--test claude_terminal` `claude_in_a_terminal_joins_each_subagent_to_the_call_that_spawned_it`);
+  `x100-store --test transcript`, `x100-orch --test thread_records`, `x100d --test threads`, `x100-mcp --test builder`
+  `a_run_is_read_as_a_thread_with_its_subagent_linked_and_the_task_lists_its_threads`; old transcripts read as
+  historical threads (`stored_logs` `every_stored_transcript_reads_through_the_thread_reads_as_historical_threads`, and
+  `x100-fold-check --threads` on backup copies of the live data: 98,401 entries in 559 threads, all read whole). Fixtures
+  are from 5bf8110d; `1171188d/refused` and `8ccdd7d4/refused` stay as transcripts written before threads. **Known
+  limits:** a terminal driver does not charge a subagent's own requests (it did not before); a late `Stop` of the
+  driver's own after a subagent's report can still arrive in a later turn; x100's stream driver (`--bare`) and Codex
+  (sub-agents off) start no subagents; Antigravity's subagent is the call and result only (not run against a model);
+  the app and the terminal interface still show the stacked sessions, which cut 1b replaces. Not verified on macOS; no
+  real provider was called.
+
 - **Sandboxes come with a Node and Playwright's Chromium; x100's commits skip dependency folders (2026-12-02,
   branch `feat/sandbox-toolchain` from bfc80e9b).** In benchmark project prj_01M8WGNBE1XXNET8GJ7V3HAMYC the
   Implementer spent about five minutes installing Playwright 1.20.2 and an old Chromium (the sandbox's `node`
