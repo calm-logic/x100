@@ -233,6 +233,7 @@ impl Model for Takeover {
             models: vec![],
             parent_tier: None,
             handed_from: None,
+            fresh: false,
         };
         let mut s = State {
             agent: AgentState::INITIAL,

@@ -141,6 +141,7 @@ fn builder_task(b: &mut LogBuilder, n: u128) -> TaskId {
                 models: vec![],
                 parent_tier: None,
                 handed_from: None,
+                fresh: false,
             }),
         },
     );

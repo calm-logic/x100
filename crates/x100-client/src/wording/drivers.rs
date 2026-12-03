@@ -3,8 +3,8 @@
 use x100_core::capacity::Account;
 use x100_core::driver::Driver;
 use x100_core::driver::{
-    BringUnder, DriverEvent, Failure, Handoff, HandoffCause, InFlight, Incompatible, OverShare,
-    PlannedReason, RetireReason, StopReason, TakeoverCause, Unfit,
+    BringUnder, DriverEvent, Failure, Handoff, HandoffCause, InFlight, Incompatible, NextTask,
+    OverShare, PlannedReason, RetireReason, StopReason, TakeoverCause, Unfit,
 };
 use x100_core::harness::{OneOffCall, OneOffPurpose, ProviderFailure};
 use x100_core::id::DriverId;
@@ -157,6 +157,25 @@ pub(crate) fn retired(r: RetireReason) -> &'static str {
             "what the project's sandboxes show changed, and a new sandbox shows it"
         }
         RetireReason::SlotNeeded => "another agent needed its driver slot while it sat warm",
+        RetireReason::NextTask(next) => next_task(next),
+    }
+}
+
+/// A driver retired as its own agent moved on to another of its tasks, and what became of its
+/// conversation.
+fn next_task(n: NextTask) -> &'static str {
+    match n {
+        NextTask::Carried => {
+            "its agent moved on to its next task, and its conversation goes on in the driver there"
+        }
+        NextTask::Fresh => "its agent moved on to a task delegated to start fresh",
+        NextTask::NoSession => {
+            "its agent moved on to its next task, and its conversation could not go with it"
+        }
+        NextTask::Kept => {
+            "its agent needed its driver slot for another of its tasks; its conversation can \
+             resume on its own task"
+        }
     }
 }
 

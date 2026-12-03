@@ -168,6 +168,10 @@ pub struct Assignment {
     /// never carries one, and a task stored before tasks were handed on has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handed_from: Option<Box<Assignment>>,
+    /// The delegator asked for the task to start in a fresh conversation. Without it, an
+    /// assignee whose driver sits warm on its last task carries that conversation on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fresh: bool,
 }
 
 impl Assignment {
@@ -179,6 +183,7 @@ impl Assignment {
             models: Vec::new(),
             parent_tier: None,
             handed_from: None,
+            fresh: false,
         }
     }
 

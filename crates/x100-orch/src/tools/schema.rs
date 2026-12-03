@@ -53,6 +53,15 @@ pub(crate) fn schema(tool: Tool) -> Value {
                          preferred tier first and chooses by price within each tier.",
                     ),
                 ),
+                (
+                    "fresh",
+                    json!({
+                        "type": "boolean",
+                        "description": "Start the assignee in a fresh conversation. Left out, \
+                         an assignee still warm from its last task carries that conversation \
+                         on, which keeps what it learned and its prompt cache.",
+                    }),
+                ),
             ],
         ),
         Tool::Review => object(

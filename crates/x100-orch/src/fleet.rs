@@ -140,6 +140,20 @@ impl Fleet {
             .ended(driver, now);
     }
 
+    /// Gives the room `from` holds to `to`, which runs on the same harness and machine: an
+    /// agent's driver on its next task takes it over from the one it carries on from, so no other
+    /// start can take it in between.
+    pub fn hand_over(&self, from: DriverId, to: DriverId) -> bool {
+        let mut room = self.room.lock().expect("fleet lock");
+        match room.slots.remove(&from) {
+            Some(held) => {
+                room.slots.insert(to, held);
+                true
+            }
+            None => false,
+        }
+    }
+
     pub fn release(&self, driver: DriverId) {
         let now = self.clock.now();
         let freed = {

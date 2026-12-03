@@ -97,6 +97,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                     },
                 ],
                 size: Some(x100_core::size::Size::new(4).unwrap()),
+                fresh: false,
             },
             ToolCall::Delegate {
                 to: Delegatee::NewWorker {
@@ -111,6 +112,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 priority: Default::default(),
                 models: vec![],
                 size: None,
+                fresh: false,
             },
             ToolCall::Delegate {
                 to: Delegatee::NewWorker {
@@ -125,6 +127,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 priority: Default::default(),
                 models: vec![],
                 size: None,
+                fresh: false,
             },
             ToolCall::Delegate {
                 to: Delegatee::Child(agent(2)),
@@ -133,6 +136,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 priority: Default::default(),
                 models: vec![],
                 size: None,
+                fresh: false,
             },
         ],
         Tool::Review => vec![

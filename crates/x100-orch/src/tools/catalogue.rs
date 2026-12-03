@@ -456,7 +456,9 @@ impl Tool {
                  its work to workers: prefer team permanence by forming a small, durable team of \
                  general-purpose workers (for example Backend worker, Frontend worker, Evaluator) \
                  and reusing existing idle workers (`to: { child }`) across turns, follow-ups, \
-                 and fixes for continuity; start a `new_worker` only for a new enduring role, \
+                 and fixes for continuity: an idle worker carries the conversation of its last \
+                 task on into the next, unless you set `fresh` for work that should not see it. \
+                 Start a `new_worker` only for a new enduring role, \
                  parallel work none of your existing workers can take, or a one-off specialist. A \
                  worker uses this only for work that should go on beside its own or needs another \
                  role, reusing existing child workers when possible. Leads ask each other for \

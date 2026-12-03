@@ -159,6 +159,7 @@ fn a_reflection_reads_with_its_trigger_and_what_it_changed() {
                     models: vec![],
                     parent_tier: None,
                     handed_from: None,
+                    fresh: false,
                 }),
             },
         ),
@@ -697,4 +698,30 @@ fn each_step_of_an_upgrade_names_the_builds_and_what_waits() {
         }),
         "the daemon started again on its new program, of the same build 0123456789ab"
     );
+}
+
+/// "Another agent needed its driver slot" is said for another agent alone. A driver given up as
+/// its own agent moves on to another of its tasks says so, and what became of its conversation.
+#[test]
+fn a_driver_given_up_for_its_own_agents_next_task_says_so() {
+    use x100_core::driver::{NextTask, RetireReason};
+    assert_eq!(
+        drivers::retired(RetireReason::SlotNeeded),
+        "another agent needed its driver slot while it sat warm"
+    );
+    for next in [
+        NextTask::Carried,
+        NextTask::Fresh,
+        NextTask::NoSession,
+        NextTask::Kept,
+    ] {
+        let said = drivers::retired(RetireReason::NextTask(next));
+        assert!(said.starts_with("its agent "), "{next:?}: {said}");
+        assert!(!said.contains("another agent"), "{next:?}: {said}");
+    }
+    assert!(
+        drivers::retired(RetireReason::NextTask(NextTask::Carried))
+            .contains("its conversation goes on")
+    );
+    assert!(drivers::retired(RetireReason::NextTask(NextTask::Fresh)).contains("fresh"));
 }

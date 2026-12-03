@@ -250,6 +250,7 @@ mod tests {
                 models: vec![],
                 parent_tier: None,
                 handed_from: None,
+                fresh: false,
             });
             push(&mut state, ProjectEvent::TaskOpened { task, opening });
         }

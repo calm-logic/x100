@@ -135,6 +135,7 @@ pub(crate) fn builder_task(
         models: vec![],
         parent_tier: None,
         handed_from: None,
+        fresh: false,
     });
     (
         id,

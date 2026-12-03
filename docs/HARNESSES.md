@@ -30,7 +30,11 @@ M3's real runs settle the unknowns; delete each from this file once it is settle
   storage (used only for throwaway runs such as lab trials). `--exclude-dynamic-system-prompt-sections` moves
   per-machine sections (cwd, environment, memory paths, git status) out of the default system prompt into the
   first user message so workers share a cached prefix. `--betas <betas...>` passes Anthropic beta headers on
-  API-key requests. (installed)
+  API-key requests. (installed) `--resume <id>` finds the session by its id under any project folder of its
+  config directory, so it resumes from another working directory: checked on 2.1.333 with a session file
+  under `projects/<dir a>/`, started from `dir b` against a local capture server, whose request held the
+  earlier messages (2026-12-02). An agent's driver on its next task relies on it, with the session's files
+  copied into the new sandbox's config directory.
 - **Cost and context.** `total_cost_usd` is a running total at list price, so a turn's cost is the difference.
   Context fill comes from `get_context_usage` or `modelUsage[model].contextWindow`.
 - **Compaction.** Send `/compact` as a user message. It auto-compacts near the window, or at `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` percent of it, unless `DISABLE_AUTO_COMPACT=1`. (docs)

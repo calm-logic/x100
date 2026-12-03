@@ -55,6 +55,65 @@ pub(crate) fn workspace(scratch: bool, hands_out: bool, contained: bool) -> Stri
     format!("{place} {rules}")
 }
 
+/// Copies the files of `session` under `from` into `to`, each at the same place, so a driver in
+/// another sandbox can resume it: every file, and everything in every folder, whose name holds
+/// the session's id. That is how Claude Code (`projects/<dir>/<id>.jsonl`), Codex
+/// (`sessions/<date>/rollout-<time>-<id>.jsonl`) and Antigravity (`conversations/<id>.pb`,
+/// `brain/<id>/`) name a session's files, and Claude Code finds a session by its id from any
+/// working directory. Returns how many files it copied.
+///
+/// Both folders belong to sandboxes the agent writes, and the daemon copies outside them, so
+/// no link is followed either way: one in `from` is skipped, a file is opened without
+/// following one, and one in `to` is replaced by a folder or left in place of a file. What `to`
+/// already has is kept.
+pub(crate) fn carry_session(from: &Path, to: &Path, session: &str) -> std::io::Result<usize> {
+    use std::io::ErrorKind;
+    use std::os::unix::fs::OpenOptionsExt;
+
+    fn walk(
+        from: &Path,
+        to: &Path,
+        rel: &Path,
+        session: &str,
+        whole: bool,
+        copied: &mut usize,
+    ) -> std::io::Result<()> {
+        for entry in std::fs::read_dir(from.join(rel))? {
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            let name = entry.file_name();
+            let at = rel.join(&name);
+            let named = whole || name.to_string_lossy().contains(session);
+            if kind.is_dir() {
+                walk(from, to, &at, session, named, copied)?;
+            } else if kind.is_file() && named {
+                let mut source = std::fs::OpenOptions::new()
+                    .read(true)
+                    .custom_flags(nix::libc::O_NOFOLLOW)
+                    .open(from.join(&at))?;
+                let dir = crate::sandbox::real_dir(to, rel)?;
+                match std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(dir.join(&name))
+                {
+                    Ok(mut dest) => {
+                        std::io::copy(&mut source, &mut dest)?;
+                        *copied += 1;
+                    }
+                    Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+        Ok(())
+    }
+
+    let mut copied = 0;
+    walk(from, to, Path::new(""), session, false, &mut copied)?;
+    Ok(copied)
+}
+
 /// Session continuity and prompt-cache options for one driver start.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct SessionOpts {
@@ -260,4 +319,82 @@ pub(crate) fn login(
         dir,
         files: harness.login_files(),
     })
+}
+
+#[cfg(test)]
+mod carry_tests {
+    use super::carry_session;
+
+    const ID: &str = "3b0a1d2c-1111-4222-8333-944455556666";
+
+    /// A session's files reach the new sandbox's folder at the same places, and nothing else
+    /// does: another session's files, a link the agent left, or what the new folder already has.
+    #[test]
+    fn a_sessions_files_are_copied_and_nothing_else() {
+        let base = tempfile::tempdir().unwrap();
+        let (from, to) = (base.path().join("from"), base.path().join("to"));
+        let claude = from.join("projects/-work-old");
+        let codex = from.join("sessions/2026/12/02");
+        for d in [&claude, &codex, &claude.join(ID).join("tool-results")] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        std::fs::write(claude.join(format!("{ID}.jsonl")), "conversation").unwrap();
+        std::fs::write(claude.join(ID).join("tool-results/a.txt"), "result").unwrap();
+        std::fs::write(
+            codex.join(format!("rollout-2026-12-02T10-00-00-{ID}.jsonl")),
+            "thread",
+        )
+        .unwrap();
+        std::fs::write(claude.join("other-session.jsonl"), "not this one").unwrap();
+        let secret = base.path().join("secret");
+        std::fs::write(&secret, "the builder's").unwrap();
+        std::os::unix::fs::symlink(&secret, claude.join(format!("{ID}-link.jsonl"))).unwrap();
+        std::fs::create_dir_all(to.join("projects/-work-old")).unwrap();
+        std::fs::write(to.join(format!("projects/-work-old/{ID}.jsonl")), "newer").unwrap();
+
+        let copied = carry_session(&from, &to, ID).unwrap();
+
+        assert_eq!(
+            copied, 2,
+            "the tool result and the Codex thread; the newer file stays"
+        );
+        let read = |p: &str| std::fs::read_to_string(to.join(p)).unwrap();
+        assert_eq!(read(&format!("projects/-work-old/{ID}.jsonl")), "newer");
+        assert_eq!(
+            read(&format!("projects/-work-old/{ID}/tool-results/a.txt")),
+            "result"
+        );
+        assert_eq!(
+            read(&format!(
+                "sessions/2026/12/02/rollout-2026-12-02T10-00-00-{ID}.jsonl"
+            )),
+            "thread"
+        );
+        assert!(!to.join("projects/-work-old/other-session.jsonl").exists());
+        assert!(
+            !to.join(format!("projects/-work-old/{ID}-link.jsonl"))
+                .exists()
+        );
+    }
+
+    /// A link the agent left in the new sandbox's folder does not take the copy elsewhere.
+    #[test]
+    fn a_link_in_the_new_folder_is_not_followed() {
+        let base = tempfile::tempdir().unwrap();
+        let (from, to) = (base.path().join("from"), base.path().join("to"));
+        std::fs::create_dir_all(from.join("projects/p")).unwrap();
+        std::fs::write(from.join(format!("projects/p/{ID}.jsonl")), "conversation").unwrap();
+        let elsewhere = base.path().join("elsewhere");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        std::fs::create_dir_all(&to).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, to.join("projects")).unwrap();
+
+        assert_eq!(carry_session(&from, &to, ID).unwrap(), 1);
+        assert!(
+            std::fs::symlink_metadata(to.join("projects"))
+                .unwrap()
+                .is_dir()
+        );
+        assert!(std::fs::read_dir(&elsewhere).unwrap().next().is_none());
+    }
 }

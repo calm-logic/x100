@@ -35,7 +35,7 @@ use x100_core::transcript::{Entry, Item};
 use x100_store::{Git, ProjectStore};
 
 pub use items::{describe, turn_input, turn_input_within};
-pub(crate) use why::last_turn;
+pub(crate) use why::{last_turn, moved_on};
 
 use items::party;
 

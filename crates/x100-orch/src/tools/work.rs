@@ -31,6 +31,7 @@ fn task_event(by: Actor, task: TaskId, event: TaskEvent) -> (Actor, ProjectEvent
     (by, ProjectEvent::Task { task, event })
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn delegate(
     at: &At,
     to: &Delegatee,
@@ -39,6 +40,7 @@ pub(super) fn delegate(
     priority: Priority,
     size: Option<Size>,
     models: &[ModelChoice],
+    fresh: bool,
 ) -> Result<Plan, Refusal> {
     let me = at.id();
     let team = &at.project.team;
@@ -106,6 +108,7 @@ pub(super) fn delegate(
     let mut assignment = Assignment::new(Party::Agent(me), assignee, range.clamp(effort));
     assignment.models = super::team::validate_models(at, models, range)?;
     assignment.parent_tier = at.driver_tier();
+    assignment.fresh = fresh;
     // Every assignment is Pending: x100 starts the worker on it when it has room, oldest first,
     // and the worker starts it.
     let given = TaskEvent::Delegated;
@@ -990,6 +993,7 @@ pub(super) fn start(at: &At, task: TaskId) -> Result<Plan, Refusal> {
         models: vec![],
         parent_tier: None,
         handed_from: None,
+        fresh: false,
     };
     Ok(Plan {
         events: vec![task_event(

@@ -64,6 +64,7 @@ fn every_tool_call_round_trips_inside_an_action() {
                 },
             ],
             size: None,
+            fresh: false,
         },
         ToolCall::Review {
             task: TaskId::from_u128(1),

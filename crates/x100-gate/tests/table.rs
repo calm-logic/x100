@@ -56,6 +56,7 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
                 priority: Default::default(),
                 models: vec![],
                 size: None,
+                fresh: false,
             },
             "tool.delegate",
         ),
@@ -809,6 +810,7 @@ fn delegating_at_max_effort_is_spend() {
                 priority: Default::default(),
                 models: vec![],
                 size: None,
+                fresh: false,
             },
         )
     };
@@ -837,6 +839,7 @@ fn delegating_at_max_effort_is_spend() {
             priority: Default::default(),
             models: vec![],
             size: None,
+            fresh: false,
         },
     );
     assert_eq!(

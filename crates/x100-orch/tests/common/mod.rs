@@ -618,6 +618,7 @@ impl World {
                 models: vec![],
                 parent_tier: None,
                 handed_from: None,
+                fresh: false,
             }),
         };
         self.store

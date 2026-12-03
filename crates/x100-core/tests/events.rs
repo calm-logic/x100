@@ -99,6 +99,7 @@ fn project_events() -> Vec<ProjectEvent> {
         models: vec![],
         parent_tier: None,
         handed_from: None,
+        fresh: false,
     };
     let wait = Wait {
         id: WaitId::from_u128(1),
@@ -536,6 +537,7 @@ fn project_events() -> Vec<ProjectEvent> {
                     priority: Default::default(),
                     models: vec![],
                     size: None,
+                    fresh: false,
                 },
             },
         }),

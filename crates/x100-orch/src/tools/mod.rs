@@ -281,7 +281,8 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             priority,
             size,
             models,
-        } => work::delegate(&at, to, task, *effort, *priority, *size, models),
+            fresh,
+        } => work::delegate(&at, to, task, *effort, *priority, *size, models, *fresh),
         ToolCall::SetTaskSize { task, size, why } => work::set_size(&at, *task, *size, why),
         ToolCall::Review { task, verdict } => work::review(&at, *task, verdict),
         ToolCall::Report {

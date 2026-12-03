@@ -88,10 +88,22 @@ pub(crate) struct Start {
     pub carried: BTreeSet<TaskId>,
     /// The handoff it takes the agent's work over in, if it does.
     pub handoff: Option<Handoff>,
-    /// Prior driver and provider session id to resume before its prompt cache expires.
-    pub resume: Option<(DriverId, String)>,
+    /// The provider session it resumes before its prompt cache expires, if it does.
+    pub resume: Option<Resume>,
     /// The prompt a model last refused as too long on the agent's task, if one did.
     pub too_long: Option<TooLong>,
+}
+
+/// A provider session a new driver resumes.
+pub(crate) struct Resume {
+    /// The driver that ran it.
+    pub from: DriverId,
+    pub session: String,
+    /// Where its harness kept the session's files. A driver on another of the agent's tasks runs
+    /// in another sandbox, where they are copied before it starts.
+    pub dir: Option<std::path::PathBuf>,
+    /// The task of the driver that ran it. A driver on another task is told it moved.
+    pub task: Option<TaskId>,
 }
 
 /// The last prompt a model refused as longer than its context window, on the agent's task. A
@@ -267,7 +279,7 @@ impl Actor_ {
             .as_ref()
             .and_then(|h| h.models().into_iter().find(|m| m.model == choice.model));
         let given = first.clone();
-        let resumed_from = resume.as_ref().map(|(from, _)| *from);
+        let resumed_from = resume.as_ref().map(|r| r.from);
         let (why, previous, long_cache) = self
             .read(move |s| {
                 let task = given
@@ -375,7 +387,16 @@ impl Actor_ {
             .state
             .parent()
             .map(|home| home.join("x100-sessions").join(choice.harness.to_string()));
-        let resume_id = resume.map(|(_, id)| id);
+        let resume = match (resume, &session_dir) {
+            (Some(r), Some(to)) => self.carry_session(r, to.clone()).await,
+            (r, _) => r,
+        };
+        // A session carried from the agent's driver on another task is told where it is now.
+        let moved = resume
+            .as_ref()
+            .filter(|r| r.task != self.task)
+            .map(|r| pack::moved_on(r.task, self.task));
+        let resume_id = resume.map(|r| r.session);
         let tools = self.shared.desk.issue(driver, Arc::clone(&self.ctx));
         let spec = spec::build(
             &self.shared,
@@ -391,7 +412,7 @@ impl Actor_ {
                 // Resumed sessions already hold their conversation history; fresh drivers get
                 // volatile runtime state prepended to turn 1.
                 initial_context: if resume_id.is_some() {
-                    String::new()
+                    moved.unwrap_or_default()
                 } else {
                     split.initial.clone()
                 },
@@ -421,7 +442,7 @@ impl Actor_ {
                     spec::SessionOpts {
                         initial_context: split.initial,
                         resume: None,
-                        session_dir,
+                        session_dir: session_dir.clone(),
                         long_cache,
                     },
                 );
@@ -439,6 +460,7 @@ impl Actor_ {
                 driver,
                 task: self.task,
                 session,
+                dir: session_dir,
             });
         }
         let control = handle.control();
@@ -513,6 +535,35 @@ impl Actor_ {
                         return exit;
                     }
                 }
+            }
+        }
+    }
+
+    /// The session's files, copied from where the driver that ran it kept them into `to`, for
+    /// a driver in another sandbox. A session that cannot be copied is not resumed: the driver
+    /// starts with a fresh conversation, as it would for one its harness cannot resume.
+    async fn carry_session(&self, r: Resume, to: std::path::PathBuf) -> Option<Resume> {
+        let Some(from) = r.dir.clone().filter(|from| *from != to) else {
+            return Some(r);
+        };
+        let (session, driver) = (r.session.clone(), self.driver);
+        let copied = blocking(move || spec::carry_session(&from, &to, &session)).await;
+        match copied {
+            Ok(n) if n > 0 => Some(r),
+            Ok(_) => {
+                eprintln!(
+                    "x100: driver {driver} found no files of session {} to resume; starting fresh",
+                    r.session
+                );
+                None
+            }
+            Err(e) => {
+                eprintln!(
+                    "x100: driver {driver} could not copy session {} to resume it ({e}); starting \
+                     fresh",
+                    r.session
+                );
+                None
             }
         }
     }

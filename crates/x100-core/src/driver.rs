@@ -288,6 +288,26 @@ pub enum RetireReason {
     /// An idle warm driver gave up its process or login slot so another agent could start. Its
     /// provider session may still be resumed if it wakes before its prompt cache expires.
     SlotNeeded,
+    /// Its own agent took up another of its tasks while it sat warm, and the agent's driver on
+    /// that task needed the room it held. A driver works in its task's worktree and sandbox, so
+    /// it cannot move; what becomes of its conversation is said here.
+    NextTask(NextTask),
+}
+
+/// What became of the conversation of a driver whose agent moved on to another of its tasks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NextTask {
+    /// It goes on there: the agent's driver on that task resumes its provider session.
+    Carried,
+    /// The task's delegator asked for it to start fresh.
+    Fresh,
+    /// It cannot go on there: its harness resumes no session, it reported none, or its prompt
+    /// cache has expired.
+    NoSession,
+    /// The agent works on several tasks at once, each in a conversation of its own: its session
+    /// may still be resumed on its own task before its prompt cache expires.
+    Kept,
 }
 
 /// Why a warm driver no longer fits its agent's work.

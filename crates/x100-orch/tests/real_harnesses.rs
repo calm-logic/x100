@@ -250,6 +250,7 @@ impl Run {
                 models: vec![],
                 parent_tier: None,
                 handed_from: None,
+                fresh: false,
             }),
         };
         self.store.log.append(Actor::Agent(ceo), opened).unwrap();

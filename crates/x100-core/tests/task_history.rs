@@ -79,6 +79,7 @@ impl Log {
                     models: vec![],
                     parent_tier: None,
                     handed_from: None,
+                    fresh: false,
                 }),
                 None => Opening::Raised,
             },

@@ -161,6 +161,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
                         models: vec![],
                         parent_tier: None,
                         handed_from: None,
+                        fresh: false,
                     }),
                 },
             );
