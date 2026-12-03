@@ -5,7 +5,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use x100_sandbox::{Backend, Bubblewrap, Container, Runtime, SandboxSpec};
+use x100_sandbox::toolchain::Node;
+use x100_sandbox::{Backend, Bubblewrap, Container, Runtime, SandboxSpec, Toolchain};
 
 use crate::config::{Config, SandboxKind};
 
@@ -255,6 +256,54 @@ pub fn programs(names: &[&str], extra: &[PathBuf]) -> Vec<PathBuf> {
         compact.push(p);
     }
     compact
+}
+
+/// Where x100 keeps the Playwright it installs for sandboxes: in its data directory, beside `sb`
+/// rather than in it, since `sb` is cleared at every start and the install takes a fetch.
+pub fn shared_toolchain_dir(config: &Config) -> PathBuf {
+    config.data_dir.join("toolchain")
+}
+
+/// The shared toolchain as it is on this machine now: the Node [`x100_sandbox::toolchain::find_node`]
+/// chooses from the daemon's `PATH` and `nvm`'s installs, and x100's Playwright if it is ready,
+/// its browsers in the builder's Playwright cache. With a Node and no Playwright ready, also what
+/// [`prepare_shared_toolchain`] needs to make one.
+pub fn shared_toolchain(config: &Config) -> (Toolchain, Option<(Node, PathBuf)>) {
+    use x100_sandbox::toolchain::{
+        browsers_dir, find_node, nvm_dir, playwright_at, playwright_prefix,
+    };
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let node = find_node(
+        std::env::var_os("PATH").as_deref(),
+        nvm_dir(home.as_deref()).as_deref(),
+    );
+    let browsers = browsers_dir(home.as_deref());
+    let playwright = browsers
+        .as_deref()
+        .and_then(|b| playwright_at(&playwright_prefix(&shared_toolchain_dir(config)), b));
+    let missing = match (&node, &playwright, browsers) {
+        (Some(node), None, Some(browsers)) => Some((node.clone(), browsers)),
+        _ => None,
+    };
+    (Toolchain { node, playwright }, missing)
+}
+
+/// Installs x100's Playwright with `node`'s npm and its Chromium into `browsers`, as the builder,
+/// and returns the toolchain with it. Blocks for as long as the downloads take.
+pub fn prepare_shared_toolchain(
+    config: &Config,
+    node: Node,
+    browsers: &Path,
+) -> Result<Toolchain, String> {
+    let playwright = x100_sandbox::toolchain::prepare_playwright(
+        &shared_toolchain_dir(config),
+        &node,
+        browsers,
+    )?;
+    Ok(Toolchain {
+        node: Some(node),
+        playwright: Some(playwright),
+    })
 }
 
 /// The parts of the builder's Rust toolchain every sandbox shows read-only, those there are: never

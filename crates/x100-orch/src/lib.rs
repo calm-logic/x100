@@ -813,6 +813,12 @@ impl Orchestrator {
         self.reconsider();
     }
 
+    /// The shared Node and Playwright sandboxes made from now on are given, once the daemon has
+    /// its Playwright ready.
+    pub fn set_toolchain(&self, toolchain: x100_sandbox::Toolchain) {
+        self.shared.sandboxes.set_toolchain(toolchain);
+    }
+
     /// The builder pauses the project: no turn starts and no driver is started until it is
     /// resumed. A turn already running is left to end, so nothing it was doing is lost.
     pub async fn pause(&self, project: ProjectId) -> Result<(), Refused> {

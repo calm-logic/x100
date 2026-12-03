@@ -16,7 +16,10 @@ use x100_core::id::{AgentId, DriverId, HarnessId, ProjectId, TaskId};
 use x100_core::process::{Exposed, ProcessName};
 use x100_core::settings::DaemonSettings;
 use x100_drivers::{CommandLine, CommandWrapper, Expose, LoginPlace};
-use x100_sandbox::{Access, Backend, Exit, Mapping, Mount, ProcessId, Sandbox, SandboxSpec};
+use x100_sandbox::toolchain::Node;
+use x100_sandbox::{
+    Access, Backend, Exit, Mapping, Mount, ProcessId, Sandbox, SandboxSpec, Toolchain,
+};
 use x100_store::short_id as short;
 use x100_vault::{Proxy, Requester, Route};
 
@@ -34,6 +37,10 @@ pub struct Containment {
     /// The programs drivers run and what they need, shown read-only in every sandbox. The
     /// daemon's `sandbox_programs` setting adds to these.
     pub programs: Vec<PathBuf>,
+    /// The Node and the Playwright every sandbox is given for the project's own work, shown
+    /// read-only, first on `PATH`, and named in each agent's start pack. Its Playwright is
+    /// filled in when the daemon has it ready ([`Sandboxes::set_toolchain`]).
+    pub toolchain: Toolchain,
     /// Where the daemon made the shim every sandbox runs for cargo (`bin/cargo`,
     /// `x100d::contain::build_shim`), and its own build slots when the settings name no folder
     /// for them. Shown read-only in every sandbox, its `bin` first on the `PATH` while builds
@@ -58,6 +65,8 @@ pub(crate) struct Placed {
     pub contained: bool,
     /// Where the driver finds the builder's login it runs on, if it runs on one.
     pub login: Option<LoginPlace>,
+    /// What the sandbox has of the shared toolchain, in a line for the start pack.
+    pub toolchain: Option<String>,
     /// Processes of an earlier sandbox of the agent's that went with it.
     pub ended: Vec<ProcessName>,
     /// Dropping it closes the driver's way out.
@@ -372,6 +381,8 @@ pub(crate) struct Sandboxes {
     containment: Containment,
     /// Replaced when a rescan finds the programs again.
     programs: RwLock<Vec<PathBuf>>,
+    /// Replaced when the daemon has its Playwright ready.
+    toolchain: RwLock<Toolchain>,
     boxes: tokio::sync::Mutex<HashMap<BoxKey, Arc<AgentBox>>>,
     /// Project-level preview servers running on each project's main checkout.
     previews: tokio::sync::Mutex<HashMap<ProjectId, PreviewBox>>,
@@ -386,6 +397,7 @@ impl Sandboxes {
     pub fn new(containment: Containment, registry: Arc<ProcessRegistry>) -> Self {
         Self {
             programs: RwLock::new(containment.programs.clone()),
+            toolchain: RwLock::new(containment.toolchain.clone()),
             containment,
             boxes: tokio::sync::Mutex::new(HashMap::new()),
             previews: tokio::sync::Mutex::new(HashMap::new()),
@@ -395,38 +407,47 @@ impl Sandboxes {
     }
 
     /// What a command in `sandbox` is given so its builds use what the sandbox shows: the
-    /// builder's toolchain ([`toolchain_env`]) and, with the daemon's build slots shown, a `PATH`
-    /// whose first `cargo` takes one, and no incremental data. Given before the project's own
-    /// variables.
+    /// builder's toolchain ([`toolchain_env`]), the shared Node and Playwright the sandbox shows
+    /// ([`Self::toolchain_in`]) first on its `PATH`, and with the daemon's build slots shown a
+    /// `cargo` before them that takes one, and no incremental data. Given before the project's
+    /// own variables.
     fn build_env(&self, settings: &DaemonSettings, sandbox: &Sandbox) -> Vec<(String, String)> {
         let mut env = toolchain_env(sandbox.programs());
         // Incremental data only speeds a rebuild of the same crate, and across a team's worktrees
         // it filled the builder's disk (2026-11-30). A project's own variables, given after, may
         // turn it back on.
         env.push(("CARGO_INCREMENTAL".into(), "0".into()));
-        let (Some(builds), Some((dir, n))) = (&self.containment.builds, self.slots(settings))
-        else {
-            return env;
-        };
+        let shared = self.toolchain_in(settings, sandbox);
+        let mut path = shared.path_front();
+        env.extend(shared.env());
         let shown = sandbox.programs();
-        if !shown.contains(builds) {
-            return env;
-        }
-        // A sandbox made before the folder was set shows x100's own slots, and keeps taking them.
-        let dir = if shown.contains(&dir.join("slot0")) {
-            dir
-        } else {
-            builds.clone()
+        let slots = match (&self.containment.builds, self.slots(settings)) {
+            (Some(builds), Some((dir, n))) if shown.contains(builds) => {
+                // A sandbox made before the folder was set shows x100's own slots, and keeps
+                // taking them.
+                let dir = if shown.contains(&dir.join("slot0")) {
+                    dir
+                } else {
+                    builds.clone()
+                };
+                path.insert(0, builds.join("bin"));
+                Some((dir, n))
+            }
+            _ => None,
         };
-        let mut path = vec![builds.join("bin")];
-        path.extend(
-            std::env::var_os("PATH")
-                .iter()
-                .flat_map(std::env::split_paths),
-        );
-        if let Ok(path) = std::env::join_paths(path) {
-            env.push(("PATH".to_owned(), path.to_string_lossy().into_owned()));
+        if !path.is_empty() {
+            path.extend(
+                std::env::var_os("PATH")
+                    .iter()
+                    .flat_map(std::env::split_paths),
+            );
+            if let Ok(path) = std::env::join_paths(path) {
+                env.push(("PATH".to_owned(), path.to_string_lossy().into_owned()));
+            }
         }
+        let Some((dir, n)) = slots else {
+            return env;
+        };
         env.extend([
             ("X100_BUILD_SLOTS".to_owned(), dir.display().to_string()),
             ("X100_BUILD_SLOT_COUNT".to_owned(), n.to_string()),
@@ -444,6 +465,32 @@ impl Sandboxes {
             ),
         ]);
         env
+    }
+
+    /// The shared toolchain as sandboxes made now are given it: the daemon's, with its Node
+    /// replaced by a Node install the builder lists in the daemon's `sandbox_programs` (a folder
+    /// holding `bin/node`), the first there is.
+    fn toolchain_now(&self, settings: &DaemonSettings) -> Toolchain {
+        let mut chain = self.toolchain.read().expect("toolchain lock").clone();
+        if let Some(node) = settings
+            .sandbox_programs
+            .iter()
+            .filter(|p| p.join("bin/node").is_file())
+            .find_map(|p| Node::at(p))
+        {
+            chain.node = Some(node);
+        }
+        chain
+    }
+
+    /// What `sandbox` shows of the shared toolchain: a part made ready after the sandbox was made,
+    /// or one the builder changed since, is left out, since its files are not there.
+    fn toolchain_in(&self, settings: &DaemonSettings, sandbox: &Sandbox) -> Toolchain {
+        let mut chain = self.toolchain_now(settings);
+        let shown = |paths: Vec<PathBuf>| paths.iter().all(|p| sandbox.programs().contains(p));
+        chain.node = chain.node.filter(|n| shown(n.paths()));
+        chain.playwright = chain.playwright.filter(|p| shown(p.paths()));
+        chain
     }
 
     /// The build slots' folder and how many there are, with `slot0` to `slot<n-1>` made where
@@ -475,6 +522,7 @@ impl Sandboxes {
     fn programs_with(&self, settings: &DaemonSettings) -> Vec<PathBuf> {
         let mut programs = self.programs.read().expect("programs lock").clone();
         programs.extend(settings.sandbox_programs.iter().cloned());
+        programs.extend(self.toolchain_now(settings).paths());
         programs.extend(self.containment.builds.iter().cloned());
         // Of a folder the builder names, the slot files alone, each read-only: nothing else the
         // builder keeps there is shown. x100's own folder is shown whole above.
@@ -496,6 +544,12 @@ impl Sandboxes {
 
     pub fn set_programs(&self, programs: Vec<PathBuf>) {
         *self.programs.write().expect("programs lock") = programs;
+    }
+
+    /// The shared toolchain sandboxes made from now on are given. One made before keeps what it
+    /// shows, and is told only of that.
+    pub fn set_toolchain(&self, toolchain: Toolchain) {
+        *self.toolchain.write().expect("toolchain lock") = toolchain;
     }
 
     pub fn private(&self) -> &crate::access::Private {
@@ -574,6 +628,7 @@ impl Sandboxes {
                 env,
                 contained: false,
                 login: login.map(|l| LoginPlace::same(l.dir)),
+                toolchain: None,
                 ended: Vec::new(),
                 _way: way,
                 _exposed: Arc::default(),
@@ -612,6 +667,7 @@ impl Sandboxes {
             env,
             contained: true,
             login: agent_box.login_place.clone(),
+            toolchain: self.toolchain_in(settings, sandbox).note(),
             ended,
             _way: way,
             _exposed: exposed,
@@ -904,6 +960,7 @@ impl Sandboxes {
                     env,
                     contained: false,
                     login: login.map(|l| LoginPlace::same(l.dir)),
+                    toolchain: None,
                     ended: Vec::new(),
                     _way: way,
                     _exposed: Arc::default(),
@@ -953,6 +1010,7 @@ impl Sandboxes {
             env,
             contained: true,
             login: login_place,
+            toolchain: self.toolchain_in(settings, &sandbox).note(),
             ended: Vec::new(),
             _way: way,
             _exposed: exposed,

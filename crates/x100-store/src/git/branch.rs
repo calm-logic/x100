@@ -151,7 +151,7 @@ impl Git {
     /// Commits everything in `worktree` (staged, unstaged and untracked changes, deletions,
     /// modes) to the branch it has checked out, so a merge of that branch carries it. Returns the
     /// new commit, or `None` when there was nothing to commit. Ignored files are left out, as git
-    /// leaves them out.
+    /// leaves them out, and so is what [`super::LEFT_OUT`] names, ignored or not.
     pub fn commit(&self, worktree: &Path, message: &str) -> Result<Option<CommitId>> {
         let lock = commit_lock(worktree);
         let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
@@ -165,7 +165,7 @@ impl Git {
     }
 
     fn commit_now(&self, worktree: &Path, message: &str) -> Result<Option<CommitId>> {
-        run(worktree, ["add", "-A"], &[])?;
+        super::add_all(worktree, &[])?;
         let staged = run_raw(worktree, ["diff", "--cached", "--quiet"], &[])?;
         match staged.status.code() {
             Some(0) => return Ok(None),

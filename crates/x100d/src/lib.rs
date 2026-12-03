@@ -181,6 +181,7 @@ impl Daemon {
         // Made before the first sandbox, so a build the builder's own wrapper starts finds x100's
         // own slots there from the start.
         let builds = contain::build_shim(&config, settings().build_slots);
+        let (toolchain, unprepared) = contain::shared_toolchain(&config);
         let orch = Orchestrator::new(x100_orch::Config {
             clock: Arc::clone(&clock),
             dice: Arc::clone(&config.dice),
@@ -196,6 +197,7 @@ impl Daemon {
                 dir: contain::dir(&config),
                 tag: contain::tag(&config),
                 programs: found.programs,
+                toolchain,
                 builds,
                 proxy: Some((opened.proxy.clone(), opened.certificate.clone())),
                 private: x100_orch::Private(vec![(config.data_dir.clone(), "x100's own data")]),
@@ -213,6 +215,23 @@ impl Daemon {
         });
         // Before any driver starts: until then the proxy lets nothing out.
         opened.proxy.admit_with(orch.admission());
+        // A daemon on the fake harness fetches nothing; one on real harnesses installs its
+        // Playwright once, and sandboxes made after are given it.
+        if let Some((node, browsers)) = unprepared.filter(|_| config.scripts_dir.is_none()) {
+            let (config, orch) = (config.clone(), orch.clone());
+            tokio::task::spawn_blocking(move || {
+                eprintln!(
+                    "x100d: installing Playwright {} and its Chromium for sandboxes",
+                    x100_sandbox::toolchain::PLAYWRIGHT
+                );
+                match contain::prepare_shared_toolchain(&config, node, &browsers) {
+                    Ok(toolchain) => orch.set_toolchain(toolchain),
+                    Err(e) => eprintln!(
+                        "x100d: sandboxes have no Playwright, since installing it failed: {e}"
+                    ),
+                }
+            });
+        }
         let reports = vault::drain(opened.reports, orch.clone());
         let (stop, _) = watch::channel(false);
         let hub = Arc::new(Hub::new(

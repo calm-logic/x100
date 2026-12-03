@@ -421,6 +421,66 @@ fn merging_reports_up_to_date_a_merge_and_a_conflict_as_values() {
 }
 
 #[test]
+fn the_daemons_commit_leaves_out_dependencies_and_build_output_with_no_gitignore() {
+    let (_dir, git) = project_with_history();
+    let wt = git
+        .create_worktree(AgentId::from_u128(9), "x100/deps", "main")
+        .unwrap();
+    assert!(
+        !wt.join(".gitignore").exists(),
+        "the project ignores nothing"
+    );
+    write(&wt.join("package.json"), "{}\n");
+    write(
+        &wt.join("node_modules/left-pad/index.js"),
+        "module.exports = 1\n",
+    );
+    write(&wt.join("web/node_modules/react/index.js"), "x\n");
+    write(&wt.join("target/debug/app"), "binary\n");
+    write(&wt.join("crate/target/release/lib.rlib"), "binary\n");
+    write(&wt.join(".venv/bin/python"), "x\n");
+    write(&wt.join("app/__pycache__/m.cpython-312.pyc"), "x\n");
+    write(&wt.join("dist/bundle.js"), "x\n");
+    write(&wt.join("build/out.o"), "x\n");
+    // A source folder named like build output deeper down is kept.
+    write(&wt.join("src/build/mod.rs"), "pub fn b() {}\n");
+    write(&wt.join("src/app.js"), "console.log(1)\n");
+
+    git.commit(&wt, "x100: work of deps")
+        .unwrap()
+        .expect("a commit");
+    let committed = sh(&wt, &["ls-files"]);
+    for kept in ["package.json", "src/app.js", "src/build/mod.rs"] {
+        assert!(committed.lines().any(|l| l == kept), "{kept}: {committed}");
+    }
+    for left in [
+        "node_modules/",
+        "target/",
+        ".venv/",
+        "__pycache__/",
+        "dist/",
+        "build/out.o",
+    ] {
+        assert!(
+            !committed.contains(left),
+            "{left} was committed: {committed}"
+        );
+    }
+    // A checkpoint leaves them out the same way.
+    let checkpoint = git.checkpoint(&wt, "deps").unwrap();
+    let tree = sh(&wt, &["ls-tree", "-r", "--name-only", &checkpoint.0]);
+    assert!(
+        !tree.contains("node_modules/") && !tree.contains("target/"),
+        "{tree}"
+    );
+    // Nothing is left to commit, and the project's own git is unchanged: an agent's `git add`
+    // still takes what it names.
+    assert_eq!(git.commit(&wt, "again").unwrap(), None);
+    sh(&wt, &["add", "node_modules"]);
+    assert!(sh(&wt, &["diff", "--cached", "--name-only"]).contains("node_modules/left-pad"));
+}
+
+#[test]
 fn a_commit_puts_a_worktrees_work_on_its_branch_so_a_merge_carries_it() {
     let (dir, git) = project_with_history();
     let main = dir.path();

@@ -78,7 +78,7 @@ impl Git {
     /// to `refs/x100/checkpoints/<name>` and returns the commit. The commit's parent is the
     /// worktree's current commit, so the objects stay reachable and a diff against the branch is
     /// meaningful. The branch, the real index and the working files are not touched. Ignored files
-    /// are left out, as git leaves them out.
+    /// are left out, as git leaves them out, and so is what [`super::LEFT_OUT`] names.
     pub fn checkpoint(&self, worktree: &Path, name: &str) -> Result<CommitId> {
         self.synced(|_| {
             self.require_resolved_head(worktree)?;
@@ -293,11 +293,12 @@ impl Git {
     }
 }
 
-/// The tree of everything in the worktree, written without touching its index.
+/// The tree of everything in the worktree, written without touching its index, but what
+/// [`super::LEFT_OUT`] names, as x100's commits leave it out.
 fn working_tree(worktree: &Path) -> Result<String> {
     let idx = TempIndex::new(worktree, true)?;
     let env = idx.env();
-    run(worktree, ["add", "-A"], &env)?;
+    super::add_all(worktree, &env)?;
     out(worktree, ["write-tree"], &env)
 }
 

@@ -158,7 +158,7 @@ impl Git {
             added.push(Added::Excluded);
         }
         if run(&self.project, ["rev-parse", "--verify", "-q", "HEAD"], &[]).is_err() {
-            run(&self.project, ["add", "-A"], &[])?;
+            add_all(&self.project, &[])?;
             run(
                 &self.project,
                 [
@@ -395,6 +395,50 @@ pub(crate) fn cut_urls(text: &str) -> String {
 }
 
 /// Runs git and fails on a non-zero exit, with git's own message.
+/// What x100's own commits of a working directory leave out, whatever the project's `.gitignore`
+/// says: the folders package managers install into, and the output of builds and test runs. Each
+/// is a pathspec with git's `glob` magic, at any depth but `build`, which is left out at the top
+/// alone, since a folder of that name further down is as often source (a Rust module, a Gradle
+/// convention). They apply only to the daemon's own commits, through the pathspec of its `add`
+/// ([`add_all`]): an agent's own `git add` is unchanged, and a file already tracked under one of
+/// them keeps what was committed of it until an agent commits a change to it itself.
+///
+/// Why: an agent's driver failed before it had written a `.gitignore`, and the daemon's commit of
+/// its working directory took the 6,536 files `npm install` had put in `node_modules` (75 MB),
+/// which every later branch of that project carried (2026-12-02).
+pub const LEFT_OUT: &[&str] = &[
+    "**/node_modules/**",
+    "**/bower_components/**",
+    "**/target/**",
+    "**/.venv/**",
+    "**/venv/**",
+    "**/__pycache__/**",
+    "**/*.pyc",
+    "**/.pytest_cache/**",
+    "**/.mypy_cache/**",
+    "**/.ruff_cache/**",
+    "**/.tox/**",
+    "**/dist/**",
+    "**/.next/**",
+    "**/.nuxt/**",
+    "**/.svelte-kit/**",
+    "**/.turbo/**",
+    "**/.parcel-cache/**",
+    "**/.gradle/**",
+    "**/coverage/**",
+    "**/playwright-report/**",
+    "**/test-results/**",
+    "build/**",
+];
+
+/// Stages everything in the working directory at `dir` but what [`LEFT_OUT`] names: what x100
+/// itself commits.
+fn add_all(dir: &Path, env: &[(&str, &OsStr)]) -> Result<()> {
+    let mut args = vec!["add".to_owned(), "-A".into(), "--".into(), ".".into()];
+    args.extend(LEFT_OUT.iter().map(|p| format!(":(exclude,glob){p}")));
+    run(dir, &args, env).map(drop)
+}
+
 fn run<I, S>(dir: &Path, args: I, env: &[(&str, &OsStr)]) -> Result<Output>
 where
     I: IntoIterator<Item = S> + Clone,

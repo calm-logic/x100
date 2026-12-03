@@ -374,7 +374,12 @@ impl Actor_ {
             self.login = spec::login(&self.shared, choice.harness, &*harness)
                 .map(crate::sandbox::ShownLogin::now);
         }
-        let workspace = spec::workspace(self.scratch, hands_out, placed.contained);
+        let workspace = spec::workspace(
+            self.scratch,
+            hands_out,
+            placed.contained,
+            placed.toolchain.as_deref(),
+        );
         let split = self.start_pack(why, workspace).await;
         self.prompt.initial = split.initial.len();
         // The full pack is recorded in the transcript for the builder; only the static system

@@ -28,8 +28,15 @@ pub(crate) const PERMISSIONS: Permissions = Permissions::AllowAll;
 
 /// What a model is told about where it works, before it plans work it could not carry out. A
 /// driver started before the project has code works in a scratch directory, and is told so. One
-/// that `hands_out` its work, the chief's or a lead's, is told its copy is for checking work.
-pub(crate) fn workspace(scratch: bool, hands_out: bool, contained: bool) -> String {
+/// that `hands_out` its work, the chief's or a lead's, is told its copy is for checking work. One
+/// in a sandbox is told what it has of the shared toolchain (`toolchain`), so it neither probes
+/// for a Node nor fetches a browser.
+pub(crate) fn workspace(
+    scratch: bool,
+    hands_out: bool,
+    contained: bool,
+    toolchain: Option<&str>,
+) -> String {
     let place = if scratch {
         "Your working directory is a scratch directory: the project is not set up yet and has no \
          code. Nothing you write there is kept, so do not start work in it."
@@ -52,7 +59,10 @@ pub(crate) fn workspace(scratch: bool, hands_out: bool, contained: bool) -> Stri
         "You run without a sandbox, on the builder's own machine and account: run only what the \
          work needs, and change nothing outside your working directory."
     };
-    format!("{place} {rules}")
+    match toolchain {
+        Some(tools) => format!("{place} {rules}\n{tools}"),
+        None => format!("{place} {rules}"),
+    }
 }
 
 /// Copies the files of `session` under `from` into `to`, each at the same place, so a driver in

@@ -9192,6 +9192,7 @@ version = "0.1.0-dev"
 dependencies = [
  "async-trait",
  "nix 0.29.0",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",

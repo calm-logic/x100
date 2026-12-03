@@ -25,6 +25,7 @@ mod git;
 pub mod helper;
 mod processes;
 mod programs;
+pub mod toolchain;
 pub mod tunnel;
 
 use std::net::SocketAddr;
@@ -44,6 +45,7 @@ pub use container::{Container, IMAGE, Runtime};
 pub use git::{GitPrivate, git_paths, repo_paths};
 pub use processes::{Exit, ProcessId, ProcessInfo};
 pub use programs::program_paths;
+pub use toolchain::Toolchain;
 pub use x100_drivers::{CommandLine, CommandWrapper};
 
 use processes::Processes;

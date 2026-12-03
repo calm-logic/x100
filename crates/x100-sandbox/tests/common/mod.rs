@@ -45,7 +45,7 @@ macro_rules! on_both {
 #[path = "available.rs"]
 mod available;
 #[allow(unused_imports)]
-pub use available::{bubblewrap_works, containers_work, installed, unusable};
+pub use available::{bubblewrap_works, containers_work, installed, missing, unusable};
 
 pub fn bubblewrap() -> Bubblewrap {
     Bubblewrap::new(HELPER)
