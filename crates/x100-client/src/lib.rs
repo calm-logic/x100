@@ -55,13 +55,14 @@ use x100_core::file::FileRef;
 use x100_core::fold::{Changes, DaemonPart, ProjectPart, ProjectState};
 use x100_core::id::{AgentId, DriverId, FileId, MessageId, ProjectId};
 use x100_core::terminal::{Chunk, TermPos};
+use x100_core::thread::{Cursor as ThreadCursor, Row, ThreadKey};
 use x100_core::transcript::{Entry, Pos};
 use x100_proto::{
     Bytes, Call, CreateProject, Method, Mismatch, ReadFile, RpcError, SendChat, Snapshot,
     UploadFile,
 };
 
-pub use stream::{Follow, TerminalStream, TranscriptStream};
+pub use stream::{Follow, TerminalStream, ThreadStream, TranscriptStream};
 pub use transport::{Launch, Transport, wsl_relay};
 
 #[derive(Debug, Clone)]
@@ -237,6 +238,12 @@ pub(crate) enum Target {
         driver: DriverId,
         last: Option<TermPos>,
         items: mpsc::UnboundedSender<(TermPos, Chunk)>,
+    },
+    Thread {
+        project: ProjectId,
+        thread: ThreadKey,
+        last: ThreadCursor,
+        items: mpsc::UnboundedSender<(ThreadCursor, Row)>,
     },
 }
 
@@ -428,6 +435,26 @@ impl Client {
         let target = Target::Transcript {
             project,
             agent,
+            last: after,
+            items,
+        };
+        let id = self.follow(target).await?;
+        Ok(Follow::new(id, rx, self.inner.cmds.clone()))
+    }
+
+    /// Follows a thread from after `after`, across reconnects, each row once. The rows of the
+    /// agent's transcript and of the project's log come in the order a read gives them, and each
+    /// comes with the cursor to resume from after it.
+    pub async fn follow_thread(
+        &self,
+        project: ProjectId,
+        thread: ThreadKey,
+        after: ThreadCursor,
+    ) -> Result<ThreadStream, ClientError> {
+        let (items, rx) = mpsc::unbounded_channel();
+        let target = Target::Thread {
+            project,
+            thread,
             last: after,
             items,
         };

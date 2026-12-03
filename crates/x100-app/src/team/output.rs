@@ -353,6 +353,10 @@ impl AgentOutput {
     }
 
     fn entry(&mut self, entry: Entry, cx: &mut Context<Self>) {
+        // A subagent's entries are its own thread's, not the driver's output.
+        if entry.parent.is_some() {
+            return;
+        }
         self.queue.push_back(entry);
         self.pump(cx);
     }

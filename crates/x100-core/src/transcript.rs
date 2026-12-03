@@ -124,6 +124,10 @@ pub enum Item {
     },
 }
 
+/// What a subagent's `call` starts with when no tool call could be joined to it: the rest is the
+/// harness's own id for it.
+pub const UNATTRIBUTED_PREFIX: &str = "agent:";
+
 /// What happened to a subagent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]

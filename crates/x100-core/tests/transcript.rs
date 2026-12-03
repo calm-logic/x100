@@ -174,7 +174,8 @@ fn a_start_pack_is_written_as_its_text() {
 /// its default.
 #[test]
 fn an_entry_from_before_threads_still_reads() {
-    let old = r#"{"at":5,"driver":"drv_00000000000000000000000001","item":{"type":"text","text":"hi"}}"#;
+    let old =
+        r#"{"at":5,"driver":"drv_00000000000000000000000001","item":{"type":"text","text":"hi"}}"#;
     let entry: Entry = serde_json::from_str(old).unwrap();
     assert_eq!(
         entry,

@@ -437,6 +437,200 @@ Errors: not_found
 }
 ```
 
+### `threads.list`
+
+Lists the threads of a project, or of one agent or task: each driver's own and each subagent's under it, with its task, model, times, state and whether its capture is partial.
+
+Params type `ListThreads`, result type `ThreadList`.
+
+Errors: not_found
+
+```json params
+{
+  "agent": "agt_01M74XBRM00000000000000002",
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{
+  "threads": [
+    {
+      "capture": {
+        "type": "whole"
+      },
+      "effort": "medium",
+      "entries": 41,
+      "harness": "hns_01M74XBRM00000000000000003",
+      "historical": false,
+      "key": {
+        "agent": "agt_01M74XBRM00000000000000002",
+        "driver": "drv_01M74XBRM00000000000000004"
+      },
+      "model": "claude-sonnet-5-5",
+      "started": 1794387620000,
+      "state": "running",
+      "task": "tsk_01M74XBRM00000000000000005"
+    },
+    {
+      "capture": {
+        "type": "whole"
+      },
+      "description": "Find where the log is read",
+      "effort": "medium",
+      "ended": 1794387640000,
+      "entries": 9,
+      "harness": "hns_01M74XBRM00000000000000003",
+      "historical": false,
+      "how": "completed",
+      "key": {
+        "agent": "agt_01M74XBRM00000000000000002",
+        "call": "toolu_01",
+        "driver": "drv_01M74XBRM00000000000000004"
+      },
+      "kind": "Explore",
+      "model": "claude-sonnet-5-5",
+      "started": 1794387620000,
+      "state": "ended",
+      "task": "tsk_01M74XBRM00000000000000005"
+    }
+  ]
+}
+```
+
+### `threads.read`
+
+Reads a page of one thread after a cursor. The cursor holds a place in the agent's transcript and one in the project's log, which is where the gate's rulings and landings are, so a page may end between two project events. The rows come in time order, the transcript before the log where the milliseconds are equal. `more` says whether the thread held more than the page.
+
+Params type `ReadThread`, result type `ThreadPage`.
+
+Errors: not_found
+
+```json params
+{
+  "after": {
+    "transcript": 40
+  },
+  "limit": 100,
+  "project": "prj_01M74XBRM00000000000000001",
+  "thread": {
+    "agent": "agt_01M74XBRM00000000000000002",
+    "driver": "drv_01M74XBRM00000000000000004"
+  }
+}
+```
+
+```json result
+{
+  "info": {
+    "capture": {
+      "type": "whole"
+    },
+    "effort": "medium",
+    "entries": 41,
+    "harness": "hns_01M74XBRM00000000000000003",
+    "historical": false,
+    "key": {
+      "agent": "agt_01M74XBRM00000000000000002",
+      "driver": "drv_01M74XBRM00000000000000004"
+    },
+    "model": "claude-sonnet-5-5",
+    "started": 1794387620000,
+    "state": "running",
+    "task": "tsk_01M74XBRM00000000000000005"
+  },
+  "slice": {
+    "cursor": {
+      "events": 57,
+      "transcript": 41
+    },
+    "more": false,
+    "rows": [
+      {
+        "at": 1794387630000,
+        "item": {
+          "item": {
+            "text": "Reading the migration first.",
+            "type": "thinking"
+          },
+          "kind": "entry"
+        },
+        "origin": {
+          "pos": 41,
+          "source": "transcript"
+        }
+      },
+      {
+        "at": 1794387631000,
+        "item": {
+          "action": "act_01M74XBRM00000000000000006",
+          "brief": {
+            "kind": "command",
+            "text": "cargo test"
+          },
+          "kind": "action",
+          "step": {
+            "type": "held"
+          }
+        },
+        "origin": {
+          "seq": 57,
+          "source": "event"
+        }
+      }
+    ]
+  }
+}
+```
+
+### `threads.subscribe`
+
+Follows a thread: the rows after `after` are notified first, then new ones as the transcript or the project's log gains them, with none missed or repeated. A ruling or a landing that comes after the last transcript entry is notified too.
+
+Params type `SubscribeThread`, result type `ThreadSubscribed`.
+
+Errors: not_found
+
+```json params
+{
+  "after": {},
+  "project": "prj_01M74XBRM00000000000000001",
+  "thread": {
+    "agent": "agt_01M74XBRM00000000000000002",
+    "call": "toolu_01",
+    "driver": "drv_01M74XBRM00000000000000004"
+  }
+}
+```
+
+```json result
+{
+  "info": {
+    "capture": {
+      "type": "whole"
+    },
+    "description": "Find where the log is read",
+    "effort": "medium",
+    "ended": 1794387640000,
+    "entries": 9,
+    "harness": "hns_01M74XBRM00000000000000003",
+    "historical": false,
+    "how": "completed",
+    "key": {
+      "agent": "agt_01M74XBRM00000000000000002",
+      "call": "toolu_01",
+      "driver": "drv_01M74XBRM00000000000000004"
+    },
+    "kind": "Explore",
+    "model": "claude-sonnet-5-5",
+    "started": 1794387620000,
+    "state": "ended",
+    "task": "tsk_01M74XBRM00000000000000005"
+  },
+  "subscription": 4
+}
+```
+
 ### `terminal.read`
 
 Reads a page of a terminal driver's terminal, after a position.
@@ -2559,6 +2753,40 @@ One entry of an agent's transcript, on a transcript subscription.
   },
   "position": 42,
   "subscription": 2
+}
+```
+
+### `threads.rows`
+
+Rows of a followed thread, on a thread subscription.
+
+```json notice
+{
+  "cursor": {
+    "events": 57,
+    "transcript": 42
+  },
+  "rows": [
+    {
+      "at": 1794387632000,
+      "item": {
+        "action": "act_01M74XBRM00000000000000006",
+        "brief": {
+          "kind": "command",
+          "text": "cargo test"
+        },
+        "kind": "action",
+        "step": {
+          "type": "held"
+        }
+      },
+      "origin": {
+        "seq": 57,
+        "source": "event"
+      }
+    }
+  ],
+  "subscription": 4
 }
 ```
 

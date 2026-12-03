@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use crate::error::{ErrorCode, RpcError};
 use crate::types::*;
-use crate::{EventNotice, SubscriptionClosed, TerminalNotice, TranscriptNotice};
+use crate::{EventNotice, SubscriptionClosed, TerminalNotice, ThreadNotice, TranscriptNotice};
 
 /// Implemented by each params type: the method it is for and what comes back.
 pub trait Method: Serialize + DeserializeOwned {
@@ -129,6 +129,21 @@ methods! {
     /// Follows an agent's transcript: the entries after `after` are notified first, then new ones as
     /// they are written, with none missed or repeated.
     SubscribeTranscript, "transcript.subscribe", SubscribeTranscript => TranscriptSubscribed, [NotFound];
+
+    /// Lists the threads of a project, or of one agent or task: each driver's own and each
+    /// subagent's under it, with its task, model, times, state and whether its capture is partial.
+    ListThreads, "threads.list", ListThreads => ThreadList, [NotFound];
+
+    /// Reads a page of one thread after a cursor. The cursor holds a place in the agent's transcript
+    /// and one in the project's log, which is where the gate's rulings and landings are, so a page
+    /// may end between two project events. The rows come in time order, the transcript before the
+    /// log where the milliseconds are equal. `more` says whether the thread held more than the page.
+    ReadThread, "threads.read", ReadThread => ThreadPage, [NotFound];
+
+    /// Follows a thread: the rows after `after` are notified first, then new ones as the
+    /// transcript or the project's log gains them, with none missed or repeated. A ruling or a
+    /// landing that comes after the last transcript entry is notified too.
+    SubscribeThread, "threads.subscribe", SubscribeThread => ThreadSubscribed, [NotFound];
 
     /// Reads a page of a terminal driver's terminal, after a position.
     ReadTerminal, "terminal.read", ReadTerminal => TerminalPage, [NotFound];
@@ -558,6 +573,9 @@ notices! {
 
     /// One entry of an agent's transcript, on a transcript subscription.
     TranscriptEntry, "transcript.entry", TranscriptNotice;
+
+    /// Rows of a followed thread, on a thread subscription.
+    ThreadRows, "threads.rows", ThreadNotice;
 
     /// One chunk of a driver's terminal, on a terminal subscription.
     TerminalChunk, "terminal.chunk", TerminalNotice;

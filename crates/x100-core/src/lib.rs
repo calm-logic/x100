@@ -55,9 +55,9 @@ pub mod task_history;
 pub mod task_search;
 pub mod team;
 pub mod terminal;
-pub mod thread;
 #[cfg(feature = "testing")]
 pub mod testing;
+pub mod thread;
 pub mod time;
 pub mod tool;
 pub mod transcript;

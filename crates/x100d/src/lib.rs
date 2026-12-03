@@ -20,6 +20,7 @@ mod error;
 mod hub;
 mod methods;
 mod relay;
+mod threads;
 mod upgrade;
 mod vault;
 

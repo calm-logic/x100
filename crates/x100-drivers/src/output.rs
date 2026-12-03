@@ -7,6 +7,7 @@ use x100_core::driver::{ContextFill, Failure};
 use x100_core::ledger::CostBasis;
 use x100_core::money::{Money, Usage};
 use x100_core::terminal::Chunk;
+use x100_core::transcript::SubEvent;
 
 /// One thing a driver did, in the order it did it. The stream ends after [`DriverOutput::Failed`]
 /// or once the driver is stopped.
@@ -15,6 +16,30 @@ use x100_core::terminal::Chunk;
 pub enum DriverOutput {
     /// A block of the model's text.
     Text(String),
+    /// Reasoning the harness shows its user: a summary of the model's thought, or the thought a
+    /// protocol exposes for display. Never reasoning that is hidden or encrypted, which an adapter
+    /// drops. It is not the model's answer, so a turn's last words are never one.
+    Thinking(String),
+    /// What a subagent was given to do. Only inside [`DriverOutput::Placed`] with a parent: the
+    /// driver's own input is what x100 gave it, which x100 records itself.
+    Input(String),
+    /// The life of a subagent, as the harness told it. `call` is the id of the tool call that
+    /// spawned it, or `agent:<id>` with the harness's own id for it when no stable id joins it to
+    /// a call: its work is then kept apart and said to be unattributed, never guessed at.
+    Subagent {
+        call: String,
+        event: SubEvent,
+    },
+    /// An output with the place it belongs: `source` is the harness's own id for it, so that the
+    /// same row read twice is recorded once, and `parent` is the call of the subagent whose own
+    /// work it is. Output with a parent is never part of the driver's turn: it does not end it,
+    /// fail it, set its last words or bill it. The wrapped output is a `Text`, `Thinking`,
+    /// `Input`, `ToolCall`, `ToolResult` or `Subagent`.
+    Placed {
+        parent: Option<String>,
+        source: Option<String>,
+        output: Box<DriverOutput>,
+    },
     /// A tool call, by the harness's own name for the tool. Calls to the daemon's tools appear here
     /// too, as the harness names them.
     ToolCall {
@@ -85,4 +110,15 @@ pub enum Decision {
     Deny {
         reason: String,
     },
+}
+
+impl DriverOutput {
+    /// This output, placed: see [`DriverOutput::Placed`].
+    pub fn placed(self, parent: Option<String>, source: Option<String>) -> DriverOutput {
+        DriverOutput::Placed {
+            parent,
+            source,
+            output: Box::new(self),
+        }
+    }
 }

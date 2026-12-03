@@ -27,7 +27,9 @@ use crate::action::{ActionEvent, Request, Risk};
 use crate::event::Seq;
 use crate::id::{ActionId, AgentId, DriverId, HarnessId, TaskId};
 use crate::time::Timestamp;
-use crate::transcript::{Entry, Item, Partial, Pos, SubEnd, SubEvent, TurnEnd};
+use crate::transcript::{
+    Entry, Item, Partial, Pos, SubEnd, SubEvent, TurnEnd, UNATTRIBUTED_PREFIX,
+};
 
 /// Which thread: a driver of an agent, or one subagent of it.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -73,12 +75,9 @@ impl ThreadKey {
     pub fn is_unattributed(&self) -> bool {
         self.call
             .as_deref()
-            .is_some_and(|c| c.starts_with(UNATTRIBUTED))
+            .is_some_and(|c| c.starts_with(UNATTRIBUTED_PREFIX))
     }
 }
-
-/// What an `agent:<id>` call id starts with.
-pub const UNATTRIBUTED: &str = "agent:";
 
 /// `agt_…/drv_…` or, for a subagent, `agt_…/drv_…/<call>`. The call is the rest of the text, so
 /// a provider's id with a slash in it still reads back.
@@ -262,7 +261,7 @@ impl Step {
 
 /// The rows after a cursor.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Page {
+pub struct Slice {
     pub rows: Vec<Row>,
     /// Where to read from next.
     pub cursor: Cursor,
@@ -281,7 +280,7 @@ pub fn merge(
     transcript: Vec<(Pos, Entry)>,
     actions: Vec<(Seq, Timestamp, ActionRow)>,
     limit: usize,
-) -> Page {
+) -> Slice {
     let (read_t, read_a) = (transcript.len(), actions.len());
     let mut t = transcript.into_iter().peekable();
     let mut a = actions.into_iter().peekable();
@@ -314,7 +313,7 @@ pub fn merge(
         }
     }
     let more = t.peek().is_some() || a.peek().is_some() || read_t >= limit || read_a >= limit;
-    Page { rows, cursor, more }
+    Slice { rows, cursor, more }
 }
 
 /// How a thread's capture stands.
@@ -323,7 +322,9 @@ pub fn merge(
 pub enum Capture {
     Whole,
     /// The harness gives only a summary, a gap or an unattributed child, as `why` says.
-    Partial { why: Vec<Partial> },
+    Partial {
+        why: Vec<Partial>,
+    },
 }
 
 impl Capture {
@@ -544,7 +545,10 @@ impl View {
     }
 
     fn subagent(&mut self, at: Stamp, call: String, event: SubEvent) {
-        let found = self.blocks.iter().position(|b| matches!(b, Block::Subagent(s) if s.call == call));
+        let found = self
+            .blocks
+            .iter()
+            .position(|b| matches!(b, Block::Subagent(s) if s.call == call));
         let index = found.unwrap_or_else(|| {
             self.blocks.push(Block::Subagent(Subagent {
                 at: at.at,
@@ -692,9 +696,7 @@ mod tests {
     fn a_page_that_ends_between_two_project_events_resumes_from_the_cursor_with_nothing_lost() {
         let all = |from: Cursor, limit: usize| {
             let t: Vec<_> = (1..=2u64).map(|i| (Pos(i), text(5, "t"))).collect();
-            let a: Vec<_> = (1..=3u64)
-                .map(|i| action(5, 100 + i, Step::Held))
-                .collect();
+            let a: Vec<_> = (1..=3u64).map(|i| action(5, 100 + i, Step::Held)).collect();
             let t = t
                 .into_iter()
                 .filter(|(p, _)| Some(*p) > from.transcript)
@@ -760,9 +762,15 @@ mod tests {
             },
         ];
         for (i, item) in rows.into_iter().enumerate() {
-            view.push(Row::of_entry(Pos(i as u64 + 1), &Entry::new(at, DriverId::from_u128(1), item)));
+            view.push(Row::of_entry(
+                Pos(i as u64 + 1),
+                &Entry::new(at, DriverId::from_u128(1), item),
+            ));
         }
-        for (i, step) in [Step::Proposed, Step::Held, Step::Approved].into_iter().enumerate() {
+        for (i, step) in [Step::Proposed, Step::Held, Step::Approved]
+            .into_iter()
+            .enumerate()
+        {
             let (seq, at, row) = action(2, 10 + i as u64, step);
             view.push(Row {
                 at,

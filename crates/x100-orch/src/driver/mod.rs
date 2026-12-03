@@ -10,7 +10,7 @@ mod end;
 
 pub(crate) use end::{Exit, checkpoint};
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -27,7 +27,7 @@ use x100_core::inbox::InboxItem;
 use x100_core::party::Actor;
 use x100_core::terminal::Chunk;
 use x100_core::time::Timestamp;
-use x100_core::transcript::{Entry, Item, TurnEnd as Ended};
+use x100_core::transcript::{Entry, Item, SubEvent, TurnEnd as Ended};
 use x100_drivers::terminal::Size;
 use x100_drivers::{DriverControl, DriverOutput, Spent, StartError, TurnEnd};
 use x100_router::Choice;
@@ -206,6 +206,24 @@ struct Actor_ {
     launched: bool,
     /// The builder's login its sandbox showed it, as it was when it started.
     login: Option<crate::sandbox::ShownLogin>,
+    /// The task it acts for as its latest turn began, which the entries of that turn name: the
+    /// task it was started for, else the one its agent had taken up. `None` for the chief on no
+    /// task.
+    acting: Option<TaskId>,
+    /// How many turns it has begun, which numbers the entries of each from 1.
+    turns: u32,
+    /// The turn each tool call began in, so a subagent that goes on after its turn ended is
+    /// recorded under the turn that spawned it.
+    calls: HashMap<String, u32>,
+}
+
+/// Where an entry of the transcript belongs beyond the driver's own thread.
+#[derive(Default)]
+struct Place {
+    /// The call of the subagent whose own work it is.
+    parent: Option<String>,
+    /// The harness's own id for it, so that it is recorded once.
+    source: Option<String>,
 }
 
 /// Reports how the driver ended, so the loop can count failures in a row and tell the next driver
@@ -240,6 +258,9 @@ pub(crate) async fn run(
         prompt: Prompt::default(),
         launched: false,
         login: None,
+        acting: task,
+        turns: 0,
+        calls: HashMap::new(),
     };
     let exit = actor.drive(start, &mut cmds, &msgs).await;
     if let Some(rest) = actor.screen.finish(actor.ctx.clock.now()) {
@@ -643,21 +664,41 @@ impl Actor_ {
     }
 
     async fn transcript(&self, item: Item) {
+        self.record(item, Place::default()).await;
+    }
+
+    /// Records one item, with the redaction every item gets before it is stored, in the thread it
+    /// belongs to. Returns whether it was stored: an item whose source is stored already is the
+    /// same item read again, and is not recorded twice.
+    async fn record(&self, item: Item, place: Place) -> bool {
         let Some(item) = redact::value(&self.shared.redactor, &item) else {
             eprintln!(
                 "x100: an entry of {}'s transcript could not be cleared of credential values and is left out",
                 self.agent
             );
-            return;
+            return false;
+        };
+        let turn = match &place.parent {
+            // A subagent's entries carry the turn that spawned it.
+            Some(call) => self.calls.get(call).copied(),
+            None => (self.turns > 0).then_some(self.turns),
         };
         let entry = Entry {
             at: self.ctx.clock.now(),
             driver: self.driver,
             item,
+            task: self.acting,
+            turn,
+            parent: place.parent,
+            source: place.source,
         };
         let (ctx, agent) = (Arc::clone(&self.ctx), self.agent);
-        if let Err(e) = blocking(move || ctx.store.transcripts.append(agent, entry)).await {
-            eprintln!("x100: transcript of {}: {e}", self.agent);
+        match blocking(move || ctx.store.transcripts.admit(agent, entry)).await {
+            Ok(stored) => stored.is_some(),
+            Err(e) => {
+                eprintln!("x100: transcript of {}: {e}", self.agent);
+                false
+            }
         }
     }
 
@@ -738,11 +779,22 @@ impl Actor_ {
             return Ok(());
         }
         self.turn = Some(Turn {
-            given: items,
+            given: items.clone(),
             waits_before,
             last_text: None,
         });
+        self.turns += 1;
+        self.acting = self
+            .read(move |s| s.driver(driver).and_then(|d| d.task))
+            .await
+            .or(self.task);
         self.transcript(Item::TurnStarted).await;
+        // What the driver is given, as it is given: the turn's words, which the inbox items made.
+        self.transcript(Item::Input {
+            text: text.clone(),
+            inbox: items,
+        })
+        .await;
         // If the driver is already gone, its output ends with the reason and the loop records it.
         let _ = control.turn(text).await;
         Ok(())
@@ -755,42 +807,24 @@ impl Actor_ {
         msgs: &mpsc::UnboundedSender<Msg>,
     ) -> Result<Option<Exit>, String> {
         match out {
-            // Recorded for its transcript and nothing else: what the CEO tells the builder it
-            // sends with `message`, so a program's running narration never reaches the chat.
-            DriverOutput::Text(text) => {
-                if !text.trim().is_empty()
-                    && let Some(turn) = &mut self.turn
-                {
-                    turn.last_text = Some(self.shared.redactor.redact_str(&text));
-                }
-                self.transcript(Item::Text { text }).await;
+            DriverOutput::Text(text) => self.said(text, None).await,
+            DriverOutput::Thinking(text) => {
+                self.record(Item::Thinking { text }, Place::default()).await;
             }
-            DriverOutput::ToolCall { id, name, input } => {
-                self.open.push(Open {
-                    id: id.clone(),
-                    name: name.clone(),
-                    input: input.clone(),
-                });
-                self.transcript(Item::ToolCall {
-                    call: id,
-                    name,
-                    input,
-                })
-                .await;
-            }
+            DriverOutput::ToolCall { id, name, input } => self.called(id, name, input).await,
             DriverOutput::ToolResult {
                 id,
                 output,
                 is_error,
-            } => {
-                self.open.retain(|o| o.id != id);
-                self.transcript(Item::ToolResult {
-                    call: id,
-                    output,
-                    is_error,
-                })
-                .await;
-            }
+            } => self.resulted(id, output, is_error).await,
+            DriverOutput::Subagent { call, event } => self.subagent(call, event, None).await,
+            // Only a subagent is given a prompt of its own.
+            DriverOutput::Input(_) => {}
+            DriverOutput::Placed {
+                parent,
+                source,
+                output,
+            } => self.placed(parent, source, *output).await,
             // Answered at once, since the hook pauses the harness's turn while it waits: a held
             // command is denied with a reason that says it is held.
             DriverOutput::PermissionRequest(request) => {
@@ -847,6 +881,131 @@ impl Actor_ {
             DriverOutput::Failed(_) => {}
         }
         Ok(None)
+    }
+
+    /// What the model said. Recorded for its transcript and nothing else: what the CEO tells the
+    /// builder it sends with `message`, so a program's running narration never reaches the chat.
+    /// Its last words in the turn are kept for the delegator, unless the harness read them again
+    /// from where the driver's last turn put them.
+    async fn said(&mut self, text: String, source: Option<String>) {
+        let stored = self
+            .record(
+                Item::Text { text: text.clone() },
+                Place {
+                    parent: None,
+                    source,
+                },
+            )
+            .await;
+        if stored
+            && !text.trim().is_empty()
+            && let Some(turn) = &mut self.turn
+        {
+            turn.last_text = Some(self.shared.redactor.redact_str(&text));
+        }
+    }
+
+    async fn called(&mut self, id: String, name: String, input: serde_json::Value) {
+        self.open.push(Open {
+            id: id.clone(),
+            name: name.clone(),
+            input: input.clone(),
+        });
+        if self.turns > 0 {
+            self.calls.insert(id.clone(), self.turns);
+        }
+        self.transcript(Item::ToolCall {
+            call: id,
+            name,
+            input,
+        })
+        .await;
+    }
+
+    async fn resulted(&mut self, id: String, output: String, is_error: bool) {
+        self.open.retain(|o| o.id != id);
+        self.transcript(Item::ToolResult {
+            call: id,
+            output,
+            is_error,
+        })
+        .await;
+    }
+
+    /// The life of a subagent, which is told in the thread of the driver that spawned it.
+    async fn subagent(&mut self, call: String, event: SubEvent, source: Option<String>) {
+        self.record(
+            Item::Subagent { call, event },
+            Place {
+                parent: None,
+                source,
+            },
+        )
+        .await;
+    }
+
+    /// An output that says where it belongs. A subagent's own work is recorded in its own thread
+    /// and does nothing else: it is not part of the turn, so it ends none, fails none, says none's
+    /// last words and starts or finishes none of the driver's tool calls. What is not a subagent's
+    /// is the driver's own, only with the harness's id for it.
+    async fn placed(
+        &mut self,
+        parent: Option<String>,
+        source: Option<String>,
+        output: DriverOutput,
+    ) {
+        let Some(parent) = parent else {
+            match output {
+                DriverOutput::Text(text) => self.said(text, source).await,
+                DriverOutput::Thinking(text) => {
+                    self.record(
+                        Item::Thinking { text },
+                        Place {
+                            parent: None,
+                            source,
+                        },
+                    )
+                    .await;
+                }
+                DriverOutput::Subagent { call, event } => self.subagent(call, event, source).await,
+                other => eprintln!("x100: an output of {other:?} cannot carry a source"),
+            }
+            return;
+        };
+        let item = match output {
+            DriverOutput::Text(text) => Item::Text { text },
+            DriverOutput::Thinking(text) => Item::Thinking { text },
+            DriverOutput::Input(text) => Item::Input {
+                text,
+                inbox: Vec::new(),
+            },
+            DriverOutput::ToolCall { id, name, input } => Item::ToolCall {
+                call: id,
+                name,
+                input,
+            },
+            DriverOutput::ToolResult {
+                id,
+                output,
+                is_error,
+            } => Item::ToolResult {
+                call: id,
+                output,
+                is_error,
+            },
+            other => {
+                eprintln!("x100: an output of {other:?} cannot be a subagent's");
+                return;
+            }
+        };
+        self.record(
+            item,
+            Place {
+                parent: Some(parent),
+                source,
+            },
+        )
+        .await;
     }
 
     async fn charge(&mut self, spent: Spent) {

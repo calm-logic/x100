@@ -27,4 +27,4 @@ pub use git::{Git, short_id};
 pub use log::{DaemonLog, EventLog, Folded, Follow, ProjectLog, fold_read_only};
 pub use project::{DATABASE, ProjectStore, database_path, open_daemon_log, project_dir};
 pub use terminal::Terminals;
-pub use transcript::Transcripts;
+pub use transcript::{ThreadSummary, Transcripts};

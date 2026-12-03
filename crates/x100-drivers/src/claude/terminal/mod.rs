@@ -21,6 +21,7 @@
 //! daemon's side at [`LoginPlace::here`](crate::LoginPlace::here). `cleanupPeriodDays` is set very high so that a driver
 //! never sweeps old sessions, the builder's own when it runs without a sandbox.
 
+mod children;
 mod hooks;
 mod protocol;
 mod transcript;
@@ -64,6 +65,8 @@ const HOOKS: &[&str] = &[
     "StopFailure",
     "PostCompact",
     "SessionEnd",
+    "SubagentStart",
+    "SubagentStop",
 ];
 
 /// The one file of its login directory Claude Code needs: the OAuth tokens it reads and, on a

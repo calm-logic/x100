@@ -6,6 +6,7 @@
 //! appended to the system prompt through the `initialize` control request, so its size is not
 //! limited by the command line.
 
+mod rows;
 mod stream;
 mod terminal;
 

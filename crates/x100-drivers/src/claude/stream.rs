@@ -1,6 +1,14 @@
 //! Claude Code's stream-json protocol: `SDKMessage` lines out, user messages and control requests
 //! in. The shapes are those of the Agent SDK's `sdk.d.ts` at 2.1.322, as seen against the fake
 //! provider.
+//!
+//! A subagent's messages come in the same stream, each marked with `parent_tool_use_id`, the id of
+//! the tool call that spawned it. Such a message is the subagent's own work: it is passed on with
+//! that call as its parent, and never counts as the driver's text, its failure or its turn. The
+//! `task_started` and `task_notification` system messages say when a subagent began and how it
+//! ended. A turn's `result` already totals the subagents' usage, so none is read from their
+//! messages. Only the model's `thinking` text is read as thinking: `redacted_thinking`, whose
+//! content is encrypted, and a thinking block's signature are never kept.
 
 use std::collections::HashMap;
 
@@ -8,7 +16,9 @@ use serde_json::{Value, json};
 use x100_core::driver::{ContextFill, Failure};
 use x100_core::ledger::CostBasis;
 use x100_core::money::{Money, Usage};
+use x100_core::transcript::{SubEnd, SubEvent};
 
+use super::rows::{self, Said, blocks};
 use super::{TOOLS_SERVER, VERSIONS};
 use crate::failure::classify_claude;
 use crate::handle::InputError;
@@ -140,39 +150,61 @@ impl ClaudeStream {
         }));
     }
 
+    /// The session's id as blocks are scoped to it: the one x100 named, else the one the message
+    /// says.
+    fn scope(&self, message: &Value) -> String {
+        let session = self
+            .session
+            .as_deref()
+            .or(message["session_id"].as_str())
+            .unwrap_or_default();
+        format!("claude:{session}")
+    }
+
     fn on_assistant(&mut self, message: &Value, fx: &mut Effects) {
-        if let Some(category) = message["error"].as_str() {
+        let child = message["parent_tool_use_id"]
+            .as_str()
+            .filter(|c| !c.is_empty())
+            .map(str::to_owned);
+        if child.is_none()
+            && let Some(category) = message["error"].as_str()
+        {
             self.error_category = Some(category.to_owned());
         }
-        for block in message["message"]["content"]
-            .as_array()
-            .into_iter()
-            .flatten()
-        {
-            match block["type"].as_str() {
-                Some("text") => {
-                    let text = block["text"].as_str().unwrap_or_default();
-                    if !text.is_empty() {
-                        fx.emit(DriverOutput::Text(text.to_owned()));
-                    }
+        let scope = self.scope(message);
+        for block in blocks(message, &scope) {
+            match (&child, block.said) {
+                (Some(call), said) => fx.emit(rows::output(said, Some(call.clone()), block.source)),
+                (None, Said::Text(text)) => {
+                    fx.emit(DriverOutput::Text(text).placed(None, block.source))
                 }
-                Some("thinking") => {
-                    let text = block["thinking"].as_str().unwrap_or_default();
-                    if !text.is_empty() {
-                        fx.emit(DriverOutput::Text(text.to_owned()));
-                    }
+                (None, Said::Thinking(text)) => {
+                    fx.emit(DriverOutput::Thinking(text).placed(None, block.source))
                 }
-                Some("tool_use") => fx.emit(DriverOutput::ToolCall {
-                    id: block["id"].as_str().unwrap_or_default().to_owned(),
-                    name: block["name"].as_str().unwrap_or_default().to_owned(),
-                    input: block["input"].clone(),
-                }),
-                _ => {}
+                // Live only: a call and its result are told once, as they happen.
+                (None, Said::Call { id, name, input }) => {
+                    fx.emit(DriverOutput::ToolCall { id, name, input })
+                }
+                (None, _) => {}
             }
         }
     }
 
-    fn on_user(message: &Value, fx: &mut Effects) {
+    fn on_user(&mut self, message: &Value, fx: &mut Effects) {
+        if let Some(call) = message["parent_tool_use_id"]
+            .as_str()
+            .filter(|c| !c.is_empty())
+        {
+            let scope = self.scope(message);
+            for block in blocks(message, &scope) {
+                fx.emit(rows::output(
+                    block.said,
+                    Some(call.to_owned()),
+                    block.source,
+                ));
+            }
+            return;
+        }
         for block in message["message"]["content"]
             .as_array()
             .into_iter()
@@ -196,6 +228,46 @@ impl ClaudeStream {
                 is_error: block["is_error"].as_bool().unwrap_or(false),
             });
         }
+    }
+
+    /// A subagent began, or ended. Its id here is the one its messages are marked with.
+    fn on_task(&mut self, message: &Value, fx: &mut Effects) {
+        let (Some(call), Some(task)) = (
+            message["tool_use_id"].as_str().filter(|c| !c.is_empty()),
+            message["task_id"].as_str(),
+        ) else {
+            return;
+        };
+        let scope = format!("{}:{task}", self.scope(message));
+        let (event, source) = match message["subtype"].as_str() {
+            Some("task_started") => (
+                SubEvent::Started {
+                    kind: message["task_type"].as_str().map(str::to_owned),
+                    description: message["description"].as_str().map(str::to_owned),
+                    model: None,
+                    agent: Some(task.to_owned()),
+                },
+                format!("{scope}:started"),
+            ),
+            Some("task_notification") => {
+                let summary = message["summary"].as_str().map(str::to_owned);
+                let how = match message["status"].as_str() {
+                    Some("completed") => SubEnd::Completed { summary },
+                    other => SubEnd::Failed {
+                        detail: summary.unwrap_or_else(|| other.unwrap_or("ended").to_owned()),
+                    },
+                };
+                (SubEvent::Ended { how }, format!("{scope}:ended"))
+            }
+            _ => return,
+        };
+        fx.emit(
+            DriverOutput::Subagent {
+                call: call.to_owned(),
+                event,
+            }
+            .placed(None, Some(source)),
+        );
     }
 
     fn on_init(&mut self, message: &Value, fx: &mut Effects) {
@@ -323,8 +395,16 @@ impl Protocol for ClaudeStream {
             Some("control_response") => self.on_control_response(&message["response"], fx),
             Some("control_request") => self.on_control_request(&message, fx),
             Some("assistant") => self.on_assistant(&message, fx),
-            Some("user") => Self::on_user(&message, fx),
+            Some("user") => self.on_user(&message, fx),
             Some("system") if message["subtype"] == "init" => self.on_init(&message, fx),
+            Some("system")
+                if matches!(
+                    message["subtype"].as_str(),
+                    Some("task_started" | "task_notification")
+                ) =>
+            {
+                self.on_task(&message, fx)
+            }
             Some("result") => self.on_result(&message, fx),
             _ => {}
         }

@@ -136,8 +136,17 @@ impl ActivityFeed {
 
     /// Folds one transcript entry into the feed. Returns true if the visible activity changed.
     pub fn push(&mut self, entry: &Entry) -> bool {
+        // A subagent's work is its own thread's: the feed is the chief's.
+        if entry.parent.is_some() {
+            return false;
+        }
         match &entry.item {
-            Item::StartPack { .. } | Item::Usage { .. } | Item::DriverChanged { .. } => false,
+            Item::StartPack { .. }
+            | Item::Usage { .. }
+            | Item::DriverChanged { .. }
+            | Item::Input { .. }
+            | Item::Thinking { .. }
+            | Item::Subagent { .. } => false,
             Item::TurnStarted => {
                 // Close any dangling previous turn before starting a fresh one.
                 if let Some(last) = self.turns.last_mut()
@@ -1332,11 +1341,7 @@ mod tests {
     use x100_core::time::Timestamp;
 
     fn entry(ms: u64, item: Item) -> Entry {
-        Entry {
-            at: Timestamp::from_millis(ms),
-            driver: DriverId::from_u128(1),
-            item,
-        }
+        Entry::new(Timestamp::from_millis(ms), DriverId::from_u128(1), item)
     }
 
     #[test]

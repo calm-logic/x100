@@ -47,6 +47,10 @@ pub enum Error {
     /// failures ("nothing to commit") give their reason only there, with secrets cut.
     #[error("git {args}: {said}")]
     Git { args: String, said: String },
+    /// An entry was appended whose source is stored already, where the caller meant to append
+    /// one that is new. What may arrive twice goes through `Transcripts::admit`.
+    #[error("an entry of source {0} is stored already")]
+    AlreadyStored(String),
     #[error("a worktree already exists at {0}")]
     WorktreeExists(PathBuf),
 }

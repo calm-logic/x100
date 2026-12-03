@@ -1,59 +1,51 @@
 //! Reading Claude Code's session file as it grows. Each model request's assistant message is
-//! written there with its tokens, so it is where a terminal driver's text and usage come from.
-//! Tool calls and their results come from hooks instead, which fire as they happen.
+//! written there with its tokens, so it is where a terminal driver's text, visible thinking and
+//! usage come from. Tool calls and their results of the driver itself come from hooks instead,
+//! which fire as they happen; a subagent's own calls and results come from its file, since that is
+//! where Claude Code says which call spawned it ([`super::children`]).
+//!
+//! A file's rows are written one block to a row, and several rows share the message id of the
+//! request they came from, so a row's own `uuid` and its block's place in it are what tell one
+//! block from another.
 
 use std::io::{Read, Seek, SeekFrom};
 use std::os::unix::fs::OpenOptionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 use x100_core::money::Usage;
 
-pub(super) struct Transcript {
+use crate::claude::rows::{Block, Said, blocks};
+
+/// A file of JSON rows read as it grows, from where it was last read. The end of a row Claude
+/// Code had not finished writing waits for the next read.
+pub(super) struct Tail {
     path: PathBuf,
     /// The directory the file must be in, links resolved, when it is under one the agent writes.
     within: Option<PathBuf>,
     offset: u64,
-    /// The end of a line Claude Code had not finished writing when the file was last read.
     partial: Vec<u8>,
-    /// Each request since the last turn end, by message id, with its tokens as last written.
-    requests: Vec<(String, Usage)>,
 }
 
-/// What the new rows of the file held.
-#[derive(Debug, Default)]
-pub(super) struct Rows {
-    pub texts: Vec<String>,
-}
-
-impl Transcript {
-    pub fn new(path: PathBuf) -> Self {
+impl Tail {
+    pub fn new(path: PathBuf, within: Option<PathBuf>) -> Self {
         Self {
             path,
-            within: None,
+            within,
             offset: 0,
             partial: Vec::new(),
-            requests: Vec::new(),
         }
     }
 
-    /// The file at `path`, read only while it is under `root` with every link resolved.
-    pub fn within(path: PathBuf, root: &std::path::Path) -> Self {
-        let mut t = Self::new(path);
-        t.within = Some(root.canonicalize().unwrap_or_else(|_| root.to_path_buf()));
-        t
-    }
-
-    /// Reads the rows written since the last read.
-    pub fn read(&mut self) -> Rows {
-        let mut rows = Rows::default();
+    /// The rows written since the last read, in order. A row that is not JSON is passed over.
+    pub fn rows(&mut self) -> Vec<Value> {
         if let Some(root) = &self.within
             && !self
                 .path
                 .canonicalize()
                 .is_ok_and(|real| real.starts_with(root))
         {
-            return rows;
+            return Vec::new();
         }
         // Claude Code names the file, and in a sandbox the agent writes the directory it is in:
         // a link there is not followed, since it could name any file the daemon can read.
@@ -62,32 +54,87 @@ impl Transcript {
             .custom_flags(nix::libc::O_NOFOLLOW)
             .open(&self.path)
         else {
-            return rows;
+            return Vec::new();
         };
         if file.seek(SeekFrom::Start(self.offset)).is_err() {
-            return rows;
+            return Vec::new();
         }
         let mut added = Vec::new();
         if file.read_to_end(&mut added).is_err() {
-            return rows;
+            return Vec::new();
         }
         self.offset += added.len() as u64;
         self.partial.extend_from_slice(&added);
         let Some(end) = self.partial.iter().rposition(|b| *b == b'\n') else {
-            return rows;
+            return Vec::new();
         };
         let complete: Vec<u8> = self.partial.drain(..=end).collect();
-        for line in complete.split(|b| *b == b'\n') {
-            if let Ok(row) = serde_json::from_slice::<Value>(line) {
-                self.row(&row, &mut rows);
-            }
+        complete
+            .split(|b| *b == b'\n')
+            .filter_map(|line| serde_json::from_slice::<Value>(line).ok())
+            .collect()
+    }
+}
+
+/// The driver's own session file: its text and thinking, and what each request cost.
+pub(super) struct Transcript {
+    tail: Tail,
+    /// The id of the session, which a block's source is scoped to: a session resumed by a later
+    /// driver writes the same file, and its older blocks are the same blocks.
+    session: String,
+    /// Each request since the last turn end, by message id, with its tokens as last written.
+    requests: Vec<(String, Usage)>,
+}
+
+/// What the new rows of the file held.
+#[derive(Debug, Default)]
+pub(super) struct Rows {
+    pub blocks: Vec<Block>,
+}
+
+impl Transcript {
+    #[cfg(test)]
+    pub fn new(path: PathBuf) -> Self {
+        Self::of(path, None)
+    }
+
+    /// The file at `path`, read only while it is under `root` with every link resolved.
+    pub fn within(path: PathBuf, root: &Path) -> Self {
+        let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+        Self::of(path, Some(root))
+    }
+
+    fn of(path: PathBuf, within: Option<PathBuf>) -> Self {
+        let session = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default()
+            .to_owned();
+        Self {
+            tail: Tail::new(path, within),
+            session,
+            requests: Vec::new(),
+        }
+    }
+
+    /// Reads the rows written since the last read.
+    pub fn read(&mut self) -> Rows {
+        let mut rows = Rows::default();
+        let scope = format!("claude:{}", self.session);
+        for row in self.tail.rows() {
+            self.row(&row, &scope, &mut rows);
         }
         rows
     }
 
-    fn row(&mut self, row: &Value, rows: &mut Rows) {
-        // Subagents' rows and Claude Code's own notes are not the agent's words.
-        if row["type"] != "assistant" || row["isSidechain"] == true || row["isMeta"] == true {
+    fn row(&mut self, row: &Value, scope: &str, rows: &mut Rows) {
+        // A subagent's rows, which older versions wrote here, and Claude Code's own notes are not
+        // the agent's words. A subagent's file is read apart.
+        if row["type"] != "assistant"
+            || row["isSidechain"] == true
+            || row["isMeta"] == true
+            || row.get("agentId").is_some()
+        {
             return;
         }
         let message = &row["message"];
@@ -98,17 +145,12 @@ impl Transcript {
                 None => self.requests.push((id.to_owned(), usage)),
             }
         }
-        for block in message["content"].as_array().into_iter().flatten() {
-            if block["type"] == "text"
-                && let Some(text) = block["text"].as_str().filter(|t| !t.is_empty())
-            {
-                rows.texts.push(text.to_owned());
-            } else if block["type"] == "thinking"
-                && let Some(text) = block["thinking"].as_str().filter(|t| !t.is_empty())
-            {
-                rows.texts.push(text.to_owned());
-            }
-        }
+        // What the driver's own hooks report is theirs; only what it said is read here.
+        rows.blocks.extend(
+            blocks(row, scope)
+                .into_iter()
+                .filter(|b| matches!(b.said, Said::Text(_) | Said::Thinking(_))),
+        );
     }
 
     /// The requests made since the last call, each with its tokens, oldest first.
@@ -135,13 +177,26 @@ mod tests {
     use super::*;
     use std::io::Write;
 
+    fn texts(rows: &Rows) -> Vec<&str> {
+        rows.blocks
+            .iter()
+            .filter_map(|b| match &b.said {
+                Said::Text(t) => Some(t.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+
     #[test]
     fn rows_are_read_as_they_are_written_and_a_request_counts_once() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("s.jsonl");
         let mut file = std::fs::File::create(&path).unwrap();
-        let row = |id: &str, block: Value, output: u64| {
-            serde_json::json!({ "type": "assistant", "message": { "id": id, "content": [block],
+        let mut n = 0;
+        let mut row = |id: &str, block: Value, output: u64| {
+            n += 1;
+            serde_json::json!({ "type": "assistant", "uuid": format!("u{n}"),
+                "message": { "id": id, "content": [block],
                 "usage": { "input_tokens": 10, "output_tokens": output, "cache_read_input_tokens": 3,
                     "cache_creation_input_tokens": 5, "cache_creation": { "ephemeral_1h_input_tokens": 2 } } } })
             .to_string()
@@ -160,7 +215,8 @@ mod tests {
         )
         .unwrap();
         let first = transcript.read();
-        assert_eq!(first.texts, vec!["hi".to_owned()]);
+        assert_eq!(texts(&first), ["hi"]);
+        // Two rows of one request share its message id and are two blocks.
         writeln!(
             file,
             "{}",
@@ -173,12 +229,36 @@ mod tests {
             row("m2", serde_json::json!({"type": "text", "text": "done"}), 7)
         )
         .unwrap();
-        assert_eq!(transcript.read().texts, vec!["done".to_owned()]);
+        assert_eq!(texts(&transcript.read()), ["done"]);
         let requests = transcript.take_requests();
         assert_eq!(requests.len(), 2);
         assert_eq!(requests[0].output, 4);
         assert_eq!(requests[0].cache_write_short, 3);
         assert_eq!(requests[0].cache_write_long, 2);
         assert!(transcript.take_requests().is_empty());
+    }
+
+    #[test]
+    fn a_thinking_block_is_read_and_a_sealed_one_never() {
+        let row = serde_json::json!({ "type": "assistant", "uuid": "u1", "message": {
+            "id": "m1", "content": [
+                { "type": "thinking", "thinking": "SHOWN-SUMMARY", "signature": "SIG-NOT-STORED" },
+                { "type": "redacted_thinking", "data": "SEALED-DATA" },
+                { "type": "text", "text": "answer" },
+            ] } });
+        let got = blocks(&row, "claude:s");
+        let said: Vec<_> = got.iter().map(|b| b.said.clone()).collect();
+        assert_eq!(
+            said,
+            [
+                Said::Thinking("SHOWN-SUMMARY".into()),
+                Said::Text("answer".into())
+            ]
+        );
+        let everything = format!("{got:?}");
+        assert!(!everything.contains("SEALED") && !everything.contains("SIG-NOT"));
+        // Each block has an id of its own, from its row and its place in it.
+        assert_eq!(got[0].source.as_deref(), Some("claude:s:u1:0"));
+        assert_eq!(got[1].source.as_deref(), Some("claude:s:u1:2"));
     }
 }

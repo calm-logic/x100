@@ -298,6 +298,37 @@ impl CodexRpc {
                     fx.emit(DriverOutput::Text(text.to_owned()));
                 }
             }
+            // What Codex shows of its reasoning: the summary. Its `content`, the raw reasoning
+            // some configurations expose, is never read.
+            (Some("reasoning"), true) => {
+                let summary: Vec<&str> = item["summary"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .filter(|s| !s.trim().is_empty())
+                    .collect();
+                if !summary.is_empty() {
+                    fx.emit(DriverOutput::Thinking(summary.join("\n\n")));
+                }
+            }
+            // A sub-agent call. x100 turns Codex's sub-agents off, so none starts; if one did,
+            // the call and what it answers are all this shows of it: the sub-agent's own thread
+            // has an id of its own on the connection, and its items are not read.
+            (Some("collabAgentToolCall"), false) => fx.emit(DriverOutput::ToolCall {
+                id,
+                name: item["tool"].as_str().unwrap_or("collab").to_owned(),
+                input: json!({
+                    "prompt": item["prompt"],
+                    "model": item["model"],
+                    "receivers": item["receiverThreadIds"],
+                }),
+            }),
+            (Some("collabAgentToolCall"), true) => fx.emit(DriverOutput::ToolResult {
+                id,
+                output: json!({ "status": status, "agents": item["agentsStates"] }).to_string(),
+                is_error: status == "failed",
+            }),
             (Some("commandExecution"), false) => fx.emit(DriverOutput::ToolCall {
                 id,
                 name: "command".into(),

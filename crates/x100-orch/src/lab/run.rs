@@ -182,11 +182,7 @@ async fn transcript(shared: &Shared, ctx: &Arc<ProjectCtx>, run: (AgentId, Drive
     let Some(item) = redact::value(&shared.redactor, &item) else {
         return;
     };
-    let entry = Entry {
-        at: ctx.clock.now(),
-        driver: run.1,
-        item,
-    };
+    let entry = Entry::new(ctx.clock.now(), run.1, item);
     let ctx = Arc::clone(ctx);
     if let Err(e) = blocking(move || ctx.store.transcripts.append(run.0, entry)).await {
         eprintln!("x100: transcript of a lab run: {e}");
@@ -391,9 +387,25 @@ impl Run {
             let Some(out) = self.handle.next().await else {
                 return self.fail(shared, ctx, Failure::StreamBroke).await;
             };
+            // A throwaway run keeps only its own words: a subagent's work is not recorded, and the
+            // harness's ids for what it said are no use to a run read once.
+            let out = match out {
+                DriverOutput::Placed {
+                    parent: None,
+                    output,
+                    ..
+                } => *output,
+                DriverOutput::Placed { .. }
+                | DriverOutput::Subagent { .. }
+                | DriverOutput::Input(_) => continue,
+                other => other,
+            };
             match out {
                 DriverOutput::Text(text) => {
                     transcript(shared, ctx, self.who(), Item::Text { text }).await
+                }
+                DriverOutput::Thinking(text) => {
+                    transcript(shared, ctx, self.who(), Item::Thinking { text }).await
                 }
                 DriverOutput::ToolCall { id, name, input } => {
                     let item = Item::ToolCall {
@@ -454,6 +466,10 @@ impl Run {
                     return self.fail(shared, ctx, failure).await;
                 }
                 DriverOutput::Failed(f) => return self.fail(shared, ctx, f).await,
+                // Taken out above.
+                DriverOutput::Placed { .. }
+                | DriverOutput::Subagent { .. }
+                | DriverOutput::Input(_) => {}
                 DriverOutput::Warning(w) => {
                     eprintln!(
                         "x100: lab driver {}: {}",

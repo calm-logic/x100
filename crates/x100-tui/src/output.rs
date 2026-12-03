@@ -159,6 +159,10 @@ impl Output {
     }
 
     pub fn entry(&mut self, entry: Entry, p: &ProjectState, d: &DaemonState) {
+        // A subagent's entries are its own thread's, not the driver's output.
+        if entry.parent.is_some() {
+            return;
+        }
         self.queue.push_back(entry);
         self.pump(p, d);
     }

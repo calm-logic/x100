@@ -169,11 +169,7 @@ fn every_notification_round_trips() {
         notices.push(Notice::TranscriptEntry(TranscriptNotice {
             subscription: sub,
             position: Pos(i as u64 + 1),
-            entry: Entry {
-                at: at(i as u64),
-                driver: id(x100_core::id::DriverId::new, 2),
-                item,
-            },
+            entry: Entry::new(at(i as u64), id(x100_core::id::DriverId::new, 2), item),
         }));
     }
     let all: Vec<u8> = (0..=255).collect();
@@ -191,6 +187,23 @@ fn every_notification_round_trips() {
             },
         }));
     }
+    notices.push(Notice::ThreadRows(ThreadNotice {
+        subscription: sub,
+        rows: vec![x100_core::thread::Row::of_entry(
+            Pos(9),
+            &Entry::new(
+                at(9),
+                id(x100_core::id::DriverId::new, 2),
+                Item::Thinking {
+                    text: "Weighing two designs.".into(),
+                },
+            ),
+        )],
+        cursor: x100_core::thread::Cursor {
+            transcript: Some(Pos(9)),
+            events: None,
+        },
+    }));
     for n in notices {
         assert_eq!(through_a_line(n.clone()), n);
     }
@@ -201,6 +214,7 @@ fn every_notification_round_trips() {
         [
             "events.event",
             "transcript.entry",
+            "threads.rows",
             "terminal.chunk",
             "subscription.closed"
         ]

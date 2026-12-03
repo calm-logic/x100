@@ -215,8 +215,15 @@ impl Actor_ {
             waits_before: 0,
             last_text: None,
         });
+        self.turns += 1;
         self.transcript(Item::TurnStarted).await;
-        let _ = control.turn(pack::last_turn(reason, task)).await;
+        let text = pack::last_turn(reason, task);
+        self.transcript(Item::Input {
+            text: text.clone(),
+            inbox: Vec::new(),
+        })
+        .await;
+        let _ = control.turn(text).await;
     }
 
     pub(super) fn last_turn_overdue(&self) -> bool {

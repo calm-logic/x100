@@ -18,9 +18,9 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch};
 use tokio::task::{JoinHandle, JoinSet};
 use x100_proto::{
     BadLine, Call, ClosedBecause, ErrorCode, EventNotice, Hello, Message, Method, Notice, Request,
-    Response, RpcError, Subscribe, SubscribeTerminal, SubscribeTranscript, Subscribed,
-    SubscriptionClosed, SubscriptionId, TerminalNotice, TerminalSubscribed, TranscriptNotice,
-    TranscriptSubscribed, Unsubscribe, handshake,
+    Response, RpcError, Subscribe, SubscribeTerminal, SubscribeThread, SubscribeTranscript,
+    Subscribed, SubscriptionClosed, SubscriptionId, TerminalNotice, TerminalSubscribed,
+    ThreadNotice, ThreadSubscribed, TranscriptNotice, TranscriptSubscribed, Unsubscribe, handshake,
 };
 
 use crate::hub::{Hub, NewProject, Registered};
@@ -292,6 +292,7 @@ impl Conn {
             Call::Subscribe(p) => self.subscribe(p).await,
             Call::Unsubscribe(p) => self.unsubscribe(p),
             Call::SubscribeTranscript(p) => self.subscribe_transcript(p).await,
+            Call::SubscribeThread(p) => self.subscribe_thread(p).await,
             Call::SubscribeTerminal(p) => self.subscribe_terminal(p).await,
             other => methods::call(&self.hub, other).await,
         }
@@ -435,6 +436,82 @@ impl Conn {
             serde_json::to_value(TranscriptSubscribed { subscription: id })
                 .expect("results serialise"),
         )
+    }
+
+    /// Follows a thread from a cursor. Both of its sources wake the reader: the agent's transcript
+    /// when it gains an entry, and the project's log when it gains any event, since a ruling or a
+    /// landing may be the only thing that follows the thread's last transcript entry. The reader
+    /// registers with both before it reads, reads from its cursor until it is caught up, then
+    /// waits to be woken: a wake that comes while it reads is not lost, since it is read after.
+    async fn subscribe_thread(&mut self, p: SubscribeThread) -> Result<Value, RpcError> {
+        let store = methods::project(&self.hub, p.project)?;
+        let (key, after) = (p.thread.clone(), p.after);
+        let (wake_transcript, wake_log) = {
+            let store = store.clone();
+            let agent = key.agent;
+            blocking(move || {
+                let t = store.transcripts.watch(agent);
+                // The log is followed from its end: what it holds now is read, not announced.
+                let l = store.log.follow_after(store.log.last());
+                (t, l)
+            })
+            .await
+        };
+        let mut wake_log = wake_log.map_err(|e| store_error(&e))?;
+        let mut wake_transcript = wake_transcript;
+        let first = {
+            let (store, key) = (store.clone(), key.clone());
+            blocking(move || crate::threads::info(&store, &key)).await?
+        };
+        let (id, gate) = self.new_subscription();
+        let (out, active) = (self.out.clone(), Arc::clone(&self.active));
+        let task = tokio::spawn(async move {
+            let (tx, rx) = mpsc::unbounded_channel();
+            tokio::spawn(async move {
+                let mut cursor = after;
+                loop {
+                    // Read to the end from the cursor, a page at a time.
+                    loop {
+                        let (s, k) = (store.clone(), key.clone());
+                        let from = cursor;
+                        let slice = blocking(move || {
+                            crate::threads::read(&s, &k, from, crate::threads::MOST_ROWS)
+                        })
+                        .await;
+                        let Ok(slice) = slice else { return };
+                        cursor = slice.cursor;
+                        if !slice.rows.is_empty() && tx.send((slice.rows, slice.cursor)).is_err() {
+                            return;
+                        }
+                        if !slice.more {
+                            break;
+                        }
+                    }
+                    tokio::select! {
+                        _ = tx.closed() => return,
+                        woke = wake_transcript.recv() => if woke.is_none() { return },
+                        woke = wake_log.recv() => if woke.is_none() { return },
+                    }
+                    // Whatever else came meanwhile is read in the same pass.
+                    while wake_transcript.try_recv().is_ok() {}
+                    while wake_log.try_recv().is_ok() {}
+                }
+            });
+            forward(rx, gate, id, out, active, move |(rows, cursor)| {
+                Notice::ThreadRows(ThreadNotice {
+                    subscription: id,
+                    rows,
+                    cursor,
+                })
+            })
+            .await;
+        });
+        self.subs.insert(id, task);
+        Ok(serde_json::to_value(ThreadSubscribed {
+            subscription: id,
+            info: first,
+        })
+        .expect("results serialise"))
     }
 
     /// Follows a terminal driver's terminal as `subscribe_transcript` follows a transcript: the

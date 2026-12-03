@@ -29,6 +29,10 @@ use x100_core::scratchpad::ScratchId;
 use x100_core::settings::DaemonSetting;
 use x100_core::terminal::{Chunk, ChunkKind, TermPos};
 use x100_core::testing::fernleaf;
+use x100_core::thread::{
+    ActionBrief, ActionRow, Capture, Cursor as ThreadCursor, Origin, Row, RowItem, Slice, Step,
+    ThreadInfo, ThreadKey, ThreadState,
+};
 use x100_core::time::Timestamp;
 use x100_core::transcript::{Entry, Item, Pos};
 use x100_core::wait::Wait;
@@ -226,13 +230,13 @@ pub fn samples() -> Vec<Sample> {
             TranscriptPage {
                 entries: vec![PositionedEntry {
                     position: Pos(41),
-                    entry: Entry {
-                        at: at(30),
-                        driver: drv,
-                        item: Item::Text {
+                    entry: Entry::new(
+                        at(30),
+                        drv,
+                        Item::Text {
                             text: "Reading the migration.".into(),
                         },
-                    },
+                    ),
                 }],
             },
         ),
@@ -244,6 +248,73 @@ pub fn samples() -> Vec<Sample> {
             },
             TranscriptSubscribed {
                 subscription: SubscriptionId(2),
+            },
+        ),
+        s(
+            ListThreads {
+                project: prj,
+                agent: Some(agt),
+                task: None,
+            },
+            ThreadList {
+                threads: vec![thread_info(false), thread_info(true)],
+            },
+        ),
+        s(
+            ReadThread {
+                project: prj,
+                thread: ThreadKey::driver(agt, drv),
+                after: ThreadCursor {
+                    transcript: Some(Pos(40)),
+                    events: None,
+                },
+                limit: 100,
+            },
+            ThreadPage {
+                info: thread_info(false),
+                slice: Slice {
+                    rows: vec![
+                        Row::of_entry(
+                            Pos(41),
+                            &Entry::new(
+                                at(30),
+                                drv,
+                                Item::Thinking {
+                                    text: "Reading the migration first.".into(),
+                                },
+                            ),
+                        ),
+                        Row {
+                            at: at(31),
+                            origin: Origin::Event { seq: Seq(57) },
+                            turn: None,
+                            item: RowItem::Action(ActionRow {
+                                action: id(ActionId::new, 6),
+                                brief: ActionBrief {
+                                    kind: "command".into(),
+                                    text: "cargo test".into(),
+                                },
+                                step: Step::Held,
+                            }),
+                        },
+                    ],
+                    cursor: ThreadCursor {
+                        transcript: Some(Pos(41)),
+                        events: Some(Seq(57)),
+                    },
+                    more: false,
+                },
+            },
+        ),
+        s(
+            SubscribeThread {
+                project: prj,
+                thread: ThreadKey::driver(agt, drv).child("toolu_01"),
+                after: ThreadCursor::default(),
+            },
+            ThreadSubscribed {
+                subscription: SubscriptionId(4),
+                info: thread_info(true),
             },
         ),
         s(
@@ -1001,5 +1072,31 @@ fn merge_diff(task: TaskId) -> x100_core::review::MergeDiff {
         }],
         page: 0,
         pages: 1,
+    }
+}
+
+/// A thread's header: a driver's own, or a subagent's under it.
+fn thread_info(child: bool) -> ThreadInfo {
+    let (agt, drv) = (id(AgentId::new, 2), id(DriverId::new, 4));
+    let key = ThreadKey::driver(agt, drv);
+    ThreadInfo {
+        key: if child { key.child("toolu_01") } else { key },
+        task: Some(id(TaskId::new, 5)),
+        harness: Some(id(HarnessId::new, 3)),
+        model: Some("claude-sonnet-5-5".into()),
+        effort: Some(Effort::Medium),
+        started: Some(at(20)),
+        ended: child.then(|| at(40)),
+        state: if child {
+            ThreadState::Ended
+        } else {
+            ThreadState::Running
+        },
+        how: child.then(|| "completed".to_owned()),
+        entries: if child { 9 } else { 41 },
+        capture: Capture::Whole,
+        kind: child.then(|| "Explore".to_owned()),
+        description: child.then(|| "Find where the log is read".to_owned()),
+        historical: false,
     }
 }

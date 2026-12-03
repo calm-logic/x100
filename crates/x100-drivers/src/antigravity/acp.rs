@@ -85,6 +85,10 @@ pub(crate) struct AntigravityAcp {
     turn_error: Option<String>,
     /// What the agent said this turn, which is `agy`'s own notice when a quota is spent.
     turn_text: String,
+    /// The thought `agy` has streamed since its last update of another kind, which is one entry
+    /// of the transcript. ACP's `agent_thought_chunk` is what the agent shows its user of its
+    /// reasoning, so it is kept as thinking; the model's hidden reasoning is never in it.
+    thought: String,
     seen_tools: HashSet<String>,
     emitted_results: HashSet<String>,
     approvals: HashMap<String, PendingApproval>,
@@ -113,6 +117,7 @@ impl AntigravityAcp {
             last_context: None,
             turn_error: None,
             turn_text: String::new(),
+            thought: String::new(),
             seen_tools: HashSet::new(),
             emitted_results: HashSet::new(),
             approvals: HashMap::new(),
@@ -303,6 +308,7 @@ impl AntigravityAcp {
                 fx.started = Some(Err(format!("Antigravity refused to start: {error}")));
             }
             (Request::Prompt, Some(error)) => {
+                self.flush_thought(fx);
                 self.phase = None;
                 self.turn_error = None;
                 let detail = error["message"]
@@ -321,7 +327,16 @@ impl AntigravityAcp {
         }
     }
 
+    /// Emits the thought streamed so far as one piece of thinking.
+    fn flush_thought(&mut self, fx: &mut Effects) {
+        let thought = std::mem::take(&mut self.thought);
+        if !thought.trim().is_empty() {
+            fx.emit(DriverOutput::Thinking(thought));
+        }
+    }
+
     fn on_prompt_completed(&mut self, result: &Value, fx: &mut Effects) {
+        self.flush_thought(fx);
         let phase = self.phase.take();
         let usage = extract_usage(&result["usage"]);
         let cost = self.price.cost(&usage);
@@ -371,7 +386,11 @@ impl AntigravityAcp {
             return;
         }
         let update = &message["params"]["update"];
-        match update["sessionUpdate"].as_str() {
+        let kind = update["sessionUpdate"].as_str();
+        if kind != Some("agent_thought_chunk") {
+            self.flush_thought(fx);
+        }
+        match kind {
             Some(kind @ ("agent_message_chunk" | "agent_thought_chunk")) => {
                 let content = &update["content"];
                 if content["type"].as_str() == Some("text")
@@ -382,8 +401,10 @@ impl AntigravityAcp {
                     } else if !text.is_empty() {
                         if kind == "agent_message_chunk" {
                             self.turn_text.push_str(text);
+                            fx.emit(DriverOutput::Text(text.to_owned()));
+                        } else {
+                            self.thought.push_str(text);
                         }
-                        fx.emit(DriverOutput::Text(text.to_owned()));
                     }
                 }
             }

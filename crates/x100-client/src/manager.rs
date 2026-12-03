@@ -8,10 +8,11 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::sync::{mpsc, oneshot};
+use x100_core::thread::Origin;
 use x100_proto::{
     BUILD, Call, ClosedBecause, ErrorCode, EventNotice, Hello, Id, Message, Method, Mismatch,
-    Notice, PROTOCOL_VERSION, Request, Response, Subscribe, SubscribeTerminal, SubscribeTranscript,
-    Subscribed, SubscriptionId,
+    Notice, PROTOCOL_VERSION, Request, Response, Subscribe, SubscribeTerminal, SubscribeThread,
+    SubscribeTranscript, Subscribed, SubscriptionId,
 };
 
 use crate::transport::{Connection, Reader};
@@ -431,6 +432,19 @@ impl Manager {
                 };
                 self.rpc(conn, request).await.map(|done| done.subscription)
             }
+            Some(Target::Thread {
+                project,
+                thread,
+                last,
+                ..
+            }) => {
+                let request = SubscribeThread {
+                    project: *project,
+                    thread: thread.clone(),
+                    after: *last,
+                };
+                self.rpc(conn, request).await.map(|done| done.subscription)
+            }
             Some(Target::Terminal {
                 project,
                 driver,
@@ -589,6 +603,31 @@ impl Manager {
                 {
                     *last = Some(t.position);
                     let _ = items.send((t.position, t.entry));
+                }
+            }
+            Notice::ThreadRows(t) => {
+                let local = conn.follows.get(&t.subscription);
+                if let Some(Target::Thread { last, items, .. }) =
+                    local.and_then(|l| self.followers.get_mut(l))
+                {
+                    // Each source is in its own order, so a row at or before what has been handed
+                    // on is one that was sent again after a reconnect.
+                    for row in t.rows {
+                        let fresh = match row.origin {
+                            Origin::Transcript { pos } => {
+                                last.transcript.is_none_or(|seen| pos > seen)
+                            }
+                            Origin::Event { seq } => last.events.is_none_or(|seen| seq > seen),
+                        };
+                        if !fresh {
+                            continue;
+                        }
+                        match row.origin {
+                            Origin::Transcript { pos } => last.transcript = Some(pos),
+                            Origin::Event { seq } => last.events = Some(seq),
+                        }
+                        let _ = items.send((*last, row));
+                    }
                 }
             }
             Notice::TerminalChunk(t) => {

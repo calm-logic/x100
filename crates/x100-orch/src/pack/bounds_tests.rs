@@ -46,11 +46,11 @@ fn million(f: &Fernleaf, task: Option<TaskId>) -> Pack {
 }
 
 fn said(f: &Fernleaf, text: String) -> Entry {
-    Entry {
-        at: f.log.last().unwrap().at,
-        driver: f.backend_driver,
-        item: Item::Text { text },
-    }
+    Entry::new(
+        f.log.last().unwrap().at,
+        f.backend_driver,
+        Item::Text { text },
+    )
 }
 
 fn git(dir: &Path, args: &[&str]) -> String {

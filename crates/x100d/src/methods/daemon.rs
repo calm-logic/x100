@@ -8,10 +8,11 @@ use x100_core::party::Actor;
 use x100_core::settings::DaemonSetting;
 use x100_core::task_history::Series;
 use x100_proto::{
-    Done, ErrorCode, GetRoom, LogId, LogPage, MachineRoom, Page, PositionedChunk, PositionedEntry,
-    ReadLog, ReadTaskSeries, ReadTaskTimes, ReadTerminal, ReadTranscript, ReleaseWindow,
-    RescanHarnesses, Rescanned, RpcError, SetClock, SetDaemonSetting, SetMachineCap,
-    TaskThroughput, TaskTimesList, TerminalPage, TranscriptPage, WindowReleased,
+    Done, ErrorCode, GetRoom, ListThreads, LogId, LogPage, MachineRoom, Page, PositionedChunk,
+    PositionedEntry, ReadLog, ReadTaskSeries, ReadTaskTimes, ReadTerminal, ReadThread,
+    ReadTranscript, ReleaseWindow, RescanHarnesses, Rescanned, RpcError, SetClock,
+    SetDaemonSetting, SetMachineCap, TaskThroughput, TaskTimesList, TerminalPage, ThreadList,
+    ThreadPage, TranscriptPage, WindowReleased,
 };
 use x100_store::ProjectStore;
 
@@ -163,6 +164,23 @@ impl Iterator for Events {
             }
         }
     }
+}
+
+pub async fn list_threads(hub: &Hub, p: ListThreads) -> Result<ThreadList, RpcError> {
+    let store = project(hub, p.project)?;
+    let threads = blocking(move || crate::threads::list(&store, p.agent, p.task)).await?;
+    Ok(ThreadList { threads })
+}
+
+pub async fn read_thread(hub: &Hub, p: ReadThread) -> Result<ThreadPage, RpcError> {
+    let store = project(hub, p.project)?;
+    blocking(move || {
+        // The header first: a thread that is not there is not found, however it is asked for.
+        let info = crate::threads::info(&store, &p.thread)?;
+        let slice = crate::threads::read(&store, &p.thread, p.after, p.limit)?;
+        Ok(ThreadPage { info, slice })
+    })
+    .await
 }
 
 pub async fn read_transcript(hub: &Hub, p: ReadTranscript) -> Result<TranscriptPage, RpcError> {

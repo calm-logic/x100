@@ -1331,6 +1331,10 @@ pub(super) fn cut(s: &str, max: usize) -> &str {
 }
 
 fn entry_line(entry: &Entry) -> Option<String> {
+    // A subagent's own work is not what the agent said or did.
+    if entry.parent.is_some() {
+        return None;
+    }
     let clip = |s: &str, max: usize| {
         let kept = cut(s, max);
         if kept.len() < s.len() {
@@ -1353,8 +1357,14 @@ fn entry_line(entry: &Entry) -> Option<String> {
         }
         Item::TurnEnded { how } => format!("[turn ended: {how:?}]"),
         Item::DriverChanged { .. } => format!("[driver {}]", entry.driver),
-        // A pack the agent was given before is already in what this one says.
-        Item::StartPack { .. } | Item::ToolOutput { .. } | Item::Usage { .. } => return None,
+        // A pack the agent was given before is already in what this one says, and a turn's input
+        // is in the inbox the new pack is built from. What the model thought is its own.
+        Item::StartPack { .. }
+        | Item::ToolOutput { .. }
+        | Item::Usage { .. }
+        | Item::Input { .. }
+        | Item::Thinking { .. }
+        | Item::Subagent { .. } => return None,
     })
 }
 

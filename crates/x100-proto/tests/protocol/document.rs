@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use serde_json::Value;
+use x100_core::event::Seq;
 use x100_core::transcript::{self, Item, Pos};
 use x100_proto::*;
 
@@ -413,15 +414,15 @@ fn notice_sample(name: &str) -> Notice {
         "transcript.entry" => Notice::TranscriptEntry(TranscriptNotice {
             subscription: SubscriptionId(2),
             position: Pos(42),
-            entry: transcript::Entry {
-                at: crate::samples::at(30),
-                driver: id(x100_core::id::DriverId::new, 4),
-                item: Item::ToolCall {
+            entry: transcript::Entry::new(
+                crate::samples::at(30),
+                id(x100_core::id::DriverId::new, 4),
+                Item::ToolCall {
                     call: "toolu_01".into(),
                     name: "bash".into(),
                     input: serde_json::json!({"command": "cargo test"}),
                 },
-            },
+            ),
         }),
         "terminal.chunk" => Notice::TerminalChunk(TerminalNotice {
             subscription: SubscriptionId(3),
@@ -431,6 +432,26 @@ fn notice_sample(name: &str) -> Notice {
                 what: x100_core::terminal::ChunkKind::Output {
                     bytes: Bytes(b"cargo test\r\n".to_vec()),
                 },
+            },
+        }),
+        "threads.rows" => Notice::ThreadRows(ThreadNotice {
+            subscription: SubscriptionId(4),
+            rows: vec![x100_core::thread::Row {
+                at: crate::samples::at(32),
+                origin: x100_core::thread::Origin::Event { seq: Seq(57) },
+                turn: None,
+                item: x100_core::thread::RowItem::Action(x100_core::thread::ActionRow {
+                    action: id(x100_core::id::ActionId::new, 6),
+                    brief: x100_core::thread::ActionBrief {
+                        kind: "command".into(),
+                        text: "cargo test".into(),
+                    },
+                    step: x100_core::thread::Step::Held,
+                }),
+            }],
+            cursor: x100_core::thread::Cursor {
+                transcript: Some(Pos(42)),
+                events: Some(Seq(57)),
             },
         }),
         "subscription.closed" => Notice::Closed(SubscriptionClosed {

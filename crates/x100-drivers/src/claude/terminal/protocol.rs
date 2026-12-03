@@ -10,6 +10,9 @@
 //!   so it ends when the terminal reports the program idle again. If a hook never comes, the
 //!   terminal's report ends the turn a little later, with a warning.
 //! - Usage: each request's tokens in the session file, at the model's listed price.
+//! - Subagents: what they do is read from their own files ([`super::children`]) and never counts
+//!   as the turn's. A hook that a subagent caused says so with `agent_id`: its tool calls are
+//!   read from its file instead, and its `StopFailure` is its own, not the turn's.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -22,8 +25,11 @@ use x100_core::driver::{ContextFill, Failure};
 use x100_core::harness::ProviderFailure;
 use x100_core::ledger::CostBasis;
 use x100_core::money::{Money, Price, Usage};
+use x100_core::transcript::SubEnd;
 
+use super::children::Children;
 use super::transcript::Transcript;
+use crate::claude::rows::Said;
 use crate::failure::{classify_claude, is_prompt_too_long};
 use crate::handle::InputError;
 use crate::harness::LoginPlace;
@@ -42,6 +48,8 @@ const ENTER_AFTER_PASTE: Duration = Duration::from_millis(250);
 /// How often, and how many times, the session file is read for a turn's last message after `Stop`.
 const ROWS_EVERY: Duration = Duration::from_millis(50);
 const ROWS_TRIES: u32 = 100;
+/// How often a subagent's file is read for what it has written, while any has not finished.
+const CHILD_EVERY: Duration = Duration::from_millis(250);
 /// A typed slash command opens a menu; Enter is sent once it is drawn.
 const ENTER_AFTER_COMMAND: Duration = Duration::from_millis(500);
 
@@ -65,6 +73,8 @@ enum Waiting {
         want: String,
         tries: u32,
     },
+    /// A subagent has not finished: its file is read again.
+    Children,
 }
 
 /// What a driver's protocol is started with.
@@ -93,6 +103,7 @@ pub(crate) struct ClaudeTerminal {
     interrupting: bool,
     waiting: Option<Waiting>,
     transcript: Option<Transcript>,
+    children: Children,
     last_text: Option<String>,
     asked: HashMap<String, oneshot::Sender<Value>>,
     next_ask: u64,
@@ -113,6 +124,7 @@ impl ClaudeTerminal {
             interrupting: false,
             waiting: None,
             transcript: None,
+            children: Children::new(),
             last_text: None,
             asked: HashMap::new(),
             next_ask: 0,
@@ -136,13 +148,38 @@ impl ClaudeTerminal {
         }));
     }
 
-    /// Emits the text written to the session file since it was last read.
+    /// Emits the text and the shown thinking written to the session file since it was last read.
+    /// Only the model's text is what a turn's last message is checked against: its thinking is
+    /// not an answer.
     fn read_text(&mut self, fx: &mut Effects) {
-        if let Some(transcript) = &mut self.transcript {
-            for text in transcript.read().texts {
-                self.last_text = Some(text.clone());
-                fx.emit(DriverOutput::Text(text));
-            }
+        let Some(transcript) = &mut self.transcript else {
+            return;
+        };
+        for block in transcript.read().blocks {
+            let output = match block.said {
+                Said::Text(text) => {
+                    self.last_text = Some(text.clone());
+                    DriverOutput::Text(text)
+                }
+                Said::Thinking(text) => DriverOutput::Thinking(text),
+                _ => continue,
+            };
+            fx.emit(output.placed(None, block.source));
+        }
+    }
+
+    /// Emits what the subagents' files have gained.
+    fn read_children(&mut self, fx: &mut Effects) {
+        for output in self.children.poll() {
+            fx.emit(output);
+        }
+    }
+
+    /// Reads the subagents again soon, while any has not finished, unless something else is
+    /// already waited for: those waits read them when they end.
+    fn watch_children(&mut self, fx: &mut Effects) {
+        if self.waiting.is_none() && self.children.active() {
+            self.wait(Waiting::Children, CHILD_EVERY, fx);
         }
     }
 
@@ -323,14 +360,58 @@ impl Protocol for ClaudeTerminal {
         if let (None, Some(path)) = (&self.transcript, body["transcript_path"].as_str()) {
             let (login, link) = &self.setup.login;
             let path = login.here_for(std::path::Path::new(path), link);
+            self.children.locate(&path, Some(&login.here));
             self.transcript = Some(Transcript::within(path, &login.here));
         }
+        // A hook a subagent caused says whose it is. What it does is read from its file, and how
+        // it stops is its own: neither belongs to the driver's turn.
+        let child = body["agent_id"].as_str().filter(|a| !a.is_empty());
+        match (call.event.as_str(), child) {
+            ("PreToolUse" | "PostToolUse" | "PostToolUseFailure", Some(_)) => {
+                self.read_children(fx);
+                self.watch_children(fx);
+                return;
+            }
+            ("Stop" | "PostCompact", Some(_)) => return,
+            ("StopFailure", Some(agent)) => {
+                let detail = body["last_assistant_message"]
+                    .as_str()
+                    .or(body["error_details"].as_str())
+                    .unwrap_or("the subagent failed")
+                    .to_owned();
+                self.children.stopped(agent, SubEnd::Failed { detail });
+                self.read_children(fx);
+                self.watch_children(fx);
+                return;
+            }
+            ("SubagentStart", _) => {
+                if let Some(agent) = body["agent_id"].as_str() {
+                    self.children.started(agent, body["agent_type"].as_str());
+                }
+                self.read_children(fx);
+                self.watch_children(fx);
+                return;
+            }
+            ("SubagentStop", _) => {
+                if let Some(agent) = body["agent_id"].as_str() {
+                    self.children
+                        .stopped(agent, SubEnd::Completed { summary: None });
+                }
+                self.read_children(fx);
+                self.watch_children(fx);
+                return;
+            }
+            _ => {}
+        }
+        let tool = body["tool_name"].as_str().unwrap_or_default();
+        let call_id = body["tool_use_id"].as_str().unwrap_or_default();
         match call.event.as_str() {
             "PreToolUse" => {
                 self.read_text(fx);
+                self.children.spawning(call_id, tool, &body["tool_input"]);
                 fx.emit(DriverOutput::ToolCall {
-                    id: body["tool_use_id"].as_str().unwrap_or_default().to_owned(),
-                    name: body["tool_name"].as_str().unwrap_or_default().to_owned(),
+                    id: call_id.to_owned(),
+                    name: tool.to_owned(),
                     input: body["tool_input"].clone(),
                 });
             }
@@ -339,13 +420,16 @@ impl Protocol for ClaudeTerminal {
                 let output = if is_error {
                     Self::tool_output(&body["error"])
                 } else {
+                    self.children.spawned(call_id, tool, &body["tool_response"]);
                     Self::tool_output(&body["tool_response"])
                 };
                 fx.emit(DriverOutput::ToolResult {
-                    id: body["tool_use_id"].as_str().unwrap_or_default().to_owned(),
+                    id: call_id.to_owned(),
                     output,
                     is_error,
                 });
+                self.read_children(fx);
+                self.watch_children(fx);
             }
             "PermissionRequest" => {
                 let Some(reply) = call.reply else { return };
@@ -385,6 +469,7 @@ impl Protocol for ClaudeTerminal {
             }
             _ => {}
         }
+        self.watch_children(fx);
     }
 
     fn reported(&mut self, report: &Reported, fx: &mut Effects) {
@@ -467,6 +552,9 @@ impl Protocol for ClaudeTerminal {
             }
             _ => {}
         }
+        // Whatever ended the wait, the subagents are read again, and watched while any goes on.
+        self.read_children(fx);
+        self.watch_children(fx);
     }
 
     fn input(&mut self, input: Input, fx: &mut Effects) -> Result<(), InputError> {

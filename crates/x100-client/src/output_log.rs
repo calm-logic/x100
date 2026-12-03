@@ -155,7 +155,14 @@ impl LogWriter {
             self.in_output = false;
         }
         match item {
-            Item::StartPack { .. } | Item::DriverChanged { .. } => {}
+            Item::StartPack { .. }
+            | Item::DriverChanged { .. }
+            | Item::Input { .. }
+            | Item::Subagent { .. } => {}
+            Item::Thinking { text } => out.push_str(&format!(
+                "{DIM}✻ {}{RESET}\r\n",
+                lines(text.trim_end(), "  ")
+            )),
             Item::TurnStarted => out.push_str(&format!("{DIM}▸ turn started{RESET}\r\n")),
             Item::Text { text } => out.push_str(&format!(
                 "{BOLD}●{RESET} {}\r\n",

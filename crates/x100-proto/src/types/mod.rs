@@ -8,6 +8,7 @@ mod daemon;
 mod integrations;
 mod project;
 mod stream;
+mod threads;
 
 use serde::{Deserialize, Serialize};
 
@@ -15,6 +16,7 @@ pub use daemon::*;
 pub use integrations::*;
 pub use project::*;
 pub use stream::*;
+pub use threads::*;
 
 /// The result of a method that only does something.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

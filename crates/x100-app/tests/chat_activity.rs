@@ -206,11 +206,11 @@ fn a_long_live_list_scrolls_in_itself_follows_the_newest_and_folds_from_its_foot
     let mut play = |vcx: &mut gpui::VisualTestContext, items: Vec<Item>| {
         for item in items {
             at += 1;
-            let entry = Entry {
-                at: x100_core::time::Timestamp::from_millis(1_900_000_000_000 + at),
-                driver: x100_core::id::DriverId::from_u128(7),
+            let entry = Entry::new(
+                x100_core::time::Timestamp::from_millis(1_900_000_000_000 + at),
+                x100_core::id::DriverId::from_u128(7),
                 item,
-            };
+            );
             vcx.update(|_, cx| chat.update(cx, |c, cx| c.on_transcript(entry, cx)));
         }
         pump(vcx);

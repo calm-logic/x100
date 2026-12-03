@@ -30,8 +30,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use self::gate::GateIndex;
-use self::trail::Trail;
 pub use self::rounds::{CurvePoint, ObjectiveRecord, RoundRecord};
+use self::trail::Trail;
 use super::records::{
     ActionRecord, AgentRecord, ChatEntry, DriverRecord, EvidenceEntry, FileRecord, JobRecord,
     MessageRecord, ReflectionRecord, SkillRecord, SpecDocRecord, SpecItemRecord, SpecRecord, Spent,

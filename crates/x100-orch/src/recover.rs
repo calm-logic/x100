@@ -27,15 +27,15 @@ pub fn recover(store: &ProjectStore, clock: &dyn Clock) -> x100_store::Result<Ve
                 // A turn was open in the transcript; close it so a reader sees how it ended.
                 store.transcripts.append(
                     agent,
-                    Entry {
-                        at: clock.now(),
+                    Entry::new(
+                        clock.now(),
                         driver,
-                        item: Item::TurnEnded {
+                        Item::TurnEnded {
                             how: TurnEnd::Failed {
                                 detail: "the daemon restarted".into(),
                             },
                         },
-                    },
+                    ),
                 )?;
                 DriverEvent::Failed(Failure::DaemonRestarted)
             }

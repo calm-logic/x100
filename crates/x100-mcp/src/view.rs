@@ -1024,6 +1024,9 @@ pub fn activity(entries: &[PositionedEntry]) -> String {
         let what = match &e.entry.item {
             Item::StartPack { .. } | Item::Usage { .. } | Item::ToolOutput { .. } => continue,
             Item::TurnStarted => "turn started".to_owned(),
+            Item::Input { text, .. } => format!("was given: {}", block(&clip_lines(text, 600))),
+            Item::Thinking { text } => format!("thinks: {}", block(&clip_lines(text, 600))),
+            Item::Subagent { call, event } => format!("subagent {call}: {}", sub_event(event)),
             Item::Text { text } => format!("says: {}", block(&clip_lines(text, 1_500))),
             Item::ToolCall { name, input, .. } => {
                 format!("calls {name} {}", clip(&input.to_string(), 300))
@@ -1042,9 +1045,16 @@ pub fn activity(entries: &[PositionedEntry]) -> String {
             },
             Item::DriverChanged { .. } => format!("now on driver {}", e.entry.driver),
         };
+        // A subagent's own entries sit in the agent's transcript beside the driver's; `thread`
+        // reads each apart.
+        let of = e
+            .entry
+            .parent
+            .as_deref()
+            .map_or(String::new(), |call| format!("[subagent {call}] "));
         let _ = writeln!(
             out,
-            "@{} {} {what}",
+            "@{} {} {of}{what}",
             e.position.0,
             words::moment(e.entry.at)
         );
@@ -1053,6 +1063,37 @@ pub fn activity(entries: &[PositionedEntry]) -> String {
         out.push_str("No activity.\n");
     }
     out
+}
+
+fn sub_event(event: &x100_core::transcript::SubEvent) -> String {
+    use x100_core::transcript::{Partial, SubEnd, SubEvent};
+    match event {
+        SubEvent::Started {
+            kind, description, ..
+        } => format!(
+            "started{}{}",
+            kind.as_ref().map_or(String::new(), |k| format!(" ({k})")),
+            description
+                .as_ref()
+                .map_or(String::new(), |d| format!(": {}", clip(d, 200)))
+        ),
+        SubEvent::Ended {
+            how: SubEnd::Completed { summary },
+        } => format!(
+            "ended{}",
+            summary
+                .as_ref()
+                .map_or(String::new(), |s| format!(": {}", clip(s, 300)))
+        ),
+        SubEvent::Ended {
+            how: SubEnd::Failed { detail },
+        } => format!("failed: {}", clip(detail, 300)),
+        SubEvent::Partial { why } => match why {
+            Partial::SummaryOnly => "capture is the summary only".into(),
+            Partial::Unattributed => "its work is kept apart: no call could be joined to it".into(),
+            Partial::Gap { detail } => format!("capture has a gap: {}", clip(detail, 200)),
+        },
+    }
 }
 
 fn clip_lines(text: &str, max: usize) -> String {

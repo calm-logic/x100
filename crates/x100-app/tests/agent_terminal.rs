@@ -99,11 +99,7 @@ fn err(id: Id, code: ErrorCode, message: &str) -> String {
 }
 
 fn entry(driver: DriverId, item: Item) -> Entry {
-    Entry {
-        at: Timestamp::from_millis(START.as_millis() + 1),
-        driver,
-        item,
-    }
+    Entry::new(Timestamp::from_millis(START.as_millis() + 1), driver, item)
 }
 
 /// What the agent's transcript holds: each driver's start and one line of text.

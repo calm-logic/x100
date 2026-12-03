@@ -79,13 +79,13 @@ fn main() {
             writeln!(out, "event {}", e.seq.0).expect("stdout");
         }
         out.flush().expect("flush");
-        let entry = Entry {
-            at: SystemClock.now(),
+        let entry = Entry::new(
+            SystemClock.now(),
             driver,
-            item: Item::Text {
+            Item::Text {
                 text: format!("line {i}"),
             },
-        };
+        );
         let pos = store.transcripts.append(ceo, entry).expect("appends");
         writeln!(out, "transcript {}", pos.0).expect("stdout");
         out.flush().expect("flush");
