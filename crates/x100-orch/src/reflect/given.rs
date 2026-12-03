@@ -18,7 +18,7 @@ use crate::tools::who;
 /// left to `read_log`.
 const SIGNALS_CHARS: usize = 6_000;
 
-/// How many tasks that ended accepted a reflection lists for a trial to replay.
+/// How many tasks that ended accepted a reflection lists for context.
 const ACCEPTED: usize = 20;
 
 pub(crate) fn title(s: &ProjectState, trigger: Trigger) -> String {
@@ -78,7 +78,7 @@ pub(crate) fn ask(s: &ProjectState, trigger: Trigger, title: &str, from: Seq, to
     };
     let accepted = accepted(s);
     let accepted = if accepted.is_empty() {
-        "No task has ended accepted yet, so there is nothing to replay.\n".to_owned()
+        "No task has ended accepted yet.\n".to_owned()
     } else {
         format!("Tasks that ended accepted, newest first, for context:\n{accepted}")
     };
@@ -239,8 +239,7 @@ fn events(seqs: &[u64]) -> String {
         .join(", ")
 }
 
-/// The newest tasks that ended in an accepted result, reflections aside, as lines a trial's eval
-/// set can name them by.
+/// The newest tasks that ended in an accepted result, reflections aside.
 fn accepted(state: &ProjectState) -> String {
     let mut done: Vec<_> = state
         .tasks()

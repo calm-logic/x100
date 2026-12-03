@@ -1179,3 +1179,16 @@ fn a_size_outside_one_to_five_is_refused_with_the_scale_and_the_schema_gives_the
         assert!(!required.to_string().contains("size"), "{}", tool.name());
     }
 }
+
+#[test]
+fn reflection_has_no_trial_variant_or_tool() {
+    assert!(Tool::named("trial").is_none());
+    let shape = schema(Tool::ProposeChange).to_string();
+    assert!(shape.contains("memory"));
+    assert!(!shape.contains("\"trial\""));
+    assert!(
+        Tool::ProposeChange
+            .parse(json!({"trial":{"change":{},"eval":{}}}))
+            .is_err()
+    );
+}

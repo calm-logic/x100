@@ -116,9 +116,7 @@ ids! {
     FileId => "fil";
     /// A comment on a task or a file.
     CommentId => "cmt";
-    /// A reflection trial.
-    /// A single model turn with no tools and no agent, made by the gate's classifier or the lab's
-    /// judge.
+    /// A model call the daemon makes outside a driver.
     OneOffCallId => "one";
     /// A credential, by reference. The value lives only in the vault.
     CredentialRef => "ref";

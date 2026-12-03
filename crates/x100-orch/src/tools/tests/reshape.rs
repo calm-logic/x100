@@ -1,7 +1,6 @@
 //! R3: a team change is one event that records what each step replaced, every kind is reverted
 //! from the log alone to the team it found, a revert the team has moved on from is refused with
-//! why, only the builder reverts or turns the setting on, and the lab's rule for skills and
-//! memories is the same whatever the setting.
+//! why, only the builder reverts or turns the setting on, and memory edits commit independently of the team setting.
 
 use std::collections::BTreeMap;
 

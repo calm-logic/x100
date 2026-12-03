@@ -37,7 +37,7 @@ pub struct ChatPick {
     pub model: Option<ModelName>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<Effort>,
-    /// Leads, workers and lab drivers run on `model` as well. A log written before the flag
+    /// Leads and workers run on `model` as well. A log written before the flag
     /// existed reads as off.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fix_subagents: bool,

@@ -1,5 +1,5 @@
 //! The memory and log tools: `remember`, `read_note`, `search_notes`, `load_skill`,
-//! `search_log`, `read_transcript` and the CEO's `read_memories`, and the file and log work of reflection's
+//! `search_log` and the CEO's `read_memories`, and the file and log work of reflection's
 //! `read_log` and `propose_change` ([`super::reflect`]). What they do is read or write files and the log's
 //! text, which a pure planner cannot, so the planner only checks what the folded state decides and
 //! names the work in a [`MemoryPlan`]. The desk runs it ([`crate::recall`]) before it appends, since
@@ -73,7 +73,7 @@ pub(crate) enum MemoryPlan {
         body: String,
         sources: Vec<Seq>,
     },
-    /// Reflection's change, committed to main at once since the project does not trial changes.
+    /// Reflection's change, committed to main.
     Commit {
         change: x100_core::memory::MemoryChange,
     },

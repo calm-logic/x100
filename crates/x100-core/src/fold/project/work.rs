@@ -1,5 +1,4 @@
-//! Events about the work: tasks, messages, jobs, actions, specs, files, memories, skills and
-//! trials.
+//! Events about the work: tasks, messages, jobs, actions, specs, files, memories and skills.
 
 use std::collections::BTreeMap;
 

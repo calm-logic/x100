@@ -369,7 +369,7 @@ impl Client {
         Ok(())
     }
 
-    /// Changes Ask me about, the total budget, the lab's share, or a harness and model allowed.
+    /// Changes Ask me about, the total budget, or a harness and model allowed.
     pub async fn change_setting(
         &self,
         project: ProjectId,

@@ -1,6 +1,5 @@
 //! Reflection: when it starts ([`start`]), what it is given ([`given`]), and the file and log work
-//! of its calls that need no lab: reading the log, correcting a note, and committing a change
-//! straight to main when the project does not trial changes. Each call returns the events it
+//! of its calls to read the log, correct notes and commit changes to main. Each call returns the events it
 //! caused and what the chief reads. Everything in the repositories goes through `x100-memory`.
 
 mod given;
@@ -73,7 +72,7 @@ fn failed(e: x100_memory::Error) -> String {
     e.to_string()
 }
 
-/// Rewrites a note the log shows to be wrong, as one commit on main. It is never put on trial.
+/// Rewrites a note the log shows to be wrong, as one commit on main.
 pub(crate) fn correct(
     memory: &Memory,
     agent: AgentId,

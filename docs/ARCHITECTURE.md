@@ -831,7 +831,7 @@ durable). **proposed (2026-11-30)** The pack carries no diff of the agent's work
 task began on counted everything the branch had merged since, and reached 500,000 characters; the agent asks
 git for its own work against the branch named in its task instead. The transcript tail gets what is left, at
 most 20,000 characters whatever the window, each text entry cut to 4,000, and ends with the position to read
-back from with `read_transcript`. A final hard ceiling cuts the volatile part to what the system prompt leaves
+back from with `thread`. A final hard ceiling cuts the volatile part to what the system prompt leaves
 of the budget, with a note saying so. The system prompt is never cut: it is the guide, the role and
 the charter, and each of its sections is bounded. Older transcript is what gets cut, which is why the progress note matters. A fresh task, a wake after a long wait, a planned handoff and a takeover after
 a crash all start a driver the same way. They differ only in what the records hold.
@@ -1648,7 +1648,7 @@ acts on one of the [API resources](#api-resources):
 | `/evidence/` & `/files/` | `read_file` (**proposed (Tech, 2026-11-29)**), `add_file`, `record_evidence`, `add_evidence` | | |
 | `/vault/` | `list_secrets` (placeholder refs only) | | |
 | Sandbox | `start_process`, `stop_process`, `request_access` | | |
-| `/memories/` & `/skills/` | `remember`, `read_note`, `search_notes`, `search_log`, `read_transcript` (its own), `load_skill`, `scratch_write`, `scratch_update`, `scratch_prune`, `read_memories` (its own, a manager's direct reports', the chief's anyone's) | `promote`, `scratch_prune` of a direct report's | `read_log`, `propose_change` |
+| `/memories/` & `/skills/` | `remember`, `read_note`, `search_notes`, `search_log`, `thread` (its own), `load_skill`, `scratch_write`, `scratch_update`, `scratch_prune`, `read_memories` (its own, a manager's direct reports', the chief's anyone's) | `promote`, `scratch_prune` of a direct report's | `read_log`, `propose_change` |
 | `/workers/` | | `create_worker` | `form_team`, `set_effort`, `set_budget` |
 | `/integrations/` | | | `list_integrations`, `link_project`, `deploy` |
 

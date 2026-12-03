@@ -2,8 +2,6 @@
 
 mod common;
 
-use std::time::Duration;
-
 use common::*;
 use gpui::{Entity, VisualTestContext, WindowHandle};
 use x100_app::notice::Outcome;
@@ -11,35 +9,14 @@ use x100_app::settings::{Reflected, ReflectionPart, SettingsView};
 use x100_app::shell::Shell;
 use x100_app::tabs::{MainPanel, Tab};
 use x100_client::Client;
-use x100_core::driver::{DriverState, Purpose};
+use x100_core::driver::DriverState;
 use x100_core::fold::ProjectState;
-use x100_core::id::{AgentId, ProjectId, TaskId};
+use x100_core::id::{AgentId, ProjectId};
 use x100_core::settings::DaemonSetting;
 use x100_core::task::TaskState;
 use x100_proto::{CreateProject, SetDaemonSetting};
 
-/// Trials run several lab drivers each.
-const LONG: Duration = Duration::from_secs(180);
-
-/// A skill of the CEO's own as reflection proposes it, tried on the accepted brief with a check.
-fn new_skill(name: &str, line: &str) -> String {
-    let body = format!("---\\nname: {name}\\ndescription: How to {name}.\\n---\\n\\n{line}\\n");
-    format!(
-        r#"  {{ call = {{ propose_change = {{ trial = {{ change = {{ new_skill = {{ skill = {{ scope = {{ agent = "{{{{pack:Your id}}}}" }}, name = "{name}" }}, body = "{body}" }} }}, eval = {{ items = [ {{ past_task = {{ task = "{{{{input:Accepted}}}}", checkpoint = "" }} }}, {{ check = {{ script = {{ command = "grep -q hello greeting.txt" }} }} }} ], runs_per_arm = 3 }} }} }} }}, save = "{name}" }},"#
-    )
-}
-
-/// Lab turns first, as a lab driver's pack also holds what the CEO's would. "BRIEF" has the CEO
-/// set the project up and do its brief; "HOLD" has it set the project up on a brief it waits on,
-/// so it stays on the builder's task.
-fn script() -> String {
-    let reflection = [
-        new_skill("greeting", "GREETING-HELPS: write hello into greeting.txt."),
-        new_skill("noise", "Say something kind first."),
-    ]
-    .join("\n");
-    format!(
-        r##"
+const SCRIPT: &str = r##"
 [harness]
 name = "fake-anthropic"
 
@@ -47,124 +24,42 @@ name = "fake-anthropic"
 model = "fake-small"
 context_window = 200000
 efforts = ["low", "medium", "high"]
-price = {{ input = 1.0, output = 5.0 }}
+price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = {{ start_pack_contains = "GREETING-HELPS", input_contains = "Write the greeting" }}
+when = { input_contains = "\nHOLD" }
 repeat = true
 steps = [
-  {{ write = "greeting.txt", content = "hello" }},
-  {{ usage = {{ input = 10, output = 5, cost_micros = 2000 }} }},
-  {{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "wrote hello" }} }} }},
-]
-
-[[turn]]
-when = {{ start_pack_contains = "LAB RUN", input_contains = "Write the greeting" }}
-repeat = true
-steps = [
-  {{ write = "greeting.txt", content = "hi" }},
-  {{ usage = {{ input = 10, output = 5, cost_micros = 2000 }} }},
-  {{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "wrote hi" }} }} }},
-]
-
-[[turn]]
-when = {{ input_contains = "\nBRIEF" }}
-repeat = true
-steps = [
-  {{ call = {{ set_up_project = {{ name = "Lab", intent = "Try the lab.", brief = "Write the greeting." }} }} }},
-]
-
-[[turn]]
-when = {{ input_contains = "\nHOLD" }}
-repeat = true
-steps = [
-  {{ call = {{ set_up_project = {{ name = "Held", intent = "Hold on.", brief = "Hold the line." }} }} }},
-]
-
-# The chief hands the greeting to a worker, under the same title, and reports once it accepts it.
-[[turn]]
-when = {{ start_pack_contains = "ROLE: Greeter\n", input_contains = "A task for you: Write the greeting" }}
-repeat = true
-steps = [
-  {{ write = "greeting.txt", content = "hello" }},
-  {{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "Greeting written." }} }} }},
-]
-
-[[turn]]
-when = {{ start_pack_contains = "ROLE: Greetings\n", input_contains = "A task for you: Greet the builder" }}
-repeat = true
-steps = [
-  {{ call = {{ delegate = {{ to = {{ new_worker = {{ role = "Greeter", charter = "Writes greetings." }} }}, task = {{ new = {{ title = "Write the greeting", ask = "greeting.txt, saying hello.", attachments = [] }} }}, effort = "low" }} }}, save = "greet" }},
-  {{ call = {{ wait = {{ task = "{{{{input:Task}}}}", progress = {{ note = "The greeting is with a worker.", done = 20 }} }} }} }},
-]
-
-[[turn]]
-when = {{ start_pack_contains = "ROLE: Greetings\n", input_contains = "Greeting written." }}
-repeat = true
-steps = [
-  {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
-  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "The greeting is in." }} }} }},
-]
-
-[[turn]]
-when = {{ input_contains = "A task for you: BRIEF" }}
-repeat = true
-steps = [
-  {{ call = {{ form_team = {{ leads = [{{ role = "Greetings", charter = "Greets.", effort = {{ min = "low", max = "high" }}, budget = 200000 }}] }} }}, save = "team" }},
-  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Greetings}}}}" }}, task = {{ new = {{ title = "Greet the builder", ask = "A greeting in greeting.txt.", attachments = [] }} }}, effort = "low" }} }}, save = "greet" }},
-  {{ usage = {{ input = 100, output = 20, cost_micros = 1234 }} }},
-  {{ call = {{ wait = {{ task = "{{{{input:Task}}}}", progress = {{ note = "The greeting is with Greetings.", done = 20 }} }} }} }},
-]
-
-[[turn]]
-when = {{ input_contains = "The greeting is in." }}
-repeat = true
-steps = [
-  {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
-  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Wrote the greeting." }} }} }},
+  { call = { set_up_project = { name = "Held", intent = "Hold on.", brief = "Hold the line." } } },
 ]
 
 # A job far beyond the fake clock, which never moves here: the CEO waits on its task for good.
 [[turn]]
-when = {{ input_contains = "A task for you: HOLD" }}
+when = { input_contains = "A task for you: HOLD" }
 repeat = true
 steps = [
-  {{ call = {{ schedule = {{ when = {{ once = {{ at = 1894387600000 }} }}, does = {{ wake = {{ agent = "{{{{pack:Your id}}}}", note = "Look again." }} }} }} }}, save = "later" }},
-  {{ call = {{ update_task = {{ task = "{{{{input:Task}}}}", progress = {{ note = "Holding.", done = 10 }} }} }}, save = "hold" }},
-  {{ call = {{ wait = {{ task = "{{{{input:Task}}}}", progress = {{ note = "Holding.", done = 10 }} }} }} }},
-]
-
-# The held project has no accepted task for a trial to replay, so its reflection reports at once,
-# and the chief waits on its inbox again in the builder's task it holds.
-[[turn]]
-when = {{ start_pack_contains = "Hold on.", input_contains = "Reflect on the last piece of work" }}
-repeat = true
-steps = [
-  {{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "Nothing to try." }} }} }},
-  {{ call = {{ wait = {{ task = "{{{{hold.task}}}}", progress = {{ note = "Holding.", done = 10 }} }} }} }},
+  { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Look again." } } } }, save = "later" },
+  { call = { update_task = { task = "{{input:Task}}", progress = { note = "Holding.", done = 10 } } }, save = "hold" },
+  { call = { wait = { task = "{{input:Task}}", progress = { note = "Holding.", done = 10 } } } },
 ]
 
 [[turn]]
-when = {{ input_contains = "Reflect on the last piece of work" }}
+when = { start_pack_contains = "Hold on.", input_contains = "Reflect on the last piece of work" }
 repeat = true
 steps = [
-{reflection}
-  {{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "Reflected." }} }} }},
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Nothing to try." } } },
+  { call = { wait = { task = "{{hold.task}}", progress = { note = "Holding.", done = 10 } } } },
 ]
 
-# Anything else, such as a trial's verdict reaching the CEO, is noted and costs nothing.
 [[turn]]
 repeat = true
-steps = [{{ text = "noted" }}]
-"##
-    )
-}
+steps = [{ text = "noted" }]
+"##;
 
 struct Open {
     run: Run,
     client: Client,
     project: ProjectId,
-    ceo: AgentId,
     window: WindowHandle<Shell>,
     vcx: VisualTestContext,
 }
@@ -173,9 +68,9 @@ impl Open {
     /// A project on a folder of its own whose CEO was sent `first`, once the project is quiet, and
     /// the window open on it.
     fn start(first: &str, done: impl Fn(&ProjectState) -> bool) -> Open {
-        let mut run = Run::scripted(&script());
+        let mut run = Run::scripted(SCRIPT);
         let client = run.client();
-        let dir = run.daemon.dir.path().join("lab");
+        let dir = run.daemon.dir.path().join("reflection");
         std::fs::create_dir_all(&dir).expect("the project's folder");
         let project = run.rt.block_on(async {
             // A turn that makes no progress gives its task up at once, as in the daemon's test.
@@ -219,7 +114,6 @@ impl Open {
             run,
             client,
             project,
-            ceo,
             window,
             vcx,
         }
@@ -264,22 +158,15 @@ impl Open {
     }
 }
 
-/// Waits until the CEO has nothing waiting and no turn or lab driver is running.
+/// Waits until the CEO has nothing waiting and no turn is running.
 fn idle(run: &Run, client: &Client, project: ProjectId, ceo: AgentId) {
     run.rt
-        .block_on(client.wait_for(LONG, |s| {
+        .block_on(client.wait_for(WAIT, |s| {
             let p = s.projects.get(&project)?;
-            let busy = p.drivers().any(|d| {
-                d.state.is_live()
-                    && (d.state == DriverState::Running || d.driver.purpose != Purpose::Work)
-            });
+            let busy = p.drivers().any(|d| d.state == DriverState::Running);
             (p.agent(ceo)?.inbox.is_empty() && !busy).then_some(())
         }))
         .expect("the project goes quiet");
-}
-
-fn brief_done(p: &ProjectState) -> bool {
-    p.tasks().any(|t| matches!(t.state, TaskState::Done(..)))
 }
 
 #[test]

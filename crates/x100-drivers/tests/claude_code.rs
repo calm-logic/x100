@@ -166,7 +166,7 @@ async fn claude_edits_a_file_reports_usage_and_keeps_context_on_a_second_turn() 
 
     let requests = s.provider.requests();
     assert!(
-        requests[0].body["tools"]
+        !requests[0].body["tools"]
             .as_array()
             .unwrap()
             .iter()

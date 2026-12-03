@@ -89,8 +89,7 @@ pub struct Desk {
     sandboxes: OnceLock<Arc<Sandboxes>>,
     /// What the integration tools call, set once by the daemon. Without it they are refused.
     integrations: OnceLock<Arc<Integrations>>,
-    /// The orchestrator's shared parts, which a trial's lab runs on. Weak, since they hold the
-    /// desk.
+    /// The orchestrator owns the desk, so the reverse link is weak.
     shared: OnceLock<Weak<Shared>>,
     /// What `record_evidence` records with, set once by the daemon. Without it the tool fails.
     recorder: OnceLock<Arc<dyn x100_recorder::Record>>,

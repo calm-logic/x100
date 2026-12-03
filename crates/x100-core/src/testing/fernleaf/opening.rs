@@ -1,5 +1,5 @@
 //! The scenario's opening: the builder's first message, the project set up, the team formed, workers started, a question answered, and
-//! the PRD accepted with two trials run.
+//! the PRD accepted.
 
 use super::{MINUTE, deploy_skill, range};
 use crate::agent::{Agent, Position};

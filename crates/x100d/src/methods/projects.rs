@@ -77,9 +77,16 @@ pub async fn create(hub: &Hub, p: CreateProject) -> Result<ProjectCreated, RpcEr
     let (store, opened) = {
         let (dir, clock) = (project_dir(&hub.config.data_dir, id), Arc::clone(&clock));
         let code = code_dir.clone();
-        blocking(move || open_store(&dir, code.as_deref(), clock))
-            .await
-            .map_err(rejected)?
+        let clean = hub.vault.redactor();
+        blocking(move || {
+            let (store, opened) = open_store(&dir, code.as_deref(), clock)?;
+            store
+                .index_threads(move |s| clean.redact_str(s))
+                .map_err(|e| e.to_string())?;
+            Ok::<_, String>((store, opened))
+        })
+        .await
+        .map_err(rejected)?
     };
     // A creation cut short after this leaves an empty log, which the daemon skips on start.
     let log = hub.log.clone();

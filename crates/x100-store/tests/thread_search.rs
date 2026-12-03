@@ -144,10 +144,26 @@ fn mixed_hits_windows_and_counts_use_the_authenticated_scope() {
         driver: f.takeover_driver,
         task: Some(f.api),
     };
-    store.log.append(Actor::Builder,ProjectEvent::ObjectiveSet {
-        objective:x100_core::objective::Objective {command:"hiddenevaluator".into(),dir:".".into(),direction:x100_core::objective::Direction::Lower,eval_limit:std::time::Duration::from_secs(5),round_budget:x100_core::money::Money::from_dollars(2),round_time:None,network:false},
-        hidden:"hidden".into()
-    }).unwrap();
+    let redact = |s: &str| s.replace("secretvalue", "[redacted]");
+    store.index_threads(redact).unwrap();
+    store
+        .log
+        .append(
+            Actor::Builder,
+            ProjectEvent::ObjectiveSet {
+                objective: x100_core::objective::Objective {
+                    command: "hiddenevaluator".into(),
+                    dir: ".".into(),
+                    direction: x100_core::objective::Direction::Lower,
+                    eval_limit: std::time::Duration::from_secs(5),
+                    round_budget: x100_core::money::Money::from_dollars(2),
+                    round_time: None,
+                    network: false,
+                },
+                hidden: "hidden".into(),
+            },
+        )
+        .unwrap();
     let mut private = Entry::new(
         f.log.last().unwrap().at,
         f.backend_driver,
@@ -183,9 +199,49 @@ fn mixed_hits_windows_and_counts_use_the_authenticated_scope() {
         query: Some("marigold".into()),
         ..Default::default()
     };
-    assert!(search(reviewer,Query{query:Some("hiddenevaluator".into()),..Default::default()}).is_empty());
+    let index = rusqlite::Connection::open(store.dir.join(x100_store::DATABASE)).unwrap();
+    for rebuild in [false, true] {
+        if rebuild {
+            store.index_threads(redact).unwrap();
+        }
+        for (word, count) in [("hiddenevaluator", 0), ("secretvalue", 0), ("marigold", 2)] {
+            assert_eq!(
+                index
+                    .query_row(
+                        "SELECT count(*) FROM thread_words_fts WHERE thread_words_fts MATCH ?1",
+                        [word],
+                        |r| r.get::<_, usize>(0)
+                    )
+                    .unwrap(),
+                count
+            );
+        }
+    }
+    assert!(
+        search(
+            reviewer,
+            Query {
+                query: Some("hiddenevaluator".into()),
+                ..Default::default()
+            }
+        )
+        .is_empty()
+    );
     let hits = search(caller, q.clone());
     assert_eq!(hits.len(), 2);
+    let landed = search(
+        Reader::Builder,
+        Query {
+            thread_kind: Some(ThreadKind::Task),
+            task_state: Some(x100_core::task_search::TaskStatus::Done),
+            landed: Some(true),
+            ..Default::default()
+        },
+    );
+    assert!(!landed.is_empty());
+    assert!(landed.iter().all(|row| row.task_state
+        == Some(x100_core::task_search::TaskStatus::Done)
+        && row.landed == Some(true)));
     let private = hits.iter().find(|p| p.kind == BlockKind::Thinking).unwrap();
     let around = Query {
         around: Some(private.reference.clone()),
@@ -249,4 +305,105 @@ fn mixed_hits_windows_and_counts_use_the_authenticated_scope() {
         )
         .is_empty()
     );
+}
+
+#[test]
+fn three_delegations_link_to_readable_task_evidence_without_granting_private_driver_access() {
+    use x100_core::id::{DriverId, TaskId};
+    use x100_core::task::{Assignment, Opening};
+    let (_dir, store, f) = project();
+    let parent = f.api;
+    let caller = Reader::Run {
+        agent: f.backend,
+        driver: f.backend_driver,
+        task: Some(parent),
+    };
+    let template = store
+        .log
+        .with_state(|s| s.task(parent).unwrap().task.clone());
+    let children = (1..=3)
+        .map(|i| TaskId::from_u128(100000 + i))
+        .collect::<Vec<_>>();
+    for (i, id) in children.iter().enumerate() {
+        let mut task = template.clone();
+        task.id = *id;
+        task.parent = Some(parent);
+        task.raised_by = Party::Agent(f.backend);
+        task.title = format!("child task {i}");
+        task.ask = format!("public evidence {i}");
+        store
+            .log
+            .append(
+                Actor::Agent(f.backend),
+                ProjectEvent::TaskOpened {
+                    task,
+                    opening: Opening::Delegated(Assignment::new(
+                        Party::Agent(f.backend),
+                        f.frontend,
+                        x100_core::effort::Effort::Low,
+                    )),
+                },
+            )
+            .unwrap();
+    }
+    let private_run = DriverId::from_u128(700000);
+    let mut private = Entry::new(
+        f.log.last().unwrap().at,
+        private_run,
+        Item::Text {
+            text: "private child session".into(),
+        },
+    );
+    private.task = Some(children[2]);
+    store.transcripts.append(f.frontend, private).unwrap();
+    for thread in [
+        parent.to_string(),
+        x100_core::thread::ThreadKey::driver(f.backend, f.backend_driver).to_string(),
+    ] {
+        let hits = store
+            .search_threads(
+                caller,
+                &Query {
+                    kind: Some(BlockKind::Subagent),
+                    thread: Some(thread),
+                    ..Default::default()
+                },
+                str::to_owned,
+            )
+            .unwrap();
+        assert_eq!(
+            hits.iter()
+                .map(|hit| hit.reference.task.unwrap())
+                .collect::<Vec<_>>(),
+            children.iter().copied().rev().collect::<Vec<_>>()
+        );
+        let read = store
+            .search_threads(
+                caller,
+                &Query {
+                    thread: hits[0].child.clone(),
+                    ..Default::default()
+                },
+                str::to_owned,
+            )
+            .unwrap();
+        assert!(read.iter().any(|p| p.quote.contains("public evidence 2")));
+        assert!(
+            read.iter()
+                .all(|p| !p.quote.contains("private child session"))
+        );
+    }
+    let private = store
+        .search_threads(
+            caller,
+            &Query {
+                thread: Some(
+                    x100_core::thread::ThreadKey::driver(f.frontend, private_run).to_string(),
+                ),
+                ..Default::default()
+            },
+            str::to_owned,
+        )
+        .unwrap();
+    assert!(private.is_empty());
 }

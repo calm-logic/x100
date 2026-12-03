@@ -196,7 +196,7 @@ pub(crate) fn build_split(
         None => budget,
     };
     assemble(system, initial, &history.calls, budget, |room| {
-        transcript_tail(store, &state, agent, room)
+        transcript_tail(store, agent, room)
     })
 }
 
@@ -1174,15 +1174,8 @@ pub(crate) fn recorded(store: &ProjectStore, driver: DriverId) -> Option<String>
     }
 }
 
-/// As much of the transcript's end as fits in `room` characters, oldest first, and a last line
-/// that says how to read what came before. Lab drivers' runs are recorded in the agent's
-/// transcript for the builder to see, and left out here: they were trials, not the agent's work.
-fn transcript_tail(
-    store: &ProjectStore,
-    state: &ProjectState,
-    agent: AgentId,
-    room: usize,
-) -> String {
+/// The latest transcript lines that fit, oldest first.
+fn transcript_tail(store: &ProjectStore, agent: AgentId, room: usize) -> String {
     let Ok(Some(last)) = store.transcripts.last(agent) else {
         return String::new();
     };
@@ -1196,12 +1189,7 @@ fn transcript_tail(
     else {
         return String::new();
     };
-    let (mut out, stopped) = lines_back(
-        state,
-        &entries,
-        room.saturating_sub(EARLIER.len() + 20),
-        false,
-    );
+    let (mut out, stopped) = lines_back(&entries, room.saturating_sub(EARLIER.len() + 20));
     if let Some(before) = stopped.or(after.map(|a| a.0 + 1)) {
         if !out.is_empty() {
             out.push('\n');
@@ -1214,15 +1202,10 @@ fn transcript_tail(
 /// How the tail and a `thread` page end when entries come before them.
 const EARLIER: &str = "[earlier entries: read them with `thread`, before = ";
 
-/// As many of `entries` as fit in `room` characters, counting back from the newest, oldest first
-/// and with each one's position if `numbered`, and the `before` that reads on from the first one
-/// that did not fit. A lab driver's entries, and the kinds [`entry_line`] does not show, are left
-/// out, so a transcript of a start pack alone points nowhere.
+/// Keeps the newest lines within the tail budget and the position to continue from.
 fn lines_back(
-    _state: &ProjectState,
     entries: &[(x100_core::transcript::Pos, Entry)],
     room: usize,
-    numbered: bool,
 ) -> (String, Option<u64>) {
     let mut lines: Vec<String> = Vec::new();
     let mut used = 0;
@@ -1230,11 +1213,6 @@ fn lines_back(
     for (pos, entry) in entries.iter().rev() {
         let Some(line) = entry_line(entry) else {
             continue;
-        };
-        let line = if numbered {
-            format!("#{} {line}", pos.0)
-        } else {
-            line
         };
         if used + line.len() + 1 > room {
             stopped = Some(pos.0 + 1);

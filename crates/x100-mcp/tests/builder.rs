@@ -2236,38 +2236,58 @@ async fn a_run_is_read_as_a_thread_with_its_subagent_linked_and_the_task_lists_i
 
     let started = Instant::now();
     let link = loop {
-        let listed = call(&mcp, "thread", json!({"project": project, "kind":"subagent"})).await;
+        let listed = call(
+            &mcp,
+            "thread",
+            json!({"project": project, "kind":"subagent"}),
+        )
+        .await;
         let parsed: serde_json::Value = serde_json::from_str(&listed).unwrap();
-        if let Some(hit) = parsed["passages"].as_array().unwrap().iter().find(|p|p["outcome"].is_string()) {
+        if let Some(hit) = parsed["passages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["outcome"].is_string())
+        {
             break hit.clone();
         }
-        assert!(started.elapsed()<WAIT, "no child ended: {listed}");
+        assert!(started.elapsed() < WAIT, "no child ended: {listed}");
         tokio::time::sleep(Duration::from_millis(100)).await;
     };
-    let child=link["child"].as_str().unwrap().to_owned();
-    let chief=link["reference"]["thread"].as_str().unwrap().to_owned();
-    assert_eq!(link["quote"],"look around");
-    assert_eq!(child,format!("{chief}/run-1"));
-    let own=call(&mcp,"thread",json!({"project":project,"thread":child})).await;
+    let child = link["child"].as_str().unwrap().to_owned();
+    let chief = link["reference"]["thread"].as_str().unwrap().to_owned();
+    assert_eq!(link["quote"], "look around");
+    assert_eq!(child, format!("{chief}/run-1"));
+    let own = call(&mcp, "thread", json!({"project":project,"thread":child})).await;
     assert!(own.contains("The log is read in x100-store."), "{own}");
     assert!(own.contains("And served by x100d."), "{own}");
     assert!(!own.contains("Is a helper worth it here?"), "{own}");
-    let mut after=0;
-    let mut positions=std::collections::BTreeSet::new();
-    let mut text=String::new();
+    let mut after = 0;
+    let mut positions = std::collections::BTreeSet::new();
+    let mut text = String::new();
     loop {
-        let page=call(&mcp,"thread",json!({"project":project,"thread":chief,"after":after,"limit":3})).await;
-        let parsed:serde_json::Value=serde_json::from_str(&page).unwrap();
-        let rows=parsed["passages"].as_array().unwrap();
-        if rows.is_empty(){break}
+        let page = call(
+            &mcp,
+            "thread",
+            json!({"project":project,"thread":chief,"after":after,"limit":3}),
+        )
+        .await;
+        let parsed: serde_json::Value = serde_json::from_str(&page).unwrap();
+        let rows = parsed["passages"].as_array().unwrap();
+        if rows.is_empty() {
+            break;
+        }
         for row in rows {
-            after=row["reference"]["position"].as_u64().unwrap();
+            after = row["reference"]["position"].as_u64().unwrap();
             assert!(positions.insert(after));
             text.push_str(row["quote"].as_str().unwrap());
         }
     }
-    assert!(text.contains("Is a helper worth it here?") && text.contains("Asking a helper to look."),"{text}");
-    assert!(!text.contains("The log is read in x100-store."),"{text}");
+    assert!(
+        text.contains("Is a helper worth it here?") && text.contains("Asking a helper to look."),
+        "{text}"
+    );
+    assert!(!text.contains("The log is read in x100-store."), "{text}");
     // The task lists the threads that acted for it, with the same keys.
     let tasks = call(&mcp, "tasks", json!({ "project": project })).await;
     let task = id_in(&tasks, "Show a thread", "tsk_");
@@ -2281,7 +2301,15 @@ async fn a_run_is_read_as_a_thread_with_its_subagent_linked_and_the_task_lists_i
     // And the list narrows to a task or an agent.
     let by_task = call(&mcp, "thread", json!({ "project": project, "task": task })).await;
     assert!(by_task.contains(&chief), "{by_task}");
-    let missing=call(&mcp,"thread",json!({"project":project,"thread":"unknown"})).await;
-    assert_eq!(serde_json::from_str::<serde_json::Value>(&missing).unwrap()["passages"],json!([]));
+    let missing = call(
+        &mcp,
+        "thread",
+        json!({"project":project,"thread":"unknown"}),
+    )
+    .await;
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&missing).unwrap()["passages"],
+        json!([])
+    );
     let _ = server.kill().await;
 }

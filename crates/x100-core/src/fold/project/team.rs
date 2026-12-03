@@ -249,8 +249,6 @@ impl ProjectState {
         let rec = self.drivers.get(&id).ok_or(unknown(record))?;
         let next = driver::next(&rec.state, event).map_err(on(record))?;
         let agent = rec.driver.agent;
-        // A lab driver runs an arm of a trial, not the agent's work, so the agent's inbox is not
-        // its business.
         if rec.driver.purpose == Purpose::Work {
             let a = self.agent_mut(agent)?;
             match event {

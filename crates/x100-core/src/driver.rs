@@ -102,8 +102,7 @@ pub enum View {
     Headless,
 }
 
-/// A lab driver runs one arm of a trial in a throwaway sandbox. It does not act for its agent: its
-/// calls never reach the project, so "one driver acts for an agent" counts work drivers only.
+/// The work for which the driver was opened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Purpose {

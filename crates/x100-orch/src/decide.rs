@@ -186,14 +186,13 @@ pub(crate) fn unfinished(state: &ProjectState, clock: &dyn Clock) -> Events {
     out
 }
 
-/// A call whose work goes on after it returns, so an Allowed one may be left open by a stop: a
-/// deploy, or a change on trial in the lab.
+/// A deployment continues after the tool returns and can be left open by a stop.
 fn background(request: &Request) -> bool {
-    use x100_core::tool::{Proposal, ToolCall};
+    use x100_core::tool::ToolCall;
     matches!(
         request,
         Request::Tool {
-            call: ToolCall::Deploy { .. } | ToolCall::ProposeChange(Proposal::Memory { .. }),
+            call: ToolCall::Deploy { .. },
             ..
         }
     )

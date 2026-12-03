@@ -11,6 +11,34 @@ spec.loader.exec_module(migration)
 
 
 class MigrationTest(unittest.TestCase):
+    def test_lab_session_is_removed_without_removing_work_by_the_same_agent(self):
+        events = [
+            {"driver_started": {"id": "lab-run", "agent": "chief", "purpose": {"lab": {"trial": "t"}}}},
+            {"driver": {"driver": "lab-run", "event": {"stopped": "lab_run_ended"}}},
+            {"charged": {"payer": "lab"}},
+            {"one_off_called": {"purpose": {"judge": {"trial": "t"}}}},
+            {"budget_reached": "lab"},
+            {"action_proposed": {"id": "a", "request": {"egress": {"driver": "lab-run"}}}},
+            {"action": {"action": "a", "event": "carried_out"}},
+            {"driver_started": {"id": "work", "agent": "chief", "purpose": "work"}},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            db = Path(directory) / "store.sqlite"
+            with sqlite3.connect(db) as conn:
+                conn.executescript("CREATE TABLE events(seq INTEGER PRIMARY KEY,event TEXT);"
+                                   "CREATE TABLE transcript(pos INTEGER,entry TEXT);"
+                                   "CREATE TABLE terminal(driver TEXT,pos INTEGER);")
+                conn.executemany("INSERT INTO events VALUES (?,?)", enumerate(map(json.dumps, events), 1))
+                for pos, driver in enumerate(["lab-run", "work"], 1):
+                    conn.execute("INSERT INTO transcript VALUES (?,?)", (pos,json.dumps({"driver":driver})))
+                    conn.execute("INSERT INTO terminal VALUES (?,?)", (driver,pos))
+            self.assertEqual(migration.migrate(db), 7)
+            with sqlite3.connect(db) as conn:
+                self.assertEqual(conn.execute("SELECT pos FROM transcript").fetchall(), [(2,)])
+                self.assertEqual(conn.execute("SELECT driver FROM terminal").fetchall(), [("work",)])
+                self.assertEqual(json.loads(conn.execute("SELECT event FROM events WHERE seq=8").fetchone()[0]),events[-1])
+            self.assertEqual(migration.migrate(db), 0)
+
     def test_old_calls_stay_scoped_to_the_original_driver(self):
         def action(call):
             return {"action_proposed": {"agent": "a", "request": {"tool": {"driver": "d", "call": call}}}}

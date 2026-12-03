@@ -19,6 +19,7 @@ pub const DATABASE: &str = "store.sqlite";
 /// A project's event log, transcripts, terminals and files, opened together.
 #[derive(Clone)]
 pub struct ProjectStore {
+    pub(crate) indexed: Arc<std::sync::atomic::AtomicBool>,
     pub log: ProjectLog,
     pub transcripts: Transcripts,
     pub terminals: Terminals,
@@ -37,6 +38,7 @@ impl ProjectStore {
         let anchor = log.clone();
         transcripts.anchored_to(Box::new(move || anchor.last()));
         Ok(Self {
+            indexed: Arc::default(),
             log,
             transcripts,
             terminals: Terminals::open(&db)?,

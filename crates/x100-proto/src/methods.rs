@@ -134,11 +134,13 @@ methods! {
     /// subagent's under it, with its task, model, times, state and whether its capture is partial.
     ListThreads, "threads.list", ListThreads => ThreadList, [NotFound];
 
+    /// Searches thread passages or reads a bounded window around a typed reference.
+    SearchThreads, "threads.search", SearchThreads => ThreadMatches, [NotFound];
+
     /// Reads a page of one thread after a cursor. The cursor holds a place in the agent's transcript
     /// and one in the project's log, which is where the gate's rulings and landings are, so a page
     /// may end between two project events. The rows come in time order, the transcript before the
     /// log where the milliseconds are equal. `more` says whether the thread held more than the page.
-    SearchThreads, "threads.search", SearchThreads => ThreadMatches, [NotFound];
     ReadThread, "threads.read", ReadThread => ThreadPage, [NotFound];
 
     /// Follows a thread: the rows after `after` are notified first, then new ones as the
@@ -277,7 +279,7 @@ methods! {
     /// remote GitHub repository are preserved unless explicitly requested.
     DeleteProject, "projects.delete", DeleteProject => Done, [NotFound, WrongState, Rejected, Unavailable];
 
-    /// Changes a project setting: Ask me about, the total budget, the lab's share, whether a
+    /// Changes a project setting: Ask me about, the total budget, whether a
     /// harness and model are allowed, which merges wait for the builder's review, or the check
     /// command that must pass before a merge, with which merges it gates, or the command run
     /// after x100 merges into main (`rejected` if either fails its checks). Turning one off hands

@@ -1,10 +1,4 @@
-//! "No turn starts once the budget that pays for it is reached, so spend passes a budget by at most
-//! the turns already running", and the charge part of "nothing a lab driver does reaches the
-//! project": no charge outside the lab's cap.
-//!
-//! Three drivers run turns at once: the CEO's, paid by the project; a worker's under a lead, paid
-//! by the lead; and a lab driver, paid by the lab. Each turn's cost is only known when it ends. A
-//! turn may start only when the real driver machine and the real budget check both allow it.
+//! A turn starts only when its driver and the budget that pays for it permit it.
 
 use std::collections::BTreeMap;
 

@@ -1,7 +1,7 @@
 //! Charging a turn: who pays, what it cost and on what basis, and which budgets it reaches.
 //!
 //! The charge goes to the lead at the top of the agent's branch, to the project for the CEO and
-//! for a worker the CEO runs directly, and to the lab line for a lab driver. Whether a turn may
+//! for a worker the CEO runs directly. Whether a turn may
 //! start is core's rule, [`x100_core::ledger::Budgets::admits`]; this says which lines a charge
 //! has just taken to their limit, so the daemon can tell whoever must hear of it once.
 

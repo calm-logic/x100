@@ -388,7 +388,6 @@ fn the_queue_goes_in_flight_first_then_by_place_then_by_mark() {
             in_flight: true,
             role: Role::Worker,
             priority: Priority::Urgent,
-            work: true,
         }
     );
     assert!(resuming > chief, "work in flight before anything new");
@@ -649,7 +648,6 @@ fn a_reflection_held_alone_queues_as_the_chiefs_work_and_waits_out_a_rounds_end(
             in_flight: false,
             role: Role::Chief,
             priority: Priority::Normal,
-            work: true,
         }
     );
     let installed = installed();

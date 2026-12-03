@@ -175,7 +175,7 @@ impl ProjectState {
         self.project.as_ref()
     }
 
-    /// What has been spent, by the project, the lab and each lead's branch.
+    /// What has been spent, by the project and each lead's branch.
     pub fn spend(&self) -> &crate::ledger::Spend {
         &self.spend
     }
@@ -276,13 +276,12 @@ impl ProjectState {
         self.files.get(&id)
     }
 
-    /// Skill changes that reached a main branch, by a trial or directly, the latest per skill.
+    /// Skill changes that reached a main branch, the latest per skill.
     pub fn skills(&self) -> &[SkillRecord] {
         &self.skills
     }
 
-    /// The driver acting for `agent` now: its most recent live work driver. Lab drivers never act
-    /// for it.
+    /// The driver acting for `agent` now: its most recent live work driver.
     pub fn acting_driver(&self, agent: AgentId) -> Option<DriverId> {
         let a = self.agents.get(&agent)?;
         a.drivers.iter().rev().copied().find(|d| {

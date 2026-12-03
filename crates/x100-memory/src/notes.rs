@@ -166,8 +166,7 @@ impl Memory {
         self.note_on(agent, name, &Target::Main)
     }
 
-    /// One note on a reflection branch, or on main if the agent has no such branch, as a lab driver
-    /// reads it.
+    /// Read the note from the chosen revision.
     pub fn note_on(&self, agent: AgentId, name: &NoteName, target: &Target) -> Result<Note> {
         let name = format::note_name(name)?;
         let repo = self.agent_repo(agent);

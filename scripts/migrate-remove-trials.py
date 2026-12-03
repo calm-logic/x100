@@ -53,9 +53,36 @@ def rewrite(event):
 
 def migrate(db):
     with contextlib.closing(sqlite3.connect(db)) as conn, conn:
+        drivers = {row[0] for row in conn.execute("""
+            SELECT json_extract(event,'$.driver_started.id') FROM events
+            WHERE json_type(event,'$.driver_started.purpose.lab') IS NOT NULL
+        """)}
+        actions = set()
         changes = []
         for seq, text in conn.execute("SELECT seq, event FROM events ORDER BY seq"):
-            event = rewrite(json.loads(text))
+            original = json.loads(text)
+            if isinstance(original, dict):
+                proposed = original.get("action_proposed", {})
+                request = proposed.get("request", {})
+                if isinstance(request, dict) and any(
+                    isinstance(v, dict) and v.get("driver") in drivers for v in request.values()
+                ):
+                    actions.add(proposed["id"])
+                retired = (
+                    original.get("driver_started", {}).get("id") in drivers
+                    or original.get("driver", {}).get("driver") in drivers
+                    or original.get("routine_egress", {}).get("driver") in drivers
+                    or original.get("credential_used", {}).get("driver") in drivers
+                    or original.get("charged", {}).get("payer") == "lab"
+                    or original.get("budget_reached") == "lab"
+                    or "judge" in (original.get("one_off_called", {}).get("purpose") or {})
+                    or proposed.get("id") in actions
+                    or original.get("action", {}).get("action") in actions
+                )
+            else:
+                retired = False
+            event = ({"removed": {"migration": "2026-12-03", "what": text}}
+                     if retired else rewrite(original))
             if event is not None:
                 changes.append((json.dumps(event, separators=(",", ":")), seq))
         if changes:
@@ -69,6 +96,12 @@ def migrate(db):
                 backup.unlink()
                 raise
             conn.executemany("UPDATE events SET event = ? WHERE seq = ?", changes)
+            tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            for driver in drivers:
+                if "transcript" in tables:
+                    conn.execute("DELETE FROM transcript WHERE json_extract(entry,'$.driver')=?", (driver,))
+                if "terminal" in tables:
+                    conn.execute("DELETE FROM terminal WHERE driver=?", (driver,))
         return len(changes)
 
 

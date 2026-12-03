@@ -1,6 +1,6 @@
 //! The ledger: who pays for what, and the rule that stops work at a budget.
 //!
-//! The project has a total. Each lead has a budget inside it, and the lab has a cap inside it. A
+//! The project has a total. Each lead has a budget inside it. A
 //! lead's workers spend from that lead's budget. The CEO, and any worker the CEO runs with no lead
 //! above it, spend from the project directly.
 
@@ -70,7 +70,7 @@ pub enum BudgetReached {
     Lead(AgentId),
 }
 
-/// The limits in force: the project's total, each lead's budget and the lab's cap.
+/// The limits in force: the project's total and each lead's budget.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub struct Budgets {
     pub project: Money,

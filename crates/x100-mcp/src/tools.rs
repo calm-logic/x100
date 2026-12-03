@@ -150,7 +150,7 @@ pub const TOOLS: &[Spec] = &[
         tool: Tool::Settings,
         name: "settings",
         about: "Read a project's settings: Ask me about, the chat pick the chief runs on, \
-                budget, lab share, harness accounts and their models, merge review, check command, sandbox, reflection, remote repository, \
+                budget, harness accounts and their models, merge review, check command, sandbox, reflection, remote repository, \
                 the after-merge command and its last run. \
                 Each line shows the `change` that `change_setting` takes for it.",
         params: &[PROJECT],
@@ -307,7 +307,7 @@ pub const TOOLS: &[Spec] = &[
             opt(
                 "fix_subagents",
                 Kind::Flag,
-                "True runs every lead, worker and lab driver of the project on the picked model \
+                "True runs every lead and worker of the project on the picked model \
                  too, each at its own effort, overriding a task's list of models; false lets the \
                  router choose theirs again. Needs a model picked, now or before. Left out, it \
                  stays as it is.",

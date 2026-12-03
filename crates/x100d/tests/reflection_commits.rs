@@ -78,7 +78,7 @@ async fn reflection_commits_corrections_skill_edits_and_compaction() {
         "commit"
     );
 
-    // The skill edit is on main as one commit, its version raised, with no trial behind it.
+    // The skill edit is on main as one commit, its version raised.
     let summary = shared(x100_memory::EXECUTIVE_SUMMARY);
     let (skill_commit, version) = events
         .iter()

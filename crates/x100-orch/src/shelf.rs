@@ -1,7 +1,6 @@
 //! The builder's view of the memory and skill repositories, and the one way the builder changes a
 //! skill. Every file is read and written through `x100-memory`. A change is a commit on main and a
-//! `SkillCommitted` event in the same step, with no trial behind it: the builder's own edit is not
-//! put on trial. Reflection's changes will come through the same two steps.
+//! `SkillCommitted` event in the same step. Reflection commits its changes the same way.
 
 use std::path::PathBuf;
 

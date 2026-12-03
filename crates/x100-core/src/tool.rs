@@ -594,10 +594,7 @@ pub enum JobRequest {
     },
 }
 
-/// What reflection proposes. A skill or memory change goes on trial when the project's "trial
-/// before commit" setting is on, and is committed directly when it is off. A correction is
-/// never put on trial. A team change goes to the builder as a held action, with the telemetry
-/// that prompted it.
+/// Reflection commits memory changes directly and presents team changes with their telemetry.
 ///
 /// Each cites in `signals` the events of the signals that prompted it, so the builder can see why.
 /// A proposal stored before signals existed cites none.

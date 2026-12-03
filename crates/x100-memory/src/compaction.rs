@@ -1,6 +1,4 @@
-//! What the lab needs of the repositories: reading a change being prepared where it is and main
-//! elsewhere, measuring an agent's memory before and after a compaction, turning a compaction into
-//! the note changes it makes, and merging a compaction into main note by note.
+//! Measure, prepare and commit changes to an agent’s notes during compaction.
 
 use std::collections::{BTreeMap, BTreeSet};
 

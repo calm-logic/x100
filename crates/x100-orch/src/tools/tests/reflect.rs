@@ -1,5 +1,5 @@
 //! Reflection's tools, `read_log` and `propose_change`, as the folded state alone decides them:
-//! the setting chooses between committing at once and a trial, a correction cites the log, and a
+//! a correction cites the log, and a
 //! team change is the one event the builder's approval, or the chief under the project's setting,
 //! appends.
 
@@ -205,7 +205,7 @@ fn a_team_change_is_the_one_event_its_approval_appends() {
 
 fn cited(signals: Vec<Seq>) -> ToolCall {
     let ToolCall::ProposeChange(Proposal::Memory { change, .. }) = edit() else {
-        unreachable!("edit is a trial")
+        unreachable!("expected a memory change")
     };
     ToolCall::ProposeChange(Proposal::Memory { change, signals })
 }

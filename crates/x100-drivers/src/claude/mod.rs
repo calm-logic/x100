@@ -341,14 +341,6 @@ impl Harness for ClaudeCode {
             let path = driver_dir.join("mcp.json");
             write_private(&path, &mcp.to_string()).map_err(StartError::Prepare)?;
             args.extend([
-                "--tools".to_owned(),
-                "Bash,Edit,Read,Agent".to_owned(),
-                "--agents".to_owned(),
-                serde_json::json!({"x100-helper": {
-                    "description": "Work on a bounded part of the parent run’s task.",
-                    "prompt": "Act within the parent run’s instructions and permissions."
-                }})
-                .to_string(),
                 "--mcp-config".to_owned(),
                 path.display().to_string(),
                 // The daemon gates its own tools, so the harness never asks about them.

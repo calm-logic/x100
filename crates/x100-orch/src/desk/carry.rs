@@ -360,7 +360,7 @@ pub(super) fn execute(
         }
     }
     if let Some(query) = &plan.thread {
-        let task = w.read(|s| s.driver(driver).and_then(|d| d.task.or(d.driver.task)));
+        let task = w.read(|s| s.driver(driver).and_then(|d| d.task));
         let reader = x100_store::thread_search::Reader::Run {
             agent,
             driver,
