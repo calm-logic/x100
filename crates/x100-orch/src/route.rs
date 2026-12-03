@@ -527,7 +527,7 @@ pub(crate) fn retry_blocked(shared: &Shared) {
     let now = shared.clock.now();
     let blocked: Vec<(HarnessId, BlockedRecord)> = shared
         .daemon
-        .with_state(|d| d.blocked().map(|(h, b)| (h, b.clone())).collect());
+        .with_state(|d| d.blocked().map(|(h, b)| (h, *b)).collect());
     for (harness, b) in &blocked {
         if b.why == Blocked::KeyRefused && !b.told && b.since + KEY_REFUSED_LIMIT <= now {
             tell_still_blocked(shared, *harness);
