@@ -181,7 +181,7 @@ impl Transcript {
     /// its tokens, oldest first. A reader that starts at the top of a resumed session finds the
     /// requests of every turn before, so the id is what says one was charged already.
     pub fn take_requests(&mut self) -> Vec<(String, Usage)> {
-        self.requests.drain(..).collect()
+        std::mem::take(&mut self.requests)
     }
 
     /// The id a request's charge is known by, scoped to the provider's session.
