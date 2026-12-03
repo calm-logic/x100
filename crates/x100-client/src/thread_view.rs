@@ -576,9 +576,11 @@ pub fn is_work(p: &ProjectState, key: &ThreadKey) -> bool {
         .is_none_or(|d| d.driver.purpose == Purpose::Work)
 }
 
-/// A run's number among the agent's work drivers, from 1, in the order they started.
-pub fn number(p: &ProjectState, key: &ThreadKey) -> usize {
-    p.agent(key.agent)
+/// A run's number among the agent's work drivers, from 1, in the order they started. A run whose
+/// driver the state no longer holds, a historical one, is numbered among `all`, the threads listed.
+pub fn number(p: &ProjectState, key: &ThreadKey, all: &[ThreadInfo]) -> usize {
+    let held = p
+        .agent(key.agent)
         .and_then(|a| {
             a.drivers
                 .iter()
@@ -588,7 +590,14 @@ pub fn number(p: &ProjectState, key: &ThreadKey) -> usize {
                 })
                 .position(|d| *d == key.driver)
         })
-        .map_or(0, |i| i + 1)
+        .map(|i| i + 1);
+    held.unwrap_or_else(|| {
+        let mut runs: Vec<&ThreadInfo> = all.iter().filter(|t| !t.key.is_child()).collect();
+        runs.sort_by_key(|t| (t.started, t.key.driver));
+        runs.iter()
+            .position(|t| t.key.driver == key.driver)
+            .map_or(0, |i| i + 1)
+    })
 }
 
 /// What a run was for: its task's title, else why its driver started.
@@ -919,6 +928,26 @@ mod tests {
             historical: false,
             terminal: false,
         }
+    }
+
+    #[test]
+    fn a_run_whose_driver_the_state_no_longer_holds_is_numbered_among_the_runs_listed() {
+        let f = x100_core::testing::fernleaf();
+        let p = ProjectState::fold(&f.log).expect("the log folds");
+        let mut all = [
+            info(0x9002, ThreadState::Ended, 30),
+            info(0x9001, ThreadState::Ended, 10),
+            info(0x9003, ThreadState::Running, 20),
+        ];
+        for t in &mut all {
+            t.key.agent = f.research;
+        }
+        let number = |driver: u128| {
+            let key = ThreadKey::driver(f.research, x100_core::id::DriverId::from_u128(driver));
+            super::number(&p, &key, &all)
+        };
+        // Not the 0 that said nothing of which it was: the order they started.
+        assert_eq!([number(0x9001), number(0x9003), number(0x9002)], [1, 2, 3]);
     }
 
     #[test]

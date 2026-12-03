@@ -83,7 +83,7 @@ impl ThreadPane {
                             t.key.clone(),
                             format!(
                                 "Run {} · {} · {}",
-                                tv::number(p, &t.key),
+                                tv::number(p, &t.key, &self.infos),
                                 tv::run_title(p, t),
                                 tv::run_state(t)
                             ),
@@ -140,6 +140,29 @@ impl ThreadPane {
                                     .text_ellipsis()
                                     .child(select::label(label.clone())),
                             )
+                    }),
+            )
+            // An earlier run that is the one shown keeps its chip, so which run is on screen is
+            // always said, with its number, whichever the list of earlier ones is doing.
+            .children(
+                labels
+                    .iter()
+                    .skip(active)
+                    .find(|(key, _, _)| root.as_ref() == Some(key))
+                    .map(|(_, label, _)| {
+                        div()
+                            .debug_selector(|| "run-selected".into())
+                            .flex_none()
+                            .max_w(px(320.))
+                            .px(px(9.))
+                            .py(px(4.))
+                            .rounded_full()
+                            .bg(theme::selected())
+                            .text_color(theme::text())
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .child(select::label(label.clone()))
                     }),
             )
             .when(earlier > 0, |d| {
@@ -202,7 +225,7 @@ impl ThreadPane {
                             t.key.clone(),
                             format!(
                                 "Run {} · {} · {}{}",
-                                tv::number(p, &t.key),
+                                tv::number(p, &t.key, &self.infos),
                                 tv::run_title(p, t),
                                 tv::run_state(t),
                                 t.started
@@ -264,7 +287,7 @@ impl ThreadPane {
                             );
                             format!("Subagent · {what}")
                         }
-                        Some(i) => format!("Run {}", tv::number(p, &i.key)),
+                        Some(i) => format!("Run {}", tv::number(p, &i.key, &self.infos)),
                         None => "Thread".into(),
                     })
                     .collect()
@@ -384,7 +407,7 @@ impl ThreadPane {
             .as_ref()
             .and_then(|l| self.info(&l.key))
             .is_some_and(tv::live);
-        let open = self.expanded.contains(&shown.key);
+        let open = self.is_open(&shown.key);
         let key = shown.key.clone();
         let row = |id: SharedString| {
             widgets::clickable_active(id, open)
@@ -479,7 +502,7 @@ impl ThreadPane {
                 if open {
                     for (n, t) in work.tools.iter().enumerate() {
                         let call_key = format!("call:{}", t.call);
-                        let call_open = self.expanded.contains(&call_key);
+                        let call_open = self.is_open(&call_key);
                         let ck = call_key.clone();
                         let failed = matches!(t.result, Some((_, true)));
                         calls.push(
@@ -699,15 +722,33 @@ impl ThreadPane {
                 .into_any_element();
         }
         let behind = !self.list.is_following_tail();
+        let notice = self.follow_notice();
         div()
             .relative()
             .flex_1()
             .min_h_0()
             .w_full()
+            .flex()
+            .flex_col()
+            // A thread that cannot be followed says so, and is opened again.
+            .children(notice.map(|why| {
+                div()
+                    .debug_selector(|| "thread-retry".into())
+                    .flex_none()
+                    .px(px(16.))
+                    .py(px(5.))
+                    .text_size(px(theme::SMALL))
+                    .text_color(theme::ask())
+                    .child(select::label(format!(
+                        "This thread cannot be followed now ({why}). Trying again."
+                    )))
+            }))
             .child(
                 div()
                     .debug_selector(|| "thread-list".into())
-                    .size_full()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
                     .child(list(self.list.clone(), cx.processor(Self::item)).size_full()),
             )
             // Scrolled up, the way back to the newest.

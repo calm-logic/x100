@@ -163,7 +163,7 @@ pub fn thread(c: &Ctx, on: On, runs: &[x100_core::thread::ThreadInfo]) -> Page {
                 span(
                     format!(
                         "Run {} · {} · {}",
-                        x100_client::thread_view::number(c.p, &info.key),
+                        x100_client::thread_view::number(c.p, &info.key, runs),
                         super::role(c.p, info.key.agent),
                         x100_client::thread_view::run_state(info)
                     ),

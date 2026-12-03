@@ -215,6 +215,11 @@ pub struct ProjectUi {
     pub task_runs: Vec<x100_core::thread::ThreadInfo>,
     /// The selection moved on a page that follows its end: bring it into view once.
     pub reveal: bool,
+    /// The page that follows its end last drawn, by what it is of, and how long it was: a reader
+    /// paged up keeps the place as lines are added to it.
+    pub anchored: Option<(String, usize)>,
+    /// Where each such page was left, as lines from its end, for when it is shown again.
+    pub places: HashMap<String, usize>,
     pub prompt: Option<Prompt>,
     /// The thread open in place of the Tasks tab's list, and the tab it is open in.
     pub thread: Option<(Tab, x100_core::comment::Target)>,
@@ -239,6 +244,8 @@ impl ProjectUi {
             log: LogFeed::default(),
             wants_older: false,
             reveal: false,
+            anchored: None,
+            places: HashMap::new(),
             task_runs: Vec::new(),
             prompt: None,
             thread: None,
@@ -528,6 +535,11 @@ impl App {
                     && let Ok(runs) = result
                 {
                     ui.task_runs = runs;
+                }
+            }
+            Msg::ThreadFollow { token, key, notice } => {
+                if let Some((t, _)) = self.thread_mut(token) {
+                    t.following(&key, notice);
                 }
             }
             Msg::ThreadRow { token, key, row } => {

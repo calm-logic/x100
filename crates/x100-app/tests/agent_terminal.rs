@@ -8,7 +8,7 @@
 //! from its card and the way back is the thread it came from, an agent in two runs at once
 //! switches between them, and a prompt that only the terminal shows is reached through it.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -57,6 +57,18 @@ struct World {
     /// The threads each agent is listed with, and the rows of each thread.
     infos: Vec<ThreadInfo>,
     rows: HashMap<ThreadKey, Vec<Row>>,
+    /// What the daemon does with each subscription to a thread, in turn; one served where none is
+    /// planned.
+    plans: Mutex<HashMap<ThreadKey, VecDeque<Plan>>>,
+}
+
+/// What the daemon does with one subscription to a thread.
+#[derive(Clone, Copy)]
+enum Plan {
+    /// Refuses it, as for a thread that is not there.
+    Refuse,
+    /// Serves the first `n` rows, then drops the connection.
+    Cut(usize),
 }
 
 fn bounds(vcx: &mut VisualTestContext, selector: &'static str) -> Option<Bounds<Pixels>> {
@@ -332,6 +344,7 @@ fn world() -> World {
         recording: chunks(),
         infos,
         rows,
+        plans: Mutex::new(HashMap::new()),
     }
 }
 
@@ -438,8 +451,14 @@ async fn serve(listener: UnixListener, w: Arc<World>, asked: Asked) {
                     ));
                 }
                 Call::SubscribeThread(s) => {
+                    let plan = w
+                        .plans
+                        .lock()
+                        .unwrap()
+                        .get_mut(&s.thread)
+                        .and_then(VecDeque::pop_front);
                     let info = w.infos.iter().find(|i| i.key == s.thread).cloned();
-                    let Some(info) = info else {
+                    let (Some(info), false) = (info, matches!(plan, Some(Plan::Refuse))) else {
                         send(err(id, ErrorCode::NotFound, "no such thread"));
                         continue;
                     };
@@ -448,19 +467,40 @@ async fn serve(listener: UnixListener, w: Arc<World>, asked: Asked) {
                         id,
                         serde_json::to_value(ThreadSubscribed { subscription, info }).unwrap(),
                     ));
-                    let rows = w.rows.get(&s.thread).cloned().unwrap_or_default();
-                    let n = rows.len() as u64;
+                    let after = s.after.transcript.map_or(0, |p| p.0);
+                    let mut rows: Vec<Row> = w
+                        .rows
+                        .get(&s.thread)
+                        .into_iter()
+                        .flatten()
+                        .filter(|r| matches!(r.origin, Origin::Transcript { pos } if pos.0 > after))
+                        .cloned()
+                        .collect();
+                    if let Some(Plan::Cut(n)) = plan {
+                        rows.truncate(n);
+                    }
+                    let last = rows
+                        .iter()
+                        .filter_map(|r| match r.origin {
+                            Origin::Transcript { pos } => Some(pos),
+                            Origin::Event { .. } => None,
+                        })
+                        .max();
                     send(
                         Message::Notice(Notice::ThreadRows(ThreadNotice {
                             subscription,
                             rows,
                             cursor: Cursor {
-                                transcript: Some(Pos(n)),
+                                transcript: last,
                                 events: None,
                             },
                         }))
                         .to_line(),
                     );
+                    if matches!(plan, Some(Plan::Cut(_))) {
+                        // The connection goes, the notice still to be written first.
+                        break;
+                    }
                 }
                 Call::ResizeTerminal(r) => {
                     asked
@@ -905,6 +945,169 @@ fn a_prompt_only_the_terminal_shows_is_reached_through_the_raw_terminal() {
     click(&mut p.vcx, "raw-terminal");
     assert!(bounds(&mut p.vcx, "thread-list").is_some());
     assert!(bounds(&mut p.vcx, "raw-screen").is_none());
+}
+
+impl Pane {
+    /// Waits as `until` does, the clock moving a second at each look, for what waits to be done.
+    fn until_ticking(&mut self, what: &str, mut done: impl FnMut(&mut Pane) -> bool) {
+        self.until(what, |p| {
+            p.vcx.executor().advance_clock(Duration::from_secs(1));
+            done(p)
+        });
+    }
+
+    fn notice(&self) -> Option<String> {
+        self.pane.read_with(&self.vcx, |t, _| t.follow_notice())
+    }
+
+    fn plan(w: &mut World, key: &ThreadKey, plans: &[Plan]) {
+        w.plans
+            .get_mut()
+            .unwrap()
+            .insert(key.clone(), VecDeque::from(plans.to_vec()));
+    }
+}
+
+#[test]
+fn a_thread_the_daemon_refuses_is_said_to_be_so_and_opened_again() {
+    let mut cx = TestAppContext::single();
+    let mut w = world();
+    let run2 = key(&w, 1);
+    Pane::plan(&mut w, &run2, &[Plan::Refuse]);
+    let w = Arc::new(w);
+    let mut p = open(&mut cx, &w, w.research);
+    // Refused, the run shown is not blank without a word: the pane says why, and tries again.
+    p.until("the refusal is said", |p| {
+        p.notice().is_some() && bounds(&mut p.vcx, "thread-retry").is_some()
+    });
+    assert!(!p.has("message", "Two of three price per seat."));
+    p.until_ticking("the thread is read", |p| {
+        p.has("message", "Two of three price per seat.")
+    });
+    p.until("the notice is gone", |p| {
+        p.notice().is_none() && bounds(&mut p.vcx, "thread-retry").is_none()
+    });
+}
+
+#[test]
+fn a_thread_whose_stream_ends_while_it_is_read_goes_on_from_where_it_reached() {
+    let mut cx = TestAppContext::single();
+    let mut w = world();
+    let run2 = key(&w, 1);
+    // Two rows, then the connection goes; the subscription the client makes again after it is
+    // refused, which ends the stream; the follow opened after that is served.
+    Pane::plan(&mut w, &run2, &[Plan::Cut(2), Plan::Refuse]);
+    let w = Arc::new(w);
+    let mut p = open(&mut cx, &w, w.research);
+    p.until("the first rows are read", |p| {
+        p.has("message", "Two of three price per seat.")
+    });
+    p.until_ticking("the rest is read", |p| {
+        p.has("message", "Back with the prices.")
+    });
+    let said: Vec<_> = p
+        .texts()
+        .into_iter()
+        .filter(|(k, t)| k == "message" && t.contains("Two of three"))
+        .collect();
+    assert_eq!(said.len(), 1, "{:#?}", p.texts());
+    p.until("the notice is gone", |p| p.notice().is_none());
+}
+
+#[test]
+fn another_runs_message_at_the_same_place_is_drawn_from_its_own_text() {
+    let mut cx = TestAppContext::single();
+    let mut w = world();
+    let (run1, run2) = (key(&w, 0), key(&w, 1));
+    // Equal in length, in place and in time, and different in words.
+    let (a, b) = ("Alpha alpha alpha alpha.", "Bravo bravo bravo bravo.");
+    w.rows
+        .insert(run1, vec![row(1, 5, Item::Text { text: a.into() })]);
+    w.rows
+        .insert(run2, vec![row(1, 5, Item::Text { text: b.into() })]);
+    let w = Arc::new(w);
+    let mut p = open(&mut cx, &w, w.research);
+    let drawn = |p: &Pane| {
+        p.pane.read_with(&p.vcx, |t, _| {
+            let key = t.item_keys().into_iter().next()?;
+            t.markdown_of(&key)
+        })
+    };
+    p.until("run 2's message is drawn", |p| {
+        drawn(p) == Some(x100_app::markdown::Markdown::parse(b))
+    });
+    p.pick_earlier(1);
+    p.until("run 1's message is drawn from its own text", |p| {
+        p.has("message", a) && drawn(p) == Some(x100_app::markdown::Markdown::parse(a))
+    });
+}
+
+#[test]
+fn what_is_open_in_one_thread_is_not_open_in_another_and_is_kept_for_its_own() {
+    let mut cx = TestAppContext::single();
+    let mut w = world();
+    let (run1, run2) = (key(&w, 0), key(&w, 1));
+    w.rows.get_mut(&run1).unwrap().push(row(
+        9,
+        9,
+        Item::Thinking {
+            text: "Weighing A".into(),
+        },
+    ));
+    w.rows.get_mut(&run2).unwrap().push(row(
+        9,
+        9,
+        Item::Thinking {
+            text: "Weighing B".into(),
+        },
+    ));
+    let w = Arc::new(w);
+    let mut p = open(&mut cx, &w, w.research);
+    p.until("run 2's thought is shown", |p| {
+        p.has("thinking", "Weighing B")
+    });
+    let open_first = |p: &mut Pane| {
+        let at = p.place("thinking", "Weighing");
+        let key = p.pane.read_with(&p.vcx, |t, _| t.item_keys())[at].clone();
+        p.pane.update(&mut p.vcx, |t, cx| t.toggle(&key, cx));
+    };
+    let opened = |p: &Pane| {
+        p.pane.read_with(&p.vcx, |t, cx| {
+            t.items_shown(cx)
+                .into_iter()
+                .find(|i| i.kind == "thinking")
+                .map(|i| !i.open.is_empty())
+        })
+    };
+    open_first(&mut p);
+    assert_eq!(opened(&p), Some(true));
+    // Run 1's first thought, never opened, is closed.
+    p.pick_earlier(1);
+    p.until("run 1's thought is shown", |p| {
+        p.has("thinking", "Weighing A")
+    });
+    assert_eq!(opened(&p), Some(false));
+    // Run 2 is as it was left.
+    p.pick_earlier(0);
+    p.until("run 2's thought is shown again", |p| {
+        p.has("thinking", "Weighing B")
+    });
+    assert_eq!(opened(&p), Some(true));
+}
+
+#[test]
+fn the_run_shown_keeps_its_number_on_the_bar_whichever_run_it_is() {
+    let mut cx = TestAppContext::single();
+    let w = Arc::new(world());
+    let mut p = open(&mut cx, &w, w.research);
+    // Both runs have ended: the one shown is among the earlier ones, and is named on the bar.
+    p.until("the run shown is named", |p| {
+        bounds(&mut p.vcx, "run-selected").is_some() && p.shown_key() == Some(key(&w, 1))
+    });
+    p.pick_earlier(1);
+    p.until("the other run is named", |p| {
+        p.shown_key() == Some(key(&w, 0)) && bounds(&mut p.vcx, "run-selected").is_some()
+    });
 }
 
 #[test]

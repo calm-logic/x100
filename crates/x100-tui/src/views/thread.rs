@@ -26,32 +26,83 @@ pub fn header(c: &Ctx, t: &ThreadUi) -> Vec<Line<'static>> {
     if runs.active.is_empty() && runs.earlier.is_empty() {
         return out;
     }
+    let chips: Vec<(String, ratatui::style::Style)> = runs
+        .active
+        .iter()
+        .chain(&runs.earlier)
+        .map(|info| {
+            let on = root.as_ref() == Some(&info.key);
+            let live = tv::live(info);
+            let text = format!(
+                "{} {} {} ({})",
+                if live { "●" } else { "○" },
+                tv::number(c.p, &info.key, t.infos()),
+                clip(&tv::run_title(c.p, info), 28),
+                tv::run_state(info)
+            );
+            let style = match (on, live) {
+                (true, _) => crate::page::BOLD,
+                (false, true) => GOOD,
+                (false, false) => DIM,
+            };
+            (
+                if on {
+                    format!("[{text}]")
+                } else {
+                    format!(" {text} ")
+                },
+                style,
+            )
+        })
+        .collect();
+    let at = runs
+        .active
+        .iter()
+        .chain(&runs.earlier)
+        .position(|i| root.as_ref() == Some(&i.key))
+        .unwrap_or(0);
+    // As many runs as the line holds, around the one shown, which is always among them.
+    let room = c.width.saturating_sub("Runs ".len() + 4);
+    let width = |i: usize| chips[i].0.chars().count();
+    let (mut from, mut to) = (at, at);
+    let mut used = width(at);
+    loop {
+        let more = to + 1 < chips.len() && used + width(to + 1) <= room;
+        if more {
+            to += 1;
+            used += width(to);
+        }
+        let before = from > 0 && used + width(from - 1) <= room;
+        if before {
+            from -= 1;
+            used += width(from);
+        }
+        if !more && !before {
+            break;
+        }
+    }
     let mut parts = vec![span("Runs ", DIM)];
-    for info in runs.active.iter().chain(&runs.earlier) {
-        let on = root.as_ref() == Some(&info.key);
-        let live = tv::live(info);
-        let text = format!(
-            "{} {} {} ({})",
-            if live { "●" } else { "○" },
-            tv::number(c.p, &info.key),
-            clip(&tv::run_title(c.p, info), 28),
-            tv::run_state(info)
-        );
-        let style = match (on, live) {
-            (true, _) => crate::page::BOLD,
-            (false, true) => GOOD,
-            (false, false) => DIM,
-        };
-        parts.push(span(
-            if on {
-                format!("[{text}]")
-            } else {
-                format!(" {text} ")
-            },
-            style,
-        ));
+    if from > 0 {
+        parts.push(span("‹ ", DIM));
+    }
+    parts.extend(
+        chips[from..=to]
+            .iter()
+            .map(|(text, style)| span(text.clone(), *style)),
+    );
+    if to + 1 < chips.len() {
+        parts.push(span(" ›", DIM));
     }
     out.push(spans(parts));
+    if let Some(why) = t.follow_notice() {
+        out.push(spans(vec![span(
+            clip(
+                &format!("This thread cannot be followed now ({why}). Trying again."),
+                c.width,
+            ),
+            WARN,
+        )]));
+    }
     if let Some(info) = root.as_ref().and_then(|r| t.info(r)) {
         let h = tv::header(c.p, c.d, info);
         out.push(spans(vec![span(clip(&h.meta, c.width), DIM)]));
@@ -83,7 +134,7 @@ fn thread_name(c: &Ctx, t: &ThreadUi, key: &ThreadKey) -> String {
                 40
             )
         ),
-        Some(i) => format!("Run {}", tv::number(c.p, &i.key)),
+        Some(i) => format!("Run {}", tv::number(c.p, &i.key, t.infos())),
         None => "Thread".into(),
     }
 }
@@ -98,6 +149,10 @@ fn now() -> Timestamp {
 /// The page of the thread shown, or of its run's raw terminal.
 pub fn page(c: &Ctx, t: &ThreadUi) -> Page {
     let mut page = Page::new();
+    // A paged-up view is held to the thread it was paging, the raw terminal being another page.
+    page.anchor = t
+        .shown_key(c.p)
+        .map(|k| format!("{k}{}", if t.raw_on { " raw" } else { "" }));
     if t.raw_on {
         raw(&mut page, t);
         return page;
@@ -180,7 +235,7 @@ fn block(page: &mut Page, text: &str, indent: usize, width: usize, style: ratatu
 
 fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool) {
     let w = c.width;
-    let open = t.expanded.contains(&shown.key);
+    let open = t.is_open(&shown.key);
     match &shown.item {
         Item::Message { text, .. } => {
             page.blank();
@@ -252,7 +307,7 @@ fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool) {
             if open {
                 for call in &work.tools {
                     let key = format!("call:{}", call.call);
-                    let call_open = t.expanded.contains(&key);
+                    let call_open = t.is_open(&key);
                     let failed = matches!(call.result, Some((_, true)));
                     open_row(
                         page,

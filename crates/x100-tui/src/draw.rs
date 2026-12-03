@@ -359,6 +359,27 @@ impl App {
         let selected_line = targets.get(want).map(|(i, _)| *i);
         let off = ui.off.entry(ui.tab).or_insert(0);
         let max_top = len.saturating_sub(h);
+        // A page that follows its end and says what it is of is held to that: lines added while
+        // the reader is paged up do not move what is read, and another page, a subagent's thread
+        // or another run's, has a place of its own, which a way back finds as it was left.
+        match (tail, &page.anchor) {
+            (true, Some(anchor)) => {
+                match &ui.anchored {
+                    Some((was, before)) if was == anchor => {
+                        if *off > 0 && len > *before {
+                            *off += len - *before;
+                        }
+                    }
+                    Some((was, _)) => {
+                        ui.places.insert(was.clone(), *off);
+                        *off = ui.places.get(anchor).copied().unwrap_or(0);
+                    }
+                    None => {}
+                }
+                ui.anchored = Some((anchor.clone(), len));
+            }
+            _ => ui.anchored = None,
+        }
         let top = if tail {
             *off = (*off).min(max_top);
             // After the selection moved, the offset that shows it.

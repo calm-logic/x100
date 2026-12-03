@@ -102,6 +102,9 @@ pub struct Item {
 #[derive(Debug, Clone, Default)]
 pub struct Page {
     pub items: Vec<Item>,
+    /// What the page is of, for a page that follows its end: a reader paged up in one page keeps
+    /// the place when more lines come, and each page keeps its own place.
+    pub anchor: Option<String>,
 }
 
 impl Page {

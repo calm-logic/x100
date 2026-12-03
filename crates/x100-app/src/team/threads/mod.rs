@@ -41,12 +41,21 @@ const OVERDRAW: f32 = 600.;
 /// How much of a call's input or output a row opens to.
 const OPEN_CHARS: usize = 6_000;
 
+/// How long to wait before the `tries`th try to follow a thread again: half a second, doubling, to
+/// half a minute.
+fn backoff(tries: u32) -> std::time::Duration {
+    std::time::Duration::from_millis(500u64 << tries.saturating_sub(1).min(6))
+        .min(std::time::Duration::from_secs(30))
+}
+
 /// The thread being shown, and what has arrived of it.
 struct Loaded {
     key: ThreadKey,
     view: View,
     items: Vec<Shown>,
     dirty: bool,
+    /// Why the thread is not being followed now, while the follow is being opened again.
+    notice: Option<String>,
     _follow: Task<()>,
 }
 
@@ -80,9 +89,12 @@ pub struct ThreadPane {
     path: Vec<ThreadKey>,
     earlier_open: bool,
     loaded: Option<Loaded>,
-    expanded: HashSet<String>,
+    /// What is open, by thread: a row opened in one is not opened in another, and is where it was
+    /// left when its thread is shown again.
+    expanded: HashMap<ThreadKey, HashSet<String>>,
     drawn: Vec<Drawn>,
-    markdown: HashMap<String, (usize, Markdown)>,
+    /// The parse of each message of the thread shown, by item key, with the text it was made from.
+    markdown: HashMap<String, (String, Markdown)>,
     list: ListState,
     raw_on: bool,
     raw: Option<Raw>,
@@ -125,7 +137,7 @@ impl ThreadPane {
             path: Vec::new(),
             earlier_open: false,
             loaded: None,
-            expanded: HashSet::new(),
+            expanded: HashMap::new(),
             drawn: Vec::new(),
             markdown: HashMap::new(),
             list,
@@ -244,6 +256,8 @@ impl ThreadPane {
     fn load(&mut self, key: Option<ThreadKey>, cx: &mut Context<Self>) {
         self.loaded = None;
         self.drawn.clear();
+        // The parses were made of the last thread's messages.
+        self.markdown.clear();
         self.list.reset(0);
         self.list.set_follow_mode(FollowMode::Tail);
         let Some(key) = key else {
@@ -253,18 +267,40 @@ impl ThreadPane {
         let client = self.session.read(cx).client().clone();
         let project = self.project;
         let followed = key.clone();
+        // The follow is kept up: a subscription the daemon refuses, or one that ends, is opened
+        // again from where the rows reached, after a wait that grows, and the pane says so meanwhile.
         let follow = cx.spawn(async move |this, cx| {
-            let mut stream = match client
-                .follow_thread(project, followed.clone(), Cursor::default())
-                .await
-            {
-                Ok(s) => s,
-                Err(_) => return,
-            };
-            while let Some((_, row)) = stream.next().await {
-                if this.update(cx, |t, cx| t.row(&followed, row, cx)).is_err() {
+            let mut after = Cursor::default();
+            let mut tries = 0u32;
+            loop {
+                let why = match client.follow_thread(project, followed.clone(), after).await {
+                    Ok(mut stream) => {
+                        tries = 0;
+                        if this
+                            .update(cx, |t, cx| t.following(&followed, None, cx))
+                            .is_err()
+                        {
+                            return;
+                        }
+                        while let Some((cursor, row)) = stream.next().await {
+                            after = cursor;
+                            if this.update(cx, |t, cx| t.row(&followed, row, cx)).is_err() {
+                                return;
+                            }
+                        }
+                        "its subscription ended".to_owned()
+                    }
+                    Err(e) => e.to_string(),
+                };
+                tries += 1;
+                let why = Some(why);
+                if this
+                    .update(cx, |t, cx| t.following(&followed, why, cx))
+                    .is_err()
+                {
                     return;
                 }
+                cx.background_executor().timer(backoff(tries)).await;
             }
         });
         self.loaded = Some(Loaded {
@@ -272,9 +308,33 @@ impl ThreadPane {
             view: View::default(),
             items: Vec::new(),
             dirty: false,
+            notice: None,
             _follow: follow,
         });
         cx.notify();
+    }
+
+    /// Says whether the thread is being followed, or why it is not.
+    fn following(&mut self, key: &ThreadKey, notice: Option<String>, cx: &mut Context<Self>) {
+        if let Some(loaded) = self.loaded.as_mut().filter(|l| &l.key == key)
+            && loaded.notice != notice
+        {
+            loaded.notice = notice;
+            cx.notify();
+        }
+    }
+
+    /// Why the thread shown is not being followed now, while it is opened again.
+    pub fn follow_notice(&self) -> Option<String> {
+        self.loaded.as_ref().and_then(|l| l.notice.clone())
+    }
+
+    /// Whether the row `key` of the thread shown is open.
+    fn is_open(&self, key: &str) -> bool {
+        self.loaded
+            .as_ref()
+            .and_then(|l| self.expanded.get(&l.key))
+            .is_some_and(|open| open.contains(key))
     }
 
     fn row(&mut self, key: &ThreadKey, row: Row, cx: &mut Context<Self>) {
@@ -343,8 +403,12 @@ impl ThreadPane {
     }
 
     pub fn toggle(&mut self, key: &str, cx: &mut Context<Self>) {
-        if !self.expanded.remove(key) {
-            self.expanded.insert(key.to_owned());
+        let Some(thread) = self.loaded.as_ref().map(|l| l.key.clone()) else {
+            return;
+        };
+        let open = self.expanded.entry(thread).or_default();
+        if !open.remove(key) {
+            open.insert(key.to_owned());
         }
         cx.notify();
     }
@@ -481,7 +545,7 @@ impl ThreadPane {
         let Some(loaded) = &self.loaded else { return };
         let open_in = |s: &Shown| -> Vec<String> {
             let mut keys: Vec<String> = Vec::new();
-            if self.expanded.contains(&s.key) {
+            if self.is_open(&s.key) {
                 keys.push(s.key.clone());
             }
             if let Item::Work(w) = &s.item {
@@ -489,7 +553,7 @@ impl ThreadPane {
                     w.tools
                         .iter()
                         .map(|t| format!("call:{}", t.call))
-                        .filter(|k| self.expanded.contains(k)),
+                        .filter(|k| self.is_open(k)),
                 );
             }
             keys
@@ -514,15 +578,21 @@ impl ThreadPane {
         self.drawn = next;
     }
 
+    /// The parse of a message, made again when its text is not the one it was made of.
     fn markdown(&mut self, key: &str, text: &str) -> &Markdown {
         let entry = self
             .markdown
             .entry(key.to_owned())
-            .or_insert_with(|| (text.len(), Markdown::parse(text)));
-        if entry.0 != text.len() {
-            *entry = (text.len(), Markdown::parse(text));
+            .or_insert_with(|| (text.to_owned(), Markdown::parse(text)));
+        if entry.0 != text {
+            *entry = (text.to_owned(), Markdown::parse(text));
         }
         &entry.1
+    }
+
+    /// The parse the pane draws a message of the thread shown from, as tests read it.
+    pub fn markdown_of(&self, key: &str) -> Option<Markdown> {
+        self.markdown.get(key).map(|(_, m)| m.clone())
     }
 
     // ---- what tests read
@@ -537,7 +607,7 @@ impl ThreadPane {
         tv::items(&loaded.view)
             .iter()
             .map(|s| {
-                let open = self.expanded.contains(&s.key);
+                let open = self.is_open(&s.key);
                 match &s.item {
                     Item::Input { text, .. } => ItemShown {
                         kind: "input",
@@ -562,7 +632,7 @@ impl ThreadPane {
                                 .iter()
                                 .flat_map(|t| {
                                     let mut rows = vec![call_line(t)];
-                                    if self.expanded.contains(&format!("call:{}", t.call)) {
+                                    if self.is_open(&format!("call:{}", t.call)) {
                                         rows.push(call_input(t));
                                         if let Some((out, _)) = call_output(t) {
                                             rows.push(out.to_owned());
@@ -620,6 +690,15 @@ impl ThreadPane {
                 .find(|l| !l.is_empty())
                 .map(str::to_owned),
             _ => None,
+        })
+    }
+
+    /// The title of the thread shown: what its run was for, or what its subagent was asked.
+    pub fn title_text(&self, cx: &gpui::App) -> Option<String> {
+        let key = self.shown_key(cx)?;
+        let info = self.info(&key)?;
+        self.session.read(cx).project(self.project, |p, d| {
+            x100_client::thread_view::header(p, d, info).title
         })
     }
 

@@ -456,10 +456,13 @@ impl TeamView {
             .flex()
             .flex_col()
             .items_center()
-            .justify_center()
             .gap(px(18.))
             .px(px(16.))
             .py(px(14.))
+            // Centered by two spacers that give way, not by `justify_center`: content taller than
+            // the pane, as it is with the thread dragged tall, would be cut at its top and could
+            // not be scrolled to.
+            .child(div().flex_1())
             .children(self.header.clone().map(|h| {
                 div()
                     .relative()
@@ -475,16 +478,23 @@ impl TeamView {
                     }))
             }))
             .when(!self.listed.is_empty(), |d| d.child(self.rows_list(cx)))
+            .child(div().flex_1())
             .into_any_element()
     }
 
     /// The clickable strip at the top of the bottom terminal section (and its entire collapsed
     /// state), showing the agent's most recent thought and an expand/collapse chevron.
     fn thread_strip(&self, open: bool, cx: &mut Context<Self>) -> AnyElement {
-        let thought = self
-            .threads
-            .as_ref()
-            .and_then(|o| o.read(cx).latest_thought());
+        // Open, the thread's own last words are below: the strip says which thread it is, and
+        // does not say them twice.
+        let thought = self.threads.as_ref().and_then(|o| {
+            let pane = o.read(cx);
+            if open {
+                pane.title_text(cx)
+            } else {
+                pane.latest_thought()
+            }
+        });
         let has_thought = thought.is_some();
         let summary = thought.unwrap_or_else(|| "No thoughts yet".to_owned());
         widgets::clickable("thread-strip")

@@ -255,6 +255,30 @@ fn an_agent_that_runs_agents_shows_its_own_thread_too() {
         "its leads stay visible in the top section"
     );
 
+    // The strip over an open thread names the thread, and does not say its last words twice.
+    // Dragged tall, the thread leaves the team above it short: what is there starts at the top
+    // of its pane and scrolls, and is not cut off at the top where it could not be reached.
+    let divider = bounds(&mut vcx, "thread-resize-handle").expect("the resize handle");
+    let (down, up) = (
+        divider.center(),
+        gpui::point(divider.center().x, divider.center().y - gpui::px(800.)),
+    );
+    vcx.simulate_mouse_down(down, gpui::MouseButton::Left, gpui::Modifiers::none());
+    vcx.simulate_mouse_move(up, gpui::MouseButton::Left, gpui::Modifiers::none());
+    vcx.simulate_mouse_up(up, gpui::MouseButton::Left, gpui::Modifiers::none());
+    vcx.run_until_parked();
+    let team_pane = bounds(&mut vcx, "agent-detail-pane").expect("the team above the thread");
+    let first = bounds(&mut vcx, "agent-Tech").map(|b| b.top());
+    assert!(
+        team_pane.size.height < gpui::px(260.),
+        "the team pane was not made short: {team_pane:?}"
+    );
+    let head = bounds(&mut vcx, "head").expect("the focused agent's head");
+    assert!(
+        head.top() >= team_pane.top() - gpui::px(1.),
+        "the head is cut off above its pane: {head:?} in {team_pane:?} ({first:?})"
+    );
+
     // Its memories, skills and trials are folded; opening one keeps for this agent only.
     let open_sections = |vcx: &VisualTestContext, team: &Entity<TeamView>| {
         vcx.read(|cx| {

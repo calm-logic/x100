@@ -36,6 +36,12 @@ pub enum Msg {
         task: x100_core::id::TaskId,
         result: Result<Vec<ThreadInfo>, ClientError>,
     },
+    /// Whether the thread is being followed, or why it is not.
+    ThreadFollow {
+        token: u64,
+        key: ThreadKey,
+        notice: Option<String>,
+    },
     /// A row of the thread followed.
     ThreadRow {
         token: u64,

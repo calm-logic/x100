@@ -11,7 +11,7 @@
 //! holds is there and nowhere else: it is replayed from the daemon's record at the sizes it was
 //! drawn at, then followed live, without the program's own input box.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::JoinHandle;
@@ -74,6 +74,8 @@ impl Screen {
 struct Loaded {
     key: ThreadKey,
     pub view: View,
+    /// Why the thread is not being followed now, while the follow is being opened again.
+    notice: Option<String>,
     follow: JoinHandle<()>,
 }
 
@@ -94,7 +96,9 @@ pub struct ThreadUi {
     pub path: Vec<ThreadKey>,
     loaded: Option<Loaded>,
     /// The rows opened.
-    pub expanded: HashSet<String>,
+    /// The rows opened, by thread: a row opened in one is not open in another, and is as it was
+    /// left when its thread is shown again.
+    expanded: HashMap<ThreadKey, HashSet<String>>,
     pub raw_on: bool,
     pub screen: Option<Screen>,
     screen_follow: Option<JoinHandle<()>>,
@@ -102,6 +106,13 @@ pub struct ThreadUi {
     listing: Option<bool>,
     /// The cells last asked of a live terminal, so the same size is not sent twice.
     sized: Option<(DriverId, (u16, u16))>,
+}
+
+/// How long to wait before the `tries`th try to follow a thread again: half a second, doubling, to
+/// half a minute.
+fn backoff(tries: u32) -> std::time::Duration {
+    std::time::Duration::from_millis(500u64 << tries.saturating_sub(1).min(6))
+        .min(std::time::Duration::from_secs(30))
 }
 
 impl Drop for ThreadUi {
@@ -136,7 +147,7 @@ impl ThreadUi {
             run: None,
             path: Vec::new(),
             loaded: None,
-            expanded: HashSet::new(),
+            expanded: HashMap::new(),
             raw_on: false,
             screen: None,
             screen_follow: None,
@@ -264,29 +275,81 @@ impl ThreadUi {
             self.token,
         );
         let followed = key.clone();
+        // The follow is kept up: a subscription the daemon refuses, or one that ends, is opened
+        // again from where the rows reached, after a wait that grows, and the page says so.
         let follow = self.handle.spawn(async move {
-            let Ok(mut stream) = client
-                .follow_thread(project, followed.clone(), Cursor::default())
-                .await
-            else {
-                return;
-            };
-            while let Some((_, row)) = stream.next().await {
-                let msg = Msg::ThreadRow {
+            let mut after = Cursor::default();
+            let mut tries = 0u32;
+            loop {
+                let why = match client.follow_thread(project, followed.clone(), after).await {
+                    Ok(mut stream) => {
+                        tries = 0;
+                        let msg = Msg::ThreadFollow {
+                            token,
+                            key: followed.clone(),
+                            notice: None,
+                        };
+                        if tx.send(msg).is_err() {
+                            return;
+                        }
+                        while let Some((cursor, row)) = stream.next().await {
+                            after = cursor;
+                            let msg = Msg::ThreadRow {
+                                token,
+                                key: followed.clone(),
+                                row,
+                            };
+                            if tx.send(msg).is_err() {
+                                return;
+                            }
+                        }
+                        "its subscription ended".to_owned()
+                    }
+                    Err(e) => e.to_string(),
+                };
+                tries += 1;
+                let msg = Msg::ThreadFollow {
                     token,
                     key: followed.clone(),
-                    row,
+                    notice: Some(why),
                 };
                 if tx.send(msg).is_err() {
                     return;
                 }
+                tokio::time::sleep(backoff(tries)).await;
             }
         });
         self.loaded = Some(Loaded {
             key,
             view: View::default(),
+            notice: None,
             follow,
         });
+    }
+
+    /// Says whether the thread is being followed, or why it is not.
+    pub fn following(&mut self, key: &ThreadKey, notice: Option<String>) {
+        if let Some(loaded) = self.loaded.as_mut().filter(|l| &l.key == key) {
+            loaded.notice = notice;
+        }
+    }
+
+    /// Why the thread shown is not being followed now, while it is opened again.
+    pub fn follow_notice(&self) -> Option<&str> {
+        self.loaded.as_ref().and_then(|l| l.notice.as_deref())
+    }
+
+    /// Whether the row `key` of the thread shown is open.
+    pub fn is_open(&self, key: &str) -> bool {
+        self.loaded
+            .as_ref()
+            .and_then(|l| self.expanded.get(&l.key))
+            .is_some_and(|open| open.contains(key))
+    }
+
+    /// Every thread of the agent known.
+    pub fn infos(&self) -> &[ThreadInfo] {
+        &self.infos
     }
 
     pub fn row(&mut self, key: &ThreadKey, row: Row) {
@@ -364,8 +427,12 @@ impl ThreadUi {
     }
 
     pub fn toggle(&mut self, key: &str) {
-        if !self.expanded.remove(key) {
-            self.expanded.insert(key.to_owned());
+        let Some(thread) = self.loaded.as_ref().map(|l| l.key.clone()) else {
+            return;
+        };
+        let open = self.expanded.entry(thread).or_default();
+        if !open.remove(key) {
+            open.insert(key.to_owned());
         }
     }
 
