@@ -27,9 +27,10 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Try two strategies" }
 steps = [
+  { call = { set_up_project = { name = "Strategies", intent = "Try two strategies.", brief = "Compare A and B." } }, save = "setup" },
   { call = { form_team = { leads = [{ role = "Tech", charter = "Runs the strategies.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Try two strategies", ask = "Try A and B.", attachments = [] } }, effort = "medium" } }, save = "opt" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech is on it.", done = 10 } } } },
+  { call = { wait = { task = "{{setup.task}}", progress = { note = "Tech is on it.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -71,10 +72,16 @@ struct Open {
 fn started() -> Open {
     let run = Run::scripted(SCRIPT, &[]);
     run.long_waits();
+    // A project on a folder of its own, so it is set up and its chief works at once.
+    let dir = run.daemon.dir.path().join("projects").join("strategies");
+    std::fs::create_dir_all(&dir).expect("the project's folder");
     let project = run
         .rt
-        .block_on(run.client.create_project(None))
+        .block_on(run.client.create_project(Some(dir.display().to_string())))
         .expect("a project");
+    run.rt
+        .block_on(run.client.wait_for(WAIT, |s| s.projects.get(&project)?.project().map(|_| ())))
+        .expect("the client holds it");
     let mut screen = run.tui(Remember::none());
     screen.tui.app.open_project(project);
     screen.tui.app.set_tab(Tab::Team);
@@ -93,10 +100,29 @@ fn started() -> Open {
         {
             break a.id;
         }
-        assert!(std::time::Instant::now() < until, "two live runs");
+        if std::time::Instant::now() >= until {
+            let ceo = p.project().unwrap().ceo;
+            let page = run
+                .rt
+                .block_on(run.client.request(x100_proto::ReadTranscript {
+                    project,
+                    agent: ceo,
+                    after: None,
+                    limit: 100,
+                }))
+                .unwrap();
+            let results: Vec<String> = page
+                .entries
+                .iter()
+                .filter_map(|e| match &e.entry.item {
+                    x100_core::transcript::Item::ToolResult { output, .. } => Some(output.clone()),
+                    _ => None,
+                })
+                .collect();
+            panic!("two live runs: {results:#?}");
+        }
         std::thread::sleep(std::time::Duration::from_millis(20));
     };
-    run.settle(project);
     Open {
         run,
         project,
