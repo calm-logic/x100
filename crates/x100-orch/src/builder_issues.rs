@@ -261,6 +261,11 @@ impl Orchestrator {
                         spec.revision
                     )));
                 }
+                if item.title.is_none() && item.text.is_none() && item.status.is_none() {
+                    return Err(Refused::Rejected(
+                        "no specification fields to update".into(),
+                    ));
+                }
                 if let Some(title) = item.title {
                     spec.title = title;
                 }

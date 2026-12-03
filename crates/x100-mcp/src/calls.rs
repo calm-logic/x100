@@ -113,6 +113,20 @@ pub async fn call(
                 c.request(x100_proto::UpdateTasks { project, items }).await
             }
             .map_err(failed)?;
+            c.wait_for(SETTLE, |snapshot| {
+                let state = snapshot.projects.get(&project)?;
+                result
+                    .iter()
+                    .all(|row| match row {
+                        x100_proto::TaskEditResult::Applied(task) => state
+                            .task(task.task)
+                            .is_some_and(|t| t.revision >= task.revision),
+                        x100_proto::TaskEditResult::Refused { .. } => true,
+                    })
+                    .then_some(())
+            })
+            .await
+            .map_err(failed)?;
             serde_json::to_string_pretty(&result).map_err(|e| e.to_string())
         }
         Tool::CreateSpecDocument => {
@@ -150,6 +164,12 @@ pub async fn call(
                 })
                 .await
             }
+            .map_err(failed)?;
+            c.wait_for(SETTLE, |snapshot| {
+                let current = snapshot.projects.get(&project)?.spec_entity(result.id)?;
+                (current.spec.revision >= result.revision).then_some(())
+            })
+            .await
             .map_err(failed)?;
             Ok(format!("{} revision {}", result.id, result.revision))
         }
