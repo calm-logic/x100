@@ -12,7 +12,6 @@
 //! configured cannot change what x100 does, and x100 never asks for a password.
 
 mod branch;
-mod guard;
 mod private;
 mod review;
 mod snapshot;
@@ -29,7 +28,6 @@ use x100_core::project::{Added, Opened};
 use crate::error::{Error, Result, io};
 
 pub use branch::MergeOutcome;
-pub use guard::{Dropped, DroppedHunk};
 pub use private::{Private, Synced};
 pub use review::{DiffPage, Landed, Prepared};
 pub use snapshot::{Change, ChangeKind, Diff, Undone};

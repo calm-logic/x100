@@ -3,8 +3,8 @@
 //! one commit, "T-<n>: <title>", its report's summary and "Closes T-<n>"; there is no branch in
 //! between. The squash is made ready off to the side, so the commit it would land exists before
 //! anything moves; the project's check command runs on that commit's files when it gates the
-//! landing; the landing guard ([`crate::guard`]) and the gate then hold it for the builder's
-//! review or let it through, by the project's setting of which merges wait; and it lands by
+//! landing; the gate then holds it for the builder's review or lets it through, by the project's
+//! setting of which merges wait; and it lands by
 //! moving main to exactly that commit, one landing at a time. The builder's approval is of the
 //! candidate they were shown: one made again on a target that moved lands on it only when it
 //! carries the same change, and is held for review again when it does not.
@@ -271,14 +271,6 @@ fn step(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> Step {
                 request: Request::Merge { task },
             };
             let ruling = w.read(|s| gate::rule(s, &merge));
-            let ruling = match guarded(&git, w, task, &commit, ruling) {
-                Ok(r) => r,
-                Err(why) => {
-                    return Step::Last(
-                        w.read(|s| back(s, clock, &plan, None, why, tell, ChangesBy::Conflict)),
-                    );
-                }
-            };
             Step::Append(gate::proposed(&merge, &ruling))
         }
         MergeStage::Landing => {
@@ -674,31 +666,6 @@ pub(crate) fn landing_message(state: &ProjectState, plan: &MergePlan) -> String 
         plan.from
     ));
     message
-}
-
-/// The gate's ruling on a landing, held when the landing guard finds it deletes other tasks'
-/// work on main, with what and whose in its reason.
-fn guarded(
-    git: &Git,
-    w: &Writer,
-    task: TaskId,
-    commit: &CommitId,
-    ruling: x100_gate::Ruling,
-) -> Result<x100_gate::Ruling, String> {
-    let base = git
-        .first_parent(commit)
-        .map_err(|e| format!("could not read the landing made ready: {e}"))?
-        .ok_or("the landing made ready has no parent")?;
-    let found = w.read(|s| {
-        crate::guard::losses(git, s, task, &base, commit)
-            .map(|l| (!l.is_empty()).then(|| crate::guard::words(s, task, &l)))
-    })?;
-    let Some(why) = found else {
-        return Ok(ruling);
-    };
-    let mut rated = ruling.classification().clone();
-    rated.why = format!("{why} [{}]", rated.why);
-    Ok(x100_gate::Ruling::Hold(rated))
 }
 
 /// The builder's Send back of task `task`'s merge, held for review or stopped by a check that

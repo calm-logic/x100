@@ -5,6 +5,16 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **No landing guard (2026-12-03, owner: "Let's remove this guard in general assuming that commits are saved in
+  git").** A landing is no longer held for deleting lines or files another task landed: each task lands as its own
+  squash commit, so what a later landing removes stays in history. In the x100-on-Sonnet benchmark run a
+  follow-up task replaced a heuristic an earlier task of its chain had added, as the defect it fixed asked; the
+  guard held both landings for the builder and the run waited an hour. Removed: `x100-orch` `guard.rs` and its
+  ruling in `merging.rs`, `x100-store` `git/guard.rs`, and the one-off transition to landings on main
+  (`land_accepted`, its example and test), which had run on the builder's data on 1 Dec. Tests: the T-137 shape
+  (a later task drops eight of ten lines another landed) now lands without a hold and the first landing keeps the
+  ten lines in history; the edit case still lands. Review stays the guard against lost work.
+
 - **The issue-statuses migration reads every live log (2026-12-02, branch `feat/issue-statuses-migration`
   from c09156e7).** Its first run on the builder's data left ML Tutor unreadable (event 16365, `Done does not
   accept ProgressNoted`); x100 (event 7290) and File Converter (event 709) were refused too. A task handed on

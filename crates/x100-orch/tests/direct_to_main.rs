@@ -2,19 +2,18 @@
 //! git and the real store. Tech's workers land X, Y and Z on main as Tech accepts each; Tech
 //! reports the parent R, the chief sends it back for a follow-up, Tech raises X' under it, X'
 //! lands, and R is accepted with nothing more to land. A worker's task sent back takes main in.
-//! The landing guard holds a later task that drops an earlier task's lines (the shape that lost
-//! T-137), and lets through one that only edits them. A landing that conflicts goes back to its
-//! assignee.
+//! A later task that drops or edits an earlier task's lines lands without a hold: git keeps the
+//! earlier landing, so nothing is lost (owner, 2026-12-03, removing the landing guard). A landing
+//! that conflicts goes back to its assignee.
 
 mod common;
 
 use std::process::Command;
 
 use common::*;
-use x100_core::action::{Decision, Request};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::{MergeStage, ProjectState};
-use x100_core::id::{ActionId, TaskId};
+use x100_core::id::TaskId;
 use x100_core::task::{ChangesBy, ReviewState, TaskEvent, TaskState};
 
 const CYCLE: &str = r#"
@@ -309,9 +308,9 @@ fn follow_up_commit(s: &ProjectState, task: TaskId) -> String {
     s.task(task).unwrap().merged.as_ref().unwrap().0.clone()
 }
 
-const GUARD: &str = r#"
+const LIST: &str = r#"
 [harness]
-name = "fake-guard"
+name = "fake-list"
 
 [[model]]
 model = "fake-one"
@@ -382,103 +381,48 @@ steps = [{ text = "Nothing for me here." }]
 
 /// A later task drops eight of the ten lines the first task landed: T-137's shape.
 fn dropping() -> String {
-    GUARD
-        .replace("@ASK@", "Tidy the list.")
+    LIST.replace("@ASK@", "Tidy the list.")
         .replace("@LIST@", "one\\ntwo\\n")
 }
 
 /// A later task rewrites every line the first task landed, and keeps their count.
 fn editing() -> String {
-    GUARD.replace("@ASK@", "Shout the list.").replace(
+    LIST.replace("@ASK@", "Shout the list.").replace(
         "@LIST@",
         "ONE\\nTWO\\nTHREE\\nFOUR\\nFIVE\\nSIX\\nSEVEN\\nEIGHT\\nNINE\\nTEN\\n",
     )
 }
 
-fn held_landing(s: &ProjectState, task: TaskId) -> Option<ActionId> {
-    s.held_actions()
-        .find(|a| a.action.request == Request::Merge { task })
-        .map(|a| a.action.id)
-}
-
-/// Runs the guard script until the second task's landing is held, and returns the world, the
-/// first task, the second and the held landing.
-async fn held_drop() -> (World, TaskId, TaskId, ActionId) {
+#[tokio::test(flavor = "multi_thread")]
+async fn a_landing_that_drops_an_earlier_tasks_lines_lands_without_a_hold_and_git_keeps_the_earlier_work()
+ {
     let script = dropping();
     let w = World::new(Setup::new(&script)).await;
     w.send("Ship it").await;
-    w.until("the change's landing is held", |s| {
-        s.tasks()
-            .find(|t| t.task.title == "Change the list")
-            .is_some_and(|t| held_landing(s, t.task.id).is_some())
-    })
-    .await;
+    w.until("the change lands", |s| done(s, "Change the list"))
+        .await;
     let s = w.state();
     let (a, b) = (titled(&s, "Add the list"), titled(&s, "Change the list"));
-    let action = held_landing(&s, b).unwrap();
-    (w, a, b, action)
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_landing_that_drops_an_earlier_tasks_lines_is_held_naming_it_and_lands_on_approve() {
-    let (w, a, b, action) = held_drop().await;
-    let s = w.state();
-    let why = &s
-        .action(action)
-        .unwrap()
-        .classification
-        .as_ref()
-        .unwrap()
-        .why;
-    let landed: String = s.task(a).unwrap().merged.as_ref().unwrap().0[..8].to_owned();
     assert!(
-        why.contains(&format!(
-            "{} (Add the list), landed in {landed}",
-            code(&s, a)
+        !w.log().iter().any(|e| matches!(
+            &e.event,
+            ProjectEvent::Action {
+                event: x100_core::action::ActionEvent::Held,
+                ..
+            }
         )),
-        "{why}"
+        "nothing was held"
     );
-    assert!(why.contains("8 lines"), "{why}");
-    assert!(why.contains("list.txt:3: three"), "{why}");
+    assert!(s.task(b).unwrap().merged.is_some());
     let dir = w.project_dir();
-    let before = git(&dir, &["rev-parse", "HEAD"]);
-    w.orch
-        .decide(w.project, action, Decision::Approved)
-        .await
-        .unwrap();
-    let s = w.state();
-    assert!(matches!(s.task(b).unwrap().state, TaskState::Done(..)));
-    assert_ne!(git(&dir, &["rev-parse", "HEAD"]), before, "it landed");
     assert_eq!(
         std::fs::read_to_string(dir.join("list.txt")).unwrap(),
         "one\ntwo\n"
     );
-    w.finish().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_landing_held_by_the_guard_and_sent_back_lands_nothing() {
-    let (w, _a, b, _action) = held_drop().await;
-    let dir = w.project_dir();
-    let before = git(&dir, &["rev-parse", "HEAD"]);
-    w.orch
-        .send_back(w.project, b, "Keep the list.".into())
-        .await
-        .unwrap();
-    let s = w.state();
-    assert_eq!(
-        s.task(b).unwrap().state.review(),
-        Some(ReviewState::ChangesRequested(ChangesBy::Builder)),
-        "the builder's send back requests changes; it stays In review"
-    );
-    assert_eq!(git(&dir, &["rev-parse", "HEAD"]), before, "nothing landed");
-    assert_eq!(
-        std::fs::read_to_string(dir.join("list.txt"))
-            .unwrap()
-            .lines()
-            .count(),
-        10
-    );
+    // The first task's landing is still on main's history, whole.
+    let first = follow_up_commit(&s, a);
+    let kept = git(&dir, &["show", &format!("{first}:list.txt")]);
+    assert_eq!(kept.lines().count(), 10, "{kept}");
     w.finish().await;
 }
 

@@ -34,7 +34,7 @@ Two rules hold throughout:
 | [Handoff](#handoff) | Moving an agent's work to another driver. |
 | [Delegation, the inbox and waiting](#delegation-the-inbox-and-waiting) | How work moves through the tree, and the agents' tools. |
 | [The task tree and threads](#the-task-tree-and-threads) | Tasks tied to the specs, their threads, and where a comment goes. |
-| [Landing on main](#landing-on-main) | Every accepted task lands on main as one squash commit, its merge request, what its reviewer sees of it and the coverage a report carries, and the guard that holds a landing that deletes other tasks' work. |
+| [Landing on main](#landing-on-main) | Every accepted task lands on main as one squash commit, its merge request, what its reviewer sees of it and the coverage a report carries; nothing holds a landing for what it deletes, since git keeps it. |
 | [Review before merge](#review-before-merge) | Which merges wait for the builder, the check command, a merge's diff and comments on its lines. |
 | [After a merge into main](#after-a-merge-into-main) | The builder's command run once x100's merges into main stop for a while, on the host or in a sandbox. |
 | [What needs the builder, pause and stop](#what-needs-the-builder-pause-and-stop) | One list across projects, the notification, and the builder's controls. |
@@ -1882,39 +1882,23 @@ its assignee in progress with the note; the assignee raises follow-up children u
 are accepted, and reports it again. The thread shows each round. Nothing waits on a parent's landing. The
 chief works on no task of its own, so its report on the builder's task lands nothing.
 
-**The landing guard.** Before a landing is ruled, x100 reads what it would delete of main
-(`x100-orch` `guard.rs`): for each hunk of the squash, the lines it removes beyond the lines it adds, and every
-file it deletes outright (renames followed). Blame on main along its first parents names the commit that
-brought each such line: a task's squash commit, or the merge commit an earlier build landed with. The log's
-`Merged` events map a commit to its task, and a commit no `Merged` names (such as one the transition below
-made) is the task its message says it closes. A landing that deletes more than five lines another task landed,
-or a whole file another task added, is held for the builder, whatever the review setting: the held landing
-names each task, its landing commit, how many lines and which files, with a few of the lines. Approve lands it
-anyway; Send back returns the task to its assignee. When the task's ask or report says it removes work (a sweep,
-a re-land, a revert the owner asked for), the held item quotes that sentence, so approving is one click.
-
-- **Edits are not deletions.** A hunk that puts back as many lines as it takes out deletes none, so a task that
-  rewrites lines another task added lands without a hold. Only what a hunk removes beyond what it adds counts,
-  and only lines another task landed: the task's own earlier landings and the builder's own commits do not.
-- **The threshold.** Five lines of one other task's. With edits not counted, what is left is lines removed
-  outright: an unused import, a stale comment, a duplicated line. Five covers that tidying and holds anything
-  like a lost change, which is tens of lines or a file.
-- **Hand-built commits.** `AGENTS.md` forbids them (owner, 2026-12-01). A hand-built tree that drops other
-  tasks' work now lands only as its own task's squash, and the guard holds it at landing, naming the work it
-  would delete.
+**No landing guard (owner, 2026-12-03).** "Let's remove this guard in general assuming that commits are saved
+in git." A landing is not held for deleting what another task landed. Every task lands as its own squash commit on
+main, so whatever a later landing removes stays in history, named by the commit that brought it (`git show`,
+`git log -- <file>`), and can be brought back. What guards against lost work now is review: a reviewer reads the
+merge request in the report, deletions included, and sends back a diff that deletes work outside the task's
+scope (`AGENTS.md`). Why the guard went: in a benchmark run a follow-up task replaced a heuristic an earlier task
+of the same chain had added, at the request of the defect it fixed; the guard held both landings for the builder,
+nobody was there, and the run waited an hour on an intended change.
 
 Tests on the fake harness, real git and the real store (`x100-orch/tests/direct_to_main.rs`): children land on
 main as accepted, one commit each with its message, and a parent sent back closes only after its follow-up
-lands, with nothing more landed; a worker's task sent back takes main in; the T-137 shape is held naming the
-task and lands on approve, and lands nothing on send back; a task that edits the lines another landed lands
-without a hold; and a landing that conflicts goes back to its assignee.
+lands, with nothing more landed; a worker's task sent back takes main in; a task that drops the lines another
+landed lands without a hold, and the earlier landing keeps them in history; a task that edits them lands too; and
+a landing that conflicts goes back to its assignee.
 
-**The transition (2026-12-01).** A project in use when this landed held accepted work on lead branches that was
-not on main. `x100_orch::land_accepted`, run once by the `land_accepted` example with the daemon stopped, lands
-each accepted task whose landing commit is not on main, oldest accept first, by squashing its own branch onto
-main through the guard, and lists for the builder each it cannot land, with why (a conflict, the guard, or no
-branch of its own). The stored log does not change shape: `BranchRefreshed` keeps its fields, with `from` the
-builder for main. The example is deleted in the change after it has run.
+**The transition (2026-12-01)** to landings on main ran once on the builder's data, and its one-off code
+(`land_accepted` and its example) was deleted with the landing guard.
 
 ### Review: the merge request in the report, and coverage
 
@@ -2026,7 +2010,7 @@ longer holds merges. `x100_gate::assess` holds a merge by `Settings::merge_revie
 
 Since landings on main (owner, 2026-12-01) every landing is on main, so the setting reads as whether a
 landing waits: "into main" and "every merge" both hold every task's landing. A close that lands nothing, as a
-parent's or the chief's report on the builder's task, waits for no one: there is nothing to review. The landing guard holds a landing whatever the setting.
+parent's or the chief's report on the builder's task, waits for no one: there is nothing to review.
 
 | Setting | A task's landing on main |
 |---|---|

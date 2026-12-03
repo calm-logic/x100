@@ -302,7 +302,7 @@ table! {
         "a task's branch squashed onto main, on its delegator's accept",
         Merge,
         Low,
-        "Lands one accepted task's work on main as one commit; the landing guard holds one that deletes other tasks' work.",
+        "Lands one accepted task's work on main as one commit.",
     );
 
     // Egress. Rows are tried top to bottom and the first that matches wins; see `egress`. Git
