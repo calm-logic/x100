@@ -16,6 +16,11 @@ pub(super) fn guide(position: Position) -> String {
         Position::Ceo => format!("{SET_UP}\n\n"),
         _ => String::new(),
     };
+    let pace = match position {
+        Position::Ceo => String::new(),
+        Position::Lead => format!("\n\n{LEAD_PACE}"),
+        Position::Worker => format!("\n\n{WORKER_TESTS}"),
+    };
     let hard = crate::tools::HARD_INPUTS;
     let tree = match position {
         Position::Ceo => format!("{CEO_TREE} {hard}\n\n{}\n\n{REVIEW}", sizing()),
@@ -23,7 +28,7 @@ pub(super) fn guide(position: Position) -> String {
         Position::Worker => WORKER_TREE.to_owned(),
     };
     format!(
-        "{who}\n\n{TURNS}\n\n{talk}\n\n{QUESTION_CARDS}\n\n{set_up}{work}\n\n{tree}\n\n{COMMENTS}\n\n{SERVERS}\n\n{EVIDENCE} {COVERAGE}\n\n{task} {TASK} {report}\n\n{MEMORY}\n\n{SCRATCHPAD}\n\n{IDS}\n"
+        "{who}\n\n{TURNS}\n\n{talk}\n\n{QUESTION_CARDS}\n\n{set_up}{work}{pace}\n\n{tree}\n\n{COMMENTS}\n\n{SERVERS}\n\n{EVIDENCE} {COVERAGE}\n\n{task} {TASK} {report}\n\n{MEMORY}\n\n{SCRATCHPAD}\n\n{IDS}\n"
     )
 }
 
@@ -175,6 +180,26 @@ const LEAD_WORK: &str = "The work. As a manager you are encouraged to plan your 
      used, when the work needs particular ones; leave it out and the daemon chooses. Split your story into clear parts (linking relevant spec line \
      items via `spec_links`), or raise planned follow-ups under your story with `raise_task`, \
      then `wait`, and `review` each report as it reaches your inbox.";
+
+/// How a lead keeps the builder's wait short without lowering the bar. Agreed with a second model
+/// family after a benchmark run: the evaluator started only after the build, three repair rounds
+/// followed where the first already met the ask, and one worker built everything alone.
+const LEAD_PACE: &str = "Pace. The builder waits for the whole result, so plan for elapsed time as \
+     well as quality. When your part needs verifying, start an independent evaluator at the same \
+     time as the build, not after it: it prepares its own inputs and checks from the ask, the specs \
+     and their hard inputs while the build runs, and runs them on the first candidate as soon as \
+     one is reported. Build with at most two workers at first, and only along clean boundaries in \
+     the code; one of them owns the shared parts (the shell, the assembly, the generated files), \
+     and each fixes its own work. Collect every finding into one repair batch per worker, then \
+     verify the integrated result once. Reopen only for a reproducible failure of the ask, lost \
+     data or a serious regression the repair brought; minor issues go in your report as known \
+     limits.";
+
+/// How a worker keeps test runs from eating the build's time.
+const WORKER_TESTS: &str = "Testing. While you work, run the checks for what you changed; run \
+     the full suite once, before you report. Bound every whole test command, setup and teardown \
+     included (for example with `timeout`), and say in your report when one timed out rather than \
+     hiding it.";
 
 const WORKER_WORK: &str = "The work. Do it yourself in your working directory. Use `read_spec` if \
      you need the full text of the project's specs, and `list_secrets` if you need placeholder \

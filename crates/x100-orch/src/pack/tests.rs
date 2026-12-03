@@ -1229,3 +1229,41 @@ fn reviewers_read_the_work_and_task_writers_name_the_hard_inputs() {
         assert!(!worker.contains(what), "the worker is told {what:?}");
     }
 }
+
+#[test]
+fn a_lead_paces_the_build_and_a_worker_bounds_its_tests() {
+    let (f, s) = scenario();
+    let for_ = Pack {
+        why: StartReason::Wake,
+        workspace: "Your working directory is a worktree.".into(),
+        window_tokens: 200_000,
+        share_percent: 50,
+        driver_model: None,
+        allowed_drivers: String::new(),
+        now: x100_core::time::Timestamp::from_millis(0),
+        cap: None,
+        task: None,
+    };
+    let sys = |agent| head_split(&s, agent, &for_, None, &history::History::default()).0;
+    let pace = [
+        "start an independent evaluator at the same time as the build, not after it",
+        "Build with at most two workers at first, and only along clean boundaries in the code",
+        "Collect every finding into one repair batch per worker, then verify the integrated result \
+         once.",
+        "minor issues go in your report as known limits",
+    ];
+    let tests = [
+        "run the full suite once, before you report",
+        "Bound every whole test command, setup and teardown included",
+    ];
+    let (chief, lead, worker) = (sys(f.ceo), sys(f.tech), sys(f.backend));
+    for what in pace {
+        assert!(lead.contains(what), "the lead is not told {what:?}");
+        assert!(!chief.contains(what), "the chief is told {what:?}");
+        assert!(!worker.contains(what), "the worker is told {what:?}");
+    }
+    for what in tests {
+        assert!(worker.contains(what), "the worker is not told {what:?}");
+        assert!(!lead.contains(what), "the lead is told {what:?}");
+    }
+}

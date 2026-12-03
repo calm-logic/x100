@@ -540,6 +540,12 @@ Each item is tagged:
     themselves when the work is risky, and refuse a diff that deletes work outside the task's scope. Work a
     reviewer cannot see is an x100 blocker for the builder, never a reason to accept. Nothing refuses an accept
     made without a read: the owner said not to overanchor on it.
+  - Leads are told to keep the builder's wait short (2026-12-03, the efficiency loop, agreed with a second model
+    family): start an independent evaluator at the same time as the build, preparing its own inputs and checks
+    while the build runs; build with at most two workers at first, along clean boundaries, one owning the shared
+    parts; collect findings into one repair batch per worker and verify the integrated result once, reopening only
+    for a failure of the ask, lost data or a serious regression. Workers run focused checks while working, the full
+    suite once before reporting, and bound every whole test command.
   - Whoever writes a task's ask or a spec requirement (the chief, and leads) is told to name the inputs that make
     it hard: for text, non-Latin scripts, emoji and right-to-left; for documents, embedded images, tables, links
     and nested structure; empty, very large and corrupt inputs; whatever else fits. "Instruct agents that create

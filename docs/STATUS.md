@@ -5,6 +5,13 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Leads pace the build; workers bound their tests (2026-12-03, efficiency loop round 1, agreed with GPT Astra).**
+  The x100-on-Sonnet P0 run took 196 min against raw Sonnet's 26: its Evaluator started only after the build, three
+  repair rounds followed although the first already met the rubric (commit 2311e14 scores 89.5, as the final build),
+  and one worker built everything while its own browser suite ran for minutes at a time. The lead's guide now has a
+  Pace section and the worker's a Testing section (`pack/guide.rs`); test
+  `a_lead_paces_the_build_and_a_worker_bounds_its_tests`.
+
 - **No landing guard (2026-12-03, owner: "Let's remove this guard in general assuming that commits are saved in
   git").** A landing is no longer held for deleting lines or files another task landed: each task lands as its own
   squash commit, so what a later landing removes stays in history. In the x100-on-Sonnet benchmark run a
