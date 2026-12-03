@@ -496,7 +496,8 @@ fn assert_drilldown_fills_the_view(vcx: &mut VisualTestContext) {
     let crumb = bounds(vcx, "crumb-0").expect("breadcrumbs at top");
     let head = bounds(vcx, "head").expect("centered agent head");
     let name = bounds(vcx, "drill-name").expect("agent name under head");
-    let output = bounds(vcx, "drill-thread").expect("expanded output pane");
+    let output = bounds(vcx, "thread-list").expect("the thread list");
+    let composer = bounds(vcx, "thread-input").expect("the worker composer");
     assert!(bounds(vcx, "stop-agent").is_none(), "no stop button");
     assert!(
         crumb.bottom() <= head.top() + gpui::px(4.),
@@ -512,7 +513,7 @@ fn assert_drilldown_fills_the_view(vcx: &mut VisualTestContext) {
     );
     let window = vcx.update(|window, _| window.viewport_size());
     assert!(
-        window.height - output.bottom() < gpui::px(2.),
+        output.bottom() <= composer.top() && window.height - composer.bottom() < gpui::px(64.),
         "{output:?} in {window:?}"
     );
     assert!(output.size.height > gpui::px(180.), "{output:?}");
