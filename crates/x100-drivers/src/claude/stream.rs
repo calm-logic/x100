@@ -242,7 +242,10 @@ impl ClaudeStream {
         let (event, source) = match message["subtype"].as_str() {
             Some("task_started") => (
                 SubEvent::Started {
-                    kind: message["task_type"].as_str().map(str::to_owned),
+                    kind: message["subagent_type"]
+                        .as_str()
+                        .or(message["task_type"].as_str())
+                        .map(str::to_owned),
                     description: message["description"].as_str().map(str::to_owned),
                     model: None,
                     agent: Some(task.to_owned()),
@@ -471,5 +474,105 @@ mod tests {
                 detail: said.into()
             }))
         );
+    }
+
+    /// What the real program's stream held for two subagents given one description: each
+    /// subagent's messages say which call spawned it, and none of them is the driver's.
+    #[test]
+    fn a_subagents_messages_are_its_own_under_the_call_that_spawned_it() {
+        let lines =
+            include_str!("../../tests/fixtures/claude-2.1.333-stream-subagents/stream.jsonl");
+        let mut claude = ClaudeStream::new(String::new(), String::new(), false, Some("s".into()));
+        let mut fx = Effects::default();
+        for line in lines.lines() {
+            claude.line(line, &mut fx);
+        }
+        let under = |call: &str| -> Vec<&DriverOutput> {
+            fx.emit
+                .iter()
+                .filter_map(|o| match o {
+                    DriverOutput::Placed {
+                        parent: Some(p),
+                        output,
+                        ..
+                    } if p == call => Some(&**output),
+                    _ => None,
+                })
+                .collect()
+        };
+        let a = under("toolu_1_3");
+        assert!(
+            a.contains(&&DriverOutput::Text("child A says ANSWER-A".into())),
+            "{a:#?}"
+        );
+        assert!(
+            a.iter()
+                .any(|o| matches!(o, DriverOutput::ToolCall { name, .. } if name == "Bash"))
+        );
+        assert!(a.iter().any(|o| matches!(o, DriverOutput::ToolResult { output, .. } if output.contains("CHILD-BASH"))));
+        let b = under("toolu_1_4");
+        assert_eq!(b, [&DriverOutput::Text("child B says ANSWER-B".into())]);
+        // The driver's own calls are the two spawns, and its words are its own.
+        let own_calls: Vec<_> = fx
+            .emit
+            .iter()
+            .filter_map(|o| match o {
+                DriverOutput::ToolCall { id, name, .. } => Some((id.as_str(), name.as_str())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(own_calls, [("toolu_1_3", "Agent"), ("toolu_1_4", "Agent")]);
+        let own = |text: &str| {
+            fx.emit.iter().any(|o| {
+                matches!(o, DriverOutput::Placed { parent: None, output, .. }
+                if **output == DriverOutput::Text(text.into()))
+            })
+        };
+        assert!(own("Both done."));
+        assert!(!own("child A says ANSWER-A") && !own("child B says ANSWER-B"));
+        // The program's usage is what its `result`s total: three of them, and none from a subagent.
+        let spent = fx
+            .emit
+            .iter()
+            .filter(|o| matches!(o, DriverOutput::Spent(_)))
+            .count();
+        assert_eq!(spent, 3);
+        // A subagent's start and end are the driver's thread's, joined by the call.
+        let lifecycle = |call: &str| -> Vec<SubEvent> {
+            fx.emit
+                .iter()
+                .filter_map(|o| match o {
+                    DriverOutput::Placed {
+                        parent: None,
+                        output,
+                        ..
+                    } => match &**output {
+                        DriverOutput::Subagent { call: c, event } if c == call => {
+                            Some(event.clone())
+                        }
+                        _ => None,
+                    },
+                    _ => None,
+                })
+                .collect()
+        };
+        let events = lifecycle("toolu_1_3");
+        assert!(
+            matches!(&events[0], SubEvent::Started { kind: Some(k), description: Some(d), agent: Some(a), .. }
+            if k == "general-purpose" && d == "look around" && a == "ab574aa6d38114034"),
+            "{events:#?}"
+        );
+        assert!(
+            matches!(&events[1], SubEvent::Ended { how: SubEnd::Completed { summary: Some(s) } } if s == "child A says ANSWER-A")
+        );
+        // The thinking the model shows is kept as thinking, and what it sealed is nowhere.
+        assert!(
+            fx.emit
+                .iter()
+                .any(|o| matches!(o, DriverOutput::Placed { output, .. }
+            if **output == DriverOutput::Thinking("PARENT-THOUGHT-SUMMARY".into())))
+        );
+        let everything = format!("{:?}", fx.emit);
+        assert!(!everything.contains("SEALED-DATA") && !everything.contains("signature"));
     }
 }

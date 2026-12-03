@@ -515,6 +515,62 @@ fn transcript_facts(t: &Transcripts, s: &ProjectState) -> x100_store::Result<Val
     Ok(Value::Object(out))
 }
 
+/// What each project's transcripts read as when read as threads: for every agent, each thread's
+/// driver, its subagent's call if it is one, its entries, whether it reads as historical, and
+/// whether the entries a thread reads are the driver's own, in position order.
+pub fn thread_facts(data: &Path) -> Result<Vec<ThreadFacts>, String> {
+    let daemon = open_daemon_log(data, clock()).map_err(|e| format!("the daemon log: {e}"))?;
+    let mut out = Vec::new();
+    for (id, _) in daemon.state().projects() {
+        let store = ProjectStore::open(&project_dir(data, id), clock())
+            .map_err(|e| format!("project {id}'s store: {e}"))?;
+        let agents: Vec<AgentId> = store.log.state().agents().map(|a| a.id).collect();
+        for agent in agents {
+            let whole = store
+                .transcripts
+                .read(agent, None, usize::MAX)
+                .map_err(|e| e.to_string())?;
+            let threads = store
+                .transcripts
+                .threads(agent)
+                .map_err(|e| e.to_string())?;
+            let mut read = 0;
+            let mut sound = true;
+            for t in &threads {
+                let rows = store
+                    .transcripts
+                    .read_thread(agent, t.driver, t.call.as_deref(), None, usize::MAX >> 1)
+                    .map_err(|e| e.to_string())?;
+                read += rows.len() as u64;
+                sound &= rows.len() as u64 == t.entries
+                    && rows.windows(2).all(|w| w[0].0 < w[1].0)
+                    && rows.iter().all(|(_, e)| {
+                        e.driver == t.driver && e.parent.as_deref() == t.call.as_deref()
+                    });
+            }
+            out.push(ThreadFacts {
+                agent,
+                transcript_rows: whole.len() as u64,
+                thread_rows: read,
+                threads: threads.len() as u64,
+                historical: threads.iter().filter(|t| t.historical).count() as u64,
+                sound,
+            });
+        }
+    }
+    Ok(out)
+}
+
+pub struct ThreadFacts {
+    pub agent: AgentId,
+    pub transcript_rows: u64,
+    pub thread_rows: u64,
+    pub threads: u64,
+    pub historical: u64,
+    /// Every thread read whole is its driver's entries, in order, as many as it was listed with.
+    pub sound: bool,
+}
+
 /// Every driver's terminal, read whole: how many chunks.
 fn terminal_facts(t: &Terminals, s: &ProjectState) -> x100_store::Result<Value> {
     let drivers: Vec<DriverId> = s.drivers().map(|d| d.driver.id).collect();

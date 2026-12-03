@@ -850,6 +850,41 @@ mod tests {
         assert_eq!(results(&fx), 1, "{:?}", fx.emit);
     }
 
+    /// `agent_thought_chunk` is what `agy` shows its user of its reasoning, streamed in pieces:
+    /// it is kept as one piece of thinking, apart from what the agent said.
+    #[test]
+    fn thought_chunks_are_one_piece_of_thinking_and_not_the_agents_words() {
+        let mut p = AntigravityAcp::new(&test_spec(Effort::Low), price(), false);
+        p.session = Some("sess-1".into());
+        let mut fx = Effects::default();
+        p.input(Input::Turn("hello".into()), &mut fx).unwrap();
+        let update = |kind: &str, text: &str| {
+            json!({ "jsonrpc": "2.0", "method": "session/update", "params": { "update": {
+                "sessionUpdate": kind, "content": { "type": "text", "text": text } } } })
+            .to_string()
+        };
+        for chunk in ["Check the ", "schema first."] {
+            p.line(&update("agent_thought_chunk", chunk), &mut fx);
+        }
+        assert!(
+            fx.emit.is_empty(),
+            "held until the thought is over: {:?}",
+            fx.emit
+        );
+        p.line(&update("agent_message_chunk", "Done."), &mut fx);
+        p.line(
+            &json!({ "jsonrpc": "2.0", "id": 1, "result": { "stopReason": "end_turn",
+                "usage": { "inputTokens": 1, "outputTokens": 1 } } })
+            .to_string(),
+            &mut fx,
+        );
+        assert_eq!(
+            fx.emit[0],
+            DriverOutput::Thinking("Check the schema first.".into())
+        );
+        assert_eq!(fx.emit[1], DriverOutput::Text("Done.".into()));
+    }
+
     #[test]
     fn turn_streams_text_tools_usage_context_and_executor_errors() {
         let mut p = AntigravityAcp::new(&test_spec(Effort::Low), price(), false);

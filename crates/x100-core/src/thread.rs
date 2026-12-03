@@ -379,6 +379,11 @@ pub struct ThreadInfo {
     /// transcript, with no task, turns or subagents.
     #[serde(default)]
     pub historical: bool,
+    /// The driver's own program runs in a terminal that is recorded, which `terminal.read` reads.
+    /// What the program drew and asked there, such as a dialog it shows only on its screen, is not
+    /// in the thread: the raw terminal is where to look for it.
+    #[serde(default)]
+    pub terminal: bool,
 }
 
 /// A thread as it reads, built a row at a time from [`Row`]s so a page, a whole thread and a

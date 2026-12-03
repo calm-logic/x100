@@ -756,6 +756,57 @@ mod tests {
         assert!(fx.emit.is_empty(), "{:?}", fx.emit);
     }
 
+    /// Codex's reasoning item has a summary it shows and the raw content some configurations
+    /// expose: only the summary is read.
+    #[test]
+    fn the_summary_of_reasoning_is_thinking_and_its_raw_content_is_never_read() {
+        let mut rpc = rpc();
+        let mut fx = Effects::default();
+        rpc.on_item(
+            &json!({ "type": "reasoning", "id": "r1",
+                "summary": ["Looking at the schema.", "", "Then the writer."],
+                "content": ["RAW-HIDDEN-REASONING"] }),
+            true,
+            &mut fx,
+        );
+        rpc.on_item(
+            &json!({ "type": "reasoning", "id": "r2", "summary": [], "content": ["RAW-ONLY"] }),
+            true,
+            &mut fx,
+        );
+        assert_eq!(
+            fx.emit,
+            vec![DriverOutput::Thinking(
+                "Looking at the schema.\n\nThen the writer.".into()
+            )]
+        );
+        assert!(!format!("{:?}", fx.emit).contains("RAW"));
+    }
+
+    /// The schema's `collabAgentToolCall`: x100 turns Codex's sub-agents off, so it is never made,
+    /// but when one is, the call and its answer are the whole of what is kept of it.
+    #[test]
+    fn a_sub_agent_call_is_a_call_and_its_answer_only() {
+        let mut rpc = rpc();
+        let mut fx = Effects::default();
+        let item = json!({ "type": "collabAgentToolCall", "id": "c1", "tool": "spawnAgent",
+            "prompt": "look", "model": "gpt-6-luna", "receiverThreadIds": ["th2"],
+            "agentsStates": { "th2": { "status": "running" } }, "status": "inProgress" });
+        rpc.on_item(&item, false, &mut fx);
+        let mut done = item.clone();
+        done["status"] = json!("completed");
+        rpc.on_item(&done, true, &mut fx);
+        assert!(matches!(&fx.emit[0], DriverOutput::ToolCall { name, .. } if name == "spawnAgent"));
+        assert!(matches!(
+            &fx.emit[1],
+            DriverOutput::ToolResult {
+                is_error: false,
+                ..
+            }
+        ));
+        assert!(x100_core::thread::spawns_subagent("spawnAgent"));
+    }
+
     #[test]
     fn a_turn_out_of_context_is_a_prompt_too_long_and_no_provider_failure() {
         let error: Value = serde_json::from_str(include_str!(

@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 use serde_json::Value;
-use x100_core::driver::DriverState;
+use x100_core::driver::{DriverState, View};
 use x100_core::fold::DriverRecord;
 use x100_core::id::{AgentId, DriverId, TaskId};
 use x100_core::thread::{Capture, Cursor, Slice, ThreadInfo, ThreadKey, ThreadState, merge};
@@ -187,6 +187,7 @@ fn driver_thread(
         kind: None,
         description: None,
         historical: summary.historical,
+        terminal: record.is_some_and(|r| r.driver.view == View::Terminal),
     }
 }
 
@@ -212,6 +213,7 @@ fn child_thread(
         kind: None,
         description: None,
         historical: false,
+        terminal: record.is_some_and(|r| r.driver.view == View::Terminal),
     };
     let mut why = Vec::new();
     for (_, entry) in lifecycle.iter().filter(|(c, _)| c == call) {

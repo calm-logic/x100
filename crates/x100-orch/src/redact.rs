@@ -95,4 +95,62 @@ mod tests {
         assert!(!text.contains("tok_live"), "{text}");
         assert!(text.contains(&reference.to_string()), "{text}");
     }
+
+    /// Every kind of item a thread holds is cleared before it is stored: what the model shows of
+    /// its thinking, what a subagent was given and said, and how a subagent ended.
+    #[test]
+    fn what_a_thread_holds_is_cleared_of_credential_values_whatever_the_kind() {
+        use x100_core::transcript::{Partial, SubEnd, SubEvent};
+        let secret = SecretValue::from("tok_live_0123456789abcdef");
+        let reference = CredentialRef::from_u128(7);
+        let r = Redactor::for_values(&[(reference, &secret)]);
+        let items = [
+            Item::Thinking {
+                text: "the key is tok_live_0123456789abcdef".into(),
+            },
+            Item::Input {
+                text: "use tok_live_0123456789abcdef".into(),
+                inbox: Vec::new(),
+            },
+            Item::Subagent {
+                call: "toolu_1".into(),
+                event: SubEvent::Started {
+                    kind: Some("Explore".into()),
+                    description: Some("find tok_live_0123456789abcdef".into()),
+                    model: None,
+                    agent: None,
+                },
+            },
+            Item::Subagent {
+                call: "toolu_1".into(),
+                event: SubEvent::Ended {
+                    how: SubEnd::Completed {
+                        summary: Some("it was tok_live_0123456789abcdef".into()),
+                    },
+                },
+            },
+            Item::Subagent {
+                call: "toolu_1".into(),
+                event: SubEvent::Ended {
+                    how: SubEnd::Failed {
+                        detail: "refused tok_live_0123456789abcdef".into(),
+                    },
+                },
+            },
+            Item::Subagent {
+                call: "agent:a1".into(),
+                event: SubEvent::Partial {
+                    why: Partial::Gap {
+                        detail: "tok_live_0123456789abcdef".into(),
+                    },
+                },
+            },
+        ];
+        for item in items {
+            let out = value(&r, &item).unwrap();
+            let text = serde_json::to_string(&out).unwrap();
+            assert!(!text.contains("tok_live"), "{text}");
+            assert!(text.contains(&reference.to_string()), "{text}");
+        }
+    }
 }

@@ -470,7 +470,8 @@ Errors: not_found
       "model": "claude-sonnet-5-5",
       "started": 1794387620000,
       "state": "running",
-      "task": "tsk_01M74XBRM00000000000000005"
+      "task": "tsk_01M74XBRM00000000000000005",
+      "terminal": true
     },
     {
       "capture": {
@@ -492,7 +493,8 @@ Errors: not_found
       "model": "claude-sonnet-5-5",
       "started": 1794387620000,
       "state": "ended",
-      "task": "tsk_01M74XBRM00000000000000005"
+      "task": "tsk_01M74XBRM00000000000000005",
+      "terminal": false
     }
   ]
 }
@@ -537,7 +539,8 @@ Errors: not_found
     "model": "claude-sonnet-5-5",
     "started": 1794387620000,
     "state": "running",
-    "task": "tsk_01M74XBRM00000000000000005"
+    "task": "tsk_01M74XBRM00000000000000005",
+    "terminal": true
   },
   "slice": {
     "cursor": {
@@ -625,7 +628,8 @@ Errors: not_found
     "model": "claude-sonnet-5-5",
     "started": 1794387620000,
     "state": "ended",
-    "task": "tsk_01M74XBRM00000000000000005"
+    "task": "tsk_01M74XBRM00000000000000005",
+    "terminal": false
   },
   "subscription": 4
 }

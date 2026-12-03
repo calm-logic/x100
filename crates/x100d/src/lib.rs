@@ -88,6 +88,11 @@ impl Handle {
         self.0.project(id).map(|s| s.log)
     }
 
+    /// The project's stores: its log, its transcripts and its terminals.
+    pub fn project_store(&self, id: x100_core::id::ProjectId) -> Option<x100_store::ProjectStore> {
+        self.0.project(id)
+    }
+
     /// The scheduler whose clock fires the project's jobs.
     pub fn scheduler(
         &self,

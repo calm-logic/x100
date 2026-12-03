@@ -90,6 +90,37 @@ fn every_stored_log_from_an_earlier_build_folds_to_what_its_build_folded() {
     );
 }
 
+/// A transcript written before threads were kept has no task, turn, parent or source on any
+/// entry, and still reads: each driver of an agent is one historical thread holding every entry
+/// the driver wrote, and the threads together hold every entry of the agent's transcript. A fold
+/// check alone does not show it: the rows must be read through the thread reads.
+#[test]
+fn every_stored_transcript_reads_through_the_thread_reads_as_historical_threads() {
+    let (mut agents, mut historical) = (0, 0);
+    for f in fixtures() {
+        let name = f.strip_prefix(FIXTURES).unwrap().display().to_string();
+        let data = tempfile::tempdir().unwrap();
+        fixture::restore(&f, data.path());
+        for t in fixture::thread_facts(data.path()).unwrap_or_else(|e| panic!("{name}: {e}")) {
+            assert!(t.sound, "{name}: {} reads as threads unsoundly", t.agent);
+            assert_eq!(
+                t.thread_rows, t.transcript_rows,
+                "{name}: {}: the threads hold every entry once",
+                t.agent
+            );
+            if t.transcript_rows > 0 {
+                agents += 1;
+                historical += t.historical;
+            }
+        }
+    }
+    assert!(agents > 0, "no fixture holds a transcript");
+    assert!(
+        historical > 0,
+        "a fixture from before threads reads as historical threads"
+    );
+}
+
 #[test]
 fn every_stored_task_is_in_the_tree() {
     for f in fixtures() {
