@@ -18,16 +18,14 @@ pub(super) async fn prepare(hub: &Hub, source: ProjectSource) -> Result<(String,
         return Ok((name, dir));
     }
     let settings = hub.log.with_state(|d| d.settings().clone());
-    let root = settings
-        .projects_root
-        .ok_or("Set the projects root in Settings first")?;
+    let root = settings.projects_root.as_deref().unwrap_or(&hub.config.projects_root);
     match source {
         ProjectSource::New { name } => {
             let name = name.trim();
             if name.is_empty() {
                 return Err("Give the project a name".into());
             }
-            Ok((name.to_owned(), reserve(&root, name)?))
+            Ok((name.to_owned(), reserve(root, name)?))
         }
         ProjectSource::Repository {
             provider,
@@ -53,7 +51,7 @@ pub(super) async fn prepare(hub: &Hub, source: ProjectSource) -> Result<(String,
                 RepositoryProvider::GitLab if !settings.gitlab || !x100_integrations::gitlab::logged_in(&hub.config.glab).await => return Err(x100_integrations::gitlab::SETUP_REQUIRED.into()),
                 _ => {}
             }
-            let dir = reserve(&root, &repo)?;
+            let dir = reserve(root, &repo)?;
             let result = match provider {
                 RepositoryProvider::GitLab => {
                     x100_integrations::gitlab::clone(&hub.config.glab, &owner, &repo, &dir).await
