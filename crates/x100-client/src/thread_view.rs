@@ -497,12 +497,14 @@ pub fn step_words(s: &Step) -> String {
 
 /// An action as one line: what it was and how it stands.
 pub fn action_line(a: &ActionBlock) -> String {
-    format!(
-        "x100 · {} {} · {}",
-        a.brief.kind,
-        one_line(&a.brief.text, 160),
-        step_words(a.standing())
-    )
+    let text = one_line(&a.brief.text, 160);
+    // A brief that already starts with its kind, such as "merge tsk_1", is not said twice.
+    let what = if text.starts_with(a.brief.kind.as_str()) {
+        text
+    } else {
+        format!("{} {text}", a.brief.kind)
+    };
+    format!("x100 · {what} · {}", step_words(a.standing()))
 }
 
 /// Whether a thread is going: its driver is in a turn or between turns.

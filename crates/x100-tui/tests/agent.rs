@@ -1,7 +1,7 @@
 //! An agent's page against a real daemon running the Fernleaf script on the fake clock: opening an
-//! agent three levels down shows its output as it arrives, the output carries on in the same view
-//! across a change of driver with the change marked, and an agent that runs agents shows its own
-//! output one switch away.
+//! agent three levels down shows its thread as it arrives, the thread of a new driver is a run of
+//! its own with the change marked, and an agent that runs agents shows its own thread one switch
+//! away.
 
 mod common;
 
@@ -95,7 +95,7 @@ fn in_order(log: &str, parts: &[&str]) {
 }
 
 #[test]
-fn an_agent_three_levels_down_shows_its_output_as_it_arrives() {
+fn an_agent_three_levels_down_shows_its_thread_as_it_arrives() {
     let mut o = started();
     o.open("Tech");
     o.open("Backend");
@@ -103,7 +103,7 @@ fn an_agent_three_levels_down_shows_its_output_as_it_arrives() {
     let migrations = o.agent("Migrations").unwrap();
     let ui = o.screen.tui.app.project_ui().unwrap();
     assert_eq!(ui.agent.as_ref().unwrap().id, migrations);
-    assert_eq!(ui.agent.as_ref().unwrap().mode, AgentMode::Output);
+    assert_eq!(ui.agent.as_ref().unwrap().mode, AgentMode::Thread);
 
     // Each different screen seen while the script runs, until Migrations' turn has ended.
     let mut seen: Vec<String> = Vec::new();
@@ -111,23 +111,40 @@ fn an_agent_three_levels_down_shows_its_output_as_it_arrives() {
         if seen.last().map(String::as_str) != Some(s) {
             seen.push(s.to_owned());
         }
-        s.contains("── turn ended ──")
+        s.contains("Turn 1 ended")
     });
-    assert!(seen.len() > 1, "the output arrived in one piece: {seen:#?}");
+    assert!(seen.len() > 1, "the thread arrived in one piece: {seen:#?}");
     shows_trail(&text, &["Chief", "Tech", "Backend", "Migrations"]);
+    // The run it is in, what it was given, its call folded to a row, and its turn's end.
     in_order(
         &text,
         &[
-            "━━ Driver 1 started: fake-fernleaf · fake-brief · ",
-            "for the task “Write the schema migrations”.",
-            "started from a start pack of",
-            "▸ turn started",
-            "▸ write migrations/0001.sql",
-            "▸ report ",
-            "usage: 700 in · 200 out",
-            "── turn ended ──",
+            "Runs ",
+            "[● 1 Write the schema migrations",
+            "↳ Input",
+            "── Turn 1 started ──",
+            "tools",
+            "── Turn 1 ended ──",
         ],
     );
+    // The call is a row that opens: Enter on it shows what it did.
+    assert!(!text.contains("migrations/0001.sql\n"), "{text}");
+    assert!(o.screen.select(&Target::Fold(work_key(&mut o))));
+    o.screen.press(KeyCode::Enter);
+    let opened = o.screen.text();
+    assert!(opened.contains("migrations/0001.sql"), "{opened}");
+}
+
+/// The key of the first folded row of calls on the screen.
+fn work_key(o: &mut Open) -> String {
+    let page = o.screen.tui.app.page(200).expect("a page");
+    page.targets()
+        .into_iter()
+        .find_map(|(_, t)| match t {
+            Target::Fold(k) if k.starts_with("work:") => Some(k.clone()),
+            _ => None,
+        })
+        .expect("a row of calls")
 }
 
 fn shows_trail(text: &str, roles: &[&str]) {
@@ -136,17 +153,15 @@ fn shows_trail(text: &str, roles: &[&str]) {
 }
 
 #[test]
-fn the_output_carries_on_across_a_change_of_driver_with_the_change_marked() {
+fn a_new_drivers_thread_is_a_run_of_its_own_with_the_change_marked() {
     let mut o = started();
     o.run.settle(o.project);
     o.open("Product");
     o.open("Research");
-    let first = o.wait("Research's first turn is shown", |s| {
-        s.contains("── turn ended ──")
-    });
+    o.wait("Research's first turn is shown", |s| s.contains("Turn 1 ended"));
 
-    // An hour on, the job wakes Research on a new driver. Its output carries on in the same view,
-    // live, with the change marked.
+    // An hour on, the job wakes Research on a new driver. Its thread is a run of its own, shown as
+    // the current one, with the change of driver marked in it.
     let client = o.run.client.clone();
     o.run
         .rt
@@ -158,29 +173,29 @@ fn the_output_carries_on_across_a_change_of_driver_with_the_change_marked() {
     let after = o.wait("the second driver's report is shown", |s| {
         s.contains("Two of three price per seat.")
     });
-    let marker = "━━ Driver 2 took over: fake-fernleaf · fake-brief · Low, woken by its inbox. \
-                  Driver 1 ended: retired, it was warm too long.";
-    assert!(after.contains(marker), "{after}");
-    // One view: the first driver's lines are still there, above the marker, and the new
-    // driver's below it.
-    // Below the trail and above the footer.
-    let body = |s: &str| {
-        let lines: Vec<&str> = s.lines().collect();
-        lines[5..lines.len() - 1].join("\n")
-    };
-    let start = body(&first);
-    let log = body(&after);
-    let start = start.trim_end();
+    assert!(after.contains("A new driver took over"), "{after}");
     assert!(
-        log.starts_with(start),
-        "the first driver's output moved:\n{log}"
+        after.contains("[● 2 ") || after.contains("[○ 2 "),
+        "the new run is the one shown: {after}"
     );
-    assert!(log.find(marker).unwrap() < log.find("Two of three price per seat.").unwrap());
-    assert_eq!(log.matches("━━ Driver 1 started").count(), 1);
+    assert!(
+        after.contains(" ○ 1 ") || after.contains(" ● 1 "),
+        "the first run is one key away: {after}"
+    );
+    // `[` shows the first run, whose thread is what it was.
+    o.screen.press(KeyCode::Char('['));
+    let back = o.wait("the first run is shown", |s| {
+        !s.contains("Two of three price per seat.")
+    });
+    assert!(back.contains("Turn 1 ended"), "{back}");
+    o.screen.press(KeyCode::Char(']'));
+    o.wait("the second run is shown again", |s| {
+        s.contains("Two of three price per seat.")
+    });
 }
 
 #[test]
-fn an_agent_that_runs_agents_shows_its_own_output_one_switch_away() {
+fn an_agent_that_runs_agents_shows_its_own_thread_one_switch_away() {
     let mut o = started();
     o.run.settle(o.project);
     o.open("Product");
@@ -204,15 +219,12 @@ fn an_agent_that_runs_agents_shows_its_own_output_one_switch_away() {
         let role = o.state().agent(child).unwrap().role.clone();
         assert!(text.contains(&role), "{role} is not on\n{text}");
     }
-    // `o` switches to what Tech is working in itself.
-    o.screen.press(KeyCode::Char('o'));
-    let text = o.wait("Product's own output", |s| {
-        s.contains("Driver 1 started") && s.contains("turn ended")
+    // `h` switches to what Product is working on itself.
+    o.screen.press(KeyCode::Char('h'));
+    let text = o.wait("Product's own thread", |s| {
+        s.contains("↳ Input") && s.contains("Turn 1 ended")
     });
-    assert!(
-        text.contains("▸ delegate") && text.contains("▸ comment"),
-        "{text}"
-    );
+    assert!(text.contains("tools"), "{text}");
     // Waits and jobs, from the same state.
     o.screen.press(KeyCode::Char('w'));
     let text = o.screen.text();
@@ -250,8 +262,8 @@ fn a_drivers_work_is_handed_on_when_the_builder_replaces_or_stops_it() {
     assert_eq!(before.len(), 1);
 
     // `r` on the agent's page replaces its driver. Research is waiting on a job, so the first
-    // driver ends and the next starts when the job wakes it, in the same view, with the change
-    // marked and the builder's replacing named as the reason.
+    // driver ends and the next starts when the job wakes it, as a run of its own with the change
+    // marked.
     let first = before[0];
     o.screen.press(KeyCode::Char('r'));
     let client = o.run.client.clone();
@@ -272,14 +284,9 @@ fn a_drivers_work_is_handed_on_when_the_builder_replaces_or_stops_it() {
         .expect("the clock moves");
     o.run.settle(o.project);
     let text = o.wait("the handoff is marked", |s| {
-        s.contains("Driver 2 took over")
+        s.contains("A new driver took over")
     });
     assert!(text.contains("Two of three price per seat."), "{text}");
-    let marker = text
-        .lines()
-        .find(|l| l.contains("Driver 2 took over"))
-        .unwrap();
-    assert!(marker.contains("Driver 1 ended: "), "{marker}");
     let after = drivers(&o);
     assert_eq!(after.len(), 2, "{text}");
     assert!(o.state().driver(after[1]).unwrap().state.is_live());

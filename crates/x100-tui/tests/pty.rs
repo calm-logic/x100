@@ -198,7 +198,7 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
     let text = x.wait_for("the Settings tab", |s| s.contains("Ask me about"));
     capture("settings", &text);
 
-    // An agent three levels down: Tech, then Backend, then Migrations, whose output is shown.
+    // An agent three levels down: Tech, then Backend, then Migrations, whose thread is shown.
     x.send("3");
     x.wait_for("the Team tab", |s| s.contains("Enter opens an agent."));
     x.send("\r");
@@ -211,11 +211,11 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
     open_row(&mut x, "Backend");
     x.wait_for("Backend's page", |s| s.contains("Chief > Tech > Backend"));
     open_row(&mut x, "Migrations");
-    let text = x.wait_for("Migrations' output", |s| {
-        s.contains("Chief > Tech > Backend > Migrations") && s.contains("── turn ended ──")
+    let text = x.wait_for("Migrations' thread", |s| {
+        s.contains("Chief > Tech > Backend > Migrations") && s.contains("Turn 1 ended")
     });
-    assert!(text.contains("▸ write migrations/0001.sql"), "{text}");
-    capture("agent-output", &text);
+    assert!(text.contains("↳ Input"), "{text}");
+    capture("agent-thread", &text);
     x.send("w");
     let text = x.wait_for("its waits", |s| s.lines().any(|l| l.trim() == "WAITING"));
     capture("agent-waits", &text);

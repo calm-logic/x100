@@ -310,6 +310,22 @@ pub fn quiet(s: &ProjectState) -> bool {
     !busy && s.agents().all(|a| a.inbox.waiting().next().is_none())
 }
 
+/// An interface on `client`, drawn on a test terminal of `width` columns and `height` rows, for a
+/// test whose daemon is not the real one.
+pub fn screen_on(
+    client: &Client,
+    handle: &tokio::runtime::Handle,
+    remember: Remember,
+    width: u16,
+    height: u16,
+) -> Screen {
+    let tui = Tui::new(client.clone(), handle.clone(), remember);
+    Screen {
+        tui,
+        terminal: Terminal::new(TestBackend::new(width, height)).expect("a test terminal"),
+    }
+}
+
 /// The interface and a terminal it draws on.
 pub struct Screen {
     pub tui: Tui,

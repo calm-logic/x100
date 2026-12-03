@@ -114,7 +114,7 @@ fn an_agent_three_levels_down_shows_its_thread_as_it_works() {
     let shown = items(&vcx, &pane);
     eprintln!("{shown:#?}");
     let kinds: Vec<&str> = shown.iter().map(|i| i.kind).collect();
-    let order = ["input", "separator", "work", "separator"];
+    let order = ["separator", "separator", "input", "work", "action", "separator"];
     let mut at = 0;
     for part in order {
         let found = kinds[at..]
@@ -163,11 +163,27 @@ fn research_carries_on_in_a_run_of_its_own_after_a_change_of_driver() {
         .block_on(client.request(SetClock { at: START + HOUR }))
         .expect("the clock moves");
     run.settle(&client, project);
-    pump_until(&mut vcx, "the second driver's report is shown", |vcx| {
-        items(vcx, &pane)
-            .iter()
-            .any(|i| i.text.contains("Two of three price per seat."))
+    pump_until(&mut vcx, "the second driver's turn is shown", |vcx| {
+        items(vcx, &pane).iter().any(|i| i.text == "Turn 1 ended")
+            && items(vcx, &pane).iter().any(|i| i.kind == "work")
     });
+    // Its report is a call, a row that opens to what it said.
+    let work = items(&vcx, &pane)
+        .iter()
+        .position(|i| i.kind == "work")
+        .unwrap();
+    let key = vcx.read(|cx| pane.read(cx).item_keys())[work].clone();
+    team.update(&mut vcx, |_, cx| {
+        pane.update(cx, |t, cx| t.toggle(&key, cx));
+    });
+    assert!(
+        items(&vcx, &pane)[work]
+            .open
+            .iter()
+            .any(|l| l.contains("Two of three price per seat.")),
+        "{:#?}",
+        items(&vcx, &pane)
+    );
     let second = vcx.read(|cx| pane.read(cx).shown_key(cx)).unwrap();
     assert_ne!(first, second);
     assert_eq!(first.agent, second.agent);
