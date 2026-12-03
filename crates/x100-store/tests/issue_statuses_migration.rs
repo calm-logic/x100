@@ -133,12 +133,21 @@ fn every_log_of_the_last_build_reads_after_the_migration_with_each_task_at_its_n
         // These fixtures also predate removal of lab sessions. Apply that independent rewrite
         // before measuring the changes made by the issue-status migration.
         let cleanup = Command::new(&python)
-            .args(["-I", "-B", "-c", "import pathlib, runpy, sys
+            .args([
+                "-I",
+                "-B",
+                "-c",
+                "import pathlib, runpy, sys
 migrate = runpy.run_path(sys.argv[1])['migrate']
-for db in pathlib.Path(sys.argv[2]).glob('projects/*/store.sqlite'): migrate(db)"])
-            .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../../scripts/migrate-remove-trials.py"))
+for db in pathlib.Path(sys.argv[2]).glob('projects/*/store.sqlite'): migrate(db)",
+            ])
+            .arg(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../scripts/migrate-remove-trials.py"
+            ))
             .arg(&data)
-            .output().unwrap();
+            .output()
+            .unwrap();
         assert!(cleanup.status.success(), "{name}: {}", said(&cleanup));
         if fixture::facts(&data).is_err() {
             refused_before += 1;

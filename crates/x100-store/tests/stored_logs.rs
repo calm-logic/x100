@@ -5,6 +5,8 @@
 //! else fails the row check; a default that changes what the log means fails the facts. See
 //! `CONTRIBUTING.md` for adding a fixture.
 
+#[path = "../../x100-sandbox/tests/common/available.rs"]
+mod available;
 #[path = "stored_logs/fixture.rs"]
 mod fixture;
 
@@ -96,6 +98,7 @@ fn every_stored_log_from_an_earlier_build_folds_to_what_its_build_folded() {
 /// check alone does not show it: the rows must be read through the thread reads.
 #[test]
 fn every_stored_transcript_reads_through_the_thread_reads_as_historical_threads() {
+    let Some(python) = available::installed("python3") else { return };
     // Include a pre-thread recording after applying the same migration as a builder.
     let old =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/remove_trials_migration/6d48a983/trial");
@@ -103,7 +106,7 @@ fn every_stored_transcript_reads_through_the_thread_reads_as_historical_threads(
     fixture::restore(&old, migrated.path());
     let migration =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/migrate-remove-trials.py");
-    let output = std::process::Command::new("python3")
+    let output = std::process::Command::new(python)
         .arg("-I")
         .arg(migration)
         .arg(migrated.path())
