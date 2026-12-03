@@ -150,6 +150,9 @@ pub struct TaskOutcome {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskRecord {
+    /// Log position of the last task event, used for conditional edits.
+    #[serde(default)]
+    pub revision: u64,
     pub task: Task,
     /// The assignment, its effort, and the report are in the state.
     pub state: TaskState,

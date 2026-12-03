@@ -241,10 +241,11 @@ fn spec_line(s: &x100_core::fold::SpecItemRecord) -> String {
         .map(|c| format!("{c} "))
         .unwrap_or_default();
     format!(
-        "{} {code}{} · {category} · {} · {}",
+        "{} {code}{} · {category} · {} · revision {} · {}",
         s.spec.id,
         s.spec.title,
         words::spec_status(s.spec.status),
+        s.spec.revision,
         count(
             s.thread.iter().filter(|e| e.comment().is_some()).count(),
             "comment"
@@ -285,7 +286,7 @@ fn thread_parts(p: &ProjectState, on: Target) -> Option<(String, String)> {
     if let Target::Spec(id) = &on
         && let Some(s) = p.spec_entity(*id)
     {
-        let _ = writeln!(out, "    {}", block(&s.spec.body));
+        let _ = writeln!(out, "{}\n    {}", spec_line(s), block(&s.spec.body));
     }
     if !t.spec_links.is_empty() {
         let links: Vec<String> = t
@@ -428,6 +429,13 @@ pub fn tasks(p: &ProjectState, finished: bool) -> String {
             })
             .collect();
         let mut extra = Vec::new();
+        if let Some(task) = p.task(r.id) {
+            extra.push(format!(
+                "revision {} · raised by {}",
+                task.revision,
+                party(p, task.task.raised_by)
+            ));
+        }
         if !r.marks().is_empty() {
             extra.push(r.marks());
         }
@@ -544,6 +552,12 @@ pub fn found_tasks(p: &ProjectState, found: &task_search::Search<'_>) -> String 
 pub fn task(p: &ProjectState, task: TaskId) -> Option<String> {
     let t = p.task(task)?;
     let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "Revision {} · raised by {}",
+        t.revision,
+        party(p, t.task.raised_by)
+    );
     let status = roadmap::Status::of(p, t).label();
     match t.state.assignment() {
         Some(a) => {

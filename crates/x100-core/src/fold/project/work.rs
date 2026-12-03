@@ -412,6 +412,7 @@ impl ProjectState {
         self.tasks.insert(
             task.id,
             TaskRecord {
+                revision: s.seq.0,
                 task: task.clone(),
                 state,
                 opened: s.at,
@@ -526,6 +527,7 @@ impl ProjectState {
         }
         let automatic = reflection == Some(true);
         let rec = self.tasks.get_mut(&id).ok_or(unknown(record))?;
+        rec.revision = s.seq.0;
         match event {
             TaskEvent::ProgressNoted(p) => match noted_above {
                 Some(by) => {
