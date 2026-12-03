@@ -506,7 +506,10 @@ mod tests {
             root: "/usr".into(),
             version: (22, 0, 0),
         };
-        assert!(system.paths().is_empty(), "the system's /usr is never shown over a sandbox's");
+        assert!(
+            system.paths().is_empty(),
+            "the system's /usr is never shown over a sandbox's"
+        );
         assert_eq!(
             both.path_front(),
             vec![PathBuf::from("/opt/node/bin"), "/x/playwright/bin".into()]
