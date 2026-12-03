@@ -8,7 +8,8 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - Project creation runs in the daemon. The desktop and terminal pickers offer a named repository,
   a local folder, and a GitHub or GitLab clone. The chief starts with the builder's first message.
   Existing installations run `scripts/migrate-project-creation.py` with the daemon stopped and
-  the candidate `x100-fold-check` before starting this build.
+  the candidate `x100-fold-check` before starting this build. On read-only SQLite backups, the
+  candidate folded the daemon log and all five project logs after migration.
 
 - **Threads, cut 1b: the views (2026-12-03, branch `feat/threads-1b` from d169f315).** **Decided by the owner,
   2026-12-03:** agents and subagents are shown as threads, not as terminals, in the manner of a T3 Code thread (the
@@ -903,10 +904,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   brought was refused three times and given up on silently, after its wait for a driver was marked found. PRD-83's
   `chat_pick` already fixed the refusal. Now the end of a wait for a driver is written in the same append as the
   start or the turn; a queued agent is put to the router again when a driver goes warm, so it can take that room;
-  and on the daemon's start a project with a team that was never initialized wakes its chief to initialize it,
-  shown in the needs-you list (`Stuck::NotInitialized`). Tests: orch `queued_turns` (3, two failing on
-  02765793 and one on the tip without the warm-room fix), `beginning`'s upgrade test, two unit tests. Not
-  verified on macOS.
+  the queued-turn tests cover these retries. Not verified on macOS.
 - **Sweep: x100-app, x100-tui, x100-client, x100-mcp (App worker, tsk_01M8JPM3WT20G6C4YFJKHK30DR, 2026-11-29,
   reviewed by Tech).**
   - Dead code, trivial and redundant tests, and copies go: 73,474 to 73,019 lines of Rust. Tests: app 124 to 123,
@@ -1364,45 +1362,6 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   `a_window_connecting_for_a_while_says_which_step_it_waits_on`, which fail on the build before this change, and
   by `x100-client`'s `a_window_still_connecting_says_which_step_it_waits_on`. Not verified on Windows: the
   relay's case is played on Linux by a socket that hangs up during the handshake.
-- **Project initialization (2026-11-28, built, not yet reviewed).** A project is initialized before its team is
-  formed, and every project log is held to it, with no marker event. The chief's `initialize_project` records
-  `ProjectInitialized` once the project has a name and intent and, for an import (a folder that held files or a
-  commit, `Opened.held`), its BRD, PRD and ADD each hold a specification. The first `set_up_project` of any other
-  project initializes it in the same append; a second `initialize_project` records nothing and says the project is
-  already initialized. The rules are checked when an event is appended (`ProjectState::admit`, called by the
-  store's `append_all`), never on replay: `AgentAdded` and a `TeamChanged` that adds a lead are not admitted until
-  then, and `form_team`, `create_worker`, `delegate` to a new worker and `propose_change` adding a lead refuse first
-  and name what is missing. A log from before the rule, with a team and no `ProjectInitialized`, opens with its
-  team, which keeps working; it reads as not initialized until its chief calls `initialize_project`. That includes
-  the x100 project's own log. Checked by `x100-core --test initialization`, `x100-store --test log`
-  (a pre-rule log written into SQLite), the `x100-orch` tool tests on Fernleaf as a pre-rule build stored it, and
-  the shared words in `x100-client`. The app's Settings, the terminal's Settings, the MCP `projects` and `settings`
-  show the state in the words of `x100_client::words::Initialization`. The scripted chiefs of the daemon's rigs
-  follow the product: the dogfood test's chief, on a folder with x100's files, writes a BRD, PRD and ADD and calls
-  `initialize_project` before its team. The stored-log fixtures are from this build (`9fca49a1`), and the
-  `fe560b89` ones, which held the marker, are gone. The `9e5fcfef` `expose` and `dogfood` fixtures stay, since those
-  two tests cannot run where this change was made (no network, no nested sandbox); they are logs from before the
-  rule, with a team and no `ProjectInitialized`, and still fold. Nothing is kept for a log a build wrote with the
-  marker: it no longer reads (an unknown event), as AGENTS.md's rule on stored data allows before the first release.
-  `Opened.held` keeps its `#[serde(default)]`, so an `Opened` stored before it reads as a folder that held nothing;
-  that is outside this change.
-  Not yet built: the import skill's last step, which runs `initialize_project` (its own task). The design is in
-  `docs/ARCHITECTURE.md`, under "Domain model" (rules of admission) and "Delegation, the inbox and waiting" (the
-  paragraph on `set_up_project`); the wording is in `docs/PRODUCT.md`, under Team.
-- **The benchmark's scripted chief initializes its project (2026-11-28).** Initialization broke four x100-bench
-  tests on main at `cc94ecce`: climb's `the_three_arms_run_to_their_budget_and_the_report_draws_each_curve` and
-  endings' three killed-runner and killed-daemon tests, which the builder saw fail outside any sandbox. A bench run
-  opens its project on a copy of the task's starting state, which holds files, so the project is an import, and
-  the fake chief in `bench/tasks/product-build/fake/team.toml` formed its team without the BRD, PRD and ADD that
-  an import needs, so `form_team` was refused and the arm went idle with money left. The script now writes one
-  specification in each and calls `initialize_project` before `form_team`. That fix was not run where it was
-  made: every x100-bench test that plays a task needs a browser, which the agents' sandboxes on this machine do
-  not have, and until this change such a test printed "SKIPPED" and passed. So the whole-workspace runs made in
-  agents' sandboxes counted the seven climb and endings tests as passed, and the regression reached main. The
-  builder's other failure on `cc94ecce`, x100d review's
-  `a_wait_on_a_merge_whose_check_passed_before_the_call_is_over_at_once`, was a timeout under load at its
-  `wait_for(WAIT * 4, …)`: it passed alone and 5 of 5 with its whole target on the builder's machine, and 3 of 3
-  in an agent's sandbox, and it is with the flaky tests.
 - **A test that cannot run here fails, unless the run asks to skip it (2026-11-28).** At the builder's request, a
   test that needs what the machine lacks (a sandbox, a browser, a session bus, an installed program) fails and
   names what is missing, by one rule, `missing` in `crates/x100-sandbox/tests/common/available.rs`, which the
@@ -1784,17 +1743,6 @@ In the order they were accepted.
   client following the terminal sees output as it arrives".
 - **The real end-to-end run** (first part). The orchestrator's run of the whole workspace: 365 tests, 0 failed, 6
   ignored, clippy and fmt clean. See [The owner's goal](#the-owners-goal-of-2026-11-12-met) for the real run.
-- **How a project begins** (the owner's change of 2026-11-12). The orchestrator's run of the whole workspace: 496
-  tests, 0 failed, 9 ignored, clippy and fmt clean. Starting a conversation creates an uninitialized project. "hi"
-  gets an answer and opens no task. A brief leads the chief to call `set_up_project`: the code directory appears
-  under the projects root with the slugged name, the task opens with the chief's wording and the attachments, the
-  scratch driver retires and a new driver in the worktree does the work. Two projects with one name get different
-  directories. The Fernleaf script runs from the new beginning in process and through the daemon, and the real
-  `claude` and `codex` do the same against the fake provider. The app shows the message box with no projects and
-  no form, and a small control for an existing folder; the orchestrator looked at `new-project.png` and
-  `new-project-hi.png`. Memories, Skills and Trials are not mounted until built (`REFLECTION_SERVED` in
-  `crates/x100-app/src/team/mod.rs`). Not run at the time: the gated real-login test and `capture-e2e.sh`, both
-  updated to the new beginning. `capture-e2e.sh` ran for real on 2026-11-13 (below).
 - **App follow-ups from the owner's review.** The orchestrator's run: 498 tests, 0 failed, 9 ignored, clippy and
   fmt clean. The orchestrator looked at `drilldown.png` and `composer.png`. The terminal is drawn at normal size
   and never shrunk: a viewer sends its pane size (`terminal.resize`, once the size has held 250 ms; with two
@@ -4631,8 +4579,6 @@ One line each, kept because each changed something.
 - **2026-11-12. An agent's terminal** is for watching only, for now.
 - **2026-11-12. Build M11 and M12 now**, with M10, which they depend on. Homebox follows in its place in the plan,
   not ahead of it.
-- **2026-11-12. How a project begins.** No form. Starting a conversation creates an uninitialized project, and the
-  chief initializes it with a name and intent once it has context, which may be deferred ("hi").
 - **2026-11-12. The agent view.** The terminal must be readable, not shrunk. A drilldown is the terminal filling
   the view, with the head and label in the top-left corner. No drivers, waiting, jobs and inbox table. Memories and
   skills hidden until M13. One "+" button for files.
