@@ -755,8 +755,7 @@ impl App {
                     'w' => AgentMode::Waits,
                     'm' => AgentMode::Memories,
                     'k' => AgentMode::Skills,
-                    't' => AgentMode::Trials,
-                    'g' => AgentMode::Signals,
+                    'g' => AgentMode::Events,
                     _ => return,
                 };
                 self.set_mode(mode);
@@ -804,7 +803,7 @@ impl App {
         }
         let runs = client
             .project(project)
-            .is_some_and(|p| p.children(id).is_empty());
+            .is_some_and(|p| p.project().is_some_and(|project| project.ceo != id));
         ui.agent = Some(AgentUi {
             id,
             chosen: false,

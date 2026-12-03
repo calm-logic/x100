@@ -167,8 +167,7 @@ pub enum AgentMode {
     Waits,
     Memories,
     Skills,
-    Trials,
-    Signals,
+    Events,
 }
 
 /// What a memory page is drawn from: the daemon's two tiers and the newest log events, which the
@@ -643,7 +642,7 @@ impl App {
                         if let Some(p) = s.projects.get(&id)
                             && !a.chosen
                         {
-                            a.mode = if p.children(a.id).is_empty() {
+                            a.mode = if p.project().is_some_and(|project| project.ceo != a.id) {
                                 AgentMode::Thread
                             } else {
                                 AgentMode::Children
