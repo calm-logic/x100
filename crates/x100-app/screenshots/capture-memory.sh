@@ -41,7 +41,7 @@ until [[ -S $work/data/x100d.sock ]]; do sleep 0.2; done
 x100() { "$bin/x100" --socket "$work/data/x100d.sock" "$@"; }
 fail() { echo "capture-memory: $*" >&2; exit 1; }
 
-shop=$(x100 new "Remember the shop.")
+shop=$(x100 new --name "Shop" "Remember the shop.")
 # The team has done its work once the promotion is in the log. The log is read whole before it is
 # searched, since `grep -q` ending a pipe early fails it under pipefail.
 promoted() { local log; log=$(x100 log --project "$shop" 2>/dev/null) && [[ $log == *"Promoted scratchpad entry"* ]]; }
