@@ -548,6 +548,98 @@ impl ProjectState {
                 ch.part(ProjectPart::Budget);
                 Ok(())
             }
+            P::BuilderNotice { agent, item, what } => {
+                let record = Record::Agent(*agent);
+                if s.by != Actor::Builder {
+                    return Err((
+                        Some(record),
+                        Corrupt::InvalidBuilderEdit(
+                            "only the builder may post edit notices".into(),
+                        ),
+                    ));
+                }
+                let rec = self.agent_mut(*agent)?;
+                rec.inbox.notify(*item, s.seq).map_err(on(record))?;
+                rec.items.insert(*item, what.clone());
+                ch.part(ProjectPart::Team).record(record);
+                Ok(())
+            }
+            P::BuilderTaskEdited {
+                task,
+                request_id,
+                fields,
+            } => {
+                let record = Record::Task(*task);
+                let invalid = |why: &str| (Some(record), Corrupt::InvalidBuilderEdit(why.into()));
+                if s.by != Actor::Builder {
+                    return Err(invalid("only the builder edits issue fields"));
+                }
+                let old = self.tasks.get(task).ok_or(unknown(record))?;
+                if request_id.is_some()
+                    && (old.builder_request_id.is_some()
+                        || self
+                            .tasks
+                            .values()
+                            .any(|r| r.builder_request_id.as_ref() == request_id.as_ref()))
+                {
+                    return Err(invalid("duplicate builder request id"));
+                }
+                if let Some(parent) = fields.parent {
+                    let mut ancestor = parent;
+                    while let Some(id) = ancestor {
+                        if id == *task {
+                            return Err(invalid("the parent would create a cycle"));
+                        }
+                        ancestor = self
+                            .tasks
+                            .get(&id)
+                            .ok_or(unknown(Record::Task(id)))?
+                            .task
+                            .parent;
+                    }
+                    if old.task.parent != parent {
+                        if let Some(previous) = old.task.parent {
+                            self.tasks
+                                .get_mut(&previous)
+                                .ok_or(unknown(Record::Task(previous)))?
+                                .children
+                                .retain(|id| id != task);
+                            ch.record(Record::Task(previous));
+                        }
+                        if let Some(parent) = parent {
+                            self.tasks
+                                .get_mut(&parent)
+                                .ok_or(unknown(Record::Task(parent)))?
+                                .children
+                                .push(*task);
+                            ch.record(Record::Task(parent));
+                        }
+                    }
+                }
+                let rec = self.tasks.get_mut(task).ok_or(unknown(record))?;
+                if let Some(id) = request_id {
+                    rec.builder_request_id = Some(id.clone());
+                }
+                if let Some(title) = &fields.title {
+                    rec.task.title.clone_from(title);
+                }
+                if let Some(ask) = &fields.ask {
+                    rec.task.ask.clone_from(ask);
+                }
+                if let Some(parent) = fields.parent {
+                    rec.task.parent = parent;
+                }
+                if let Some(milestone) = &fields.milestone {
+                    rec.milestone.clone_from(milestone);
+                }
+                if let Some(person) = fields.assignee {
+                    rec.assigned_to_builder =
+                        person == crate::builder_edit::PersonAssignment::Builder;
+                }
+                rec.revision = s.seq.0;
+                ch.part(ProjectPart::Tasks).record(record);
+                Ok(())
+            }
             P::TaskOpened { task, opening } => self.task_opened(s, task, opening, ch),
             P::Task { task, event } => {
                 self.task_event(s, *task, event, ch)?;

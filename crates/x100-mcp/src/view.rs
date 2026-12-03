@@ -241,11 +241,14 @@ fn spec_line(s: &x100_core::fold::SpecItemRecord) -> String {
         .map(|c| format!("{c} "))
         .unwrap_or_default();
     format!(
-        "{} {code}{} · {category} · {} · revision {} · {}",
+        "{} {code}{} · {category} · {} · revision {} by {} · {}",
         s.spec.id,
         s.spec.title,
         words::spec_status(s.spec.status),
         s.spec.revision,
+        s.spec
+            .author
+            .map_or_else(|| "builder".to_owned(), |id| id.to_string()),
         count(
             s.thread.iter().filter(|e| e.comment().is_some()).count(),
             "comment"
@@ -429,13 +432,6 @@ pub fn tasks(p: &ProjectState, finished: bool) -> String {
             })
             .collect();
         let mut extra = Vec::new();
-        if let Some(task) = p.task(r.id) {
-            extra.push(format!(
-                "revision {} · raised by {}",
-                task.revision,
-                party(p, task.task.raised_by)
-            ));
-        }
         if !r.marks().is_empty() {
             extra.push(r.marks());
         }
@@ -453,6 +449,13 @@ pub fn tasks(p: &ProjectState, finished: bool) -> String {
         }
         if !r.serves.is_empty() {
             extra.push(format!("serves {}", r.serves.join(", ")));
+        }
+        if let Some(task) = p.task(r.id) {
+            extra.push(format!(
+                "revision {} · raised by {}",
+                task.revision,
+                party(p, task.task.raised_by)
+            ));
         }
         let _ = writeln!(
             out,
@@ -558,6 +561,18 @@ pub fn task(p: &ProjectState, task: TaskId) -> Option<String> {
         t.revision,
         party(p, t.task.raised_by)
     );
+    if let Some(milestone) = &t.milestone {
+        let _ = writeln!(out, "Milestone: {milestone}");
+    }
+    if t.builder_request_id.is_some() {
+        let _ = writeln!(out, "Origin: builder");
+    }
+    if let x100_core::task::TaskState::PersonDone { commit, note } = &t.state {
+        let _ = writeln!(out, "Completed on main at {}", commit.0);
+        if let Some(note) = note {
+            let _ = writeln!(out, "{note}");
+        }
+    }
     let status = roadmap::Status::of(p, t).label();
     match t.state.assignment() {
         Some(a) => {
@@ -568,6 +583,9 @@ pub fn task(p: &ProjectState, task: TaskId) -> Option<String> {
                 a.assignee,
                 words::effort(a.effort)
             );
+        }
+        None if t.assigned_to_builder => {
+            let _ = writeln!(out, "Assignee: builder · {status}");
         }
         None => {
             let _ = writeln!(out, "Assignee: nobody yet · {status}");

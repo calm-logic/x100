@@ -398,6 +398,21 @@ methods! {
     /// not waiting for the builder is `wrong_state`.
     CheckAgain, "merges.check_again", CheckAgain => Done, [NotFound, WrongState, Rejected];
 
+    /// Applies issue patches in order and returns the outcome of each patch.
+    UpdateTasks, "tasks.update", UpdateTasks => Vec<TaskEditResult>, [NotFound, WrongState, Rejected];
+
+    /// Creates a document for first-class specifications.
+    CreateSpecDocument, "specs.create_document", CreateSpecDocument => x100_core::spec::SpecDocument, [NotFound, WrongState, Rejected];
+
+    /// Writes a first specification revision as the builder.
+    CreateSpecification, "specs.create", CreateSpecification => x100_core::spec::Specification, [NotFound, WrongState, Rejected];
+
+    /// Patches a specification and writes a revision as the builder.
+    UpdateSpecification, "specs.update", UpdateSpecification => x100_core::spec::Specification, [NotFound, WrongState, Rejected];
+
+    /// Creates raised tasks in order. The request id identifies a creation across retries.
+    CreateTasks, "tasks.create", CreateTasks => Vec<TaskEditResult>, [NotFound, WrongState, Rejected];
+
     /// The builder sets or changes a task's size, 1 to 5, and says why: the change is an event
     /// by the builder and shows in the task's timeline. A size outside 1 to 5 is
     /// `invalid_params`; an empty reason, or the size the task already has, is `rejected`; a task

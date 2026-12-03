@@ -2057,6 +2057,138 @@ Errors: not_found, wrong_state, rejected
 {}
 ```
 
+### `tasks.update`
+
+Patch named fields in order. Each item has its own result. A stale if_revision refuses the patch and reports the current revision.
+
+Errors: not_found, wrong_state, rejected
+
+```json params
+{
+  "items": [
+    {
+      "task": "tsk_01M74XBRM00000000000000005",
+      "ask": "Save edits."
+    }
+  ],
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+[
+  {
+    "task": "tsk_01M74XBRM00000000000000005",
+    "number": 1,
+    "revision": 10
+  }
+]
+```
+
+### `specs.create_document`
+
+Create a document for first-class specifications.
+
+Errors: not_found, wrong_state, rejected
+
+```json params
+{"project":"prj_01M74XBRM00000000000000001","title":"Release","description":""}
+```
+
+```json result
+{"id":"sdc_01M74XBRM0000000000000000D","title":"Release","description":"","status":"draft","author":null,"revision":1}
+```
+
+### `specs.create`
+
+Write an individual specification in a document as the builder.
+
+Errors: not_found, wrong_state, rejected
+
+```json params
+{
+  "document": "sdc_01M74XBRM0000000000000000D",
+  "section": null,
+  "title": "Save edits",
+  "text": "Persist each edit.",
+  "status": null,
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{
+  "id": "spc_01M74XBRM0000000000000000C",
+  "doc": "sdc_01M74XBRM0000000000000000D",
+  "title": "Save edits",
+  "body": "Persist each edit.",
+  "category": "",
+  "order": 0,
+  "status": "draft",
+  "author": null,
+  "revision": 1
+}
+```
+
+### `specs.update`
+
+Write the next revision from the current specification and the named fields.
+
+Errors: not_found, wrong_state, rejected
+
+```json params
+{
+  "spec": "spc_01M74XBRM0000000000000000C",
+  "if_revision": 1,
+  "title": null,
+  "text": null,
+  "status": "withdrawn",
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{
+  "id": "spc_01M74XBRM0000000000000000C",
+  "doc": "sdc_01M74XBRM0000000000000000D",
+  "title": "Save edits",
+  "body": "Persist each edit.",
+  "category": "",
+  "order": 0,
+  "status": "withdrawn",
+  "author": null,
+  "revision": 2
+}
+```
+
+### `tasks.create`
+
+Create raised tasks. Reuse a request_id to retrieve the existing task on retry.
+
+Errors: not_found, wrong_state, rejected
+
+```json params
+{
+  "items": [
+    {
+      "request_id": "edit-001",
+      "title": "Save edits"
+    }
+  ],
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+[
+  {
+    "task": "tsk_01M74XBRM00000000000000005",
+    "number": 1,
+    "revision": 8
+  }
+]
+```
+
 ### `tasks.set_size`
 
 The builder sets or changes a task's size, 1 to 5, and says why: the change is an event by the builder and shows in the task's timeline. A size outside 1 to 5 is `invalid_params`; an empty reason, or the size the task already has, is `rejected`; a task that is Done or Cancelled is `wrong_state`. The agents change a size with their `set_task_size` tool, and only a task's delegator may.

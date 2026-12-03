@@ -1719,12 +1719,12 @@ gains `parent`, the task each firing goes under. The inbox gains `Comment` and `
 tree has no cycles. Depth names the level: an epic at the top, a story under it, a task below; only the names
 are fixed. Any task at any level may link to one or more specific spec line items or sections across the BRD,
 PRD and ADD via `spec_links` (or `serves` for one link) on `raise_task`, `delegate` and `update_task`, and agents
-inspect the living project specs with `read_spec`. Only the chief updates specs (`write_spec`); leads propose new
+inspect the living project specs with `read_spec`. The chief updates Markdown with `write_spec`. The builder can revise individual specifications. Leads propose new
 specs or updates per their function via `message` or `report`. Who may put a task where:
 
 | Opening | Rule, enforced by the daemon |
 |---|---|
-| At the top | The chief alone, naming at least one section or line item of a written spec. The builder does not raise tasks directly. The first task, opened by `set_up_project` when a brief is given before any spec, names the BRD whole: the chief writes the project BRD first. Reflection's task names none: it is about the team, not the product. Nor does a round's task of the objective, which serves the builder's objective rather than a part of a spec. |
+| At the top | The chief names at least one section or line item of a written spec. The builder may create a task from a title alone. The first task, opened by `set_up_project` when a brief is given before any spec, names the BRD whole: the chief writes the project BRD first. Reflection's task names none: it is about the team, not the product. Nor does a round's task of the objective, which serves the builder's objective rather than a part of a spec. |
 | `delegate` | The new task goes under a task the delegator holds, or a planned one under it; left out, under the one task it holds. May attach `spec_links` to tie a story or worker task directly to specific PRD, ADD or BRD line items. A raised task is delegated only by whoever holds the task above it, and one at the top only by the chief, with `start_task`. A task the delegator holds with no tasks under it is handed on whole (`task: { held }`), opening nothing: only by the agent that holds it, only to one of its own agents, and never a task with parts or a reflection. |
 | `set_task_size` | Chief and leads (`tool.routine`). Changes the size of a task the caller delegated, or raised and has not handed out, with a nonempty `why` that the timeline shows; refused for anyone else and for a number outside 1 to 5. See "Task size". |
 | `search_tasks` | Read-only (`tool.recall`), offered to every agent. Finds tasks in any state, discarded included, by the Tasks tab's filter (see [The roadmap](#the-roadmap), "Filtering"): `query` (every word, ignoring case, in the number, id, title, ask, comments or linked spec codes and text), `status` (any of `new_idea`, `queued`, `in_progress`, `assigned`, `in_review`, `promoting`, `done`, `discarded`, the shown status of "Task" under [State machines](#state-machines-to-make-explicit-and-verify), so `in_progress` is a task someone is on now and `assigned` one nobody is), `assignee` (agent ids or roles), `parent` (a task id or `T-` number), `under` (any task above), `spec` (a first-class spec id or code, or a heading or line item a task links to), `priority`, `size`, `level`, `opened_after` and `opened_before`, combined, with `limit` (twenty by default, at most 100). Returns the matches in opening order with their stable roadmap numbers, and the total. The numbers are the roadmap's whatever the filter. The MCP `tasks` tool takes the same filter and reuses the same matching in `x100_core::task_search`. |
@@ -4825,10 +4825,7 @@ None of these blocks work. Each is built as written unless the owner says otherw
 17. Without an OS keychain the vault's key is a file only the builder's user can read.
 18. A round of the objective that ends by its budget or its time merges nothing the chief has not reported,
     and is scored on main as it stands.
-19. The task tree names only its top two levels, epic and story, and is as deep as the work. Only the chief opens
-    work at the top, and it must name a section or line item of a spec already written; the project's first task
-    names the BRD whole. Only the chief and leads raise tasks; the builder communicates via project chat or
-    comments.
+19. The task tree names only its top two levels, epic and story, and is as deep as the work. The chief links the work it opens at the top to a written specification. The first setup task names the BRD whole. The builder can create an issue directly at any level.
 20. A comment on finished work reopens nothing. It reaches the owner, which answers; a change it asks for is a
     follow-up the owner raises under the finished task, and the chief takes it up as new builder's work.
 21. Evidence lives in its own task's thread; an epic counts the recordings under it rather than listing them.
@@ -4868,3 +4865,5 @@ Terminal sends resolve the target id and option label from one immutable project
 `questions::terminal_answer`. `questions::prepare` rejects a choice when its card has closed, before
 an app send takes the draft or its attachments. A plain question still accepts an attachment alone;
 a decision with options needs a choice or nonempty text. Numeric shortcuts require unmodified keys.
+
+**Decided (owner, 2026-12-03).** Builder task edits use issue fields. The project writer applies each patch to the latest folded record under its write lock and checks an optional expected revision there. A builder creation records its client request id for replay and retries. The builder authors its own specification revisions. Person assignments prevent agent delegation. Edit notices enter the agent inbox without starting a turn or ending a wait.

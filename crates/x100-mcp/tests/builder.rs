@@ -2377,3 +2377,115 @@ async fn a_run_is_read_as_a_thread_with_its_subagent_linked_and_the_task_lists_i
     assert!(is_error && bad.contains("not a thread"), "{bad}");
     let _ = server.kill().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn builder_edits_a_paused_project_in_batches() {
+    let Session {
+        mcp,
+        mut server,
+        daemon: _daemon,
+    } = session(SCRIPT).await;
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    std::fs::write(dir.path().join("README.md"), "Evidence").unwrap();
+    let created = call(&mcp, "new_project", json!({"dir":dir.path()})).await;
+    let project = id_in(&created, "Created project", "prj_");
+    call(&mcp, "pause", json!({"project":project})).await;
+    let batch = json!({"items":[{"title":"Manual edit","request_id":"manual","assignee":"builder"},{"request_id":"bad","title":""},{"title":"Open issue","request_id":"next"}]});
+    let create = call(&mcp, "create_task", batch.clone()).await;
+    let rows: Value = serde_json::from_str(&create).unwrap();
+    assert_eq!(rows[1]["code"], "rejected");
+    assert_eq!(rows[2]["number"], 2);
+    let task = rows[0]["task"].as_str().unwrap();
+    let other = rows[2]["task"].as_str().unwrap();
+    let revision = rows[0]["revision"].as_u64().unwrap();
+    let retry: Value = serde_json::from_str(&call(&mcp, "create_task", batch).await).unwrap();
+    assert_eq!(rows, retry);
+    let doc = call(&mcp, "create_spec_document", json!({"title":"Work"})).await;
+    let spec=call(&mcp,"create_spec",json!({"document":doc.split_whitespace().next().unwrap(),"title":"Offline edits","text":"Work offline."})).await;
+    let spec = spec.split_whitespace().next().unwrap();
+    let (first, second) = tokio::join!(
+        call(
+            &mcp,
+            "update_task",
+            json!({"items":[{"task":task,"title":"Manual release","parent":other}]})
+        ),
+        call(
+            &mcp,
+            "update_task",
+            json!({"items":[{"task":task,"ask":"Ship it","priority":"urgent","size":4,"link_specs":[spec]}]})
+        )
+    );
+    for reply in [first, second] {
+        let row: Value = serde_json::from_str(&reply).unwrap();
+        assert_eq!(row[0]["task"], task, "{row}");
+    }
+    let stale = call(
+        &mcp,
+        "update_task",
+        json!({"items":[{"task":task,"title":"stale","if_revision":revision}]}),
+    )
+    .await;
+    assert!(stale.contains("current revision"), "{stale}");
+    call(
+        &mcp,
+        "update_spec",
+        json!({"spec":spec,"text":"Retired requirement","status":"withdrawn","if_revision":1}),
+    )
+    .await;
+    let view = call(&mcp, "spec", json!({"id":spec})).await;
+    assert!(
+        view.contains("Withdrawn")
+            && view.contains("revision 2 by builder")
+            && view.contains("Retired requirement"),
+        "{view}"
+    );
+    let list = call(&mcp, "tasks", json!({})).await;
+    assert!(
+        list.lines()
+            .any(|l| l.starts_with("  T-") && l.contains("Manual release") && l.contains("S4")),
+        "{list}"
+    );
+    let view = call(&mcp, "task", json!({"task":task})).await;
+    assert!(
+        view.contains("Ship it")
+            && view.contains("Offline edits")
+            && view.contains("Assignee: builder"),
+        "{view}"
+    );
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir.path())
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    let main = git(&["rev-parse", "refs/heads/main"]);
+    let tree = git(&["rev-parse", "main^{tree}"]);
+    let side = git(&[
+        "-c",
+        "user.name=Builder",
+        "-c",
+        "user.email=builder@example.invalid",
+        "commit-tree",
+        &tree,
+        "-p",
+        &main,
+        "-m",
+        "outside main",
+    ]);
+    let results:Value=serde_json::from_str(&call(&mcp,"update_task",json!({"items":[{"task":task,"state":"done","sha":side},{"task":task,"state":"done","sha":main},{"task":other,"state":"discard","reason":"same work","survivor":task}]})).await).unwrap();
+    assert_eq!(results[0]["code"], "rejected");
+    assert_eq!(results[1]["task"], task);
+    assert_eq!(results[2]["task"], other);
+    let reopened=call(&mcp,"update_task",json!({"items":[{"task":task,"state":"reopen"},{"task":task,"state":"cancel","reason":"Stopped by builder"}]})).await;
+    assert!(!reopened.contains("reason"), "{reopened}");
+    mcp.cancel().await.unwrap();
+    server.wait().await.unwrap();
+}

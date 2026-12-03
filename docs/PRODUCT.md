@@ -391,9 +391,8 @@ Each item is tagged:
 
 - **v1** First-class specification documents (`SpecDocument`, `0..*` per project) and specifications
   (`Specification`, `0..*` per document). Each specification has a free-form `category`, an optional `subcategory`
-  (up-to-2-tier taxonomy), an explicit `order` for reordering, a revision number, a status of Draft or Approved,
-  and its own comment thread (`Target::Spec`). Only the chief creates, updates, reorders, or deletes spec
-  documents and specifications; all other workers can list, read, and comment on them (using `@mentions` when
+  (up-to-2-tier taxonomy), an explicit `order` for reordering, a revision number, a status of Draft, Approved or Withdrawn,
+  and its own comment thread (`Target::Spec`). The builder and chief can create documents and revise specifications. The chief can also reorder or delete them. Other workers list, read, and comment on them (using `@mentions` when
   needed). Whole-document BRD, PRD and ADD writes update the same records: a code identifies the existing item,
   curated titles and descriptions stay, and a rewrite cannot revive a deleted specification. Item approval and
   subcategory stay unless the chief changes them individually; an explicit Markdown heading changes category.
@@ -495,9 +494,7 @@ Each item is tagged:
   30 days or the project's whole life, the bar's length following the range. The agents' `search_tasks` and the
   builder's MCP `tasks` take the same filter (owner: "give task filter and free-form search functionality to agents
   in both MCPs"), and MCP `tasks_over_time` reads the chart's numbers.
-- **v1** Only the chief and leads raise tasks (`raise_task`). The builder does not raise tasks directly in the
-  desktop app, terminal interface or protocol; the builder communicates through the project chat or comments, and
-  the chief or leads organise the work into tasks. Workers do not raise tasks either: their own steps go to
+- **v1** The chief and leads raise tasks with `raise_task`. The builder can also create tasks directly over MCP or ask the chief through project chat. Workers do not raise tasks either: their own steps go to
   `update_task`, and bugs or follow-ups they discover go to their lead via `message`, `comment` or their `report`.
 - **v1** Use `search_tasks` with `status: ["open"]` to find a planned task's roadmap number and id, and
   `search_tasks` again to check for a duplicate before raising one: it filters by words (in the title,
@@ -1170,3 +1167,5 @@ these by number.
 Questions 1 (which roles exist), 3 (sharing skills across projects) and 4 (the category's name) were decided by
 the owner on 2026-11-28 and are stated where they apply: [Team](#team), [Automatic reflection and
 evolution](#automatic-reflection-and-evolution) and [What x100 is](#what-x100-is).
+
+The builder can enter and edit tasks and specifications directly, including while a project is paused. A new task can begin with just a title. Work assigned to the builder stays with that person until the builder changes it. A completed builder assignment records its evidence on main. The chief sees each edit in its inbox at its next turn.

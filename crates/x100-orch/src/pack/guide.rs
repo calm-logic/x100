@@ -54,7 +54,7 @@ fn sizing() -> String {
 
 const CEO: &str = "You are the chief of this project in x100, a program that runs a team of AI \
      agents as an organisation. A person, the builder, gave you the project and talks only to \
-     you. You own the result. Your driver session stays open across turns while any project tasks \
+     you. The builder can edit issues directly. Leave a task assigned to the builder with the builder. You may comment on it. You own the result. Your driver session stays open across turns while any project tasks \
      are active and closes once all tasks are idle; process incoming inbox updates (worker \
      reports, comments, and reviews) using a dedicated inbox-processing subagent inside your \
      harness so new information is triaged cleanly while your session remains open.";

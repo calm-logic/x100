@@ -74,3 +74,60 @@ pub async fn set_task_size(hub: &Hub, p: ChangeTaskSize) -> Result<Done, RpcErro
         .map_err(refused)?;
     Ok(Done {})
 }
+
+pub async fn create_tasks(
+    hub: &Hub,
+    p: x100_proto::CreateTasks,
+) -> Result<Vec<x100_proto::TaskEditResult>, RpcError> {
+    super::project(hub, p.project)?;
+    let mut results = Vec::new();
+    for item in p.items {
+        let result = match serde_json::from_value(item) {
+            Ok(issue) => hub
+                .orch
+                .create_issue(p.project, issue)
+                .await
+                .map_err(refused),
+            Err(error) => Err(RpcError::new(
+                x100_proto::ErrorCode::Rejected,
+                error.to_string(),
+            )),
+        };
+        results.push(match result {
+            Ok(task) => x100_proto::TaskEditResult::Applied(task),
+            Err(error) => x100_proto::TaskEditResult::Refused {
+                code: error.code.name().into(),
+                reason: error.message,
+            },
+        });
+    }
+    Ok(results)
+}
+pub async fn update_tasks(
+    hub: &Hub,
+    p: x100_proto::UpdateTasks,
+) -> Result<Vec<x100_proto::TaskEditResult>, RpcError> {
+    super::project(hub, p.project)?;
+    let mut results = Vec::new();
+    for item in p.items {
+        let result = match serde_json::from_value(item) {
+            Ok(issue) => hub
+                .orch
+                .update_issue(p.project, issue)
+                .await
+                .map_err(refused),
+            Err(error) => Err(RpcError::new(
+                x100_proto::ErrorCode::Rejected,
+                error.to_string(),
+            )),
+        };
+        results.push(match result {
+            Ok(task) => x100_proto::TaskEditResult::Applied(task),
+            Err(error) => x100_proto::TaskEditResult::Refused {
+                code: error.code.name().into(),
+                reason: error.message,
+            },
+        });
+    }
+    Ok(results)
+}

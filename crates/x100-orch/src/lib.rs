@@ -28,6 +28,7 @@ mod admit;
 mod after_merge;
 mod branches;
 mod builder;
+mod builder_issues;
 mod buildout;
 mod check;
 mod comments;

@@ -23,16 +23,30 @@ use crate::wait::WaitEnd;
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum InboxItem {
+    BuilderDocument {
+        document: crate::id::SpecDocId,
+    },
     /// A task delegated to it, or sent back to it.
-    Task { task: TaskId },
+    Task {
+        task: TaskId,
+    },
     /// A message from another agent, or for the CEO, from the builder.
-    Message { message: MessageId },
+    Message {
+        message: MessageId,
+    },
     /// The report on a task it delegated.
-    Report { task: TaskId },
+    Report {
+        task: TaskId,
+    },
     /// A task another agent raised that is its to hand out, or for the chief, to take up.
-    Raised { task: TaskId },
+    Raised {
+        task: TaskId,
+    },
     /// A comment on a task or a file it owns, to act on and answer in the thread.
-    Comment { on: Target, comment: CommentId },
+    Comment {
+        on: Target,
+        comment: CommentId,
+    },
     /// The decision on one of its held actions. It reaches the agent even if its driver changed
     /// meanwhile.
     Decision {
@@ -46,25 +60,41 @@ pub enum InboxItem {
     /// A call of its own that the daemon carried out in the background, such as a deploy, is
     /// done, with what came of it in words the agent can act on. A held call the builder
     /// approved ends with its [`InboxItem::Decision`] instead, which carries the same.
-    Finished { action: ActionId, result: String },
+    Finished {
+        action: ActionId,
+        result: String,
+    },
     /// A job woke it.
-    Job { job: JobId, note: String },
+    Job {
+        job: JobId,
+        note: String,
+    },
     /// Its wait ended with nothing else in its inbox: its deadline came. A wait that something
     /// else ended needs no item of its own, since what ended it is in the inbox.
-    WaitEnded { wait: WaitId, end: WaitEnd },
+    WaitEnded {
+        wait: WaitId,
+        end: WaitEnd,
+    },
     /// One of its children is waiting for a driver, and why.
     NoDriver {
         agent: AgentId,
         why: Vec<Incompatible>,
     },
     /// For the CEO: a lead reached its budget.
-    BudgetReached { lead: AgentId },
+    BudgetReached {
+        lead: AgentId,
+    },
     /// Its last `turns` turns ended with the task neither reported nor waited on: carry on, wait or
     /// report.
-    Nudge { task: TaskId, turns: u32 },
+    Nudge {
+        task: TaskId,
+        turns: u32,
+    },
     /// For the chief: a round of the project's objective was scored. The round's record holds
     /// the score, the best so far, what was spent and the public summary; the next round is open.
-    Scored { round: RoundNo },
+    Scored {
+        round: RoundNo,
+    },
     /// For the chief: its last `turns` turns ended with these messages of the builder's neither
     /// answered nor taken up as work.
     Unanswered {
@@ -73,12 +103,19 @@ pub enum InboxItem {
     },
     /// The builder stopped a task it delegated: its drivers have ended and its work is on its
     /// assignee's branch. It stays stopped until the builder starts it again.
-    Stopped { task: TaskId },
+    Stopped {
+        task: TaskId,
+    },
     /// For the chief: the builder reverted the change to the team made at event `change`.
-    TeamReverted { change: Seq },
+    TeamReverted {
+        change: Seq,
+    },
     /// The merge of a task it accepted did not land in its branch before any action stood for
     /// it, such as when its check failed: the task went back to its assignee, for `why`.
-    NotMerged { task: TaskId, why: String },
+    NotMerged {
+        task: TaskId,
+        why: String,
+    },
     /// One of its turns failed after its driver started: how, with the daemon's own words, and
     /// the items that turn held, which wait for its next turn again. `task` is the one its driver
     /// was on, if any. It is not news: an agent whose drivers keep failing is not tried again for
@@ -99,7 +136,10 @@ pub enum InboxItem {
     /// For a manager, from the watchdog: work under it has been stuck past the daemon's
     /// thresholds, most urgent first and then the oldest. It is told again of the same work only
     /// after the daemon's window, and at once of anything new. `at` is when the watchdog looked.
-    Stuck { at: Timestamp, work: Vec<StuckWork> },
+    Stuck {
+        at: Timestamp,
+        work: Vec<StuckWork>,
+    },
 }
 
 impl InboxItem {
@@ -120,6 +160,8 @@ struct Slot {
     /// Where in the log it was delivered: ids made in the same millisecond do not sort in the
     /// order they were made, so the log's order is the order items arrived in.
     arrived: Seq,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    passive: bool,
     /// `None` while it waits for a turn, or the driver whose current turn holds it.
     given: Option<DriverId>,
 }
@@ -135,6 +177,20 @@ pub enum InboxError {
 impl Inbox {
     /// `item` arrived at `arrived` in the log.
     pub fn deliver(&mut self, item: InboxItemId, arrived: Seq) -> Result<(), InboxError> {
+        self.insert(item, arrived, false)
+    }
+
+    pub fn notify(&mut self, item: InboxItemId, arrived: Seq) -> Result<(), InboxError> {
+        self.insert(item, arrived, true)
+    }
+
+    pub fn wakes(&self, item: InboxItemId) -> bool {
+        self.items
+            .get(&item)
+            .is_some_and(|s| s.given.is_none() && !s.passive)
+    }
+
+    fn insert(&mut self, item: InboxItemId, arrived: Seq, passive: bool) -> Result<(), InboxError> {
         if self.items.contains_key(&item) {
             return Err(InboxError::AlreadyDelivered(item));
         }
@@ -142,6 +198,7 @@ impl Inbox {
             item,
             Slot {
                 arrived,
+                passive,
                 given: None,
             },
         );

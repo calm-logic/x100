@@ -125,9 +125,13 @@ impl SpecDocModel {
                     id: rec.doc.id,
                     title: rec.doc.title.clone(),
                     description: rec.doc.description.clone(),
-                    author: p
-                        .agent(rec.doc.author)
-                        .map_or_else(|| "chief".into(), |a| a.role.clone()),
+                    author: rec.doc.author.map_or_else(
+                        || "builder".into(),
+                        |id| {
+                            p.agent(id)
+                                .map_or_else(|| id.to_string(), |a| a.role.clone())
+                        },
+                    ),
                     revision: rec.doc.revision,
                     status: rec.doc.status,
                     specs,

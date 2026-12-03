@@ -972,7 +972,7 @@ fn a_task_linked_to_a_first_class_spec_by_id_shows_the_spec_in_its_row() {
         title: "Architecture".into(),
         description: "Core architecture specs".into(),
         status: SpecStatus::Draft,
-        author: CHIEF,
+        author: Some(CHIEF),
         revision: 1,
     }));
     let spec = SpecId::from_u128(4002);
@@ -986,7 +986,7 @@ fn a_task_linked_to_a_first_class_spec_by_id_shows_the_spec_in_its_row() {
         subcategory: None,
         order: 0,
         status: SpecStatus::Approved,
-        author: CHIEF,
+        author: Some(CHIEF),
         revision: 1,
     }));
     let id = TaskId::from_u128(4003);
@@ -1042,7 +1042,7 @@ fn spec_rows_show_first_class_titles_and_keep_curated_items_the_document_omits()
         subcategory: None,
         order: 9,
         status: SpecStatus::Approved,
-        author: CHIEF,
+        author: Some(CHIEF),
         revision: 1,
     }));
     // The curated item has a thread, so it is listed as the document does not say it.

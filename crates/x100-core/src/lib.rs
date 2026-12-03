@@ -11,6 +11,7 @@ pub mod action;
 pub mod after_merge;
 pub mod agent;
 pub mod appearance;
+pub mod builder_edit;
 pub mod bytes;
 pub mod capacity;
 pub mod codebase;

@@ -551,3 +551,46 @@ pub struct CheckAgain {
     pub project: ProjectId,
     pub task: TaskId,
 }
+
+/// Items are decoded separately so an invalid field refuses only its own item.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CreateTasks {
+    pub project: ProjectId,
+    pub items: Vec<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum TaskEditResult {
+    Applied(x100_core::builder_edit::EditedTask),
+    Refused { code: String, reason: String },
+}
+
+/// Items are decoded separately so an invalid field refuses only its own item.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UpdateTasks {
+    pub project: ProjectId,
+    pub items: Vec<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CreateSpecification {
+    pub project: ProjectId,
+    #[serde(flatten)]
+    pub item: x100_core::builder_edit::NewSpecification,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UpdateSpecification {
+    pub project: ProjectId,
+    #[serde(flatten)]
+    pub item: x100_core::builder_edit::ChangeSpecification,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CreateSpecDocument {
+    pub project: ProjectId,
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+}

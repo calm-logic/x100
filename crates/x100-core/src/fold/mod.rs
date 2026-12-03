@@ -158,6 +158,8 @@ impl std::error::Error for FoldError {}
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Corrupt {
+    #[error("{0}")]
+    InvalidBuilderEdit(String),
     #[error("expected event {} next", .expected.0)]
     OutOfOrder { expected: Seq },
     #[error("the log does not start by creating the project")]

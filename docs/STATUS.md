@@ -4861,3 +4861,5 @@ Checked on the WSL2 development machine where the build ran.
 | An OS keychain | None under WSL: no secret service. The vault falls back to a key file. |
 | A GPU window under WSL | WSLg provides Wayland and X, and Vulkan drivers are present. S1 found the window works under X11 only. |
 | Node 22 | Not needed by the build. |
+
+Direct builder edits add task creation and field patches, person assignments and specification revisions to the daemon protocol and builder MCP. The single-command CLI lists tasks and has no matching specification reader. The new editing commands are exposed through MCP.

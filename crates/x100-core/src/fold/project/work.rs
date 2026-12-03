@@ -413,6 +413,9 @@ impl ProjectState {
             task.id,
             TaskRecord {
                 revision: s.seq.0,
+                builder_request_id: None,
+                milestone: None,
+                assigned_to_builder: false,
                 task: task.clone(),
                 state,
                 opened: s.at,
@@ -462,6 +465,30 @@ impl ProjectState {
     ) -> Result<(), Fail> {
         let record = Record::Task(id);
         let rec = self.tasks.get(&id).ok_or(unknown(record))?;
+        if matches!(
+            event,
+            TaskEvent::BuilderReopened | TaskEvent::BuilderCompleted { .. }
+        ) && (s.by != Actor::Builder
+            || matches!(event, TaskEvent::BuilderCompleted { .. }) && !rec.assigned_to_builder)
+        {
+            return Err((
+                Some(record),
+                crate::fold::Corrupt::InvalidBuilderEdit("builder authority required".into()),
+            ));
+        }
+        if rec.assigned_to_builder
+            && matches!(
+                event,
+                TaskEvent::Delegated(_) | TaskEvent::Reassigned { .. }
+            )
+        {
+            return Err((
+                Some(record),
+                crate::fold::Corrupt::InvalidBuilderEdit(
+                    "this task is assigned to the builder".into(),
+                ),
+            ));
+        }
         let next = task::next(&rec.state, event).map_err(on(record))?;
         // A note from an agent the task was handed on from is that agent's, not the task's.
         let noted_above = match (s.by, rec.state.assignment()) {
@@ -617,6 +644,11 @@ impl ProjectState {
                 rec.merged = Some(commit.clone());
                 rec.merges.push(commit.clone());
             }
+            TaskEvent::BuilderReopened => {
+                rec.discarded = None;
+                rec.done_at = None;
+                rec.returns += 1;
+            }
             TaskEvent::Reopened { note } => {
                 rec.discarded = None;
                 rec.sent_back = Some(note.clone());
@@ -625,7 +657,12 @@ impl ProjectState {
             }
             _ => {}
         }
-        if matches!(next, TaskState::Done(..)) && !matches!(rec.state, TaskState::Done(..)) {
+        if matches!(next, TaskState::PersonDone { .. } | TaskState::Done(..))
+            && !matches!(
+                rec.state,
+                TaskState::PersonDone { .. } | TaskState::Done(..)
+            )
+        {
             rec.done_at = Some(s.at);
         }
         if !next.approved() {

@@ -466,6 +466,8 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             BudgetReached::Lead(lead) => format!("{} reached its budget", n.agent(*lead)),
             BudgetReached::Lab => "The lab reached its cap".into(),
         },
+        P::BuilderNotice { agent, .. } => format!("Builder notified {}", n.agent(*agent)),
+        P::BuilderTaskEdited { task, .. } => format!("Builder edited {}", n.task(*task)),
         P::TaskOpened { task, opening } => {
             let links = task.spec_links();
             let for_specs = || {
@@ -1135,6 +1137,7 @@ pub fn inbox(n: &Names, item: &InboxItem) -> String {
         }
         InboxItem::Nudge { task, .. } => format!("a nudge on {}", n.task(*task)),
         InboxItem::Scored { round } => format!("the score of round {round}"),
+        InboxItem::BuilderDocument { document } => format!("Builder created document {document}"),
         InboxItem::TeamReverted { change } => {
             format!("word that the builder reverted team change #{}", change.0)
         }
@@ -1184,6 +1187,10 @@ pub fn waiting_on_inbox(deadline: Timestamp) -> String {
 fn task_event(n: &Names, task: TaskId, event: &TaskEvent) -> String {
     let title = n.task(task);
     match event {
+        TaskEvent::BuilderReopened => format!("Builder reopened {}", n.task(task)),
+        TaskEvent::BuilderCompleted { commit, .. } => {
+            format!("Builder completed {} at {}", n.task(task), commit.0)
+        }
         TaskEvent::Delegated(a) if a.starts_at_once() => {
             format!("Gave {title} to {}", n.agent(a.assignee))
         }

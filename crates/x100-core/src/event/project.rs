@@ -153,6 +153,17 @@ pub enum ProjectEvent {
     Charged(Charge),
     BudgetReached(BudgetReached),
 
+    /// Held for an agent's next input without changing its state or ending a wait.
+    BuilderNotice {
+        agent: AgentId,
+        item: crate::id::InboxItemId,
+        what: crate::inbox::InboxItem,
+    },
+    BuilderTaskEdited {
+        task: TaskId,
+        request_id: Option<String>,
+        fields: crate::builder_edit::IssueFields,
+    },
     TaskOpened {
         task: Task,
         opening: Opening,

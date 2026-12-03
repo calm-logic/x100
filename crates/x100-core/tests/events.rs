@@ -402,6 +402,18 @@ fn project_events() -> Vec<ProjectEvent> {
             basis: CostBasis::Listed,
         }),
         P::BudgetReached(BudgetReached::Project),
+        P::BuilderNotice {
+            agent: AgentId::from_u128(2),
+            item: InboxItemId::from_u128(3),
+            what: InboxItem::Raised {
+                task: TaskId::from_u128(5),
+            },
+        },
+        P::BuilderTaskEdited {
+            task: TaskId::from_u128(5),
+            request_id: Some("issue-123".into()),
+            fields: Default::default(),
+        },
         P::TaskOpened {
             task: Task {
                 id: TaskId::from_u128(1),
@@ -967,7 +979,7 @@ fn project_events() -> Vec<ProjectEvent> {
             title: "Product Requirements".into(),
             description: "Core waitlist flow.".into(),
             status: SpecStatus::Draft,
-            author: agent(0),
+            author: Some(agent(0)),
             revision: 1,
         }),
         P::SpecDocumentRemoved {
@@ -983,7 +995,7 @@ fn project_events() -> Vec<ProjectEvent> {
             subcategory: Some("Waitlist".into()),
             order: 0,
             status: SpecStatus::Draft,
-            author: agent(0),
+            author: Some(agent(0)),
             revision: 1,
         }),
         P::SpecificationRemoved {
@@ -1405,6 +1417,8 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::ChiefRated(_) => "ChiefRated",
         P::Charged(_) => "Charged",
         P::BudgetReached(_) => "BudgetReached",
+        P::BuilderNotice { .. } => "BuilderNotice",
+        P::BuilderTaskEdited { .. } => "BuilderTaskEdited",
         P::TaskOpened { .. } => "TaskOpened",
         P::Task { .. } => "Task",
         P::Commented(_) => "Commented",
@@ -1519,7 +1533,7 @@ where
 
 #[test]
 fn every_project_event_round_trips() {
-    round_trip(&project_events(), project_variant, 83);
+    round_trip(&project_events(), project_variant, 85);
 }
 
 #[test]

@@ -44,7 +44,7 @@ impl TaskStatus {
             TaskState::Pending(_) => TaskStatus::Pending,
             TaskState::InProgress(_) => TaskStatus::InProgress,
             TaskState::InReview(..) => TaskStatus::InReview,
-            TaskState::Done(..) => TaskStatus::Done,
+            TaskState::PersonDone { .. } | TaskState::Done(..) => TaskStatus::Done,
         }
     }
 

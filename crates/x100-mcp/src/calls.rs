@@ -87,6 +87,55 @@ pub async fn call(
             }
         }
         Tool::Task => task(c, a).await,
+        Tool::CreateTask | Tool::UpdateTask => {
+            let project = project(c, a)?;
+            let items = serde_json::from_value(a.object("items")?).map_err(|e| format!("{e}"))?;
+            let result = if tool == Tool::CreateTask {
+                c.request(x100_proto::CreateTasks { project, items }).await
+            } else {
+                c.request(x100_proto::UpdateTasks { project, items }).await
+            }
+            .map_err(failed)?;
+            serde_json::to_string_pretty(&result).map_err(|e| e.to_string())
+        }
+        Tool::CreateSpecDocument => {
+            let doc = c
+                .request(x100_proto::CreateSpecDocument {
+                    project: project(c, a)?,
+                    title: a.needed("title").into(),
+                    description: a.text("description").unwrap_or_default().into(),
+                })
+                .await
+                .map_err(failed)?;
+            Ok(format!("{} revision {}", doc.id, doc.revision))
+        }
+        Tool::CreateSpec | Tool::UpdateSpec => {
+            let project = project(c, a)?;
+            let data = Value::Object(a.given(&[
+                "spec",
+                "document",
+                "section",
+                "title",
+                "text",
+                "status",
+                "if_revision",
+            ]));
+            let result = if tool == Tool::CreateSpec {
+                c.request(x100_proto::CreateSpecification {
+                    project,
+                    item: serde_json::from_value(data).map_err(|e| e.to_string())?,
+                })
+                .await
+            } else {
+                c.request(x100_proto::UpdateSpecification {
+                    project,
+                    item: serde_json::from_value(data).map_err(|e| e.to_string())?,
+                })
+                .await
+            }
+            .map_err(failed)?;
+            Ok(format!("{} revision {}", result.id, result.revision))
+        }
         Tool::SetTaskSize => set_task_size(c, a).await,
         Tool::ReviewReport => review_report(c, a).await,
         Tool::TaskThroughput => task_throughput(c, a).await,

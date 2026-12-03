@@ -24,6 +24,11 @@ pub enum Tool {
     Tasks,
     TasksOverTime,
     Task,
+    CreateTask,
+    UpdateTask,
+    CreateSpecDocument,
+    CreateSpec,
+    UpdateSpec,
     SetTaskSize,
     ReviewReport,
     TaskThroughput,
@@ -49,6 +54,7 @@ pub enum Kind {
     Number,
     Flag,
     Object,
+    Items,
     List,
     /// One value, text or a whole number, or a list of them.
     OneOrMany,
@@ -546,6 +552,80 @@ pub const TOOLS: &[Spec] = &[
         ],
     },
     Spec {
+        tool: Tool::CreateTask,
+        name: "create_task",
+        about: "Create tasks in order. The chief sees each creation in its inbox on its next turn. Reuse a request_id to retry a creation.",
+        params: &[
+            PROJECT,
+            req(
+                "items",
+                Kind::Items,
+                "One object per task with request_id and title. Optional ask, parent, priority, size, specs, milestone and assignee (builder or unassigned).",
+            ),
+        ],
+    },
+    Spec {
+        tool: Tool::UpdateTask,
+        name: "update_task",
+        about: "Patch tasks in order. The chief sees each edit in its inbox on its next turn. A worker on the task receives its thread notice.",
+        params: &[
+            PROJECT,
+            req(
+                "items",
+                Kind::Items,
+                "Each object names task and the fields to change: title, ask, parent, priority, size, link_specs, unlink_specs, milestone, assignee or state. Optional if_revision. Cancel requires reason, discard requires reason and survivor, done requires sha on main. Reopen with state reopen.",
+            ),
+        ],
+    },
+    Spec {
+        tool: Tool::CreateSpecDocument,
+        name: "create_spec_document",
+        about: "Create a specification document. The chief reads its notice at its next turn.",
+        params: &[
+            PROJECT,
+            req("title", Kind::Text, "Document title."),
+            opt("description", Kind::Text, "Document description."),
+        ],
+    },
+    Spec {
+        tool: Tool::CreateSpec,
+        name: "create_spec",
+        about: "Write a specification. The chief sees the revision in its inbox on its next turn.",
+        params: &[
+            PROJECT,
+            req("document", Kind::Text, "Document id."),
+            req("title", Kind::Text, "Specification title."),
+            req("text", Kind::Text, "Specification body."),
+            opt("section", Kind::Text, "Document section."),
+            opt(
+                "status",
+                Kind::OneOf(&["draft", "approved", "withdrawn"]),
+                "Revision status.",
+            ),
+        ],
+    },
+    Spec {
+        tool: Tool::UpdateSpec,
+        name: "update_spec",
+        about: "Revise the named fields of a specification. The chief sees the revision in its inbox on its next turn.",
+        params: &[
+            PROJECT,
+            req("spec", Kind::Text, "Specification id."),
+            opt("title", Kind::Text, "New title."),
+            opt("text", Kind::Text, "New body."),
+            opt(
+                "if_revision",
+                Kind::Number,
+                "Require the specification to have this revision.",
+            ),
+            opt(
+                "status",
+                Kind::OneOf(&["draft", "approved", "withdrawn"]),
+                "New status.",
+            ),
+        ],
+    },
+    Spec {
         tool: Tool::SetTaskSize,
         name: "set_task_size",
         about: "Set or change a task's size, 1 to 5, and say why: the change is an event by you \
@@ -903,6 +983,7 @@ pub fn schema(spec: &Spec) -> Map<String, Value> {
             Kind::Number => json!({ "type": "integer", "minimum": 0 }),
             Kind::Flag => json!({ "type": "boolean" }),
             Kind::Object => json!({ "type": "object" }),
+            Kind::Items => json!({"type":"array","items":{"type":"object"}}),
             Kind::List => json!({ "type": "array", "items": { "type": "string" } }),
             Kind::OneOrMany => json!({ "anyOf": [
                 { "type": "string" },
@@ -954,6 +1035,7 @@ impl Args {
                 Kind::Number => v.is_u64(),
                 Kind::Flag => v.is_boolean(),
                 Kind::Object => v.is_object() || v.is_string(),
+                Kind::Items => v.is_array(),
                 Kind::List => v.as_array().is_some_and(|a| a.iter().all(Value::is_string)),
                 Kind::OneOrMany => {
                     let one = |v: &Value| v.is_string() || v.is_u64();
@@ -1033,6 +1115,7 @@ fn kind_words(kind: Kind) -> &'static str {
         Kind::Number => "a whole number of 0 or more",
         Kind::Flag => "true or false",
         Kind::Object => "an object",
+        Kind::Items => "a list of edits",
         Kind::List => "a list of text",
         Kind::OneOrMany => "a value or a list of values",
         Kind::OneOf(_) => "one of its values",

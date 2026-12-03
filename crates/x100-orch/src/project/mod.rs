@@ -1151,6 +1151,9 @@ impl Loop {
                     let since = a.inbox.waiting_since();
                     let max_c = a.max_concurrency.max(1);
                     for (task, items) in by_task(s, a, &live, items) {
+                        if !items.iter().any(|i| a.inbox.wakes(*i)) {
+                            continue;
+                        }
                         let slot = (a.id, task);
                         let rank = queued.then(|| {
                             let need = Need {
