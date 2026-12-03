@@ -219,7 +219,10 @@ pub struct ProjectUi {
     /// paged up keeps the place as lines are added to it.
     pub anchored: Option<(String, usize)>,
     /// Where each such page was left, as lines from its end, for when it is shown again.
-    pub places: HashMap<String, usize>,
+    pub places: HashMap<String, (usize, usize)>,
+    /// The place of a page being shown again, and how long the page was there, until it is as
+    /// long again.
+    pub restoring: Option<(usize, usize)>,
     pub prompt: Option<Prompt>,
     /// The thread open in place of the Tasks tab's list, and the tab it is open in.
     pub thread: Option<(Tab, x100_core::comment::Target)>,
@@ -246,6 +249,7 @@ impl ProjectUi {
             reveal: false,
             anchored: None,
             places: HashMap::new(),
+            restoring: None,
             task_runs: Vec::new(),
             prompt: None,
             thread: None,

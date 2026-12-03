@@ -196,6 +196,8 @@ fn back_from_a_short_subagent_thread_is_the_place_left_in_the_long_run() {
         terminal: false,
     });
     w.rows.insert(child, vec![text(1, "the log says so")]);
+    // Shown again after the way back, the run comes in as a long thread does: part, then the rest.
+    let w = waits(w, &run, &[Plan::Serve, Plan::Trickle(5)]);
     let mut o = open(w, 100, 20);
     o.screen
         .wait_for("the tail is shown", |s| s.contains("late 60"));

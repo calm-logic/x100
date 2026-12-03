@@ -361,39 +361,56 @@ impl App {
         let max_top = len.saturating_sub(h);
         // A page that follows its end and says what it is of is held to that: lines added while
         // the reader is paged up do not move what is read, and another page, a subagent's thread
-        // or another run's, has a place of its own, which a way back finds as it was left.
+        // or another run's, has a place of its own, which a way back finds as it was left. A
+        // thread shown again fills in as its rows come, so its place is shown, and not clamped
+        // to the part that has come, until it is as long as it was.
+        let mut loading = false;
         match (tail, &page.anchor) {
             (true, Some(anchor)) => {
                 match &ui.anchored {
                     Some((was, before)) if was == anchor => {
-                        if *off > 0 && len > *before {
-                            *off += len - *before;
+                        let restored = ui.restoring.is_some();
+                        loading = ui.restoring.is_some_and(|(_, had)| len < had);
+                        if !loading {
+                            ui.restoring = None;
+                            // What came while the place was being found again is the thread
+                            // filling in, not lines added below the reader.
+                            if !restored && *off > 0 && len > *before {
+                                *off += len - *before;
+                            }
                         }
                     }
-                    Some((was, _)) => {
-                        ui.places.insert(was.clone(), *off);
-                        *off = ui.places.get(anchor).copied().unwrap_or(0);
+                    Some((was, was_len)) => {
+                        ui.places.insert(was.clone(), (*off, *was_len));
+                        ui.restoring = ui.places.get(anchor).copied();
+                        *off = ui.restoring.map_or(0, |(at, _)| at);
+                        loading = ui.restoring.is_some_and(|(_, had)| len < had);
                     }
                     None => {}
                 }
                 ui.anchored = Some((anchor.clone(), len));
             }
-            _ => ui.anchored = None,
+            _ => {
+                ui.anchored = None;
+                ui.restoring = None;
+            }
         }
         let top = if tail {
-            *off = (*off).min(max_top);
+            if !loading {
+                *off = (*off).min(max_top);
+            }
             // After the selection moved, the offset that shows it.
             if std::mem::take(&mut ui.reveal)
                 && let Some(line) = selected_line
             {
-                let top = max_top - *off;
+                let top = max_top.saturating_sub(*off);
                 if line < top {
                     *off = max_top - line;
                 } else if line >= top + h {
                     *off = max_top.saturating_sub(line + 1 - h);
                 }
             }
-            max_top - *off
+            max_top.saturating_sub(*off)
         } else {
             let mut top = (*off).min(max_top);
             if let Some(line) = selected_line {

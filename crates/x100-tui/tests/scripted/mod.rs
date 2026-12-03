@@ -31,6 +31,8 @@ pub enum Plan {
     Cut(usize),
     /// Serves every row after the cursor, and rows pushed later.
     Serve,
+    /// Serves the first `n` rows, and a while later the rest, as a long thread comes in.
+    Trickle(usize),
 }
 
 pub struct World {
@@ -224,6 +226,14 @@ async fn serve(listener: UnixListener, w: Arc<World>) {
                         .collect();
                     if let Plan::Cut(n) = plan {
                         rows.truncate(n);
+                    }
+                    if let Plan::Trickle(n) = plan {
+                        let rest = rows.split_off(n.min(rows.len()));
+                        send(rows_notice(subscription, rows));
+                        tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+                        send(rows_notice(subscription, rest));
+                        subscribed.insert(s.thread, subscription);
+                        continue;
                     }
                     send(rows_notice(subscription, rows));
                     if matches!(plan, Plan::Cut(_)) {
