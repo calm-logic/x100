@@ -310,6 +310,7 @@ pub fn spec_status(status: SpecStatus) -> &'static str {
     match status {
         SpecStatus::Draft => "Draft",
         SpecStatus::Approved => "Approved",
+        SpecStatus::Withdrawn => "Withdrawn",
     }
 }
 

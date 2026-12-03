@@ -335,7 +335,7 @@ impl SpecsView {
 fn status(status: SpecStatus) -> impl IntoElement {
     let label = x100_client::words::spec_status(status);
     let colour = match status {
-        SpecStatus::Draft => theme::ask(),
+        SpecStatus::Draft | SpecStatus::Withdrawn => theme::ask(),
         SpecStatus::Approved => theme::live(),
     };
     div()

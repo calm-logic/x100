@@ -71,6 +71,7 @@ pub enum SpecKind {
 pub enum SpecStatus {
     Draft,
     Approved,
+    Withdrawn,
 }
 
 /// One revision of one spec. The log holds every revision, so the Markdown files can be written

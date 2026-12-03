@@ -863,6 +863,7 @@ fn specs_summary(state: &ProjectState) -> String {
         let status = match s.status {
             SpecStatus::Draft => "Draft",
             SpecStatus::Approved => "Approved",
+            SpecStatus::Withdrawn => "Withdrawn",
         };
         let headings = s.headings();
         let heading_list = if headings.is_empty() {
