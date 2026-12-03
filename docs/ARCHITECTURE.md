@@ -2818,7 +2818,8 @@ Sandboxes end with the daemon.
 speak the daemon's protocol: the builder's own tools are kept from agents by the tool catalogue, and this is the
 other half. A sandbox's own directory is under the data directory's `sb`, and the proxy's public certificate
 (`vault/authority.pem`) is shown to a sandbox that has the proxy; a lab run's checkout is under the data
-directory too. Nothing else of it is shown. `x100d --test daemon_socket` runs one probe from inside an agent's,
+directory too. So is `toolchain`, read-only, which holds only the Playwright x100 installs for sandboxes (see The
+shared Node and Playwright). Nothing else of it is shown. `x100d --test daemon_socket` runs one probe from inside an agent's,
 a preview's, a check's and a lab driver's sandbox, through a real daemon: the socket is not at its path,
 connecting there fails, no socket anywhere the sandbox shows has the daemon socket's device and inode, and no
 file of the data directory is listed outside `sb`, the sandbox's working directory and the certificate. The same
@@ -2995,6 +2996,23 @@ or at the landing of a worker's accept, and the merge it undid was gone from the
 keep-session nearly was from Tech's (`undone_merge`). An edit that changes a file a merge brought, rather than
 putting it back, is the agent's own work and is committed as before.
 
+**proposed (2026-12-02)** The daemon's own commits leave out dependency folders and build output, whatever the
+project's `.gitignore` says. Every commit x100 makes of a working directory (`Git::commit` for an agent's or a
+task's worktree, a checkpoint's tree, an undone-merge check's tree and the first commit of a folder x100 opened)
+stages with `git add -A -- . ':(exclude,glob)<pattern>'…` for each pattern of `x100_store::git::LEFT_OUT`:
+`node_modules`, `bower_components`, `target`, `.venv`, `venv`, `__pycache__`, `*.pyc`, `.pytest_cache`,
+`.mypy_cache`, `.ruff_cache`, `.tox`, `dist`, `.next`, `.nuxt`, `.svelte-kit`, `.turbo`, `.parcel-cache`,
+`.gradle`, `coverage`, `playwright-report` and `test-results` at any depth, and `build` at the top only, since a
+folder of that name further down is as often source (a Rust module, a Gradle convention). A pathspec of the
+daemon's own command, not an exclude file: `.git/info/exclude` and `core.excludesFile` would change the agent's
+own `git add` too, which stays as it was, and the private store's configuration is the agent's to read. A file
+already tracked under one of them keeps what was committed of it until an agent commits a change itself. Why: on
+2026-12-02 an agent's driver ended before it had written a `.gitignore`, and the daemon's commit of its worktree
+took the 6,536 files `npm install` had put in `node_modules` (75 MB), which every later branch of that project
+carried. `x100-store --test git`'s `the_daemons_commit_leaves_out_dependencies_and_build_output_with_no_gitignore`
+commits and checkpoints a worktree holding `node_modules`, `target` and the rest with no `.gitignore`: neither
+holds them, `src/build/mod.rs` is kept, and the agent's own `git add node_modules` still stages them.
+
 The check first takes the sandbox's tip (`Git::sync_in`). A tip the daemon refuses, because it does not follow the
 branch the daemon holds, is the refusal the commit would give, and the check returns it. It never compares the
 worktree with the daemon's older tip, which still holds what the sandbox dropped (T-184, `undone_merges`'s test
@@ -3097,6 +3115,59 @@ into it, and cargo fails on a read-only file system. An agent that adds a depend
 `CARGO_HOME=$HOME/.cargo`, a registry of its own fetched through the proxy, and once that dependency reaches main
 every build waits for the builder's own `cargo fetch` (or any build of main). Not built: the daemon fetching for
 the builder, which would be a request out on the host driven by what an agent wrote in `Cargo.lock`.
+
+**The shared Node and Playwright (proposed, 2026-12-02).** On 2026-12-02 every agent of a benchmark project
+that tested a page spent its first minutes installing a browser: a sandbox's `node` was the first on the
+daemon's `PATH`, an `nvm` default of v14 on the builder's machine, too old for a current Playwright, so one agent
+installed Playwright 1.20.2 and an old Chromium, its evaluator installed Chromium again, and on Haiku Playwright's
+installer failed outright. Every sandbox (an agent's, a lab driver's, a check's, a preview's and the
+objective's) now shows read-only, and is given first on `PATH` (`Sandboxes::build_env`):
+
+- **A Node, found on the machine.** The newest of an even major, the long-term-support line, else the newest,
+  among every `node` on the daemon's `PATH` and every install under `nvm`'s folder (`$NVM_DIR`, else `~/.nvm`),
+  none older than 18 (`x100_sandbox::toolchain::find_node`; `nvm`'s are read by their folders' names, so
+  finding them starts no program). Found, not a setting, because the builder's machine already holds the
+  right one and the daemon's own `PATH` order is an accident of their shell. The setting is the one there is:
+  a folder holding `bin/node` that the builder lists in the daemon's `sandbox_programs` ("Also shown to every
+  sandbox") is the Node instead, the first there is, read at each sandbox's making.
+- **x100's Playwright, installed by the daemon.** `playwright` and `@playwright/test` at the version pinned in
+  `x100_sandbox::toolchain::PLAYWRIGHT` (1.64.1), installed with the found Node's npm into
+  `<data>/toolchain/playwright-<version>` laid out as an npm global prefix (`bin/playwright`,
+  `lib/node_modules`), with `--ignore-scripts`, then `playwright install chromium` with its browsers in the
+  builder's own Playwright cache (`PLAYWRIGHT_BROWSERS_PATH` if the daemon has one, else `~/.cache/ms-playwright`,
+  `~/Library/Caches/ms-playwright` on macOS), where the builder's own Playwright keeps them, so a build already
+  there is not fetched again. A package and its browser come together or not at all: a browser alone leaves
+  agents installing a package of another version, which looks for a browser build that is not there. A daemon on
+  real harnesses with a Node and no ready Playwright installs it on a thread of its own at start, once
+  (`x100d::contain::prepare_shared_toolchain`); one on the fake harness fetches nothing. The package goes into a
+  folder beside its place and is renamed in, so a daemon stopped halfway leaves nothing taken for ready, and
+  ready means both packages at the pinned version and the `chromium` and `chromium-headless-shell` builds its
+  `browsers.json` names complete (`INSTALLATION_COMPLETE`). Prefixes of other versions go once a new one is
+  ready. The version is pinned in x100's source, so what the daemon fetches as the builder is never chosen by an
+  agent; this is not the fetch for agents the Rust paragraph above declines. Sandboxes made before it is ready
+  keep what they show and are not told of it (`Sandboxes::toolchain_in` gives a sandbox only the parts it shows).
+  It is the one part of x100's data directory shown to a sandbox besides `sb` and the proxy's certificate.
+- **The variables.** `NODE_PATH` (its `lib/node_modules`, so `require('playwright')` and a test file's
+  `@playwright/test` resolve from any folder), `npm_config_prefix` (the prefix, so `npx playwright` finds the
+  installed one before it fetches, and `npm i -g` fails at once on the read-only prefix as it already did on a
+  read-only Node install), `PLAYWRIGHT_BROWSERS_PATH`, and `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1` so an older
+  package's install script does not try. All given before the project's own variables, which win.
+- **What the agent is told.** The start pack's working-directory section carries one line
+  (`Toolchain::note`): the Node's version and that it is first on `PATH`, and that Playwright of the pinned
+  version and its Chromium are installed, that `npx playwright test`, `require('playwright')` and
+  `@playwright/test` work from any folder with no download, not to download browsers, and to name exactly that
+  version in a `package.json`. A part a sandbox does not show is not named.
+
+Limits: `npm i playwright` in a project still fetches the newest package through the proxy, which then finds no
+browser of its build, hence the line naming the version. An ES module's bare `import 'playwright'` does not read
+`NODE_PATH`; `npx playwright test` and CommonJS do. The container backend shows the same host paths, which hold
+Linux programs only on Linux (not verified on macOS). Tests: `x100-sandbox --test toolchain` runs the daemon's
+own preparation on this machine, then in a bubblewrap sandbox with no network and no `node_modules` runs the
+found Node, requires the package, launches its Chromium, reads a page's title, and has `npx --offline playwright
+--version` name the pinned version; without bubblewrap, a Node or a Playwright it fails naming them unless
+`X100_SKIP` names `bubblewrap`, `node` or `browser`. `x100d --test toolchain` starts a daemon on the fake harness
+with stand-in `nvm` installs (v14, v40, v41) and a stand-in ready Playwright: the chief's sandbox runs v40 first
+on its `PATH`, is given the variables, sees the browsers, and its start pack names both.
 
 **Disk.** Two rules:
 

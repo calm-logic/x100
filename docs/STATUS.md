@@ -5,6 +5,22 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Sandboxes come with a Node and Playwright's Chromium; x100's commits skip dependency folders (2026-12-02,
+  branch `feat/sandbox-toolchain` from bfc80e9b).** In benchmark project prj_01M8WGNBE1XXNET8GJ7V3HAMYC the
+  Implementer spent about five minutes installing Playwright 1.20.2 and an old Chromium (the sandbox's `node`
+  was an `nvm` v14), the Evaluator about three installing Chromium again, and the daemon's commit of the
+  Implementer's worktree after a failed driver took 6,536 files of `node_modules` (75 MB) into commit 181d039.
+  Now every sandbox shows the newest long-term Node on the machine (or one listed in `sandbox_programs`) and
+  Playwright 1.64.1, which the daemon installs once into `<data>/toolchain` with its Chromium in the builder's
+  Playwright cache, first on `PATH` with `NODE_PATH`, `npm_config_prefix` and `PLAYWRIGHT_BROWSERS_PATH`; the
+  start pack names both (`x100_sandbox::toolchain`, `Sandboxes::build_env`, `toolchain_in`). The daemon's
+  commits exclude `x100_store::git::LEFT_OUT` (`node_modules`, `target`, `.venv`, `dist` and the like) by
+  pathspec, so an agent's own `git add` is unchanged. Tests: `x100-sandbox --test toolchain` (real Node and
+  Chromium in a bubblewrap sandbox with no network), `x100d --test toolchain` (the daemon finds and shows
+  stand-ins, and the start pack says so), `x100-store --test git`
+  `the_daemons_commit_leaves_out_dependencies_and_build_output_with_no_gitignore`. Not verified on macOS. The
+  benchmark's solo arm (`x100-bench` `solo.rs`) is not given the toolchain.
+
 - **Leads pace the build; workers bound their tests (2026-12-03, efficiency loop round 1, agreed with GPT Astra).**
   The x100-on-Sonnet P0 run took 196 min against raw Sonnet's 26: its Evaluator started only after the build, three
   repair rounds followed although the first already met the rubric (commit 2311e14 scores 89.5, as the final build),

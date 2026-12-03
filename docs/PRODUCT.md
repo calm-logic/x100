@@ -775,6 +775,16 @@ audit; `x100 log --housekeeping` and `--raw` select the same views.
     three rows in the terminal interface.
   - **proposed (R12)** Once an agent's work has merged and it holds no other task, the files git ignores in its
     worktree, its build output above all, are removed. Its branch keeps the work.
+  - **proposed (2026-12-02)** Every sandbox comes with a current Node and a browser to test pages with, so no
+    agent spends its first minutes installing them. The Node is the newest long-term one on the builder's
+    machine; a Node install the builder lists in "Also shown to every sandbox" is used instead. The browser is
+    Chromium as Playwright drives it, with the Playwright package of the matching version, which x100 installs
+    once on the builder's machine. Both are read-only and first on the path; `npx playwright test` and
+    `require('playwright')` work in any project with no download. Each agent's start pack says they are there and
+    which Playwright version to name in a `package.json`.
+  - **proposed (2026-12-02)** x100's own commits of an agent's work never take dependency folders or build
+    output (`node_modules`, `target`, `.venv`, `dist` and the like), whether or not the project has a
+    `.gitignore`. An agent that means to commit one does so itself.
 - **v1 (owner, 2026-11-20, R16)** The paths given to the agents: each with how it was given (named with `@` in a
   message, or asked for by an agent and approved), whether it is read-only, and when, and Take back. Taken back, it
   is gone from every sandbox of the project at once: a turn under way ends and the agent goes on without it. A
