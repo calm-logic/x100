@@ -714,15 +714,26 @@ async fn builder_steering_records_the_recipient_and_queues_the_message_atomicall
         .steer(rig.project, rig.agent, body.into(), vec![])
         .await
         .unwrap();
-    rig.store.log.with_state(|s| {
-        let message=s.messages().find(|m|m.message.body == body).expect("the builder message was recorded");
-        assert_eq!(message.message.route, Route::BuilderToAgent {to:rig.agent});
-        assert_eq!(s.chat().len(),before);
-        let rows=x100_client::thread_view::with_posts(Vec::new(),s,rig.agent,false);
-        assert!(rows.iter().any(|row|matches!(&row.item,x100_client::thread_view::Item::Posted(post) if post.author=="You" && post.text==body)));
+    let recorded = rig.store.log.with_state(|s| {
+        let message = s.messages().find(|m| m.message.body == body).unwrap();
+        assert_eq!(message.message.route, Route::BuilderToAgent { to: rig.agent });
+        assert_eq!(s.chat().len(), before);
+        let rows = x100_client::thread_view::with_posts(Vec::new(), s, rig.agent, false);
+        assert!(rows.iter().any(|row| matches!(
+            &row.item,
+            x100_client::thread_view::Item::Posted(post) if post.author == "You" && post.text == body
+        )));
+        message.message.id
     });
     let events = rig.store.log.read_after(None, 1000).unwrap();
-    assert!(events.windows(2).any(|pair| matches!((&pair[0].event,&pair[1].event),
-        (ProjectEvent::MessageSent(m),ProjectEvent::Agent {agent,event:x100_core::agent::AgentEvent::Delivered{what:x100_core::inbox::InboxItem::Message{message},..}}) if *agent==rig.agent && *message==m.id)));
+    assert!(events.windows(2).any(|pair| matches!(
+        (&pair[0].event, &pair[1].event),
+        (ProjectEvent::MessageSent(m), ProjectEvent::Agent {
+            agent,
+            event: x100_core::agent::AgentEvent::Delivered {
+                what: x100_core::inbox::InboxItem::Message { message }, ..
+            }
+        }) if *agent == rig.agent && *message == recorded && m.id == recorded
+    )));
     rig.finish().await;
 }
