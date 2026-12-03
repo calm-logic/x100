@@ -33,6 +33,15 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   provider was called. `x100-fold-check --threads`, built from this commit, on read-only backups of the live data
   (migrated first by `scripts/migrate-issue-statuses.py` on the copy): the daemon's log and all five projects fold,
   and 40 agents' 99,102 transcript entries read through the thread model as 563 historical threads, each read whole.
+  `cargo test --workspace --no-fail-fast` on this machine: 1,878 passed, 19 ignored, 4 failed: x100-tui `reshape`
+  `the_setting_is_turned_on_in_settings_and_the_chiefs_change_is_shown_and_reverted` (it fails the same way on
+  d169f315, built and run in a scratch copy: its own comment says it misses the moment on a machine with no sandbox),
+  x100d `terminal` `a_brief_runs_on_codexs_terminal_and_is_followed_live` and
+  `a_codex_terminal_driver_left_by_a_killed_daemon_is_gone_after_a_restart` (the Codex terminal tests the task's
+  brief names as flaky under load; not compared on the base), and x100-tui `agent`
+  `an_agent_that_runs_agents_shows_its_own_thread_one_switch_away`, whose assertion this run showed to depend on how
+  the chief's calls fell and which was then made not to (it passes). `X100_SKIP` was not set. Not verified on
+  macOS.
   **Known limits:** the terminal interface has no pointer, so a subagent's card opens with
   Enter and not a click; a terminal-harness run's raw terminal is read-only, as it was (nobody types there: the daemon
   starts every turn); the app's elapsed time for a running subagent is read from the machine's clock, so it is wrong
