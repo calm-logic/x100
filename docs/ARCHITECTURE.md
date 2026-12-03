@@ -370,27 +370,6 @@ below). An agent that is gone, retired or stopped by the builder, is raised to t
 watchdog (`StuckWork::Gone`), who, or the chief over MCP, reassigns it; the status does not change. An agent
 held after its drivers kept failing is told to its manager as before (`StuckWork::Driver { held }`).
 
-**The migration (2026-12-01).** `scripts/migrate-issue-statuses.py`, run once by the builder on the data
-directory with the daemon stopped, rewrites the rows whose shape changed: `queued` is `delegated`, `promoted`
-is `started`, `discarded` is `cancelled`, `merge_failed` names its cause, `discard_task` calls are
-`cancel_task`, and `search_tasks` statuses take the new names. The fold maps every other task to its nearest
-new state: an old send back or failed merge is In review with changes requested; a task assigned and never
-worked on is Pending; one its worker recorded work on is In progress.
-
-A task handed on whole is Done at its first merge, but a log written before 2026-12-02 goes on after it: the
-task came back to the agent that handed it on, which noted progress, reported up and was reviewed and merged
-again at each level above, and some were sent back, handed on again and merged once more. The fold refuses all
-of that on a Done task, so the migration rewrites each such row, keeping its sequence number, time and actor.
-What an agent said (a report's summary, with its failure and recordings written into the text, a send back's
-note, a discard's or a cancel's reason) is its comment on the task, where agents talk about a task now.
-Everything else after the first merge (an accept, a merge and the merge rows beside it, a merge that failed, a
-progress note, a hand on, a priority or size, the daemon's own failure reports) becomes `removed`, which
-changes nothing and keeps the row whole in its text. The task's merges are its first only. Before landing on
-main, that first merge was into the lead's branch: a task whose work went no further, or that was handed on
-again with nothing merged since, is Done all the same, and the script names the second kind for the builder
-to raise again. The script then folds every project with `x100-fold-check` of the same commit, and if any does
-not fold it puts back each log it rewrote and says the migration is not done.
-
 **Job.** Scheduled → Done when a one-off job fires, or back to Scheduled with its next time when a repeating job
 fires. Scheduled → Cancelled.
 

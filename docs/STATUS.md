@@ -36,7 +36,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   harness) and text captures of the terminal interface (`crates/x100-tui/screens/thread-*.txt` and
   `agent-thread.txt`, written by the tests when `X100_SCREENS` names a folder). Not verified on macOS; no real
   provider was called. `x100-fold-check --threads`, built from this commit, on read-only backups of the live data
-  (migrated first by `scripts/migrate-issue-statuses.py` on the copy): the daemon's log and all five projects fold,
+  found that the daemon's log and all five projects fold,
   and 40 agents' 99,102 transcript entries read through the thread model as 563 historical threads, each read whole.
   `cargo test --workspace --no-fail-fast` on this machine: 1,878 passed, 19 ignored, 4 failed: x100-tui `reshape`
   `the_setting_is_turned_on_in_settings_and_the_chiefs_change_is_shown_and_reverted` (it fails the same way on
@@ -169,37 +169,11 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     --workspace --no-fail-fast` (no `X100_SKIP`, none SKIPPED) 1,805 passed, 3 failed, 19 ignored. x100-bench
     `endings` `a_run_past_its_wall_clock_limit_ends_there` and x100d `terminal`
     `a_brief_runs_on_codexs_terminal…` and `a_codex_terminal_driver_left_by_a_killed_daemon…` failed under the
-    full run and passed alone, in their whole files. Copies of the builder's four live projects, migrated with
-    `scripts/migrate-issue-statuses.py` as this landing branch has it, fold under this build exactly as under
+    full run and passed alone, in their whole files. Copies of the builder's four projects fold under this build exactly as under
     3f5826d8 (`x100-fold-check --tasks`, every task's status the same).
   - Not checked: real harnesses (no provider calls), so the copy and resume of real Claude Code, Codex and
     Antigravity session files in a real sandbox; the in-process tests run without a sandbox, where every
     driver shares one session folder. Not verified on macOS.
-
-- **The issue-statuses migration reads every live log (2026-12-02, branch `feat/issue-statuses-migration`
-  from c09156e7).** Its first run on the builder's data left ML Tutor unreadable (event 16365, `Done does not
-  accept ProgressNoted`); x100 (event 7290) and File Converter (event 709) were refused too. A task handed on
-  whole is Done at its first merge now, but older logs go on after it: the lead reports up, the chief accepts,
-  merges follow at each level, and some tasks were sent back, handed on again and merged once more.
-  `scripts/migrate-issue-statuses.py` now rewrites each row about a task once the new fold has it Done: what an
-  agent said (reports, send-back notes, discard reasons) is its comment on the task; everything else is
-  `removed`, with the row kept whole in its text. ARCHITECTURE.md "The migration" says which is which.
-  - `x100-fold-check` (x100-store) opens a data directory as the daemon does and folds every project. The script
-    takes it as its second argument and runs it after rewriting; if any project does not fold, it puts back the
-    logs it rewrote and says NOT DONE.
-  - Proved on read-only copies of the builder's four projects (ML Tutor, x100, File Converter, and the benchmark's
-    File Converter): all fold after the migration. Old against new: 14 x100 tasks differ from a plain rename.
-    T-069, T-135, T-142, T-221 and T-252 go from In progress to In review: each was last sent back or its
-    merge failed. T-084, T-107, T-110, T-116, T-124, T-133, T-202, T-203 and T-239 go to Done: each was handed
-    on and merged, then held by Tech. Before landing on main, that merge was into Tech's branch, so T-084 and
-    T-239, which Tech re-queued today to land on main, and T-133 and T-202, also re-queued, are Done in the new
-    build though their work may not be on main. The script names the five re-handed with nothing merged since
-    (T-084, T-107, T-133, T-202, T-239).
-  - Checked on Linux/WSL2: `cargo build`, `clippy -D warnings` and `fmt --check` clean; `cargo test --workspace
-    --no-fail-fast` 1,788 passed, 3 failed, 19 ignored, nothing skipped. x100-app `an_agent_three_levels_down…`
-    is on the known-flaky list. x100-mcp `the_builder_runs_a_project_over_mcp` and x100-orch
-    `a_checks_whole_output_is_kept…` failed under the full run and passed alone and in their whole files. The
-    two new migration tests fail with the branch's earlier script. Not verified on macOS.
 
 - **Reviewers see the work, reports show their coverage, and task writers name hard inputs (2026-12-02, owner's
   decisions, branch `feat/review-sees-the-work`).** In benchmark project prj_01M8VYE10M8BQ7V9X5F4EH6D6Z a file

@@ -8,7 +8,7 @@
 //! reading every thread whole gives each entry once, in order, under its own driver.
 //!
 //! A migration of stored logs is done only when this, built from the commit that will run, folds
-//! every project: `scripts/migrate-issue-statuses.py` runs it after rewriting and refuses to call
+//! every project. The creation migration runs it after rewriting and refuses to call
 //! the migration done otherwise. It takes the locks the daemon takes, so it refuses while a daemon
 //! holds the directory. It exits 0 when everything folds and 1 when anything does not.
 
