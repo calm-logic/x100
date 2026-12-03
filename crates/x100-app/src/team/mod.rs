@@ -1,10 +1,4 @@
-//! The Team tab: a unified agent detail view focused on one agent (defaulting to the chief).
-//!
-//! Every level looks the same: the focused agent is shown centered in the middle over its direct
-//! subagents, with its thread and reflection below (collapsed to a latest-thought
-//! strip by default when the agent runs subagents). When focused on any sub-worker below the
-//! chief, a clickable hierarchy of parent agents starting with the chief sits at the top as
-//! breadcrumbs, allowing smooth transitions up or down the organisation.
+//! The chief’s team table and each worker’s thread, with a separate pane for agent details.
 
 mod look;
 mod raw;
@@ -41,7 +35,7 @@ pub struct TeamView {
     listed: Vec<AgentId>,
     threads: Option<Entity<ThreadPane>>,
     _threads_observer: Option<Subscription>,
-    /// The agent's memories, skills and trials, under its thread.
+    /// The Memory, Skills and Events pane.
     reflection: Option<Entity<Reflection>>,
     input: Entity<crate::input::TextInput>,
     sending: Option<crate::notice::Outcome>,
@@ -340,6 +334,7 @@ impl TeamView {
                         Some((
                             row,
                             agent.role.clone(),
+                            agent.appearance,
                             x100_client::words::agent_state(&agent.state),
                         ))
                     })
@@ -352,7 +347,7 @@ impl TeamView {
             .debug_selector(|| "team-table".into())
             .flex_1()
             .overflow_y_scroll()
-            .children(rows.into_iter().map(|(row, name, status)| {
+            .children(rows.into_iter().map(|(row, name, look, status)| {
                 let label = name.clone();
                 widgets::clickable(format!("agent-{}", row.agent))
                     .debug_selector(move || format!("agent-{name}"))
@@ -362,7 +357,7 @@ impl TeamView {
                     .flex()
                     .gap(px(10.))
                     .when(row.idle, |d| d.text_color(theme::dim()))
-                    .child(if row.idle { "○" } else { "●" })
+                    .child(face::face(18., look))
                     .child(label)
                     .child(status)
                     .on_click(cx.listener(move |this, _, _, cx| this.open(Some(row.agent), cx)))
@@ -451,6 +446,20 @@ impl TeamView {
                     .flex()
                     .items_center()
                     .when(self.drilled(), |d| d.children(self.header.clone()))
+                    .when(!self.drilled(), |d| {
+                        d.children(self.header.as_ref().and_then(|h| h.read(cx).shown()).map(
+                            |chief| {
+                                widgets::clickable("chief-look")
+                                    .debug_selector(|| "head".into())
+                                    .child(face::face(24., chief.look))
+                                    .on_click(
+                                        cx.listener(|this, _, window, cx| {
+                                            this.pick_look(window, cx)
+                                        }),
+                                    )
+                            },
+                        ))
+                    })
                     .child(div().flex_1())
                     .children(crate::reflection::Pane::ALL.map(|(kind, name, glyph)| {
                         widgets::round_button(name, glyph)
