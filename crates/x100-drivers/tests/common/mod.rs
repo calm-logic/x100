@@ -65,6 +65,18 @@ pub fn endpoint(url: &str) -> ToolEndpoint {
 
 /// The outputs with each that carries the harness's own id for it taken out of its wrapper, so a
 /// test says what was said and not which row it was read from. A subagent's stay as they are.
+/// One output out of its wrapper, if it has the id of the row it was read from.
+pub fn unplaced(o: &DriverOutput) -> &DriverOutput {
+    match o {
+        DriverOutput::Placed {
+            parent: None,
+            output,
+            ..
+        } => output,
+        other => other,
+    }
+}
+
 pub fn plain(outputs: &[DriverOutput]) -> Vec<DriverOutput> {
     outputs
         .iter()

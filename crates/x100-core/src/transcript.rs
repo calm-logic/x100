@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::event::Seq;
 use crate::id::{DriverId, InboxItemId, TaskId};
 use crate::money::Usage;
 use crate::time::Timestamp;
@@ -43,6 +44,12 @@ pub struct Entry {
     /// to the provider session. An entry whose source is already stored is not stored again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
+    /// The last event of the project's log when this was stored: it came after that event and
+    /// before the next. A thread puts the gate's steps among its entries by this, not by the
+    /// clock, which cannot tell what happened first within one millisecond. `None` for an entry
+    /// stored before it was kept, which is placed by its time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<Seq>,
 }
 
 impl Entry {
@@ -56,6 +63,7 @@ impl Entry {
             turn: None,
             parent: None,
             source: None,
+            after: None,
         }
     }
 }

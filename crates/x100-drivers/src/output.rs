@@ -34,7 +34,8 @@ pub enum DriverOutput {
     /// same row read twice is recorded once, and `parent` is the call of the subagent whose own
     /// work it is. Output with a parent is never part of the driver's turn: it does not end it,
     /// fail it, set its last words or bill it. The wrapped output is a `Text`, `Thinking`,
-    /// `Input`, `ToolCall`, `ToolResult` or `Subagent`.
+    /// `Input`, `ToolCall`, `ToolResult`, `Subagent` or, for a charge the harness gives an id for, `Spent`:
+    /// the same request read again is charged once.
     Placed {
         parent: Option<String>,
         source: Option<String>,

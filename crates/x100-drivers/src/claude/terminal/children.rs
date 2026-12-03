@@ -23,6 +23,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde_json::Value;
 use x100_core::thread::spawns_subagent;
@@ -32,9 +33,18 @@ use super::transcript::Tail;
 use crate::claude::rows::{Said, blocks, output};
 use crate::output::DriverOutput;
 
-/// Polls a subagent may go unjoined or without a file before it is given up on: about this many
-/// quarters of a second.
-const GIVE_UP_AFTER: u32 = 40;
+/// How long, from when it was first seen, a subagent may go with nothing naming the call that
+/// spawned it, or without a file, before it is kept apart as unattributed or its capture is said
+/// to have a gap. Measured on a clock, not counted in reads: a busy sibling's hooks read every
+/// subagent's files again, and many of them in a moment are no time at all.
+const GIVE_UP_AFTER: Duration = Duration::from_secs(10);
+/// How long one source alone, the meta file or the spawning call's hook, may name a call before it
+/// is trusted. The two are heard within a moment of each other, so a second that disagrees comes
+/// before this, and the subagent is kept apart instead of placed under a call it may not have.
+const CONFIRM_AFTER: Duration = Duration::from_secs(2);
+/// How long a subagent that has stopped is read for the rest of its file, which Claude Code may
+/// write a moment after it says the subagent stopped.
+const SETTLE_FOR: Duration = Duration::from_secs(3);
 /// The most rows held for a subagent whose call is not known yet.
 const HOLD_MOST: usize = 5_000;
 /// The most a meta file is read as.
@@ -77,14 +87,22 @@ struct Child {
     held: Vec<(Option<String>, Said)>,
     dropped: usize,
     last_text: Option<String>,
-    polls: u32,
-    seen_file: bool,
+    /// When it was first seen, on the clock.
+    first_seen: Duration,
+    /// When a source first named the call that spawned it.
+    named_at: Option<Duration>,
+    /// When it was first known to have stopped, in this run.
+    stopped_at: Option<Duration>,
+    /// A disagreement after it was placed was said already.
+    disagreed: bool,
     /// How many times it has been started: a subagent that finished may be sent another message
     /// and go on, which is its next run, with an end of its own.
     runs: u32,
 }
 
 pub(super) struct Children {
+    /// Where time is read: the clock's own, and a test's.
+    now: Box<dyn Fn() -> Duration + Send>,
     /// The id of the driver's session, and the directory under it where subagents are written.
     session: String,
     dir: Option<PathBuf>,
@@ -97,7 +115,14 @@ pub(super) struct Children {
 
 impl Children {
     pub fn new() -> Self {
+        let start = std::time::Instant::now();
+        Self::with_clock(Box::new(move || start.elapsed()))
+    }
+
+    /// Children that read the time from `now`, since some start.
+    pub fn with_clock(now: Box<dyn Fn() -> Duration + Send>) -> Self {
         Self {
+            now,
             session: String::new(),
             dir: None,
             within: None,
@@ -161,7 +186,7 @@ impl Children {
             c.hook_kind = kind.map(str::to_owned);
             // Started again after it ended: it was sent another message, and goes on.
             if c.ended && c.announced {
-                (c.ended, c.stopped, c.meta.finished) = (false, None, false);
+                (c.ended, c.stopped, c.meta.finished, c.stopped_at) = (false, None, false, None);
                 c.runs += 1;
             }
         }
@@ -185,6 +210,7 @@ impl Children {
         }
         let dir = self.dir.clone()?;
         let within = self.within.clone();
+        let first_seen = (self.now)();
         Some(self.known.entry(id.to_owned()).or_insert_with(|| Child {
             id: id.to_owned(),
             tail: Tail::new(dir.join(format!("agent-{id}.jsonl")), within),
@@ -198,8 +224,10 @@ impl Children {
             held: Vec::new(),
             dropped: 0,
             last_text: None,
-            polls: 0,
-            seen_file: false,
+            first_seen,
+            named_at: None,
+            stopped_at: None,
+            disagreed: false,
             runs: 1,
         }))
     }
@@ -218,8 +246,9 @@ impl Children {
             self.asked.clone(),
         );
         let within = self.within.clone();
+        let now = (self.now)();
         for child in self.known.values_mut().filter(|c| !c.ended) {
-            child.poll(&session, &called, &asked, within.as_deref(), &mut out);
+            child.poll(&session, &called, &asked, within.as_deref(), now, &mut out);
         }
         out
     }
@@ -263,20 +292,21 @@ impl Child {
         called: &HashMap<String, String>,
         asked: &HashMap<String, Asked>,
         within: Option<&Path>,
+        now: Duration,
         out: &mut Vec<DriverOutput>,
     ) {
-        self.polls += 1;
         // The meta before the rows: a subagent that says it finished has written every row.
-        let meta_was_final = self.meta.finished;
-        if !meta_was_final && let Some(meta) = read_meta(&self.meta_path, within) {
+        if !self.meta.finished
+            && let Some(meta) = read_meta(&self.meta_path, within)
+        {
             self.meta = meta;
         }
-        let finished = self.meta.finished || self.stopped.is_some();
+        let said_stopped = self.meta.finished || self.stopped.is_some();
+        if said_stopped {
+            self.stopped_at.get_or_insert(now);
+        }
         let scope = format!("claude:{session}:{}", self.id);
         let rows = self.tail.rows();
-        if !rows.is_empty() {
-            self.seen_file = true;
-        }
         let mut gained = Vec::new();
         for row in &rows {
             // Every row of a subagent's file says whose it is; one that does not is not read.
@@ -291,13 +321,42 @@ impl Child {
             }
         }
         // Which call spawned it: the one its meta file names and the one the spawning call's own
-        // hook returned it to. Heard from both, they must agree.
+        // hook returned it to. Heard from both, they must agree, and one alone is trusted only
+        // once the other has had time to come.
         let from_meta = self.meta.call.clone();
         let from_hook = called.get(&self.id).cloned();
-        let place = match (&self.place, from_meta, from_hook) {
+        if (from_meta.is_some() || from_hook.is_some()) && self.named_at.is_none() {
+            self.named_at = Some(now);
+        }
+        let apart = format!("{UNATTRIBUTED_PREFIX}{}", self.id);
+        if let Place::At(key) = &self.place {
+            // A disagreement heard after the subagent was placed cannot take back what was
+            // recorded under its call, but it is said, so the capture is not shown as whole.
+            let other = [&from_meta, &from_hook]
+                .into_iter()
+                .flatten()
+                .find(|c| *c != key && *key != apart);
+            if let (Some(other), false) = (other, self.disagreed) {
+                self.disagreed = true;
+                out.push(
+                    DriverOutput::Subagent {
+                        call: key.clone(),
+                        event: SubEvent::Partial {
+                            why: Partial::Gap {
+                                detail: format!(
+                                    "it was placed under {key}, and then {other} was named for it"
+                                ),
+                            },
+                        },
+                    }
+                    .placed(None, Some(format!("{scope}:disagreed"))),
+                );
+            }
+        }
+        let place = match (&self.place, &from_meta, &from_hook) {
             (Place::At(_), ..) => None,
             (Place::Pending, Some(a), Some(b)) if a != b => Some((
-                format!("{UNATTRIBUTED_PREFIX}{}", self.id),
+                apart.clone(),
                 vec![
                     Partial::Unattributed,
                     Partial::Gap {
@@ -307,13 +366,16 @@ impl Child {
                     },
                 ],
             )),
-            (Place::Pending, Some(call), _) | (Place::Pending, None, Some(call)) => {
-                Some((call, Vec::new()))
+            (Place::Pending, Some(call), Some(_)) => Some((call.clone(), Vec::new())),
+            (Place::Pending, Some(call), None) | (Place::Pending, None, Some(call)) => {
+                let named = self.named_at.unwrap_or(now);
+                (now.saturating_sub(named) >= CONFIRM_AFTER).then(|| (call.clone(), Vec::new()))
             }
-            (Place::Pending, None, None) if finished || self.polls >= GIVE_UP_AFTER => Some((
-                format!("{UNATTRIBUTED_PREFIX}{}", self.id),
-                vec![Partial::Unattributed],
-            )),
+            (Place::Pending, None, None)
+                if said_stopped || now.saturating_sub(self.first_seen) >= GIVE_UP_AFTER =>
+            {
+                Some((apart.clone(), vec![Partial::Unattributed]))
+            }
             (Place::Pending, None, None) => None,
         };
         if let Some((key, partial)) = place {
@@ -335,8 +397,44 @@ impl Child {
         for (source, said) in gained {
             out.push(output(said, Some(key.clone()), source));
         }
-        if finished && !self.ended {
-            // Its file is read to the end, since it said it was done before it was read.
+        if self.ended || !said_stopped && self.tail.opened() {
+            return;
+        }
+        // It said it stopped, or its file never came. Claude Code's own mark that it finished is
+        // written after its last row, so every row is read once none is half written. A stop that
+        // a hook told may come before the rows do, so the file is read until it stops growing,
+        // for a while at most, and what is missing then is said.
+        let stopped_for = now.saturating_sub(self.stopped_at.unwrap_or(now));
+        let whole =
+            self.tail.opened() && !self.tail.pending() && (self.meta.finished || !self.tail.grew());
+        let gap = if said_stopped && !whole && stopped_for >= SETTLE_FOR {
+            Some(if self.tail.opened() {
+                "its file was still being written when it stopped"
+            } else {
+                "its file never appeared"
+            })
+        } else if !said_stopped
+            && !self.tail.opened()
+            && now.saturating_sub(self.first_seen) >= GIVE_UP_AFTER
+        {
+            Some("its file never appeared")
+        } else {
+            None
+        };
+        if let Some(detail) = gap {
+            out.push(
+                DriverOutput::Subagent {
+                    call: key.clone(),
+                    event: SubEvent::Partial {
+                        why: Partial::Gap {
+                            detail: detail.into(),
+                        },
+                    },
+                }
+                .placed(None, Some(format!("{scope}:gap:{}", self.runs))),
+            );
+        }
+        if said_stopped && whole || gap.is_some() {
             let how = match self.stopped.clone() {
                 Some(failed @ SubEnd::Failed { .. }) => failed,
                 Some(SubEnd::Completed { summary }) => SubEnd::Completed {
@@ -348,7 +446,7 @@ impl Child {
             };
             out.push(
                 DriverOutput::Subagent {
-                    call: key.clone(),
+                    call: key,
                     event: SubEvent::Ended { how },
                 }
                 .placed(
@@ -358,19 +456,6 @@ impl Child {
                         n => format!("{scope}:ended:{n}"),
                     }),
                 ),
-            );
-            self.ended = true;
-        } else if !self.seen_file && self.polls >= GIVE_UP_AFTER && !self.ended {
-            out.push(
-                DriverOutput::Subagent {
-                    call: key,
-                    event: SubEvent::Partial {
-                        why: Partial::Gap {
-                            detail: "its file never appeared".into(),
-                        },
-                    },
-                }
-                .placed(None, Some(format!("{scope}:gap"))),
             );
             self.ended = true;
         }

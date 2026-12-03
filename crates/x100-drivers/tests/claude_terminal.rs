@@ -122,6 +122,18 @@ fn spent(outputs: &[DriverOutput]) -> Vec<x100_drivers::Spent> {
         .iter()
         .filter_map(|o| match o {
             DriverOutput::Spent(s) => Some(*s),
+            // A charge with the id of its request, which is how it is charged once.
+            DriverOutput::Placed {
+                parent: None,
+                source: Some(source),
+                output,
+            } => match &**output {
+                DriverOutput::Spent(s) => {
+                    assert!(source.contains(":usage:"), "{source}");
+                    Some(*s)
+                }
+                _ => None,
+            },
             _ => None,
         })
         .collect()
@@ -193,10 +205,17 @@ async fn claude_in_a_terminal_edits_calls_a_tool_keeps_context_and_replays() {
         cache_write_short: 3 * REPLY_CACHE_WRITE,
         cache_write_long: 0,
     };
+    // Each is charged on its own, under the id of its request.
     let turn_spent = spent(&first);
-    assert_eq!(turn_spent.len(), 1);
-    assert_eq!(turn_spent[0].usage, usage);
-    assert_eq!(turn_spent[0].basis, CostBasis::Listed);
+    assert_eq!(turn_spent.len(), 3);
+    assert_eq!(
+        turn_spent.iter().fold(Usage::default(), |mut all, s| {
+            all += s.usage;
+            all
+        }),
+        usage
+    );
+    assert!(turn_spent.iter().all(|s| s.basis == CostBasis::Listed));
     // Each request is priced on its own, since the long-prompt tier applies per request.
     let listed = models()
         .into_iter()
@@ -212,7 +231,7 @@ async fn claude_in_a_terminal_edits_calls_a_tool_keeps_context_and_replays() {
         cache_write_long: 0,
     };
     let per_request = listed.cost(&one);
-    assert_eq!(turn_spent[0].cost, per_request + per_request + per_request);
+    assert!(turn_spent.iter().all(|s| s.cost == per_request));
 
     let requests = s.provider.requests();
     assert_eq!(
@@ -662,9 +681,8 @@ async fn claude_in_a_terminal_joins_each_subagent_to_the_call_that_spawned_it() 
         "{seen:#?}"
     );
     let turn_spent = spent(&seen);
-    assert_eq!(turn_spent.len(), 1);
     assert_eq!(
-        turn_spent[0].usage.input,
+        turn_spent.iter().map(|s| s.usage.input).sum::<u64>(),
         2 * REPLY_INPUT,
         "only the driver's own two requests are charged"
     );

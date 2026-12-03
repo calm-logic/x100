@@ -49,6 +49,36 @@ after_end = [
 ]
 
 [[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Start: charges" }
+steps = [
+  { usage = { input = 100, output = 10, cache_read = 0, cache_write_short = 0, cache_write_long = 0 }, source = "request-1" },
+  { text = "Between." },
+  { usage = { input = 100, output = 10, cache_read = 0, cache_write_short = 0, cache_write_long = 0 }, source = "request-1" },
+  { usage = { input = 7, output = 1, cache_read = 0, cache_write_short = 0, cache_write_long = 0 }, source = "request-2" },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Start: replays" }
+steps = [
+  { run = "echo once", source = "row-9" },
+  { run = "echo once", source = "row-9" },
+  { run = "echo twice" },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Start: lifecycle" }
+steps = [
+  { run = "true" },
+  { child = "run-1", start = "Explore", detail = "look around" },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Then end it" }
+steps = [
+  { child = "run-1", end = "Done in the next turn." },
+]
+
+[[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Just chatting" }
 steps = [{ text = "Hello." }]
 
@@ -257,5 +287,108 @@ async fn a_chief_turn_on_no_task_names_none_and_still_numbers_its_turn_and_recor
             .any(|e| matches!(&e.item, Item::Text { text } if text == "Hello."))
     );
     assert!(turn.iter().all(|e| e.task.is_none()), "{turn:#?}");
+    w.finish().await;
+}
+
+/// A request the harness gives an id for is charged once, though it is told again, as a session
+/// resumed by a later driver is read from its top: the charge, the entry that records it, and
+/// what a follower of the transcript hears all agree.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_told_twice_is_charged_once_and_recorded_once_and_heard_once() {
+    let (setup, _) = world_with_secret();
+    let w = World::new(setup).await;
+    let mut heard = w.store.transcripts.follow(w.ceo, None).unwrap();
+    w.send("Start: charges").await;
+    w.settle().await;
+    let all = entries(&w);
+    let driver = all[0].1.driver;
+    let usages: Vec<_> = all
+        .iter()
+        .filter_map(|(_, e)| match &e.item {
+            Item::Usage { usage } => Some(usage.input),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(usages, [100, 7], "recorded once each");
+    assert_eq!(
+        w.state().driver(driver).unwrap().spent.usage.input,
+        107,
+        "charged once each"
+    );
+    let mut told = Vec::new();
+    while let Ok((_, e)) = heard.try_recv() {
+        if let Item::Usage { usage } = e.item {
+            told.push(usage.input);
+        }
+    }
+    assert_eq!(told, [100, 7], "a follower hears each once");
+    w.finish().await;
+}
+
+/// A tool call a harness gives an id for, told again, is one call: one entry, one call to wait
+/// for a result of, and one thing a follower hears. A call it gives none for is each time told.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_and_its_result_told_twice_are_recorded_once_and_heard_once() {
+    let (setup, _) = world_with_secret();
+    let w = World::new(setup).await;
+    let mut heard = w.store.transcripts.follow(w.ceo, None).unwrap();
+    w.send("Start: replays").await;
+    w.settle().await;
+    let all = entries(&w);
+    let of = |what: fn(&Item) -> bool| all.iter().filter(|(_, e)| what(&e.item)).count();
+    assert_eq!(
+        of(|i| matches!(i, Item::ToolCall { input, .. } if input["command"] == "echo once")),
+        1
+    );
+    assert_eq!(
+        of(|i| matches!(i, Item::ToolResult { output, .. } if output.contains("once"))),
+        1
+    );
+    assert_eq!(
+        of(|i| matches!(i, Item::ToolCall { input, .. } if input["command"] == "echo twice")),
+        1
+    );
+    let mut calls = 0;
+    while let Ok((_, e)) = heard.try_recv() {
+        if matches!(&e.item, Item::ToolCall { input, .. } if input["command"] == "echo once") {
+            calls += 1;
+        }
+    }
+    assert_eq!(calls, 1, "a follower hears the call once");
+    w.finish().await;
+}
+
+/// A subagent started in one turn and ended in a later one is told of in the driver's own thread,
+/// each time under the turn that spawned it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagent_that_ends_in_a_later_turn_has_its_end_in_the_turn_that_spawned_it() {
+    let (setup, _) = world_with_secret();
+    let w = World::new(setup).await;
+    w.send("Start: lifecycle").await;
+    w.settle().await;
+    w.say("Then end it").await;
+    w.settle().await;
+    let all = entries(&w);
+    let told: Vec<(&SubEvent, Option<u32>, Option<&str>)> = all
+        .iter()
+        .filter_map(|(_, e)| match &e.item {
+            Item::Subagent { call, event } if call == "run-1" => {
+                Some((event, e.turn, e.parent.as_deref()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(told.len(), 2, "{told:?}");
+    assert!(matches!(told[0].0, SubEvent::Started { .. }));
+    assert!(matches!(told[1].0, SubEvent::Ended { .. }));
+    assert!(told.iter().all(|(_, _, parent)| parent.is_none()));
+    assert_eq!(told[0].1, Some(1));
+    assert_eq!(told[1].1, Some(1), "the end came in a later turn: {told:?}");
+    // It really was a later turn that said it.
+    let later = all
+        .iter()
+        .filter(|(_, e)| e.parent.is_none() && matches!(e.item, Item::TurnStarted))
+        .count();
+    assert!(later >= 2);
     w.finish().await;
 }

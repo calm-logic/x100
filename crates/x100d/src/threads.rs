@@ -120,6 +120,34 @@ fn infos(store: &ProjectStore, agent: AgentId) -> x100_store::Result<Vec<ThreadI
             .collect();
         lifecycles.insert(driver, events);
     }
+    // A subagent known only from its start, partial capture or end has no entries of its own, and
+    // is a thread all the same: its spawning call and what is said of its capture are known.
+    let mut summaries = summaries;
+    for (driver, events) in &lifecycles {
+        let mut calls: Vec<&String> = events.iter().map(|(c, _)| c).collect();
+        calls.dedup();
+        for call in calls {
+            if summaries
+                .iter()
+                .any(|t| t.driver == *driver && t.call.as_ref() == Some(call))
+            {
+                continue;
+            }
+            let of: Vec<_> = events.iter().filter(|(c, _)| c == call).collect();
+            let (first, last) = (of[0].1.clone(), of[of.len() - 1].1.clone());
+            summaries.push(ThreadSummary {
+                driver: *driver,
+                call: Some(call.clone()),
+                entries: 0,
+                first: x100_core::transcript::Pos(0),
+                last: x100_core::transcript::Pos(0),
+                started: first.at,
+                latest: last.at,
+                task: first.task,
+                historical: false,
+            });
+        }
+    }
     let mut out = Vec::new();
     for summary in &summaries {
         let key = ThreadKey {

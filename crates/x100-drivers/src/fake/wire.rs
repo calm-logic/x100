@@ -31,6 +31,11 @@ pub(crate) enum FromFake {
         #[serde(default)]
         source: Option<String>,
     },
+    /// What the harness says with its own id for it, such as a call read from a session file.
+    Sourced {
+        source: String,
+        inner: Box<FromFake>,
+    },
     ToolCall {
         id: String,
         name: String,
@@ -51,6 +56,11 @@ pub(crate) enum FromFake {
         input: Value,
     },
     Usage(UsageSpec),
+    /// A charge the harness gives an id for.
+    UsageFrom {
+        usage: UsageSpec,
+        source: String,
+    },
     Context {
         used: u64,
     },

@@ -437,6 +437,7 @@ fn notice_sample(name: &str) -> Notice {
         "threads.rows" => Notice::ThreadRows(ThreadNotice {
             subscription: SubscriptionId(4),
             rows: vec![x100_core::thread::Row {
+                after: None,
                 at: crate::samples::at(32),
                 origin: x100_core::thread::Origin::Event { seq: Seq(57) },
                 turn: None,

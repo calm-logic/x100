@@ -181,10 +181,8 @@ impl ClaudeStream {
                 (None, Said::Thinking(text)) => {
                     fx.emit(DriverOutput::Thinking(text).placed(None, block.source))
                 }
-                // Live only: a call and its result are told once, as they happen.
-                (None, Said::Call { id, name, input }) => {
-                    fx.emit(DriverOutput::ToolCall { id, name, input })
-                }
+                // With the id of its row, so that the same row told again is one call.
+                (None, said @ Said::Call { .. }) => fx.emit(rows::output(said, None, block.source)),
                 (None, _) => {}
             }
         }
@@ -205,28 +203,12 @@ impl ClaudeStream {
             }
             return;
         }
-        for block in message["message"]["content"]
-            .as_array()
-            .into_iter()
-            .flatten()
-        {
-            if block["type"] != "tool_result" {
-                continue;
+        // The driver's own results, each with the id of its row.
+        let scope = self.scope(message);
+        for block in blocks(message, &scope) {
+            if matches!(block.said, Said::Result { .. }) {
+                fx.emit(rows::output(block.said, None, block.source));
             }
-            let output = match &block["content"] {
-                Value::String(s) => s.clone(),
-                Value::Array(parts) => parts
-                    .iter()
-                    .filter_map(|p| p["text"].as_str())
-                    .collect::<Vec<_>>()
-                    .join("\n"),
-                _ => String::new(),
-            };
-            fx.emit(DriverOutput::ToolResult {
-                id: block["tool_use_id"].as_str().unwrap_or_default().to_owned(),
-                output,
-                is_error: block["is_error"].as_bool().unwrap_or(false),
-            });
         }
     }
 
@@ -517,7 +499,14 @@ mod tests {
             .emit
             .iter()
             .filter_map(|o| match o {
-                DriverOutput::ToolCall { id, name, .. } => Some((id.as_str(), name.as_str())),
+                DriverOutput::Placed {
+                    parent: None,
+                    output,
+                    ..
+                } => match &**output {
+                    DriverOutput::ToolCall { id, name, .. } => Some((id.as_str(), name.as_str())),
+                    _ => None,
+                },
                 _ => None,
             })
             .collect();
@@ -574,5 +563,37 @@ mod tests {
         );
         let everything = format!("{:?}", fx.emit);
         assert!(!everything.contains("SEALED-DATA") && !everything.contains("signature"));
+    }
+
+    /// The same assistant row, delivered twice, is the same call: both tellings carry the row's
+    /// id, so the call is recorded once and opens one call to wait for.
+    #[test]
+    fn a_row_told_twice_makes_the_same_call_and_result_under_the_same_ids() {
+        let call = json!({ "type": "assistant", "uuid": "u-1", "session_id": "s",
+            "parent_tool_use_id": null,
+            "message": { "content": [{ "type": "tool_use", "id": "toolu_9", "name": "Bash",
+                "input": { "command": "ls" } }] } })
+        .to_string();
+        let result = json!({ "type": "user", "uuid": "u-2", "session_id": "s",
+            "parent_tool_use_id": null,
+            "message": { "content": [{ "type": "tool_result", "tool_use_id": "toolu_9",
+                "content": "a b" }] } })
+        .to_string();
+        let mut claude = ClaudeStream::new(String::new(), String::new(), false, Some("s".into()));
+        let (mut first, mut again) = (Effects::default(), Effects::default());
+        for line in [&call, &result] {
+            claude.line(line, &mut first);
+        }
+        for line in [&call, &result] {
+            claude.line(line, &mut again);
+        }
+        assert_eq!(first.emit.len(), 2);
+        assert_eq!(first.emit, again.emit);
+        for o in &first.emit {
+            assert!(
+                matches!(o, DriverOutput::Placed { source: Some(s), parent: None, .. } if s.starts_with("claude:s:u-")),
+                "{o:?}"
+            );
+        }
     }
 }

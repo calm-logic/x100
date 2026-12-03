@@ -33,9 +33,12 @@ impl ProjectStore {
         std::fs::create_dir_all(dir).map_err(io(dir))?;
         let db = dir.join(DATABASE);
         let log = ProjectLog::open(&db, clock)?;
+        let transcripts = Transcripts::open(&db)?;
+        let anchor = log.clone();
+        transcripts.anchored_to(Box::new(move || anchor.last()));
         Ok(Self {
             log,
-            transcripts: Transcripts::open(&db)?,
+            transcripts,
             terminals: Terminals::open(&db)?,
             files: FileStore::open(dir.join("files"))?,
             dir: dir.to_owned(),

@@ -12,11 +12,12 @@
 //! actions. One [`Cursor`] holds a place in each, so a page boundary can fall between two
 //! project events, and reading to the end and then following lose nothing and repeat nothing.
 //!
-//! The rows of a page are the two sources merged by `(at, source, number)`: time first, then the
-//! transcript before the project's log where the milliseconds are equal, since a call comes
-//! before what the gate says of it, then the source's own number. The merge takes the smaller
-//! head of the two sources each time, so each source keeps its own order whatever its clocks
-//! said.
+//! The rows of a page are the two sources merged, taking the earlier head of the two each time, so
+//! each source keeps its own order whatever its clocks said. An entry stored with the log event it
+//! came after (`Entry::after`) goes after that event and before the next, which is what happened
+//! first, whatever the clock says: a follower that hears an event and then an entry, and a reader
+//! that reads both later, agree. An entry stored before that was kept is placed by its time, the
+//! transcript before the log where the milliseconds are equal.
 
 use std::fmt;
 use std::str::FromStr;
@@ -147,6 +148,9 @@ impl Origin {
 pub struct Row {
     pub at: Timestamp,
     pub origin: Origin,
+    /// For a transcript row, the last event of the project's log when it was stored, if kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<Seq>,
     /// The turn of the driver it belongs to, where known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn: Option<u32>,
@@ -154,14 +158,23 @@ pub struct Row {
 }
 
 impl Row {
-    fn key(&self) -> (Timestamp, u8, u64) {
-        (self.at, self.origin.rank(), self.origin.number())
+    /// Whether this transcript row comes before the project's event row `event`.
+    fn before(&self, event: &Row) -> bool {
+        match (self.origin, self.after, event.origin) {
+            // Stored after event `k`, so before the events that come after `k`.
+            (Origin::Transcript { .. }, Some(k), Origin::Event { seq }) => k < seq,
+            _ => {
+                (self.at, self.origin.rank(), self.origin.number())
+                    <= (event.at, event.origin.rank(), event.origin.number())
+            }
+        }
     }
 
     pub fn of_entry(pos: Pos, entry: &Entry) -> Row {
         Row {
             at: entry.at,
             origin: Origin::Transcript { pos },
+            after: entry.after,
             turn: entry.turn,
             item: RowItem::Entry {
                 item: entry.item.clone(),
@@ -291,6 +304,7 @@ pub fn merge(
         let next_a = a.peek().map(|(seq, at, row)| Row {
             at: *at,
             origin: Origin::Event { seq: *seq },
+            after: None,
             turn: None,
             item: RowItem::Action(row.clone()),
         });
@@ -298,7 +312,7 @@ pub fn merge(
             (None, None) => break,
             (Some(_), None) => true,
             (None, Some(_)) => false,
-            (Some(x), Some(y)) => x.key() <= y.key(),
+            (Some(x), Some(y)) => x.before(y),
         };
         if take_transcript {
             let row = next_t.expect("a transcript head");
@@ -778,6 +792,7 @@ mod tests {
         {
             let (seq, at, row) = action(2, 10 + i as u64, step);
             view.push(Row {
+                after: None,
                 at,
                 origin: Origin::Event { seq },
                 turn: None,

@@ -217,6 +217,16 @@ struct Actor_ {
     calls: HashMap<String, u32>,
 }
 
+/// What became of an item offered to the transcript.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Recorded {
+    New,
+    /// Its source was stored already: it is what was told before, told again.
+    Duplicate,
+    /// The store or the redaction refused it, which says nothing about whether it was told before.
+    Failed,
+}
+
 /// Where an entry of the transcript belongs beyond the driver's own thread.
 #[derive(Default)]
 struct Place {
@@ -224,6 +234,9 @@ struct Place {
     parent: Option<String>,
     /// The harness's own id for it, so that it is recorded once.
     source: Option<String>,
+    /// The call of the subagent it tells of, when it is told in the driver's own thread: its turn
+    /// is that call's.
+    describes: Option<String>,
 }
 
 /// Reports how the driver ended, so the loop can count failures in a row and tell the next driver
@@ -668,18 +681,19 @@ impl Actor_ {
     }
 
     /// Records one item, with the redaction every item gets before it is stored, in the thread it
-    /// belongs to. Returns whether it was stored: an item whose source is stored already is the
-    /// same item read again, and is not recorded twice.
-    async fn record(&self, item: Item, place: Place) -> bool {
+    /// belongs to. An item whose source is stored already is the same item read again, and is not
+    /// recorded twice.
+    async fn record(&self, item: Item, place: Place) -> Recorded {
         let Some(item) = redact::value(&self.shared.redactor, &item) else {
             eprintln!(
                 "x100: an entry of {}'s transcript could not be cleared of credential values and is left out",
                 self.agent
             );
-            return false;
+            return Recorded::Failed;
         };
-        let turn = match &place.parent {
-            // A subagent's entries carry the turn that spawned it.
+        // A subagent's entries, and the entries that say how it began or ended, carry the turn
+        // that spawned it, though they may come in a later one.
+        let turn = match place.parent.as_ref().or(place.describes.as_ref()) {
             Some(call) => self.calls.get(call).copied(),
             None => (self.turns > 0).then_some(self.turns),
         };
@@ -691,13 +705,16 @@ impl Actor_ {
             turn,
             parent: place.parent,
             source: place.source,
+            // Said by the store, which knows where the project's log is as it stores it.
+            after: None,
         };
         let (ctx, agent) = (Arc::clone(&self.ctx), self.agent);
         match blocking(move || ctx.store.transcripts.admit(agent, entry)).await {
-            Ok(stored) => stored.is_some(),
+            Ok(Some(_)) => Recorded::New,
+            Ok(None) => Recorded::Duplicate,
             Err(e) => {
                 eprintln!("x100: transcript of {}: {e}", self.agent);
-                false
+                Recorded::Failed
             }
         }
     }
@@ -811,12 +828,12 @@ impl Actor_ {
             DriverOutput::Thinking(text) => {
                 self.record(Item::Thinking { text }, Place::default()).await;
             }
-            DriverOutput::ToolCall { id, name, input } => self.called(id, name, input).await,
+            DriverOutput::ToolCall { id, name, input } => self.called(id, name, input, None).await,
             DriverOutput::ToolResult {
                 id,
                 output,
                 is_error,
-            } => self.resulted(id, output, is_error).await,
+            } => self.resulted(id, output, is_error, None).await,
             DriverOutput::Subagent { call, event } => self.subagent(call, event, None).await,
             // Only a subagent is given a prompt of its own.
             DriverOutput::Input(_) => {}
@@ -832,7 +849,7 @@ impl Actor_ {
                 let decision = admit::hook(at, &request).await;
                 let _ = control.answer(request.id, decision).await;
             }
-            DriverOutput::Spent(spent) => self.charge(spent).await,
+            DriverOutput::Spent(spent) => self.charge(spent, None).await,
             DriverOutput::Context(fill) => {
                 self.event(DriverEvent::ContextReported(fill)).await?;
             }
@@ -894,10 +911,11 @@ impl Actor_ {
                 Place {
                     parent: None,
                     source,
+                    ..Place::default()
                 },
             )
             .await;
-        if stored
+        if stored != Recorded::Duplicate
             && !text.trim().is_empty()
             && let Some(turn) = &mut self.turn
         {
@@ -905,40 +923,79 @@ impl Actor_ {
         }
     }
 
-    async fn called(&mut self, id: String, name: String, input: serde_json::Value) {
+    /// A tool call of the driver's. One the harness gave an id for, told again, is the same call:
+    /// it is recorded once, and opens no second call to wait for a result of.
+    async fn called(
+        &mut self,
+        id: String,
+        name: String,
+        input: serde_json::Value,
+        source: Option<String>,
+    ) {
+        let recorded = self
+            .record(
+                Item::ToolCall {
+                    call: id.clone(),
+                    name: name.clone(),
+                    input: input.clone(),
+                },
+                Place {
+                    parent: None,
+                    source,
+                    ..Place::default()
+                },
+            )
+            .await;
+        if recorded == Recorded::Duplicate {
+            return;
+        }
         self.open.push(Open {
             id: id.clone(),
-            name: name.clone(),
-            input: input.clone(),
-        });
-        if self.turns > 0 {
-            self.calls.insert(id.clone(), self.turns);
-        }
-        self.transcript(Item::ToolCall {
-            call: id,
             name,
             input,
-        })
-        .await;
+        });
+        if self.turns > 0 {
+            self.calls.insert(id, self.turns);
+        }
     }
 
-    async fn resulted(&mut self, id: String, output: String, is_error: bool) {
-        self.open.retain(|o| o.id != id);
-        self.transcript(Item::ToolResult {
-            call: id,
-            output,
-            is_error,
-        })
-        .await;
+    async fn resulted(
+        &mut self,
+        id: String,
+        output: String,
+        is_error: bool,
+        source: Option<String>,
+    ) {
+        let recorded = self
+            .record(
+                Item::ToolResult {
+                    call: id.clone(),
+                    output,
+                    is_error,
+                },
+                Place {
+                    parent: None,
+                    source,
+                    ..Place::default()
+                },
+            )
+            .await;
+        if recorded != Recorded::Duplicate {
+            self.open.retain(|o| o.id != id);
+        }
     }
 
     /// The life of a subagent, which is told in the thread of the driver that spawned it.
     async fn subagent(&mut self, call: String, event: SubEvent, source: Option<String>) {
         self.record(
-            Item::Subagent { call, event },
+            Item::Subagent {
+                call: call.clone(),
+                event,
+            },
             Place {
                 parent: None,
                 source,
+                describes: Some(call),
             },
         )
         .await;
@@ -963,11 +1020,21 @@ impl Actor_ {
                         Place {
                             parent: None,
                             source,
+                            ..Place::default()
                         },
                     )
                     .await;
                 }
                 DriverOutput::Subagent { call, event } => self.subagent(call, event, source).await,
+                DriverOutput::Spent(spent) => self.charge(spent, source).await,
+                DriverOutput::ToolCall { id, name, input } => {
+                    self.called(id, name, input, source).await
+                }
+                DriverOutput::ToolResult {
+                    id,
+                    output,
+                    is_error,
+                } => self.resulted(id, output, is_error, source).await,
                 other => eprintln!("x100: an output of {other:?} cannot carry a source"),
             }
             return;
@@ -1003,16 +1070,32 @@ impl Actor_ {
             Place {
                 parent: Some(parent),
                 source,
+                ..Place::default()
             },
         )
         .await;
     }
 
-    async fn charge(&mut self, spent: Spent) {
+    /// Records what a request used and charges it. A request the harness gave an id for is
+    /// charged once: a session read again, as a resumed one is from its top, tells of requests
+    /// charged already, and the entry that records one is what says so.
+    async fn charge(&mut self, spent: Spent, source: Option<String>) {
+        let recorded = self
+            .record(
+                Item::Usage { usage: spent.usage },
+                Place {
+                    parent: None,
+                    source,
+                    ..Place::default()
+                },
+            )
+            .await;
+        if recorded == Recorded::Duplicate {
+            return;
+        }
         if spent.usage.cache_write_long > 0 {
             self.observed_cache_ttl = Some(x100_router::LONG_CACHE_LIFETIME);
         }
-        self.transcript(Item::Usage { usage: spent.usage }).await;
         let Some(record) = self.record.clone() else {
             return;
         };

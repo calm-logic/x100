@@ -369,7 +369,13 @@ impl Player {
                 Ok(input) => return self.ask(tool.clone(), input).await,
                 Err(e) => return lookup_failed(e),
             },
-            Step::Usage(usage) => out(&FromFake::Usage(*usage)),
+            Step::Usage(usage) => out(&match self.source.take() {
+                Some(source) => FromFake::UsageFrom {
+                    usage: *usage,
+                    source,
+                },
+                None => FromFake::Usage(*usage),
+            }),
             Step::Context(used) => out(&FromFake::Context { used: *used }),
             Step::Windows(windows) => out(&FromFake::Windows(windows.clone())),
             Step::Sleep(duration) => {
@@ -395,12 +401,24 @@ impl Player {
 
     async fn run(&mut self, command: String) -> Flow {
         let id = self.id("run");
-        out(&FromFake::ToolCall {
-            id: id.clone(),
-            name: "run".into(),
-            input: serde_json::json!({ "command": command }),
-            daemon: false,
-        });
+        // With a source, the call and its result each say which row they were read from.
+        let source = self.source.take();
+        let said = |what: FromFake, suffix: &str| match &source {
+            Some(source) => FromFake::Sourced {
+                source: format!("{source}{suffix}"),
+                inner: Box::new(what),
+            },
+            None => what,
+        };
+        out(&said(
+            FromFake::ToolCall {
+                id: id.clone(),
+                name: "run".into(),
+                input: serde_json::json!({ "command": command }),
+                daemon: false,
+            },
+            "",
+        ));
         // Left in the fake's own process group, so stopping the driver stops it too.
         let child = tokio::process::Command::new("sh")
             .arg("-c")
@@ -413,11 +431,14 @@ impl Player {
         let child = match child {
             Ok(child) => child,
             Err(e) => {
-                out(&FromFake::ToolResult {
-                    id,
-                    output: e.to_string(),
-                    is_error: true,
-                });
+                out(&said(
+                    FromFake::ToolResult {
+                        id,
+                        output: e.to_string(),
+                        is_error: true,
+                    },
+                    ":result",
+                ));
                 return Flow::Done;
             }
         };
@@ -431,11 +452,17 @@ impl Player {
                     }
                     Err(e) => (e.to_string(), true),
                 };
-                out(&FromFake::ToolResult { id, output, is_error });
+                out(&said(
+                    FromFake::ToolResult { id, output, is_error },
+                    ":result",
+                ));
                 Flow::Done
             }
             _ = self.interrupted() => {
-                out(&FromFake::ToolResult { id, output: "interrupted".into(), is_error: true });
+                out(&said(
+                    FromFake::ToolResult { id, output: "interrupted".into(), is_error: true },
+                    ":result",
+                ));
                 Flow::Interrupted
             }
         }

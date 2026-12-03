@@ -131,6 +131,12 @@ impl ClaudeTerminal {
         }
     }
 
+    /// Subagents are timed by `now`, which a test moves by hand.
+    #[cfg(test)]
+    pub(super) fn set_clock(&mut self, now: Box<dyn Fn() -> Duration + Send>) {
+        self.children = Children::with_clock(now);
+    }
+
     fn wait(&mut self, waiting: Waiting, after: Duration, fx: &mut Effects) {
         self.waiting = Some(waiting);
         fx.wake_after = Some(after);
@@ -183,7 +189,9 @@ impl ClaudeTerminal {
         }
     }
 
-    /// What the requests since the last end cost, and how full the last one left the context.
+    /// What the requests since the last end cost, one charge for each, and how full the last one
+    /// left the context. A request is charged under an id of its own: a session resumed by
+    /// another driver is read from its top, and the requests it holds were charged already.
     fn spent(&mut self, fx: &mut Effects) -> Option<ContextFill> {
         self.read_text(fx);
         let requests = self
@@ -191,17 +199,25 @@ impl ClaudeTerminal {
             .as_mut()
             .map(Transcript::take_requests)
             .unwrap_or_default();
-        let mut spent = Spent {
-            usage: Usage::default(),
-            cost: Money::ZERO,
-            basis: CostBasis::Listed,
-        };
-        for request in &requests {
-            spent.usage += *request;
-            spent.cost += self.setup.price.cost(request);
+        if requests.is_empty() {
+            // Nothing was written to charge, which a compaction's summary request is.
+            fx.emit(DriverOutput::Spent(Spent {
+                usage: Usage::default(),
+                cost: Money::ZERO,
+                basis: CostBasis::Listed,
+            }));
+            return None;
         }
-        fx.emit(DriverOutput::Spent(spent));
-        requests.last().map(|r| ContextFill {
+        for (id, usage) in &requests {
+            let source = self.transcript.as_ref().map(|t| t.charge_source(id));
+            let spent = Spent {
+                usage: *usage,
+                cost: self.setup.price.cost(usage),
+                basis: CostBasis::Listed,
+            };
+            fx.emit(DriverOutput::Spent(spent).placed(None, source));
+        }
+        requests.last().map(|(_, r)| ContextFill {
             used: r.all_input() + r.output,
             window: self.setup.window,
         })

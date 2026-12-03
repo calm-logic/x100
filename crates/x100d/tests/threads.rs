@@ -241,17 +241,20 @@ async fn two_drivers_of_one_agent_on_two_tasks_are_two_threads_and_a_task_lists_
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_gates_steps_are_placed_by_time_among_the_transcript_and_paging_loses_none() {
+async fn the_gates_steps_are_placed_where_they_happened_among_the_transcript_and_paging_loses_none()
+{
     let r = Rig::start().await;
     let d = DriverId::from_u128(11);
-    // before the command · the command is proposed, rated, held · it is approved and done · after
+    // before the command · the command is proposed · what the driver says as it waits · it is
+    // rated, held, approved and done · after. Each entry is stored with the event it came after,
+    // so this is the order whatever the clock says.
     r.text(d, 100, "before");
     r.at(200);
     let action = r.propose(d, 31, "rm -rf build");
+    r.text(d, 205, "while it waits");
     r.at(210);
     r.rule(action, Rig::classified());
     r.rule(action, ActionEvent::Held);
-    r.text(d, 205, "while it waits");
     r.at(300);
     r.rule(action, ActionEvent::Approved);
     r.rule(action, ActionEvent::CarriedOut);
@@ -595,5 +598,95 @@ async fn what_a_terminal_driver_showed_only_on_its_screen_is_not_in_the_thread_b
         .unwrap();
     assert!(terminal.chunks.iter().any(|c| matches!(&c.chunk.what,
         ChunkKind::Output { bytes } if String::from_utf8_lossy(&bytes.0).contains("trust the files"))));
+    r.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_follower_and_a_later_reader_see_one_order_at_one_millisecond() {
+    // The clock never moves: an entry and an event stored in turn have the same time, so only
+    // what each came after can say which was first.
+    let r = Rig::start().await;
+    let d = DriverId::from_u128(11);
+    let key = ThreadKey::driver(r.agent, d);
+    // The entry, then the action, then another entry, then the ruling: an action is proposed
+    // between two things the driver said, and ruled on after the second. The follower is
+    // there from the first.
+    r.text(d, 0, "first");
+    let mut follow = r
+        .client
+        .follow_thread(r.project, key.clone(), Cursor::default())
+        .await
+        .unwrap();
+    let action = r.propose(d, 31, "cargo test");
+    r.text(d, 0, "second");
+    r.rule(action, Rig::classified());
+    let mut live = Vec::new();
+    for _ in 0..4 {
+        let (_, row) = tokio::time::timeout(WAIT, follow.next())
+            .await
+            .unwrap()
+            .unwrap();
+        live.push(row);
+    }
+    let read = r.pages(&key, 500).await;
+    assert_eq!(
+        origins(&live),
+        origins(&read),
+        "live {live:#?}\nread {read:#?}"
+    );
+    let kinds: Vec<&str> = read
+        .iter()
+        .map(|row| match row.origin {
+            Origin::Transcript { .. } => "entry",
+            Origin::Event { .. } => "event",
+        })
+        .collect();
+    assert_eq!(kinds, ["entry", "event", "entry", "event"]);
+    r.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagent_known_only_by_its_start_and_its_gap_is_still_a_thread_that_reads() {
+    let r = Rig::start().await;
+    let d = DriverId::from_u128(11);
+    r.text(d, 10, "starting");
+    for event in [
+        SubEvent::Started {
+            kind: Some("Explore".into()),
+            description: Some("look".into()),
+            model: None,
+            agent: Some("a1".into()),
+        },
+        SubEvent::Partial {
+            why: Partial::Gap {
+                detail: "its file never appeared".into(),
+            },
+        },
+        SubEvent::Ended {
+            how: SubEnd::Completed { summary: None },
+        },
+    ] {
+        r.say(
+            d,
+            20,
+            Item::Subagent {
+                call: "toolu_a".into(),
+                event,
+            },
+        );
+    }
+    let threads = r.list(Some(r.agent), None).await;
+    let child = threads
+        .iter()
+        .find(|t| t.key.is_child())
+        .unwrap_or_else(|| panic!("no thread for the subagent: {threads:#?}"));
+    assert_eq!(child.key, ThreadKey::driver(r.agent, d).child("toolu_a"));
+    assert_eq!((child.entries, child.kind.as_deref()), (0, Some("Explore")));
+    assert!(child.capture.is_partial(), "{child:#?}");
+    assert_eq!(child.state, ThreadState::Ended);
+    // It reads: nothing of its own is in it, and it is not a thread that is not there.
+    let page = r.read(&child.key, Cursor::default(), 10).await;
+    assert!(page.slice.rows.is_empty());
+    assert_eq!(page.info.key, child.key);
     r.finish().await;
 }

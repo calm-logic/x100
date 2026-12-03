@@ -182,6 +182,10 @@ impl Protocol for FakeProtocol {
             fx.emit(DriverOutput::Failed(Failure::StreamBroke));
             return;
         };
+        let (message, sourced) = match message {
+            FromFake::Sourced { source, inner } => (*inner, Some(source)),
+            other => (other, None),
+        };
         let out = match message {
             FromFake::Ready { version, session } => {
                 fx.started = Some(Ok(Ready {
@@ -193,6 +197,7 @@ impl Protocol for FakeProtocol {
             }
             // With a source of its own, the output says so, as a harness that reads its words from
             // a file does; without one it is the live word it always was.
+            FromFake::Sourced { .. } => unreachable!("taken off above"),
             FromFake::Text { text, source } => match source {
                 Some(source) => DriverOutput::Text(text).placed(None, Some(source)),
                 None => DriverOutput::Text(text),
@@ -263,6 +268,9 @@ impl Protocol for FakeProtocol {
                 })
             }
             FromFake::Usage(usage) => DriverOutput::Spent(self.spent(usage)),
+            FromFake::UsageFrom { usage, source } => {
+                DriverOutput::Spent(self.spent(usage)).placed(None, Some(source))
+            }
             FromFake::Context { used } => DriverOutput::Context(ContextFill {
                 used,
                 window: self.window,
@@ -310,7 +318,13 @@ impl Protocol for FakeProtocol {
                 DriverOutput::Failed(Failure::Error { detail, provider })
             }
         };
-        fx.emit(out);
+        fx.emit(match (sourced, out) {
+            (
+                Some(source),
+                out @ (DriverOutput::ToolCall { .. } | DriverOutput::ToolResult { .. }),
+            ) => out.placed(None, Some(source)),
+            (_, out) => out,
+        });
     }
 
     fn input(&mut self, input: Input, fx: &mut Effects) -> Result<(), InputError> {

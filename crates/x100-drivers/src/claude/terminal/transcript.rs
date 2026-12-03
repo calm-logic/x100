@@ -25,6 +25,10 @@ pub(super) struct Tail {
     within: Option<PathBuf>,
     offset: u64,
     partial: Vec<u8>,
+    /// The file has been opened at least once.
+    opened: bool,
+    /// The last read found bytes it had not read before.
+    grew: bool,
 }
 
 impl Tail {
@@ -34,11 +38,29 @@ impl Tail {
             within,
             offset: 0,
             partial: Vec::new(),
+            opened: false,
+            grew: false,
         }
+    }
+
+    /// Whether the file has ever been there to read.
+    pub fn opened(&self) -> bool {
+        self.opened
+    }
+
+    /// Whether the last read found anything new.
+    pub fn grew(&self) -> bool {
+        self.grew
+    }
+
+    /// Whether the end of a row is still being written.
+    pub fn pending(&self) -> bool {
+        !self.partial.is_empty()
     }
 
     /// The rows written since the last read, in order. A row that is not JSON is passed over.
     pub fn rows(&mut self) -> Vec<Value> {
+        self.grew = false;
         if let Some(root) = &self.within
             && !self
                 .path
@@ -56,6 +78,7 @@ impl Tail {
         else {
             return Vec::new();
         };
+        self.opened = true;
         if file.seek(SeekFrom::Start(self.offset)).is_err() {
             return Vec::new();
         }
@@ -63,6 +86,7 @@ impl Tail {
         if file.read_to_end(&mut added).is_err() {
             return Vec::new();
         }
+        self.grew = !added.is_empty();
         self.offset += added.len() as u64;
         self.partial.extend_from_slice(&added);
         let Some(end) = self.partial.iter().rposition(|b| *b == b'\n') else {
@@ -153,9 +177,16 @@ impl Transcript {
         );
     }
 
-    /// The requests made since the last call, each with its tokens, oldest first.
-    pub fn take_requests(&mut self) -> Vec<Usage> {
-        self.requests.drain(..).map(|(_, usage)| usage).collect()
+    /// The requests made since the last call, each with the id the model's provider gave it and
+    /// its tokens, oldest first. A reader that starts at the top of a resumed session finds the
+    /// requests of every turn before, so the id is what says one was charged already.
+    pub fn take_requests(&mut self) -> Vec<(String, Usage)> {
+        self.requests.drain(..).collect()
+    }
+
+    /// The id a request's charge is known by, scoped to the provider's session.
+    pub fn charge_source(&self, request: &str) -> String {
+        format!("claude:{}:usage:{request}", self.session)
     }
 }
 
@@ -232,9 +263,10 @@ mod tests {
         assert_eq!(texts(&transcript.read()), ["done"]);
         let requests = transcript.take_requests();
         assert_eq!(requests.len(), 2);
-        assert_eq!(requests[0].output, 4);
-        assert_eq!(requests[0].cache_write_short, 3);
-        assert_eq!(requests[0].cache_write_long, 2);
+        assert_eq!(requests[0].0, "m1");
+        assert_eq!(requests[0].1.output, 4);
+        assert_eq!(requests[0].1.cache_write_short, 3);
+        assert_eq!(requests[0].1.cache_write_long, 2);
         assert!(transcript.take_requests().is_empty());
     }
 

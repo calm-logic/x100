@@ -36,6 +36,10 @@
 //!   # under the call that spawned it. `source` is the harness's own id for the step's output, so
 //!   # the same id said twice is recorded once.
 //!   { thinking = "Weighing the two designs.", source = "row-1" },
+//!   # A charge the harness gives an id for is charged once, however often it is told.
+//!   { usage = { input = 100, output = 10 }, source = "request-1" },
+//!   # A command read from a session, whose call and result each carry the source.
+//!   { run = "true", source = "row-9" },
 //!   { child = "toolu_a", start = "general-purpose", detail = "look around" },
 //!   { child = "toolu_a", say = "The log is read in x100-store." },
 //!   { child = "toolu_a", think = "Checking the schema." },
@@ -472,11 +476,17 @@ fn finish(
     match source {
         None => Ok(step),
         Some(source) => match step {
-            Step::Text(_) | Step::Thinking(_) | Step::Child { .. } => Ok(Step::Sourced {
+            Step::Text(_)
+            | Step::Thinking(_)
+            | Step::Child { .. }
+            | Step::Usage(_)
+            | Step::Run(_) => Ok(Step::Sourced {
                 source,
                 step: Box::new(step),
             }),
-            _ => Err("`source` belongs with `text`, `thinking` or a `child` step".into()),
+            _ => Err(
+                "`source` belongs with `text`, `thinking`, `usage`, `run` or a `child` step".into(),
+            ),
         },
     }
 }

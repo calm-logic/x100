@@ -285,6 +285,7 @@ pub fn samples() -> Vec<Sample> {
                             ),
                         ),
                         Row {
+                            after: None,
                             at: at(31),
                             origin: Origin::Event { seq: Seq(57) },
                             turn: None,

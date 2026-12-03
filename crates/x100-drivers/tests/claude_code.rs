@@ -122,12 +122,12 @@ async fn claude_edits_a_file_reports_usage_and_keeps_context_on_a_second_turn() 
     let first = until_end(&mut handle).await;
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "hello from x100\n");
     assert!(
-        matches!(&first[0], DriverOutput::ToolCall { name, .. } if name == "Edit"),
+        matches!(unplaced(&first[0]), DriverOutput::ToolCall { name, .. } if name == "Edit"),
         "{first:#?}"
     );
     assert!(
         matches!(
-            &first[1],
+            unplaced(&first[1]),
             DriverOutput::ToolResult {
                 is_error: false,
                 ..
@@ -195,7 +195,7 @@ async fn claude_edits_a_file_reports_usage_and_keeps_context_on_a_second_turn() 
         plain(&second).contains(&DriverOutput::Text("Second turn.".into())),
         "{second:#?}"
     );
-    assert!(second.iter().any(|o| matches!(o, DriverOutput::ToolResult { output, is_error: false, .. } if output == "pong")), "{second:#?}");
+    assert!(second.iter().any(|o| matches!(unplaced(o), DriverOutput::ToolResult { output, is_error: false, .. } if output == "pong")), "{second:#?}");
     let last = s.provider.requests().last().unwrap().body.to_string();
     for earlier in ["FIRST-TURN-MARKER", "Edited.", "SECOND-TURN-MARKER"] {
         assert!(
@@ -267,7 +267,7 @@ async fn claude_asks_the_daemon_before_a_command_and_a_denial_stops_it() {
         .await
         .unwrap();
     let rest = until_end(&mut handle).await;
-    assert!(rest.iter().any(|o| matches!(o, DriverOutput::ToolResult { output, is_error: true, .. } if output.contains("held for the builder"))), "{rest:#?}");
+    assert!(rest.iter().any(|o| matches!(unplaced(o), DriverOutput::ToolResult { output, is_error: true, .. } if output.contains("held for the builder"))), "{rest:#?}");
     assert_eq!(
         rest.last(),
         Some(&DriverOutput::TurnEnded(TurnEnd::Completed))
@@ -332,7 +332,10 @@ async fn stopping_claude_mid_command_leaves_nothing_running() {
     let mut handle = s.start(s.spec(4)).await;
     let pgid = handle.info().pid;
     handle.turn("Wait a while.").await.unwrap();
-    until(&mut handle, |o| matches!(o, DriverOutput::ToolCall { .. })).await;
+    until(&mut handle, |o| {
+        matches!(unplaced(o), DriverOutput::ToolCall { .. })
+    })
+    .await;
     eventually("the command to start", || read_pid(&pid_file).is_some()).await;
     let sleeper = read_pid(&pid_file).unwrap();
     assert!(process_alive(sleeper));
@@ -358,7 +361,10 @@ async fn claude_interrupted_mid_command_ends_the_turn_as_interrupted() {
     });
     let mut handle = s.start(s.spec(5)).await;
     handle.turn("Wait a while.").await.unwrap();
-    until(&mut handle, |o| matches!(o, DriverOutput::ToolCall { .. })).await;
+    until(&mut handle, |o| {
+        matches!(unplaced(o), DriverOutput::ToolCall { .. })
+    })
+    .await;
     handle.control().interrupt().await.unwrap();
     let rest = until_end(&mut handle).await;
     assert_eq!(
@@ -452,7 +458,7 @@ async fn how_long_claude_code_keeps_a_tool_call_open() {
         );
         if let DriverOutput::ToolResult {
             is_error, output, ..
-        } = &output
+        } = unplaced(&output)
         {
             eprintln!(
                 "MEASURED claude: held {hold} s, the result came after {} s, is_error {is_error}: {}",
