@@ -1,0 +1,29 @@
+
+
+
+
+
+
+
+
+               ┌────────────────────────────────────────────────────────────────────┐
+               │Search...                                                           │
+               │                                                                    │
+               │Sources                                                             │
+               │› New project                                                       │
+               │   Start a new Git repository from a name                           │
+               │  Local folder                                                      │
+               │   Browse a folder on disk                                          │
+               │  Repository                                                        │
+               │   Clone from GitHub or GitLab                                      │
+               │                                                                    │
+               │↑ ↓ Navigate   Enter Select   Backspace Back   Esc Close            │
+               └────────────────────────────────────────────────────────────────────┘
+
+
+
+
+
+
+
+
