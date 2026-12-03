@@ -346,7 +346,11 @@ impl App {
             .unwrap_or(0)
             .min(targets.len().saturating_sub(1));
         // A selection on its way to the end (see `ON_THE_NEWEST`) stays there as the page grows.
-        if ui.sel.get(&ui.tab).is_none_or(|s| *s < crate::app::ON_THE_NEWEST) {
+        if ui
+            .sel
+            .get(&ui.tab)
+            .is_none_or(|s| *s < crate::app::ON_THE_NEWEST)
+        {
             ui.sel.insert(ui.tab, want);
         }
         let selected_line = targets.get(want).map(|(i, _)| *i);

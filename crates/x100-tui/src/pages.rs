@@ -99,7 +99,7 @@ impl App {
                     views::review::page(&c, ui.review.as_ref().expect("open"))
                 }
                 Tab::Tasks | Tab::Specs if ui.open_thread().is_some() => {
-                    views::tasks::thread(&c, ui.open_thread().expect("open"))
+                    views::tasks::thread(&c, ui.open_thread().expect("open"), &ui.task_runs)
                 }
                 Tab::Specs => views::specs::page(&c, ui.spec),
                 Tab::Tasks => {

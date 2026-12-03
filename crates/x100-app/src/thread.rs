@@ -41,6 +41,8 @@ pub enum ThreadEvent {
     Review(TaskId),
     /// An id a comment names was clicked: open what it names.
     OpenRef(crate::markdown::Ref),
+    /// A run of the task was clicked: open its thread in the Team tab.
+    OpenRun(x100_core::thread::ThreadKey),
 }
 
 pub struct ThreadView {
@@ -48,6 +50,10 @@ pub struct ThreadView {
     project: ProjectId,
     on: Target,
     model: Option<Thread>,
+    /// The runs that acted for the task, each with the words its link shows. Only a task has any.
+    runs: Vec<(x100_core::thread::ThreadKey, String)>,
+    /// A list of the task's runs is being asked for, and whether another is wanted when it comes.
+    listing: Option<bool>,
     looks: HashMap<AgentId, Appearance>,
     list: ListState,
     parsed: HashMap<usize, Markdown>,
@@ -96,8 +102,14 @@ impl ThreadView {
                     {
                         this.refresh(cx);
                     }
+                    if changes.parts.contains(&ProjectPart::Team) {
+                        this.relist_runs(cx);
+                    }
                 }
-                SessionEvent::Changed(Change::Reset) => this.refresh(cx),
+                SessionEvent::Changed(Change::Reset) => {
+                    this.refresh(cx);
+                    this.relist_runs(cx);
+                }
                 SessionEvent::Preview => cx.notify(),
                 _ => {}
             }),
@@ -112,6 +124,8 @@ impl ThreadView {
             project,
             on,
             model: None,
+            runs: Vec::new(),
+            listing: None,
             looks: HashMap::new(),
             list: ListState::new(0, ListAlignment::Bottom, px(400.)),
             parsed: HashMap::new(),
@@ -121,7 +135,76 @@ impl ThreadView {
             _subscriptions: subscriptions,
         };
         view.refresh(cx);
+        view.relist_runs(cx);
         view
+    }
+
+    /// The task's runs as the links show them, for tests.
+    pub fn runs(&self) -> Vec<(x100_core::thread::ThreadKey, String)> {
+        self.runs.clone()
+    }
+
+    /// Asks the daemon which runs acted for the task, one request at a time.
+    fn relist_runs(&mut self, cx: &mut Context<Self>) {
+        let Target::Task(task) = self.on.clone() else {
+            return;
+        };
+        if let Some(again) = &mut self.listing {
+            *again = true;
+            return;
+        }
+        self.listing = Some(false);
+        let client = self.session.read(cx).client().clone();
+        let project = self.project;
+        cx.spawn(async move |this, cx| {
+            let listed = client
+                .request(x100_proto::ListThreads {
+                    project,
+                    agent: None,
+                    task: Some(task),
+                })
+                .await;
+            let _ = this.update(cx, |t, cx| {
+                let again = t.listing.take().unwrap_or(false);
+                if let Ok(list) = listed {
+                    let runs = t
+                        .session
+                        .read(cx)
+                        .project(t.project, |p, _| {
+                            let own: Vec<_> = list
+                                .threads
+                                .iter()
+                                .filter(|i| {
+                                    !i.key.is_child()
+                                        && x100_client::thread_view::is_work(p, &i.key)
+                                })
+                                .collect();
+                            own.iter()
+                                .map(|i| {
+                                    let role = p
+                                        .agent(i.key.agent)
+                                        .map_or_else(|| "An agent".into(), |a| a.role.clone());
+                                    let label = format!(
+                                        "Run {} \u{b7} {role} \u{b7} {}",
+                                        x100_client::thread_view::number(p, &i.key),
+                                        x100_client::thread_view::run_state(i)
+                                    );
+                                    (i.key.clone(), label)
+                                })
+                                .collect::<Vec<_>>()
+                        })
+                        .unwrap_or_default();
+                    if runs != t.runs {
+                        t.runs = runs;
+                        cx.notify();
+                    }
+                }
+                if again {
+                    t.relist_runs(cx);
+                }
+            });
+        })
+        .detach();
     }
 
     pub fn on(&self) -> Target {
@@ -654,6 +737,47 @@ impl Render for ThreadView {
                                             .child(select::label(label))
                                     }),
                                 ))
+                            })
+                            .when(!self.runs.is_empty(), |d| {
+                                d.child(
+                                    div()
+                                        .debug_selector(|| "task-runs".into())
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(4.))
+                                        .pt(px(6.))
+                                        .child(
+                                            div()
+                                                .text_size(px(theme::TINY))
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(theme::dim())
+                                                .child("RUNS"),
+                                        )
+                                        .child(div().flex().flex_wrap().gap(px(5.)).children(
+                                            self.runs.iter().enumerate().map(
+                                                |(idx, (key, label))| {
+                                                    let key = key.clone();
+                                                    widgets::clickable(("task-run", idx))
+                                                        .debug_selector(move || {
+                                                            format!("task-run-{idx}")
+                                                        })
+                                                        .px(px(7.))
+                                                        .py(px(2.))
+                                                        .rounded(px(6.))
+                                                        .bg(theme::raised())
+                                                        .text_size(px(theme::TINY))
+                                                        .on_click(cx.listener(
+                                                            move |_, _, _, cx| {
+                                                                cx.emit(ThreadEvent::OpenRun(
+                                                                    key.clone(),
+                                                                ));
+                                                            },
+                                                        ))
+                                                        .child(select::label(label.clone()))
+                                                },
+                                            ),
+                                        )),
+                                )
                             })
                             .when(!t.active_tasks.is_empty(), |d| {
                                 d.child(

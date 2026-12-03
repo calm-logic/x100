@@ -714,10 +714,25 @@ was decided. Drivers keep it current with `update_task`, and `wait` cannot be ca
 **decided (owner, 2026-12-03)** "rather than showing TUI for agents and subagents, use 'threads' similar to how they
 work in T3 code (all context is in the thread similar to how it is inside of Claude code, subagents are linked off
 from the thread alongside tool calls, thoughts, actions)". A **thread** is what one driver, and each subagent it
-started, saw and did, built from the transcript and the project's log, not from terminal bytes. Built so far (cut 1a
-of the owner's phase 1): the data, the ingestion, the model, the protocol and the builder's MCP. The app's and the
-terminal's views of it are cut 1b; until then the Team view still shows the stacked sessions.
+started, saw and did, built from the transcript and the project's log, not from terminal bytes. Built (cut 1a of
+the owner's phase 1): the data, the ingestion, the model, the protocol and the builder's MCP. Built (cut 1b): the
+views, below.
 
+- **The views.** `x100_client::thread_view` turns a thread's assembled `View` into what both interfaces draw:
+  assistant text, thinking, what the driver was given, *work* (calls with nothing between them, folded to one summary
+  row whose words come from the kinds of call: "Changed 1 file and ran 1 command"), a subagent (its card, from the
+  `Subagent` entries; a spawning call is not a row of its own, and one whose child was not captured is a "Delegated"
+  row that says it is the summary only), the gate's actions, and rules for a turn, a driver change or a start pack.
+  Each item has a key that stays the same as the thread grows, so an opened row stays open. The app's `ThreadPane`
+  (`x100-app/src/team/threads.rs`) and the terminal interface's `ThreadUi` (`x100-tui/src/thread.rs`) each hold, for
+  the agent open, the list of its threads (`threads.list`, asked again when the team changes and when a followed
+  thread's turn or subagent changes), the thread shown (followed with `threads.subscribe` from the start, each row
+  once), and the way to it: a *run* (one driver's own thread) picked or, until one is, the newest going, and under it
+  the subagents opened. A path opened from a run stays under that run, so Back returns to the thread it came from and
+  another run starting does not move the view. An agent in two runs at once has both in the selector. The raw
+  terminal is a `terminal.subscribe` of the run's driver, replayed and followed as before, shown only when asked for.
+  Deleted with it: the stacked live-output sessions (their seam, their New Driver banner, the log writer that turned
+  transcript items into terminal text, and the terminal interface's ANSI log).
 - **Identity.** A transcript entry is still keyed `(agent, pos)`, and an agent can serve several tasks at once, each
   in a driver of its own, so a thread is never a stretch of positions. An entry now also says, each optional so an
   entry written before is still read, as a *historical* thread (the whole of a driver's entries, with no task, turn or
@@ -4514,8 +4529,8 @@ and the daemon runs inside WSL2 (see Protocol). Running the app itself inside WS
 Verify GPUI's state on the three target platforms before building on it, WSL above all, since a GPU-rendered
 window under WSL depends on WSLg.
 
-The app needs a terminal view (for an agent's live output, continuous across a change of driver), Markdown
-rendering (specs, chat), a list that updates in place, images, and the orb from the marketing page's hero only
+The app needs a terminal view (for a terminal driver's raw terminal, behind a toggle on its thread), Markdown
+rendering (specs, chat, the assistant's words in a thread), a list that updates in place, images, and the orb from the marketing page's hero only
 if wanted.
 
 **proposed** What spike S1 found, which the app is built on (`spikes/gpui/REPORT.md`):

@@ -24,7 +24,9 @@ use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::id::DriverId;
 use x100_core::terminal::{Chunk, ChunkKind, TermPos};
 use x100_core::testing::{FERNLEAF, START, daemon_log, fernleaf};
-use x100_core::thread::{Capture, Cursor, Origin, Row, RowItem, ThreadInfo, ThreadKey, ThreadState};
+use x100_core::thread::{
+    Capture, Cursor, Origin, Row, RowItem, ThreadInfo, ThreadKey, ThreadState,
+};
 use x100_core::time::Timestamp;
 use x100_core::transcript::{Item, Pos};
 use x100_proto::{
@@ -225,14 +227,24 @@ fn a_prompt_only_the_terminal_shows_is_reached_with_r() {
     let client: Client = rt.block_on(async {
         let listener = UnixListener::bind(&socket).unwrap();
         tokio::spawn(serve(listener, Arc::clone(&w)));
-        Client::connect(Options::new(&socket, "test")).await.unwrap()
+        Client::connect(Options::new(&socket, "test"))
+            .await
+            .unwrap()
     });
     let mut screen = screen_on(&client, rt.handle(), Remember::none(), 160, 50);
     screen.tui.app.open_project(FERNLEAF);
     screen.tui.app.set_tab(Tab::Team);
     screen.tui.app.open_agent(research);
     assert_eq!(
-        screen.tui.app.project_ui().unwrap().agent.as_ref().unwrap().mode,
+        screen
+            .tui
+            .app
+            .project_ui()
+            .unwrap()
+            .agent
+            .as_ref()
+            .unwrap()
+            .mode,
         AgentMode::Thread
     );
 
@@ -241,17 +253,22 @@ fn a_prompt_only_the_terminal_shows_is_reached_with_r() {
     let thread = screen.wait_for("the thread is shown", |s| {
         s.contains("Shown in the thread, not on the screen.")
     });
+    capture("thread-terminal-run", &thread);
     assert!(!thread.contains(prompt), "{thread}");
     assert!(thread.contains("R shows the raw terminal"), "{thread}");
 
     // R is the raw terminal, replayed from the daemon's record, and the way back is R again.
     screen.press(KeyCode::Char('R'));
     let raw = screen.wait_for("the screen shows the prompt", |s| s.contains(prompt));
+    capture("thread-raw-terminal", &raw);
     assert!(raw.contains("Raw terminal"), "{raw}");
     assert!(raw.contains("claude --resume "), "{raw}");
     assert!(!raw.contains("Shown in the thread"), "{raw}");
     screen.press(KeyCode::Char('R'));
     let back = screen.text();
-    assert!(back.contains("Shown in the thread, not on the screen."), "{back}");
+    assert!(
+        back.contains("Shown in the thread, not on the screen."),
+        "{back}"
+    );
     assert!(!back.contains(prompt), "{back}");
 }

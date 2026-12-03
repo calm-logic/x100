@@ -8,9 +8,9 @@ use x100_proto::{ReplaceDriver, StopDriver};
 use crate::app::{AgentMode, AgentUi, App, MemoryRead, Prompt, TABS, Tab, Then, Where};
 use crate::input::Input;
 use crate::msg::Msg;
-use crate::thread::ThreadUi;
 use crate::page::Target;
 use crate::pages::follows_end;
+use crate::thread::ThreadUi;
 
 pub(crate) enum Typed {
     Pending,
@@ -563,6 +563,11 @@ impl App {
                 }
             }
             KeyCode::Char('c') => self.ask_comment(on),
+            KeyCode::Enter => {
+                if let Some(Target::Run(key)) = self.selected() {
+                    self.open_run(key);
+                }
+            }
             KeyCode::Char('r') => match on {
                 x100_core::comment::Target::Task(task)
                     if self
@@ -581,10 +586,54 @@ impl App {
     }
 
     fn open_thread(&mut self, on: x100_core::comment::Target) {
+        let task = match &on {
+            x100_core::comment::Target::Task(t) => Some(*t),
+            _ => None,
+        };
         if let Some(ui) = self.project_ui_mut() {
             ui.thread = Some((ui.tab, on));
+            ui.task_runs.clear();
             ui.off.insert(ui.tab, 0);
+            ui.sel.insert(ui.tab, 0);
         }
+        if let Some(task) = task {
+            self.list_task_runs(task);
+        }
+    }
+
+    /// Asks the daemon which runs acted for a task, for the links under its thread's title.
+    pub fn list_task_runs(&mut self, task: x100_core::id::TaskId) {
+        let Some(project) = self.project_ui().map(|ui| ui.id) else {
+            return;
+        };
+        let (client, tx) = (self.client.clone(), self.tx.clone());
+        self.handle.spawn(async move {
+            let result = client
+                .request(x100_proto::ListThreads {
+                    project,
+                    agent: None,
+                    task: Some(task),
+                })
+                .await
+                .map(|l| l.threads);
+            let _ = tx.send(Msg::TaskRuns {
+                project,
+                task,
+                result,
+            });
+        });
+    }
+
+    /// Shows a run of an agent: the Team tab on that agent, on that run's thread.
+    fn open_run(&mut self, key: x100_core::thread::ThreadKey) {
+        self.set_tab(crate::app::Tab::Team);
+        if let Some(ui) = self.project_ui_mut() {
+            ui.agent = None;
+            ui.back.clear();
+        }
+        self.open_agent(key.agent);
+        self.set_mode(AgentMode::Thread);
+        self.thread_act(move |t, p, d| t.pick_run(key, p, d));
     }
 
     fn ask_comment(&mut self, on: x100_core::comment::Target) {
@@ -659,7 +708,9 @@ impl App {
             }
             (Some(_), KeyCode::Esc) => self.close_agent(),
             (Some(a), KeyCode::Enter) if a.mode == AgentMode::Thread => match self.selected() {
-                Some(Target::Subagent(call)) => self.thread_act(move |t, p, d| t.open_child(&call, p, d)),
+                Some(Target::Subagent(call)) => {
+                    self.thread_act(move |t, p, d| t.open_child(&call, p, d))
+                }
                 Some(Target::Fold(key)) => {
                     if let Some(a) = self.project_ui_mut().and_then(|u| u.agent.as_mut()) {
                         a.thread.toggle(&key);
@@ -715,7 +766,10 @@ impl App {
     }
 
     /// Does something to the open agent's thread, with the state it reads.
-    fn thread_act(&mut self, f: impl FnOnce(&mut ThreadUi, &x100_core::fold::ProjectState, &x100_core::fold::DaemonState)) {
+    fn thread_act(
+        &mut self,
+        f: impl FnOnce(&mut ThreadUi, &x100_core::fold::ProjectState, &x100_core::fold::DaemonState),
+    ) {
         let client = self.client.clone();
         let Some(ui) = self.project_ui_mut() else {
             return;
@@ -763,10 +817,8 @@ impl App {
             memories: None,
             skills: None,
         });
-        ui.sel.insert(
-            Tab::Team,
-            if runs { crate::app::ON_THE_NEWEST } else { 0 },
-        );
+        ui.sel
+            .insert(Tab::Team, if runs { crate::app::ON_THE_NEWEST } else { 0 });
         ui.off.insert(Tab::Team, 0);
     }
 

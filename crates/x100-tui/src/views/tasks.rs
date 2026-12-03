@@ -129,7 +129,7 @@ fn row(page: &mut Page, width: usize, r: &Row) {
 }
 
 /// A task's thread, oldest first: the ask, then comments, recordings and reports.
-pub fn thread(c: &Ctx, on: On) -> Page {
+pub fn thread(c: &Ctx, on: On, runs: &[x100_core::thread::ThreadInfo]) -> Page {
     let mut page = Page::new();
     let Some(t) = Thread::read(c.p, on) else {
         page.text("This is gone from the project. Esc goes back.");
@@ -148,6 +148,31 @@ pub fn thread(c: &Ctx, on: On) -> Page {
         page.styled(format!("{merge} · r reviews the change"), WARN);
     }
     page.paragraph(&t.reaches_words(), "", c.width);
+    // The runs that acted for the task, in the order they started: Enter opens one's thread.
+    let own: Vec<_> = runs
+        .iter()
+        .filter(|i| !i.key.is_child() && x100_client::thread_view::is_work(c.p, &i.key))
+        .collect();
+    if !own.is_empty() {
+        page.styled("RUNS · Enter opens its thread", DIM);
+    }
+    for info in own {
+        page.row(
+            spans(vec![
+                span("  ", DIM),
+                span(
+                    format!(
+                        "Run {} · {} · {}",
+                        x100_client::thread_view::number(c.p, &info.key),
+                        super::role(c.p, info.key.agent),
+                        x100_client::thread_view::run_state(info)
+                    ),
+                    ACCENT,
+                ),
+            ]),
+            Target::Run(info.key.clone()),
+        );
+    }
     page.blank();
     for e in &t.entries {
         let (did, body): (&str, &str) = match &e.what {

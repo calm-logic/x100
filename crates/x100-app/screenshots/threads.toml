@@ -1,0 +1,32 @@
+# An agent's thread in the real window, for capture-threads.sh: the chief sets the project up on
+# the builder's first message and then works as a thread shows best: it thinks, says what it will
+# do, starts a subagent that looks at the table and reports back, runs a command, writes a file,
+# and reports, so the thread has a thinking row, a card whose own thread opens, work folded into
+# summary rows, and what x100 did about the chief's actions.
+
+[harness]
+name = "fake-threads"
+
+[[model]]
+model = "fake-small"
+context_window = 200000
+cache_lifetime_secs = 604800
+efforts = ["low", "medium", "high", "max"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { input_contains = "Compare the two lookups" }
+steps = [
+  { call = { set_up_project = { name = "Lookups", intent = "Compare an index scan with a hash lookup.", brief = "Compare the two lookups." } }, save = "setup" },
+  { thinking = "I'm checking how the two lookups differ before I start: an index scan reads in order, a hash lookup goes straight to the row." },
+  { text = "I'll ask a subagent how the users table is indexed, then write the comparison down." },
+  { child = "toolu_a", start = "Explore", detail = "Look at how the users table is indexed" },
+  { child = "toolu_a", think = "The id column has the only index; email has none." },
+  { child = "toolu_a", say = "The users table has one index, on id. A lookup by email scans every row." },
+  { child = "toolu_a", end = "One index, on id. Lookups by email scan the table." },
+  { run = "echo 'users: id (indexed), email (not indexed)'" },
+  { write = "notes/comparison.md", content = "# Lookups\n\nAn index scan on id is fast; email needs an index first.\n" },
+  { text = "The subagent found that only `id` is indexed, so a lookup by email scans every row. I wrote the comparison to `notes/comparison.md`." },
+  { call = { message = { to = "builder", body = "The comparison is written: only id is indexed.", attachments = [] } } },
+  { call = { wait = { task = "{{setup.task}}", progress = { note = "Comparison written.", done = 80 } } } },
+]

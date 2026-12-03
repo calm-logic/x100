@@ -7,7 +7,7 @@ mod common;
 use common::*;
 use gpui::{Entity, VisualTestContext, WindowHandle};
 use x100_app::shell::Shell;
-use x100_app::team::{ItemShown, ThreadPane, TeamView};
+use x100_app::team::{ItemShown, TeamView, ThreadPane};
 use x100_client::Client;
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, ProjectId};
@@ -114,7 +114,14 @@ fn an_agent_three_levels_down_shows_its_thread_as_it_works() {
     let shown = items(&vcx, &pane);
     eprintln!("{shown:#?}");
     let kinds: Vec<&str> = shown.iter().map(|i| i.kind).collect();
-    let order = ["separator", "separator", "input", "work", "action", "separator"];
+    let order = [
+        "separator",
+        "separator",
+        "input",
+        "work",
+        "action",
+        "separator",
+    ];
     let mut at = 0;
     for part in order {
         let found = kinds[at..]
@@ -125,19 +132,30 @@ fn an_agent_three_levels_down_shows_its_thread_as_it_works() {
     }
     // The task it was started for is what it was given, and the call it made is a row that opens.
     assert!(
-        shown.iter().any(|i| i.kind == "input" && i.text.contains("migrations")),
+        shown
+            .iter()
+            .any(|i| i.kind == "input" && i.text.contains("migrations")),
         "{shown:#?}"
     );
     let work = shown.iter().position(|i| i.kind == "work").unwrap();
-    assert!(shown[work].text.starts_with("Used 2 tools") || shown[work].text.contains("tool"), "{shown:#?}");
-    assert!(shown[work].open.is_empty(), "work is folded until it is opened");
+    assert!(
+        shown[work].text.starts_with("Used 2 tools") || shown[work].text.contains("tool"),
+        "{shown:#?}"
+    );
+    assert!(
+        shown[work].open.is_empty(),
+        "work is folded until it is opened"
+    );
     let key = vcx.read(|cx| pane.read(cx).item_keys())[work].clone();
     team.update(&mut vcx, |_, cx| {
         pane.update(cx, |t, cx| t.toggle(&key, cx));
     });
     let opened = items(&vcx, &pane);
     assert!(
-        opened[work].open.iter().any(|l| l.contains("migrations/0001.sql")),
+        opened[work]
+            .open
+            .iter()
+            .any(|l| l.contains("migrations/0001.sql")),
         "{opened:#?}"
     );
 }
@@ -154,7 +172,9 @@ fn research_carries_on_in_a_run_of_its_own_after_a_change_of_driver() {
     pump_until(&mut vcx, "Research's first turn is shown", |vcx| {
         items(vcx, &pane).iter().any(|i| i.text == "Turn 1 ended")
     });
-    let first = vcx.read(|cx| pane.read(cx).shown_key(cx)).expect("a run is shown");
+    let first = vcx
+        .read(|cx| pane.read(cx).shown_key(cx))
+        .expect("a run is shown");
 
     // An hour on, the job wakes Research on a new driver. Its thread is a run of its own, shown
     // as the current one, with the change of driver marked in it, and the first stays one click

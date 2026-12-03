@@ -326,6 +326,17 @@ pub fn screen_on(
     }
 }
 
+/// Saves what a screen showed as `name.txt` in the folder `X100_SCREENS` names, if the run names one.
+/// Cells the interface cleared are blanks to the terminal; the saved text has none at ends.
+pub fn capture(name: &str, text: &str) {
+    if let Some(dir) = std::env::var_os("X100_SCREENS") {
+        let dir = std::path::PathBuf::from(dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let text: Vec<&str> = text.lines().map(str::trim_end).collect();
+        std::fs::write(dir.join(format!("{name}.txt")), text.join("\n") + "\n").unwrap();
+    }
+}
+
 /// The interface and a terminal it draws on.
 pub struct Screen {
     pub tui: Tui,

@@ -86,6 +86,8 @@ pub struct ThreadUi {
     handle: tokio::runtime::Handle,
     /// Every thread of the agent known, its subagents' too.
     infos: Vec<ThreadInfo>,
+    /// The agent's threads have been listed at least once.
+    listed: bool,
     /// The run picked, `None` while the view follows the current one.
     run: Option<ThreadKey>,
     /// The subagents opened one under another, from the run: the last is the thread shown.
@@ -130,6 +132,7 @@ impl ThreadUi {
             tx,
             handle,
             infos: Vec::new(),
+            listed: false,
             run: None,
             path: Vec::new(),
             loaded: None,
@@ -185,6 +188,7 @@ impl ThreadUi {
     ) {
         let again = self.listing.take().unwrap_or(false);
         if let Ok(threads) = result {
+            self.listed = true;
             self.infos = threads;
             self.sync(p, d);
         }
@@ -227,7 +231,9 @@ impl ThreadUi {
 
     /// Follows the thread that should be shown, if it is not the one followed.
     pub fn sync(&mut self, p: &ProjectState, d: &DaemonState) {
+        // Until the agent's threads have been listed once, a run picked is not known to be gone.
         if let Some(run) = &self.run
+            && self.listed
             && self.info(run).is_none()
         {
             self.run = None;
@@ -301,6 +307,13 @@ impl ThreadUi {
     }
 
     // ---- what the builder does
+
+    /// Shows a run picked by the builder, such as from a task's runs.
+    pub fn pick_run(&mut self, key: ThreadKey, p: &ProjectState, d: &DaemonState) {
+        self.run = Some(key);
+        self.path.clear();
+        self.sync(p, d);
+    }
 
     /// Shows the run `by` places on from the one shown, going ones first, then earlier ones,
     /// wrapping round.
@@ -378,7 +391,11 @@ impl ThreadUi {
             self.screen = None;
             return;
         };
-        if self.screen.as_ref().is_some_and(|s| s.driver == root.driver) {
+        if self
+            .screen
+            .as_ref()
+            .is_some_and(|s| s.driver == root.driver)
+        {
             return;
         }
         if let Some(f) = self.screen_follow.take() {
@@ -483,7 +500,11 @@ impl ThreadUi {
         else {
             return;
         };
-        let (driver, cols, rows) = (s.driver, cols.clamp(min.0, max.0), s.rows_for(rows).clamp(min.1, max.1));
+        let (driver, cols, rows) = (
+            s.driver,
+            cols.clamp(min.0, max.0),
+            s.rows_for(rows).clamp(min.1, max.1),
+        );
         if self.sized == Some((driver, (cols, rows))) {
             return;
         }

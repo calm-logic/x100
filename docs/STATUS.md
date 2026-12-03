@@ -5,6 +5,34 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Threads, cut 1b: the views (2026-12-03, branch `feat/threads-1b` from d169f315).** **Decided by the owner,
+  2026-12-03:** agents and subagents are shown as threads, not as terminals, in the manner of a T3 Code thread (the
+  owner's reference screenshot: plain assistant blocks, work folded into one summary row, thinking as a row of its
+  own, a subagent as a bordered card, a foot that says what the thread waits on). The Team tab's agent pane shows the
+  thread of its current run in the app (`x100-app/src/team/threads.rs`) and in the terminal interface
+  (`x100-tui/src/thread.rs`, `views/thread.rs`), both on one set of items and words (`x100_client::thread_view`):
+  messages, thinking, what the driver was given, work folded to a summary row that opens to a row for each call and
+  then to its input and output, subagent cards that open their own thread with a way back to the run they came from,
+  x100's actions inline, thin rules for a turn or a change of driver, and a foot with the active count. An agent in two
+  runs at once has both in a selector (a bar in the app; `[` and `]` in the terminal interface); earlier runs are a
+  click or a key away. The raw terminal is a toggle (`Raw terminal` in the app, `R` in the terminal interface), for a
+  terminal-harness run only: it is replayed and followed as before, without the program's input box, and is where a
+  prompt that no row of the session holds is found. A task's discussion lists the runs that acted for it, each opening
+  its thread. **Removed:** the stacked live-output sessions with their seam, their New Driver banner and the log
+  writer that fed them (`x100-app/src/team/output.rs`, `x100-tui/src/output.rs`, `x100-tui/src/ansi.rs`, and
+  `x100_client::output_log`'s `Change` and `LogWriter`), and the tests of that layout. The stored log is unchanged, so
+  no migration. Checked: interaction tests in the app (`x100-app` `--test agent_terminal`, a scripted daemon: a
+  subagent opens and Back returns to the run it came from, not the newest; two runs going switch; a prompt only the
+  terminal shows is reached through the toggle; the raw terminal's replay, its size asked once and again when the
+  pane changes, its input box left out) and in the terminal interface (`x100-tui` `--test threads`, a real daemon on
+  which one worker serves two tasks at once, and `--test thread_terminal`), real-daemon thread tests
+  (`x100-app` `--test output`, `x100-tui` `--test agent`). Screenshots and text captures are in
+  `crates/x100-app/screenshots/` (`capture-threads.sh`) and `crates/x100-tui/captures/`. Not verified on macOS; no
+  real provider was called. **Known limits:** the terminal interface has no pointer, so a subagent's card opens with
+  Enter and not a click; a terminal-harness run's raw terminal is read-only, as it was (nobody types there: the daemon
+  starts every turn); the app's elapsed time for a running subagent is read from the machine's clock, so it is wrong
+  under the tests' fake clock.
+
 - **Threads, cut 1a: data, ingestion, the thread model, the protocol and the builder's MCP (2026-12-03, branch
   `feat/threads-1a` from a66ee924).** **Decided by the owner, 2026-12-03:** agents and subagents are shown as threads,
   not as terminals (`docs/ARCHITECTURE.md`, "Threads"). A transcript entry now names its task, turn, spawning call and
@@ -31,7 +59,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   limits:** a terminal driver does not charge a subagent's own requests (it did not before); a late `Stop` of the
   driver's own after a subagent's report can still arrive in a later turn; x100's stream driver (`--bare`) and Codex
   (sub-agents off) start no subagents; Antigravity's subagent is the call and result only (not run against a model);
-  the app and the terminal interface still show the stacked sessions, which cut 1b replaces. Not verified on macOS; no
+  the app and the terminal interface showed the stacked sessions until cut 1b, which replaces them. Not verified on macOS; no
   real provider was called.
 
 - **Sandboxes come with a Node and Playwright's Chromium; x100's commits skip dependency folders (2026-12-02,

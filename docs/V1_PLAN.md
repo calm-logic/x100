@@ -18,7 +18,7 @@ v1 is done when all of this is true on a clean machine, on Linux, on macOS and u
 2. The chief replies, writes a BRD, forms a team, and leads delegate to workers. At least two different
    providers' harnesses do real work in the same project.
 3. The Team tab shows the tree live, and lists every driver with its harness, model, effort and machine.
-   Opening any agent shows its own agents or its live output.
+   Opening any agent shows its own agents or the thread of its work.
 4. Specs, Tasks, Files, Budget, Log and Settings show real data and update in place.
 5. A destructive command inside an agent harms nothing outside its sandbox.
 6. A credential is used by an agent and its value appears in no transcript, log or event.
@@ -226,14 +226,14 @@ Check, with the fake harness and a script modelled on the Fernleaf demo from the
 ### M7. Terminal interface
 
 A full client in the terminal: projects, the first-run brief, chat with the chief, all the tabs, the drivers
-list, opening an agent to watch its live output, its waits and jobs, its memories, skills and trials, held
+list, opening an agent to read its thread (what it was given, said, thought and did, its subagents as links), its waits and jobs, its memories, skills and trials, held
 actions with approve and deny, settings and credentials. It also runs single commands without the full screen,
 for scripts and tests: create a project, send a message, follow the log.
 
 Check:
 - Driven against the daemon with the M6 script, every tab matches the state the client library holds.
-- Opening an agent three levels down shows its output as it arrives, and keeps showing it across a change of
-  driver.
+- Opening an agent three levels down shows its thread as it arrives; a change of driver is a new run of the
+  agent, one key away.
 - Quitting and reopening shows the same project.
 - The single commands work in a pipeline.
 
@@ -421,7 +421,7 @@ not:
 Built on `x100-client`, like the terminal interface. The window, the projects sidebar, the first-run state with
 the chief and the brief box, chat with attachments, and the tab bar with change dots. The Team tab: rows with
 task, progress, driver, effort and range, the drivers list, opening an agent, the trail back, and an agent's own
-agents or its live output.
+agents or its thread.
 
 Check, driven against the daemon with the M6 script:
 - A brief can be sent and the tree fills in live. Rows do not flicker when other rows change.

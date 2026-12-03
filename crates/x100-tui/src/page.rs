@@ -33,6 +33,8 @@ pub enum Target {
     Skill(x100_core::memory::SkillRef),
     /// A row of a thread that opens and folds, by its key.
     Fold(String),
+    /// A run of a task: Enter opens its thread on the agent's page.
+    Run(x100_core::thread::ThreadKey),
     /// A subagent in a thread, by the call that started it: Enter opens its thread.
     Subagent(String),
     /// A change in the history of the team, by the event that made it.

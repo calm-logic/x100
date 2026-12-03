@@ -303,7 +303,7 @@ impl SpecsView {
                     item,
                 } => this.open_spec_link(*spec, section.clone(), item.clone(), cx),
                 ThreadEvent::OpenTask(task) => cx.emit(SpecsEvent::OpenTask(*task)),
-                ThreadEvent::Review(_) => {}
+                ThreadEvent::Review(_) | ThreadEvent::OpenRun(_) => {}
                 ThreadEvent::OpenRef(found) => cx.emit(SpecsEvent::OpenRef(*found)),
             });
             self.thread = Some((view, sub));

@@ -302,21 +302,33 @@ Each item is tagged:
 - **v1** Rows update in place. Nothing blinks when unrelated state changes.
 - **v1** Clicking any subagent focuses the detail view on that agent; clicking any breadcrumb returns to that parent.
   The Team view has no Stop button.
-- **v1** Below the focused agent (expanded by default when the agent has no subagents, or toggled and resized from
-  the bottom thought strip) is the live output of the agent's driver: its terminal and tool output. A terminal
-  driver's screen leaves out the program's own input box and the hint lines under it, such as "bypass permissions on
-  (shift+tab to cycle)", since nobody types there: the daemon starts every turn. A "working" line above the box
-  stays, and a program whose box is not recognised shows its whole screen. (The owner's decision of 2026-11-14.)
-  Across driver handoffs and restarts, the work log reads as one continuous stream that scrolls as a whole, the way a
-  chat does, with a color-coded indicator where one session hands over to the next (for example, `New Driver:
-  Claude Code · haiku-5.5 low - woken by inbox`). Each session, a log or a terminal's screen with its scrollback, is
-  as tall as what it holds and has no scroll of its own. The two most recent sessions are put in first; scrolling up
-  to the seam at the top puts the next older ones in above it without moving what is on view. While scrolled to the
-  bottom the stream follows the newest output; scrolled up, it stays put, and a round button brings back the
-  newest output and follows it again. Under the output, the
-  agent's memories, skills and trials are folded to a row each, with a count, until opened. The agent's waits and
-  jobs show in the Log. (The owner removed the table of drivers, waits, jobs and inbox from this view on
-  2026-11-12.)
+- **v1** **decided (owner, 2026-12-03)** Below the focused agent (expanded by default when the agent has no
+  subagents, or toggled and resized from the bottom thought strip) is the **thread** of its current run, in the manner
+  of a T3 Code thread. The assistant's words are plain text blocks, full width, with no bubble. The work between
+  them folds into one summary row with an icon and a chevron ("Changed 1 file and ran 1 command", "Ran 2
+  commands"), closed until opened, with a row for each call inside that opens to its input and output. Thinking is a
+  row of its own with a distinct icon, showing its first line. What reached the driver for a turn is a row of its
+  own, closed. A subagent is a bordered card: a status dot, its title and state ("Working", "Done", "Failed"), its
+  kind and model, its elapsed time and a chevron, which opens the subagent's own thread, with a breadcrumb and a
+  Back that return to the thread it came from, not to the newest run. What x100 did about an action stands where
+  it happened ("x100 · command cargo test · held for you"). A turn or a change of driver is a thin rule. The foot
+  says what the thread waits on ("Waiting on a subagent") and counts the agents active in it ("2/2"); a thread
+  whose capture is partial says so there and on the card. An agent may serve two tasks at once, each in a driver of
+  its own, so a bar over the thread lists every run that is going, for the builder to switch between, and a button
+  lists its earlier runs. A new driver is a new run, with the change marked at the top of its thread. A "Raw
+  terminal" toggle shows the terminal of a terminal-harness driver in the thread's place, for debugging and for
+  what only its screen shows, such as a prompt that no row of the session holds: it is replayed at the sizes the
+  daemon recorded and then followed live, and leaves out the program's own input box and the hint lines under it,
+  such as "bypass permissions on (shift+tab to cycle)", since nobody types there: the daemon starts every turn. A
+  "working" line above the box stays, and a program whose box is not recognised shows its whole screen. (The
+  owner's decision of 2026-11-14.) The thread follows its newest row while scrolled to the bottom; scrolled up, it
+  stays put, and a round button brings back the newest and follows it again. The terminal interface has the same,
+  in text: `h` shows the thread, `[` and `]` switch between runs, Enter opens a row or a subagent, Esc goes back
+  from a subagent's thread, and `R` shows the raw terminal. Under the thread, the agent's memories, skills and
+  trials are folded to a row each, with a count, until opened. The agent's waits and jobs show in the Log. (The
+  owner removed the table of drivers, waits, jobs and inbox from this view on 2026-11-12.) **Removed by this
+  decision:** the stream of stitched sessions, with its seam at the top, its older sessions put in above it, and its
+  "New Driver" indicator between sessions.
 - **v1** **decided (owner, 2026-12-03)** Every driver of an agent, and every subagent it starts, has a **thread**:
   what it was given, what it thought and said, each tool call with its result, the subagents it started (each a
   link to a thread of its own, joined to the call that started it), and what x100 did about its actions (the gate's
@@ -324,10 +336,10 @@ Each item is tagged:
   session of Claude Code or T3 Code. All its context is in the thread: a person need not read terminal bytes to know
   what a run did. A thread whose capture is partial says so, and says how: a subagent whose call could not be told,
   a gap, or a harness that gives only a summary. Two drivers of one agent on two tasks are two threads. **Built:**
-  the builder's MCP server reads threads (`thread`, and the threads of a task at the end of `task`) and the protocol
-  carries them (`threads.list`, `threads.read`, `threads.subscribe`). **Not yet built:** the app and the terminal
-  interface still show the stacked sessions above; showing the agent's and the task's threads there, with a
-  "raw terminal" toggle for the terminal of a terminal-harness driver, is the next change and replaces them.
+  the builder's MCP server reads threads (`thread`, and the threads of a task at the end of `task`), the protocol
+  carries them (`threads.list`, `threads.read`, `threads.subscribe`), the Team view of the app and of the terminal
+  interface shows them as above, and a task's discussion lists the runs that acted for it, each a link that opens
+  that run's thread on its agent's page.
 - **v1** Every agent has a look: an outline and a colour. The chief starts as a plain circle. An agent created by
   the chief or a lead takes its creator's colour and a different outline. The builder changes any look, the chief's
   included, from the agent's page in the Team tab. The chief's face appears only where it says who acted or whose

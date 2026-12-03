@@ -240,6 +240,20 @@ impl MainPanel {
         }
     }
 
+    /// Opens a run of an agent: the Team tab on that agent, on that run's thread.
+    pub fn open_run(&mut self, key: x100_core::thread::ThreadKey, cx: &mut Context<Self>) {
+        self.open(Tab::Team, cx);
+        let agent = Some(key.agent);
+        self.team.update(cx, |t, cx| {
+            t.open(agent, cx);
+            // Wide enough to see it: the thread is what was asked for.
+            t.set_thread_open(true, cx);
+            if let Some(pane) = t.threads() {
+                pane.update(cx, |p, cx| p.pick_run(key, cx));
+            }
+        });
+    }
+
     /// Opens a thread: a task's or a file's in Tasks, a spec's or a spec item's in Specs.
     pub fn open_thread(&mut self, on: x100_core::comment::Target, cx: &mut Context<Self>) {
         use x100_core::comment::Target;
@@ -342,6 +356,7 @@ impl MainPanel {
                         item,
                     } => this.open_spec(*spec, section.clone(), item.clone(), cx),
                     TasksEvent::OpenRef(found) => this.open_ref(*found, cx),
+                    TasksEvent::OpenRun(key) => this.open_run(key.clone(), cx),
                 });
                 self.tab_subs.insert(Tab::Tasks, sub);
                 entity.into()

@@ -75,6 +75,8 @@ pub enum TasksEvent {
     },
     /// An id a comment names was clicked.
     OpenRef(crate::markdown::Ref),
+    /// A run of a task was clicked: its thread is in the Team tab.
+    OpenRun(x100_core::thread::ThreadKey),
 }
 
 /// What a row asks of the tab.
@@ -674,6 +676,7 @@ impl TasksView {
                 ThreadEvent::OpenTask(task) => this.open_task(*task, cx),
                 ThreadEvent::Review(task) => this.open_review(*task, cx),
                 ThreadEvent::OpenRef(found) => cx.emit(TasksEvent::OpenRef(*found)),
+                ThreadEvent::OpenRun(key) => cx.emit(TasksEvent::OpenRun(key.clone())),
             });
             self.thread = Some((view, sub));
         }

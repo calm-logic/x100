@@ -96,9 +96,19 @@ pub enum Kind {
 pub fn kind(tool: &str) -> Kind {
     let tool = tool.rsplit("__").next().unwrap_or(tool);
     match tool {
-        "Edit" | "Write" | "MultiEdit" | "NotebookEdit" | "apply_patch" | "applyPatch"
-        | "str_replace_editor" | "str_replace_based_edit_tool" | "write_file" | "edit_file"
-        | "fileChange" | "file_change" | "replace" => Kind::Change,
+        "Edit"
+        | "Write"
+        | "MultiEdit"
+        | "NotebookEdit"
+        | "apply_patch"
+        | "applyPatch"
+        | "str_replace_editor"
+        | "str_replace_based_edit_tool"
+        | "write_file"
+        | "edit_file"
+        | "fileChange"
+        | "file_change"
+        | "replace" => Kind::Change,
         "Bash" | "shell" | "exec_command" | "local_shell" | "run_command" | "run_shell_command"
         | "commandExecution" | "command_execution" | "execute_command" | "BashOutput" => {
             Kind::Command
@@ -572,7 +582,10 @@ pub fn number(p: &ProjectState, key: &ThreadKey) -> usize {
         .and_then(|a| {
             a.drivers
                 .iter()
-                .filter(|d| p.driver(**d).is_some_and(|r| r.driver.purpose == Purpose::Work))
+                .filter(|d| {
+                    p.driver(**d)
+                        .is_some_and(|r| r.driver.purpose == Purpose::Work)
+                })
                 .position(|d| *d == key.driver)
         })
         .map_or(0, |i| i + 1)
@@ -663,6 +676,7 @@ pub fn model_line(info: &ThreadInfo, harness: Option<String>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use x100_core::thread::Capture;
     use x100_core::thread::{Row, RowItem};
     use x100_core::time::Timestamp;
     use x100_core::transcript::{Item as Entry, Pos, SubEvent};
@@ -792,7 +806,11 @@ mod tests {
     #[test]
     fn a_spawning_call_is_the_subagent_card_and_a_call_with_no_child_is_a_delegated_row() {
         let v = view(vec![
-            call("toolu_a", "Agent", serde_json::json!({"description": "look"})),
+            call(
+                "toolu_a",
+                "Agent",
+                serde_json::json!({"description": "look"}),
+            ),
             Entry::Subagent {
                 call: "toolu_a".into(),
                 event: SubEvent::Started {
@@ -821,5 +839,108 @@ mod tests {
             first_line("\n  **Checking the schema**\nThen the rest."),
             "Checking the schema"
         );
+    }
+
+    fn info(driver: u128, state: ThreadState, started: u64) -> ThreadInfo {
+        ThreadInfo {
+            key: ThreadKey::driver(
+                x100_core::id::AgentId::from_u128(1),
+                x100_core::id::DriverId::from_u128(driver),
+            ),
+            task: None,
+            harness: None,
+            model: None,
+            effort: None,
+            started: Some(Timestamp::from_millis(started)),
+            ended: None,
+            state,
+            how: None,
+            entries: 0,
+            capture: Capture::Whole,
+            kind: None,
+            description: None,
+            historical: false,
+            terminal: false,
+        }
+    }
+
+    #[test]
+    fn the_runs_going_come_first_in_the_order_they_started_and_the_newest_going_is_current() {
+        let all = [
+            info(1, ThreadState::Ended, 10),
+            info(2, ThreadState::Running, 30),
+            info(3, ThreadState::Idle, 20),
+            info(4, ThreadState::Failed, 40),
+        ];
+        let runs = runs(&all);
+        let ids = |v: &[ThreadInfo]| v.iter().map(|t| t.key.driver).collect::<Vec<_>>();
+        assert_eq!(
+            ids(&runs.active),
+            [
+                x100_core::id::DriverId::from_u128(3),
+                x100_core::id::DriverId::from_u128(2)
+            ]
+        );
+        assert_eq!(
+            ids(&runs.earlier),
+            [
+                x100_core::id::DriverId::from_u128(4),
+                x100_core::id::DriverId::from_u128(1)
+            ]
+        );
+        assert_eq!(
+            runs.current().map(|t| t.key.driver),
+            Some(x100_core::id::DriverId::from_u128(2))
+        );
+        // With none going, the newest there was.
+        let none = super::runs(&[
+            info(1, ThreadState::Ended, 10),
+            info(4, ThreadState::Failed, 40),
+        ]);
+        assert_eq!(
+            none.current().map(|t| t.key.driver),
+            Some(x100_core::id::DriverId::from_u128(4))
+        );
+    }
+
+    #[test]
+    fn the_foot_says_what_a_live_thread_waits_on_and_counts_the_agents_in_it() {
+        let v = view(vec![
+            Entry::Subagent {
+                call: "a".into(),
+                event: SubEvent::Started {
+                    kind: None,
+                    description: Some("one".into()),
+                    model: None,
+                    agent: None,
+                },
+            },
+            Entry::Subagent {
+                call: "b".into(),
+                event: SubEvent::Started {
+                    kind: None,
+                    description: Some("two".into()),
+                    model: None,
+                    agent: None,
+                },
+            },
+            Entry::Subagent {
+                call: "b".into(),
+                event: SubEvent::Ended {
+                    how: SubEnd::Completed { summary: None },
+                },
+            },
+        ]);
+        let live = foot(&info(1, ThreadState::Running, 0), &v);
+        assert_eq!(live.waiting.as_deref(), Some("Waiting on a subagent"));
+        assert_eq!(live.count(), "2/3");
+        // The run is over and a subagent never ended: it is unfinished, not working, and the
+        // foot does not say the thread waits on it.
+        let over = foot(&info(1, ThreadState::Ended, 0), &v);
+        assert_eq!(over.waiting.as_deref(), Some("Ended"));
+        assert_eq!(over.count(), "0/3");
+        let sub = v.subagent_of("a").unwrap();
+        assert_eq!(sub_state(sub, true), SubState::Working);
+        assert_eq!(sub_state(sub, false), SubState::Unfinished);
     }
 }

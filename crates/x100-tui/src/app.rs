@@ -15,8 +15,8 @@ use x100_proto::{Memories, Skills};
 use crate::input::Input;
 use crate::logfeed::{CATCH_UP, LogFeed, PAGE, Read};
 use crate::msg::Msg;
-use crate::thread::ThreadUi;
 use crate::remember::Remember;
+use crate::thread::ThreadUi;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Tab {
@@ -211,6 +211,8 @@ pub struct ProjectUi {
     pub back: Vec<AgentId>,
     pub log: LogFeed,
     pub wants_older: bool,
+    /// The runs that acted for the task whose thread is open, as last listed.
+    pub task_runs: Vec<x100_core::thread::ThreadInfo>,
     /// The selection moved on a page that follows its end: bring it into view once.
     pub reveal: bool,
     pub prompt: Option<Prompt>,
@@ -237,6 +239,7 @@ impl ProjectUi {
             log: LogFeed::default(),
             wants_older: false,
             reveal: false,
+            task_runs: Vec::new(),
             prompt: None,
             thread: None,
             review: None,
@@ -512,6 +515,19 @@ impl App {
                             t.threads_arrived(result, p, &s.daemon);
                         }
                     });
+                }
+            }
+            Msg::TaskRuns {
+                project,
+                task,
+                result,
+            } => {
+                if let Some(ui) = self.project_ui_mut()
+                    && ui.id == project
+                    && ui.open_thread() == Some(x100_core::comment::Target::Task(task))
+                    && let Ok(runs) = result
+                {
+                    ui.task_runs = runs;
                 }
             }
             Msg::ThreadRow { token, key, row } => {

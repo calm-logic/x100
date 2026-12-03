@@ -42,7 +42,14 @@ pub fn header(c: &Ctx, t: &ThreadUi) -> Vec<Line<'static>> {
             (false, true) => GOOD,
             (false, false) => DIM,
         };
-        parts.push(span(if on { format!("[{text}]") } else { format!(" {text} ") }, style));
+        parts.push(span(
+            if on {
+                format!("[{text}]")
+            } else {
+                format!(" {text} ")
+            },
+            style,
+        ));
     }
     out.push(spans(parts));
     if !t.path.is_empty() {
@@ -64,7 +71,13 @@ fn thread_name(c: &Ctx, t: &ThreadUi, key: &ThreadKey) -> String {
     match t.info(key) {
         Some(i) if key.is_child() => format!(
             "Subagent · {}",
-            tv::one_line(i.description.as_deref().or(i.kind.as_deref()).unwrap_or("Subagent"), 40)
+            tv::one_line(
+                i.description
+                    .as_deref()
+                    .or(i.kind.as_deref())
+                    .unwrap_or("Subagent"),
+                40
+            )
         ),
         Some(i) => format!("Run {}", tv::number(c.p, &i.key)),
         None => "Thread".into(),
@@ -148,7 +161,10 @@ fn open_row(
 }
 
 fn block(page: &mut Page, text: &str, indent: usize, width: usize, style: ratatui::style::Style) {
-    for line in crate::page::wrap(&tv::clip_chars(text, 4_000), width.saturating_sub(indent + 2).max(8)) {
+    for line in crate::page::wrap(
+        &tv::clip_chars(text, 4_000),
+        width.saturating_sub(indent + 2).max(8),
+    ) {
         page.line(spans(vec![
             span(" ".repeat(indent), DIM),
             span("│ ", DIM),
@@ -247,7 +263,10 @@ fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool) {
                 spans(vec![
                     span("┃ ", DIM),
                     span("● ", colour),
-                    span(clip(&tv::sub_title(sub), w.saturating_sub(34)), crate::page::BOLD),
+                    span(
+                        clip(&tv::sub_title(sub), w.saturating_sub(34)),
+                        crate::page::BOLD,
+                    ),
                     span(format!(" · {}", state.word()), colour),
                     span(format!(" · {}", tv::sub_elapsed(sub, now())), DIM),
                     span(" ›", DIM),
@@ -265,7 +284,10 @@ fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool) {
             if !sub.partial.is_empty() {
                 page.line(spans(vec![
                     span("┃   ", DIM),
-                    span(format!("Partial: {}", tv::partial_words(&sub.partial)), WARN),
+                    span(
+                        format!("Partial: {}", tv::partial_words(&sub.partial)),
+                        WARN,
+                    ),
                 ]));
             }
         }
@@ -281,7 +303,10 @@ fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool) {
         }
         Item::Pack(_, chars) => {
             page.styled(
-                clip(&format!("── Started from a start pack of {chars} characters ──"), w),
+                clip(
+                    &format!("── Started from a start pack of {chars} characters ──"),
+                    w,
+                ),
                 DIM,
             );
         }

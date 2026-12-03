@@ -30,6 +30,12 @@ pub enum Msg {
         token: u64,
         result: Result<Vec<ThreadInfo>, ClientError>,
     },
+    /// The runs that acted for a task, listed for its thread.
+    TaskRuns {
+        project: ProjectId,
+        task: x100_core::id::TaskId,
+        result: Result<Vec<ThreadInfo>, ClientError>,
+    },
     /// A row of the thread followed.
     ThreadRow {
         token: u64,

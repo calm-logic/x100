@@ -121,18 +121,25 @@ fn an_agent_three_levels_down_shows_its_thread_as_it_arrives() {
         &[
             "Runs ",
             "[● 1 Write the schema migrations",
-            "↳ Input",
             "── Turn 1 started ──",
-            "tools",
+            "↳ Input",
+            "Used 2 tools",
+            "◆ x100 · tool report · carried out",
             "── Turn 1 ended ──",
         ],
     );
     // The call is a row that opens: Enter on it shows what it did.
     assert!(!text.contains("migrations/0001.sql\n"), "{text}");
-    assert!(o.screen.select(&Target::Fold(work_key(&mut o))));
-    o.screen.press(KeyCode::Enter);
-    let opened = o.screen.text();
+    let opened = open_work(&mut o);
     assert!(opened.contains("migrations/0001.sql"), "{opened}");
+}
+
+/// Opens the first folded row of calls on the screen, and says what the screen shows then.
+fn open_work(o: &mut Open) -> String {
+    let key = work_key(o);
+    assert!(o.screen.select(&Target::Fold(key)));
+    o.screen.press(KeyCode::Enter);
+    o.screen.text()
 }
 
 /// The key of the first folded row of calls on the screen.
@@ -158,7 +165,9 @@ fn a_new_drivers_thread_is_a_run_of_its_own_with_the_change_marked() {
     o.run.settle(o.project);
     o.open("Product");
     o.open("Research");
-    o.wait("Research's first turn is shown", |s| s.contains("Turn 1 ended"));
+    o.wait("Research's first turn is shown", |s| {
+        s.contains("Turn 1 ended")
+    });
 
     // An hour on, the job wakes Research on a new driver. Its thread is a run of its own, shown as
     // the current one, with the change of driver marked in it.
@@ -170,8 +179,8 @@ fn a_new_drivers_thread_is_a_run_of_its_own_with_the_change_marked() {
         }))
         .expect("the clock moves");
     o.run.settle(o.project);
-    let after = o.wait("the second driver's report is shown", |s| {
-        s.contains("Two of three price per seat.")
+    let after = o.wait("the second driver's turn is shown", |s| {
+        s.contains("A new driver took over") && s.contains("Turn 1 ended")
     });
     assert!(after.contains("A new driver took over"), "{after}");
     assert!(
@@ -182,15 +191,18 @@ fn a_new_drivers_thread_is_a_run_of_its_own_with_the_change_marked() {
         after.contains(" ○ 1 ") || after.contains(" ● 1 "),
         "the first run is one key away: {after}"
     );
-    // `[` shows the first run, whose thread is what it was.
+    // Its report is a call, a row that opens to what it said.
+    let opened = open_work(&mut o);
+    assert!(opened.contains("Two of three price per seat."), "{opened}");
+    // `[` shows the first run, whose thread is what it was and has no new driver in it.
     o.screen.press(KeyCode::Char('['));
     let back = o.wait("the first run is shown", |s| {
-        !s.contains("Two of three price per seat.")
+        !s.contains("A new driver took over") && s.contains("Turn 1 ended")
     });
-    assert!(back.contains("Turn 1 ended"), "{back}");
+    assert!(!back.contains("Two of three price per seat."), "{back}");
     o.screen.press(KeyCode::Char(']'));
     o.wait("the second run is shown again", |s| {
-        s.contains("Two of three price per seat.")
+        s.contains("A new driver took over")
     });
 }
 
@@ -284,9 +296,10 @@ fn a_drivers_work_is_handed_on_when_the_builder_replaces_or_stops_it() {
         .expect("the clock moves");
     o.run.settle(o.project);
     let text = o.wait("the handoff is marked", |s| {
-        s.contains("A new driver took over")
+        s.contains("A new driver took over") && s.contains("Turn 1 ended")
     });
-    assert!(text.contains("Two of three price per seat."), "{text}");
+    let opened = open_work(&mut o);
+    assert!(opened.contains("Two of three price per seat."), "{opened}");
     let after = drivers(&o);
     assert_eq!(after.len(), 2, "{text}");
     assert!(o.state().driver(after[1]).unwrap().state.is_live());

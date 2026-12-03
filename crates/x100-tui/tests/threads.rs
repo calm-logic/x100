@@ -80,13 +80,19 @@ fn started() -> Open {
         .block_on(run.client.create_project(Some(dir.display().to_string())))
         .expect("a project");
     run.rt
-        .block_on(run.client.wait_for(WAIT, |s| s.projects.get(&project)?.project().map(|_| ())))
+        .block_on(
+            run.client
+                .wait_for(WAIT, |s| s.projects.get(&project)?.project().map(|_| ())),
+        )
         .expect("the client holds it");
     let mut screen = run.tui(Remember::none());
     screen.tui.app.open_project(project);
     screen.tui.app.set_tab(Tab::Team);
     run.rt
-        .block_on(run.client.send_chat(project, "Try two strategies", vec![], None))
+        .block_on(
+            run.client
+                .send_chat(project, "Try two strategies", vec![], None),
+        )
         .expect("the brief is sent");
     let state = |run: &Run| run.caught_up(project);
     let until = std::time::Instant::now() + WAIT;
@@ -168,7 +174,9 @@ impl Open {
     /// Switches runs with `key` until the screen holds `text`, at most twice round.
     fn to_run_saying(&mut self, text: &str) -> String {
         for key in [']', '[', ']'] {
-            let shown = self.screen.wait_for("the thread is drawn", |s| s.contains("Runs "));
+            let shown = self
+                .screen
+                .wait_for("the thread is drawn", |s| s.contains("Runs "));
             if shown.contains(text) {
                 return shown;
             }
@@ -199,10 +207,14 @@ fn an_agent_in_two_runs_at_once_switches_between_them() {
     let first = o.screen.wait_for("both runs are in the header", |s| {
         s.contains("● 1 ") && s.contains("● 2 ")
     });
-    assert!(first.contains("Strategy A") && first.contains("Strategy B"), "{first}");
+    assert!(
+        first.contains("Strategy A") && first.contains("Strategy B"),
+        "{first}"
+    );
 
     // Each run's thread is its own task's.
     let a = o.to_run_saying("Strategy A is under way.");
+    capture("thread-run-a", &a);
     assert!(!a.contains("Strategy B is under way."), "{a}");
     assert!(a.contains("Weighing index scans against a hash."), "{a}");
     // Its subagent is a card with the state it ended in; the foot says nothing is waited on.
@@ -213,6 +225,7 @@ fn an_agent_in_two_runs_at_once_switches_between_them() {
     });
     assert!(!b.contains("Strategy A is under way."), "{b}");
     assert!(!b.contains("look at the index"), "{b}");
+    capture("thread-run-b", &b);
     o.screen.press(KeyCode::Char('['));
     o.screen.wait_for("the first run is shown again", |s| {
         s.contains("Strategy A is under way.")
@@ -232,6 +245,7 @@ fn a_subagents_thread_opens_from_its_card_and_escape_returns_to_the_run_it_came_
     let child = o.screen.wait_for("the subagent's thread is shown", |s| {
         s.contains("The index is on the id column.")
     });
+    capture("thread-subagent", &child);
     // Where it is: under its run, with the way back said, and nothing of the run's own thread.
     assert!(child.contains("Subagent · look at the index"), "{child}");
     assert!(child.contains("Esc goes back"), "{child}");
