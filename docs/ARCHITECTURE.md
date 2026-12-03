@@ -169,8 +169,7 @@ Log says "Removed by the migration of <date>: <what>". See [Store](#store).
 is a rule of admission: `ProjectState::admit` judges an event against the state before it, and the store's
 `EventLog::append_all` admits each event and then applies it, while opening a stored log only applies. So a rule
 added later needs no marker event to say which logs it covers: every log is held to it from the next append, and
-an older log that breaks it still opens as it was. Initialization is the first such rule (see "Delegation, the
-inbox and waiting"). The second is that a driver starts within its agent's effort range, which the builder's chat
+an older log that breaks it still opens as it was. One such rule is that a driver starts within its agent's effort range, which the builder's chat
 pick may exceed for the chief: PRD-83 changed the override from a builder's message at that effort waiting in
 the chief's inbox to the project's `chat_pick`, so a log written before holds starts the new rule refuses
 (tsk_01M8M4N1B8DTPEMNRZG58RJJHA). Rules every log has always kept stay in `apply`, where a stored log that breaks one is
@@ -3755,9 +3754,8 @@ a link to something in an integration. Connections and links are events and fiel
   .x100/team.toml                     the team, written from the event log for people to read
 ```
 
-A project's state is kept apart from its code, so a project can exist before it has a code directory. The code
-directory is made when the chief sets the project up, as `<projects root>/<slug of the name>`, made unique if
-taken. The projects root is a daemon setting, `~/x100` by default. Renaming a project moves nothing. `.x100/` is
+A project's store is separate from its code directory. Creation uses the selected local folder in place or
+prepares a unique folder under the projects root for a new or cloned repository. The projects root is a daemon setting, `~/x100` by default. Renaming a project moves nothing. `.x100/` is
 excluded from the project's own repository.
 
 **Worktree names.** A worktree is named by the last ten characters of its ids, lowercase (`<a>` for the

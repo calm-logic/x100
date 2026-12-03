@@ -125,7 +125,7 @@ fn the_first_message_creates_the_project_and_the_team_tab_follows_the_organisati
     assert!(run.cx.did_prompt_for_paths(), "the file dialog opened");
     run.cx.simulate_path_prompt_response(|_| None);
     pump(&mut vcx);
-    assert!(vcx.read(|cx| composer.read(cx).pending().is_empty()));
+    assert!(vcx.read(|cx| composer.read(cx).attachments().is_empty()));
     assert!(bounds(&mut vcx, "composer-error").is_none(), "no error");
     assert!(bounds(&mut vcx, "attach-path").is_none(), "no path field");
 

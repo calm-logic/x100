@@ -47,19 +47,11 @@ enum Adding {
     },
 }
 
-/// Where a message goes.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Target {
-    Project(ProjectId),
-}
-
 pub struct Composer {
     session: Entity<Session>,
-    target: Target,
+    project: ProjectId,
     input: Entity<TextInput>,
     attachments: Vec<FileRef>,
-    /// Files chosen for a new project, uploaded once the project exists.
-    pending: Vec<PathBuf>,
     uploading: usize,
     reply: Reply,
     folded_question: Option<MessageId>,
@@ -96,7 +88,7 @@ const SHORTEST: f32 = 36.;
 const TALLEST: f32 = 720.;
 
 impl Composer {
-    pub fn new(session: Entity<Session>, target: Target, cx: &mut Context<Self>) -> Self {
+    pub fn new(session: Entity<Session>, project: ProjectId, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| TextInput::new("Write to the chief", true, cx));
         let subscription = cx.subscribe(&input, |this, _, event, cx| {
             if *event == InputEvent::Submit {
@@ -123,10 +115,9 @@ impl Composer {
         });
         Self {
             session,
-            target,
+            project,
             input,
             attachments: Vec::new(),
-            pending: Vec::new(),
             uploading: 0,
             reply: Reply::Latest,
             folded_question: None,
@@ -192,21 +183,6 @@ impl Composer {
         &self.attachments
     }
 
-    /// The files chosen for a new project, not uploaded yet.
-    pub fn pending(&self) -> &[PathBuf] {
-        &self.pending
-    }
-
-    pub fn target(&self) -> &Target {
-        &self.target
-    }
-
-    fn project(&self) -> Option<ProjectId> {
-        match self.target {
-            Target::Project(p) => Some(p),
-        }
-    }
-
     /// Whether the field for a file's path is open.
     pub fn typing_path(&self) -> bool {
         matches!(self.adding, Adding::ByPath { .. })
@@ -253,9 +229,7 @@ impl Composer {
     /// Takes the project's pick into the picker whenever the daemon reports it changed: on
     /// opening the project, after a restart, and when any client sends with another pick.
     fn follow_pick(&mut self, cx: &mut Context<Self>) {
-        let Some(project) = self.project() else {
-            return;
-        };
+        let project = self.project;
         let pick = self
             .session
             .read(cx)
@@ -286,7 +260,7 @@ impl Composer {
         }
         self.picking = None;
         let (session, project, current) =
-            (self.session.clone(), self.project(), self.model.clone());
+            (self.session.clone(), Some(self.project), self.model.clone());
         let picker = cx.new(|cx| ModelPicker::new(session, project, current, cx));
         picker.update(cx, |p, cx| p.focus_search(window, cx));
         let sub = cx.subscribe(&picker, |this, _, event, cx| {
@@ -305,7 +279,7 @@ impl Composer {
     }
 
     fn open_picker(&mut self, cx: &mut Context<Self>) -> Entity<Picker> {
-        let (session, project) = (self.session.clone(), self.project());
+        let (session, project) = (self.session.clone(), Some(self.project));
         let picker = cx.new(|cx| Picker::new(session, project, cx));
         let events = cx.subscribe(&picker, |this, _, event, cx| {
             if let PickEvent::Chosen(path) = event {
@@ -374,7 +348,7 @@ impl Composer {
         let reply = self.reply;
         self.session
             .read(cx)
-            .project(self.project()?, |p, _| {
+            .project(self.project, |p, _| {
                 let question = match reply {
                     Reply::Nothing => None,
                     Reply::Latest => x100_client::waiting::question_answered(p, None),
@@ -388,7 +362,7 @@ impl Composer {
     fn card(&self, cx: &Context<Self>) -> Option<(x100_client::questions::Card, usize)> {
         self.session
             .read(cx)
-            .project(self.project()?, |p, _| {
+            .project(self.project, |p, _| {
                 let cards = x100_client::questions::cards(p);
                 let count = cards.len();
                 cards.into_iter().next().map(|c| (c, count))
@@ -459,11 +433,7 @@ impl Composer {
     /// Uploads each file and attaches it once the daemon has it, one after another, so they are
     /// attached in the order they were chosen however long each takes.
     pub fn attach(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
-        let Some(project) = self.project() else {
-            self.pending.extend(paths);
-            cx.notify();
-            return;
-        };
+        let project = self.project;
         self.uploading += paths.len();
         let client = self.session.read(cx).client().clone();
         cx.spawn(async move |this, cx| {
@@ -507,7 +477,7 @@ impl Composer {
 
     fn send_answer(&mut self, choice: Option<usize>, cx: &mut Context<Self>) {
         let mut body = self.input.read(cx).text().trim().to_owned();
-        let empty = self.attachments.is_empty() && self.pending.is_empty();
+        let empty = self.attachments.is_empty();
         if self.sending || (choice.is_none() && body.is_empty() && empty) {
             return;
         }
@@ -517,28 +487,28 @@ impl Composer {
             return;
         }
         let client = self.session.read(cx).client().clone();
-        let mut files: Vec<_> = self.attachments.iter().map(|f| f.id).collect();
+        let files: Vec<_> = self.attachments.iter().map(|f| f.id).collect();
         let reply = self.reply;
-        let prepared =
-            self.project()
-                .and_then(|project| {
-                    self.session.read(cx).project(project, |p, _| {
-                        let target = match reply {
-                            Reply::Nothing => None,
-                            Reply::Latest => x100_client::waiting::question_answered(p, None)
-                                .map(|m| m.message.id),
-                            Reply::To(id) => Some(id),
-                        };
-                        x100_client::questions::prepare(p, target, choice, &body, !empty)
-                    })
-                })
-                .unwrap_or_else(|| {
-                    if choice.is_some() {
-                        Err("This question has already been answered. Your draft is kept.".into())
-                    } else {
-                        Ok((None, body.clone()))
+        let prepared = self
+            .session
+            .read(cx)
+            .project(self.project, |p, _| {
+                let target = match reply {
+                    Reply::Nothing => None,
+                    Reply::Latest => {
+                        x100_client::waiting::question_answered(p, None).map(|m| m.message.id)
                     }
-                });
+                    Reply::To(id) => Some(id),
+                };
+                x100_client::questions::prepare(p, target, choice, &body, !empty)
+            })
+            .unwrap_or_else(|| {
+                if choice.is_some() {
+                    Err("This question has already been answered. Your draft is kept.".into())
+                } else {
+                    Ok((None, body.clone()))
+                }
+            });
         let (reply, answer) = match prepared {
             Ok(answer) => answer,
             Err(error) => {
@@ -548,33 +518,14 @@ impl Composer {
             }
         };
         body = answer;
-        let catalog = read_catalog(&self.session, self.project(), cx);
+        let catalog = read_catalog(&self.session, Some(self.project), cx);
         let chosen = catalog.sanitize(&self.model);
-        let target = self.target.clone();
-        let pending = std::mem::take(&mut self.pending);
+        let project = self.project;
         self.sending = true;
         self.model_picker = None;
         self.error = None;
         cx.notify();
         cx.spawn(async move |this, cx| {
-            // A new project is made now, and what was chosen for it uploaded to it.
-            let project = match target {
-                Target::Project(p) => p,
-            };
-            for (i, path) in pending.iter().enumerate() {
-                let read = cx.background_spawn({
-                    let path = path.clone();
-                    async move { std::fs::read(path) }
-                });
-                match attach::upload(client.clone(), project, path.clone(), read.await).await {
-                    Ok(up) => files.push(up.file.id),
-                    Err(e) => {
-                        let rest = pending[i..].to_vec();
-                        let _ = this.update(cx, |c, cx| c.failed(Some(project), rest, e, cx));
-                        return;
-                    }
-                }
-            }
             let sent = client
                 .send_chat_with(
                     project,
@@ -596,45 +547,28 @@ impl Composer {
                     c.reply = Reply::Latest;
                     cx.notify();
                 }
-                Err(e) => c.failed(Some(project), Vec::new(), e.to_string(), cx),
+                Err(e) => {
+                    c.sending = false;
+                    c.error = Some(format!("Not sent: {e}"));
+                    cx.notify();
+                }
             });
         })
         .detach();
     }
 
-    /// A send that did not go through. A project made on the way is kept, so trying again sends
-    /// to it rather than making another.
-    fn failed(
-        &mut self,
-        made: Option<ProjectId>,
-        pending: Vec<PathBuf>,
-        error: String,
-        cx: &mut Context<Self>,
-    ) {
-        self.sending = false;
-        if let Some(project) = made {
-            self.target = Target::Project(project);
-        }
-        self.pending.extend(pending);
-        self.error = Some(format!("Not sent: {error}"));
-        cx.notify();
-    }
-
     fn render_attachments(&self, cx: &mut Context<Self>) -> AnyElement {
-        let mut previews: Vec<_> = match self.project() {
-            Some(project) => self
-                .attachments
-                .iter()
-                .map(|f| {
-                    let image = self
-                        .session
-                        .update(cx, |s, cx| s.image(project, f.id, &f.media_type, cx));
-                    attach::preview(f, image)
-                })
-                .collect(),
-            None => Vec::new(),
-        };
-        previews.extend(self.pending.iter().map(|p| attach::pending(p)));
+        let project = self.project;
+        let previews: Vec<_> = self
+            .attachments
+            .iter()
+            .map(|f| {
+                let image = self
+                    .session
+                    .update(cx, |s, cx| s.image(project, f.id, &f.media_type, cx));
+                attach::preview(f, image)
+            })
+            .collect();
         div()
             .flex()
             .flex_wrap()
@@ -819,24 +753,20 @@ impl Composer {
 impl Render for Composer {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Before a project's first message the box draws the eye.
-        let first = match self.project() {
-            Some(p) => !self
-                .session
-                .read(cx)
-                .project(p, |p, _| super::started(p))
-                .unwrap_or(true),
-            None => true,
-        };
+        let first = !self
+            .session
+            .read(cx)
+            .project(self.project, |p, _| super::started(p))
+            .unwrap_or(true);
         self.follow_pick(cx);
         let answering = self.answering(cx);
         let attachments = self.render_attachments(cx);
-        let catalog = read_catalog(&self.session, self.project(), cx);
+        let catalog = read_catalog(&self.session, Some(self.project), cx);
         let active_model = catalog.sanitize(&self.model);
         let model_label = trigger_label(&active_model, &catalog);
         let model_open = self.model_picker.is_some();
         let can_send = !self.input.read(cx).text().trim().is_empty()
             || !self.attachments.is_empty()
-            || !self.pending.is_empty()
             || self.sending;
         let card = self.question_card(cx);
         div()

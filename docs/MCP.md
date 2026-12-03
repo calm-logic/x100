@@ -50,7 +50,7 @@ the server's own build answers again, the calls answer from it.
 
 | Tool | What it does |
 |---|---|
-| `projects` | Lists every project with its folder, whether it is initialized, agents, state and how much waits. |
+| `projects` | Lists every project with its folder, agents, state and how much waits. |
 | `new_project` | Immediately creates a ready project. Use `kind=new` with `name`, `kind=local` with an absolute `path`, or `kind=repository` with `provider`, `owner` and `repo`. An optional `message` starts the chief. |
 | `delete_project` | Deletes a project and x100's data for it. Remote cleanup is off unless asked for. |
 | `settings` | Reads a project's settings, each setting with the change that sets it, the chat pick the chief runs on, and the harness accounts with their models. |

@@ -89,9 +89,8 @@ Agents are "it", never "he" or "she", in the product, the documents and the webs
 
 These are the product's behaviour, not suggestions. Other documents cite them by number.
 
-1. Every project has exactly one chief. Creating a project creates its chief. Starting a conversation creates the
-   project, with no name yet. The chief sets it up, with a name and what it is for, once it knows enough from
-   the conversation, and may change either later.
+1. Every project has exactly one chief. The daemon creates the named project, its repository and its chief
+   before the builder sends a message. The chief starts on the first message.
 2. The builder talks to the chief. The chief answers first, then delegates.
 3. The chief works out the team early, while it talks to the builder about the goal. The builder can direct who is
    on it. There is no fixed roster.

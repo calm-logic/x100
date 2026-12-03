@@ -33,7 +33,7 @@ use x100_core::time::Timestamp;
 use x100_core::transcript::Entry;
 
 pub use activity::{ActivityFeed, ActivityStep, TurnActivity};
-pub use composer::{Composer, Target};
+pub use composer::Composer;
 pub use model_picker::{ModelCatalog, ModelOption, ModelPicker, ModelSelection, ProviderGroup};
 pub use pick::{PickEvent, PickFrom, Picker};
 pub use start::StartView;
@@ -141,7 +141,7 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let composer = cx.new(|cx| Composer::new(session.clone(), Target::Project(project), cx));
+        let composer = cx.new(|cx| Composer::new(session.clone(), project, cx));
         composer.update(cx, |c, cx| c.focus(window, cx));
         let held = cx.new(|cx| HeldStrip::new(session.clone(), project, cx));
         let subscription = cx.subscribe(&session, |this, _, event, cx| match event {
