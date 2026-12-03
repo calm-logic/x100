@@ -30,6 +30,14 @@ fn builds(role: &str, kib: usize, tracked: bool) -> String {
 "#
         .to_owned()
     };
+    // The daemon's own commit leaves `target` out whatever `.gitignore` says, so a tracked one is
+    // the agent's own commit.
+    let commit = if tracked {
+        r#"  { run = "git add -f target java/target && git -c user.name=a -c user.email=a@x100 commit -qm 'build output'" },
+"#
+    } else {
+        ""
+    };
     format!(
         r#"
 [[turn]]
@@ -40,7 +48,7 @@ steps = [
   {{ write = "target/debug/deps/libwork.rlib", content = "{big}" }},
   {{ write = "java/target/classes/A.class", content = "{big}" }},
   {{ write = "src/main.rs", content = "fn main() {{}}" }},
-  {{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "Built." }} }} }},
+{commit}  {{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "Built." }} }} }},
 ]
 "#,
         big = "x".repeat(kib * 1024)
@@ -396,8 +404,8 @@ async fn nothing_is_removed_while_the_disk_has_room() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_target_git_tracks_is_left_alone_when_the_disk_is_short_and_the_log_says_why() {
-    // Here the build's output is committed with the worktree, as a project that does not ignore
-    // `target` would: the files are source as far as git is concerned.
+    // Here the agent commits the build's output itself, in a project that does not ignore
+    // `target`: the files are source as far as git is concerned.
     let w = world_of(ByteCount::gib(30), 64, 32, true).await;
     let (_, beta) = both_built(&w).await;
     short_of_disk(&w);

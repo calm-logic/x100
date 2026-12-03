@@ -53,8 +53,13 @@ impl Node {
         self.root.join("bin")
     }
 
-    /// What a sandbox shows read-only of it: its install.
+    /// What a sandbox shows read-only of it: its install. Nothing for the system's own Node in
+    /// `/usr`, which a bubblewrap sandbox shows already and which over a container's own `/usr`
+    /// would hide the image's system.
     pub fn paths(&self) -> Vec<PathBuf> {
+        if self.root == Path::new("/usr") {
+            return Vec::new();
+        }
         crate::program_paths(&self.bin().join("node"))
     }
 
@@ -497,6 +502,11 @@ mod tests {
             "{note}"
         );
         assert!(note.contains("Do not download browsers"), "{note}");
+        let system = Node {
+            root: "/usr".into(),
+            version: (22, 0, 0),
+        };
+        assert!(system.paths().is_empty(), "the system's /usr is never shown over a sandbox's");
         assert_eq!(
             both.path_front(),
             vec![PathBuf::from("/opt/node/bin"), "/x/playwright/bin".into()]
