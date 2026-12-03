@@ -447,8 +447,8 @@ fn the_first_message_creates_the_project_and_the_team_tab_follows_the_organisati
     let crumb = bounds(&mut vcx, "crumb-0").expect("Chief breadcrumb at top");
     let head = bounds(&mut vcx, "head").expect("focused agent centered below breadcrumbs");
     assert!(crumb.bottom() <= head.top() + gpui::px(4.));
-    // An agent with a team starts with its terminal collapsed to the bottom strip; clicking
-    // expands the split (team on top, terminal on bottom) and dragging resizes the split.
+    // An agent with a team starts with its thread collapsed to the bottom strip; clicking
+    // expands the split (team on top, thread on bottom) and dragging resizes the split.
     assert!(!vcx.read(|cx| team.read(cx).thread_open()));
     assert!(bounds(&mut vcx, "thread-strip").is_some());
     assert!(bounds(&mut vcx, "drill-thread").is_none());
@@ -458,7 +458,7 @@ fn the_first_message_creates_the_project_and_the_team_tab_follows_the_organisati
     let bottom_pane = bounds(&mut vcx, "drill-thread").expect("expanded terminal pane");
     assert!(top_pane.bottom() <= bottom_pane.top() + gpui::px(1.));
     let share_before = vcx.read(|cx| team.read(cx).thread_share());
-    let divider = bounds(&mut vcx, "terminal-resize-handle").expect("terminal resize handle");
+    let divider = bounds(&mut vcx, "thread-resize-handle").expect("thread resize handle");
     vcx.simulate_mouse_down(
         divider.center(),
         gpui::MouseButton::Left,

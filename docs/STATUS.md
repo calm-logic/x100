@@ -30,7 +30,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   (`crates/x100-app/screenshots/threads-*.png`, taken by `capture-threads.sh` on a private Xvfb with the fake
   harness) and text captures of the terminal interface (`crates/x100-tui/screens/thread-*.txt` and
   `agent-thread.txt`, written by the tests when `X100_SCREENS` names a folder). Not verified on macOS; no real
-  provider was called. **Known limits:** the terminal interface has no pointer, so a subagent's card opens with
+  provider was called. `x100-fold-check --threads`, built from this commit, on read-only backups of the live data
+  (migrated first by `scripts/migrate-issue-statuses.py` on the copy): the daemon's log and all five projects fold,
+  and 40 agents' 99,102 transcript entries read through the thread model as 563 historical threads, each read whole.
+  **Known limits:** the terminal interface has no pointer, so a subagent's card opens with
   Enter and not a click; a terminal-harness run's raw terminal is read-only, as it was (nobody types there: the daemon
   starts every turn); the app's elapsed time for a running subagent is read from the machine's clock, so it is wrong
   under the tests' fake clock.
