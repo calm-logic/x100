@@ -729,7 +729,12 @@ views, below.
   thread's turn or subagent changes), the thread shown (followed with `threads.subscribe` from the start, each row
   once), and the way to it: a *run* (one driver's own thread) picked or, until one is, the newest going, and under it
   the subagents opened. A path opened from a run stays under that run, so Back returns to the thread it came from and
-  another run starting does not move the view. An agent in two runs at once has both in the selector. The raw
+  another run starting does not move the view. A thread that cannot be followed (the daemon refuses the subscription,
+  or its stream ends) is opened again from the row it reached, after a wait of half a second that doubles to half a
+  minute, and the view says why meanwhile. What is open in a thread is kept per thread, a message's parse per loaded
+  thread and checked against its text, and the terminal interface keeps the place of each page that follows its end,
+  so a reader paged up is not moved by new lines and Back finds the parent where it was left. An agent in two runs at
+  once has both in the selector, and the run shown is always on it, the earlier ones included. The raw
   terminal is a `terminal.subscribe` of the run's driver, replayed and followed as before, shown only when asked for.
   Deleted with it: the stacked live-output sessions (their seam, their New Driver banner, the log writer that turned
   transcript items into terminal text, and the terminal interface's ANSI log).

@@ -76,6 +76,15 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   the app and the terminal interface showed the stacked sessions until cut 1b, which replaces them. Not verified on macOS; no
   real provider was called.
 
+- **Threads, cut 1b repaired after review (GPT Astra, 2026-12-03).** A thread whose subscription fails or ends is
+  followed again with a growing wait and says so (app and terminal interface); a paged-up terminal view keeps its
+  place as lines are added and each page, a subagent's included, keeps its own place; a message's parse is per loaded
+  thread and checked against its text; what is open is per thread; the run shown stays on the selector, historical
+  runs numbered by their order; and the top of the Team pane is no longer cut off when the thread is dragged tall
+  (the row over the header was the strip, which now names the open thread instead of repeating its last words).
+  Tests: `x100-app --test agent_terminal` and `output`, `x100-tui --test thread_follow`, `x100-client` `thread_view`;
+  each fails with its fix taken out.
+
 - **Sandboxes come with a Node and Playwright's Chromium; x100's commits skip dependency folders (2026-12-02,
   branch `feat/sandbox-toolchain` from bfc80e9b).** In benchmark project prj_01M8WGNBE1XXNET8GJ7V3HAMYC the
   Implementer spent about five minutes installing Playwright 1.20.2 and an old Chromium (the sandbox's `node`
