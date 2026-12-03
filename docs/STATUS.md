@@ -30,7 +30,8 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   - Claude Code 2.1.333 resumes a session by id from another working directory when the file is in its config
     directory: checked against a local capture server, no provider (HARNESSES.md).
   - Stored shape: `RetireReason::NextTask`, `Assignment.fresh` and `ToolCall::Delegate.fresh` are new; the new
-    fields are left out when false, so older logs read unchanged and need no migration.
+    fields are left out when false, so older logs read unchanged and need no migration: the previous fixtures
+    (7509c432) passed `stored_logs` under this build. Fixtures replaced from this build (1171188d).
   - Tests (fake harness, fake clock), each failing on 3f5826d8: x100-orch `worker_context` (a follow-up resumes
     the last task's conversation, is told it moved and reads from the cache; `fresh` starts clean; another
     model starts clean; a full context compacts first, then carries); `spec::carry_tests` (what is copied, no
