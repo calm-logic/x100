@@ -58,7 +58,12 @@ fn items(vcx: &VisualTestContext, pane: &Entity<ThreadPane>) -> Vec<ItemShown> {
 /// Clicks a row of the Team tab as soon as it is listed, to catch its agent at work.
 fn open(vcx: &mut VisualTestContext, row: &'static str) {
     let until = std::time::Instant::now() + WAIT;
+    let mut expanded_idle = false;
     while bounds(vcx, row).is_none() {
+        if !expanded_idle && bounds(vcx, "idle-agents").is_some() {
+            click(vcx, "idle-agents");
+            expanded_idle = true;
+        }
         vcx.run_until_parked();
         std::thread::sleep(std::time::Duration::from_millis(1));
         assert!(std::time::Instant::now() < until, "{row} was never listed");
