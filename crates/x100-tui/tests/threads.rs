@@ -1,7 +1,6 @@
 //! Threads in the terminal interface, against a real daemon running a script on which one worker
 //! serves two tasks at once, each in a driver of its own: the runs it is in, a subagent's thread
-//! opened from its card with the way back to the run it came from, and a switch from one run to
-//! the other.
+//! opened from its card, and messages to the worker and its current task.
 //!
 //! **Decided by the owner, 2026-12-03:** an agent's work is read as a thread, not as a terminal.
 
@@ -258,13 +257,31 @@ fn two_runs_share_one_thread_and_an_earlier_card_opens_its_own_child() {
     assert_eq!(o.path(), 0);
     for (key, name, marker) in [
         ('m', "agent-memory", "LONG-TERM MEMORY"),
-        ('k', "agent-skills", "skills"),
+        ('k', "agent-skills", "No skills yet"),
         ('g', "agent-events", "events"),
     ] {
         o.screen.press(KeyCode::Char(key));
         let text = o.screen.wait_for(name, |s| s.contains(marker));
         capture(name, &text);
     }
+    o.screen.press(KeyCode::Char('h'));
+    o.screen.press(KeyCode::Char('T'));
+    o.screen.type_text("Review the current strategy");
+    o.screen.press(KeyCode::Enter);
+    o.screen.press(KeyCode::Char('t'));
+    o.screen
+        .wait_for("the current task received its comment", |s| {
+            s.contains("Review the current strategy")
+        });
+    o.screen.tui.app.set_tab(Tab::Team);
+    o.screen.tui.app.open_agent(o.optimizer);
+    o.screen.press(KeyCode::Char('i'));
+    o.screen.type_text("Prioritize the index scan");
+    o.screen.press(KeyCode::Enter);
+    o.screen
+        .wait_for("the agent thread received the steering message", |s| {
+            s.contains("Prioritize the index scan")
+        });
     let chief = project.project().unwrap().ceo;
     o.screen.tui.app.open_agent(chief);
     let table = o
