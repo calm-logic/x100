@@ -429,6 +429,7 @@ fn every_method_is_real_and_listed_here() {
         "integrations.list",
         "integrations.connect_homebox",
         "integrations.connect_github",
+        "integrations.connect_gitlab",
         "integrations.disconnect",
         "integrations.homebox_projects",
         "projects.link_homebox",
@@ -481,7 +482,7 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
     for dir in ["relative".to_owned(), d.env.project_dir("missing")] {
         let bad = c
             .request(CreateProject {
-                dir: Some(dir),
+                source: x100_proto::ProjectSource::Local { path: dir },
                 settings: None,
             })
             .await
@@ -491,7 +492,9 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
     let project = create_project(&c, &d.env, "plants").await;
     let again = c
         .request(CreateProject {
-            dir: Some(d.env.project_dir("plants")),
+            source: x100_proto::ProjectSource::Local {
+                path: d.env.project_dir("plants"),
+            },
             settings: None,
         })
         .await

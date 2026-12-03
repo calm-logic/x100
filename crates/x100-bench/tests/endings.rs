@@ -36,7 +36,9 @@ steps = [
 [[turn]]
 when = { input_contains = "A message from the builder." }
 steps = [
-  { call = { set_up_project = { name = "Shelf", intent = "Lend books.", brief = "Lend books." } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nLend books." } } },
+  { call = { raise_task = { title = "Lend books", ask = "Lend books.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
 ]
 
 [[turn]]
@@ -133,7 +135,9 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { input_contains = "A message from the builder." }
 steps = [
-  { call = { set_up_project = { name = "Shelf", intent = "Lend books.", brief = "Lend books." } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nLend books." } } },
+  { call = { raise_task = { title = "Lend books", ask = "Lend books.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
 ]
 
 [[turn]]
@@ -162,7 +166,9 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { input_contains = "A message from the builder." }
 steps = [
-  { call = { set_up_project = { name = "Shelf", intent = "Lend books.", brief = "Lend books." } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nLend books." } } },
+  { call = { raise_task = { title = "Lend books", ask = "Lend books.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
 ]
 
 [[turn]]

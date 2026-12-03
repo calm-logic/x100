@@ -28,8 +28,10 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "PROJECT: not set up yet" }
-steps = [{ call = { set_up_project = { name = "ship", intent = "Ship a page.", brief = "{{input}}" } } }]
+when = { start_pack_contains = "ROLE: Chief\n" }
+steps = [{ call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nShip a page." } } },
+  { call = { raise_task = { title = "{{input}}", ask = "{{input}}", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } }]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: SHIP" }

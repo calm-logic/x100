@@ -142,6 +142,7 @@ fn the_ceos_view_shows_its_terminal_drivers_screen_as_recorded() {
         .env("X100_NO_KEYCHAIN", "1")
         .env("X100_DOCKER", "/nonexistent/x100-test/docker")
         .env("X100_GH", "/nonexistent/x100-test/gh")
+        .env("X100_GLAB", "/nonexistent/x100-test/glab")
         .stdin(Stdio::null())
         .spawn()
         .expect("x100d starts");
@@ -173,7 +174,9 @@ fn the_ceos_view_shows_its_terminal_drivers_screen_as_recorded() {
         };
         let project = client
             .request(CreateProject {
-                dir: None,
+                source: x100_proto::ProjectSource::New {
+                    name: "Project".into(),
+                },
                 settings: Some(settings),
             })
             .await
@@ -200,15 +203,14 @@ fn the_ceos_view_shows_its_terminal_drivers_screen_as_recorded() {
             })
             .await
             .unwrap();
-        provider.reply(Reply::Tool {
-            name: "mcp__x100__set_up_project".into(),
-            input: json!({
-                "name": "Todo app",
-                "intent": "A todo list in the browser.",
-                "brief": "Write the BRD for a todo app, then report.",
-            }),
-        });
-        provider.reply(Reply::Text("Setting it up.".into()));
+        for (name, input) in [
+            ("write_spec", json!({"spec":"brd","status":"draft","body":"# Todo app\n## Request\nBuild a todo app."})),
+            ("raise_task", json!({"title":"Todo app","ask":"Write the BRD for a todo app, then report.","attachments":[],"serves":{"spec":"brd","section":"Request"}})),
+            ("start_task", json!({"task":"{{last:\"task\":\"}}"})),
+        ] {
+            provider.reply(Reply::Tool {name: format!("mcp__x100__{name}"), input});
+        }
+        provider.reply(Reply::Text("Taking up the task.".into()));
         let harness = client
             .with_state(|s| {
                 let terminal = HarnessKind::ClaudeCodeTerminal;

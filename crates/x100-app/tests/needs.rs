@@ -17,7 +17,9 @@ fn project(run: &Run, client: &x100_client::Client) -> ProjectId {
     let project = run
         .rt
         .block_on(client.request(CreateProject {
-            dir: None,
+            source: x100_proto::ProjectSource::New {
+                name: "Project".into(),
+            },
             settings: None,
         }))
         .expect("a project")

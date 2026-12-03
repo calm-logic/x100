@@ -57,8 +57,10 @@ repeat = true
 steps = [{ call = { upsert_homebox = {} } }]
 
 [[turn]]
-when = { start_pack_contains = "PROJECT: not set up yet", input_contains = "ONLY CHANGE" }
-steps = [{ call = { set_up_project = { name = "autosync", intent = "A page.", brief = "ONLY CHANGE" } } }]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "ONLY CHANGE" }
+steps = [{ call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nA page." } } },
+  { call = { raise_task = { title = "ONLY CHANGE", ask = "ONLY CHANGE", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } }]
 
 [[turn]]
 when = { input_contains = "ONLY CHANGE" }
@@ -100,8 +102,10 @@ steps = [
 # worker make the change and accepts it; the deploy is tried before the report, as a model might,
 # and again after it.
 [[turn]]
-when = { start_pack_contains = "PROJECT: not set up yet", input_contains = "CHANGE AND DEPLOY" }
-steps = [{ call = { set_up_project = { name = "changed", intent = "A page.", brief = "CHANGE AND DEPLOY" } } }]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "CHANGE AND DEPLOY" }
+steps = [{ call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nA page." } } },
+  { call = { raise_task = { title = "CHANGE AND DEPLOY", ask = "CHANGE AND DEPLOY", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } }]
 
 [[turn]]
 when = { input_contains = "A task for you: Make the change" }

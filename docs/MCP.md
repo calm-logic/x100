@@ -23,7 +23,7 @@ longer for it. The server answers its client at once and reaches the daemon on t
 
 ## The loop
 
-1. `new_project` with `dir` imports an existing folder, and with `message` sends the first message. Change
+1. `new_project` with `kind=local` and `path` opens an existing folder, and with `message` sends the first message. Change
    what matters first with `settings` and `change_setting`.
 2. `send` talks to the chief. A message answers the chief's oldest open question unless `in_reply_to` names
    another or `new_thread` is set, as the app and the terminal do (**proposed (chief, 2026-11-28)**).
@@ -51,9 +51,9 @@ the server's own build answers again, the calls answer from it.
 | Tool | What it does |
 |---|---|
 | `projects` | Lists every project with its folder, whether it is initialized, agents, state and how much waits. |
-| `new_project` | Starts a project, on an existing folder with `dir`, with an optional first message. |
+| `new_project` | Immediately creates a ready project. Use `kind=new` with `name`, `kind=local` with an absolute `path`, or `kind=repository` with `provider`, `owner` and `repo`. An optional `message` starts the chief. |
 | `delete_project` | Deletes a project and x100's data for it. Remote cleanup is off unless asked for. |
-| `settings` | Reads a project's settings, whether it is set up and initialized, each setting with the change that sets it, the chat pick the chief runs on, and the harness accounts with their models. |
+| `settings` | Reads a project's settings, each setting with the change that sets it, the chat pick the chief runs on, and the harness accounts with their models. |
 | `change_setting` | Changes one setting, in the protocol's `SettingChange` form. |
 | `daemon_settings` | Reads the daemon's own settings, which hold for every project: each with its value, whether it is the default and what the default is, what it does, and the `change_daemon_setting` call that changes it, in the words of the app's and the terminal's daemon page. Also the decision models connected and whether each is on, with no credential. |
 | `change_daemon_setting` | Changes one daemon setting by `name`, with `value` as it would be typed (`70`, `4`, `10m`, `50G`, an absolute path, `on`/`off`) or `reset: true` for its default, and answers with its new line. What the daemon refuses comes back in its words. `name=decision_model value="gemini off"` turns a connected decision model on or off. A switch that asks first, today `run_without_sandbox`, is never turned on by one call: see below. |

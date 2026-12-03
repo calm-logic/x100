@@ -65,7 +65,9 @@ pub fn set_up(word: &str) -> String {
 when = {{ input_contains = "\nSCENARIO {word}" }}
 repeat = true
 steps = [
-  {{ call = {{ set_up_project = {{ name = "Handoff", intent = "Hand work between drivers.", brief = "{word}: the work." }} }} }},
+  {{ call = {{ write_spec = {{ spec = "brd", status = "draft", body = "Business requirements\n## Request\nHand work between drivers." }} }} }},
+  {{ call = {{ raise_task = {{ title = "{word}: the work", ask = "{word}: the work.", attachments = [], serves = {{ spec = "brd", section = "Request" }} }} }}, save = "requested" }},
+  {{ call = {{ start_task = {{ task = "{{{{requested.task}}}}" }} }} }},
 ]
 "#
     )
@@ -132,7 +134,9 @@ impl Rig {
         std::fs::create_dir_all(env.project_dir(name)).unwrap();
         let project = client
             .request(CreateProject {
-                dir: Some(env.project_dir(name)),
+                source: x100_proto::ProjectSource::Local {
+                    path: env.project_dir(name),
+                },
                 settings: None,
             })
             .await

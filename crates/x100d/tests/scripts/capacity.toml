@@ -10,8 +10,10 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "PROJECT: not set up yet" }
-steps = [{ call = { set_up_project = { name = "Capacity", intent = "Many workers on one login.", brief = "Start: hand the work out." } } }]
+when = { start_pack_contains = "ROLE: Chief\n" }
+steps = [{ call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nMany workers on one login." } } },
+  { call = { raise_task = { title = "Start: hand the work out", ask = "Start: hand the work out.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } }]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Start: " }

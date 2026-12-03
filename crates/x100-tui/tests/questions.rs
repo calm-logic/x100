@@ -21,7 +21,9 @@ fn cards_show_numbered_options_and_accept_number_then_text() {
     let project = run
         .rt
         .block_on(run.client.request(CreateProject {
-            dir: None,
+            source: x100_proto::ProjectSource::New {
+                name: "Project".into(),
+            },
             settings: None,
         }))
         .unwrap()

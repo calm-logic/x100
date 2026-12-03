@@ -75,6 +75,7 @@ Errors: rejected
         "desktop_notifications": true,
         "disk_floor": 53687091200,
         "github": null,
+        "gitlab": false,
         "homebox": null,
         "last_turn_limit": {
           "nanos": 0,
@@ -195,7 +196,7 @@ Errors: rejected
           "code_dir": null,
           "created": 1794387601000,
           "homebox": null,
-          "identity": null,
+          "identity": {"name":"Fernleaf","intent":""},
           "objective": null,
           "paused": null,
           "preview": null,
@@ -321,6 +322,7 @@ Errors: not_found
       "by": "builder",
       "event": {
         "created": {
+          "name": "Fernleaf",
           "ceo": "agt_01M74XBRM00000000000000001",
           "charter": "Own Fernleaf's launch, from brief to a live site.",
           "effort": {
@@ -768,6 +770,7 @@ Errors: none
     "desktop_notifications": true,
     "disk_floor": 53687091200,
     "github": null,
+    "gitlab": false,
     "homebox": null,
     "last_turn_limit": {
       "nanos": 0,
@@ -1182,6 +1185,10 @@ Errors: none
       "local_gh"
     ]
   },
+  "gitlab": {
+    "connected": false,
+    "logged_in": false
+  },
   "homebox": {
     "connected": {
       "address": "http://127.0.0.1:7765",
@@ -1226,6 +1233,22 @@ Errors: rejected, unavailable
     "way": "address"
   }
 }
+```
+
+### `integrations.connect_gitlab`
+
+Connects the local glab installation after checking its login status for gitlab.com.
+
+Params type `ConnectGitLab`, result type `Done`.
+
+Errors: rejected
+
+```json params
+{}
+```
+
+```json result
+{}
 ```
 
 ### `integrations.connect_github`
@@ -1405,7 +1428,7 @@ Errors: not_found
     "code_dir": null,
     "created": 1794387601000,
     "homebox": null,
-    "identity": null,
+    "identity": {"name":"Fernleaf","intent":""},
     "objective": null,
     "paused": null,
     "preview": null,
@@ -1482,7 +1505,9 @@ Errors: not_found
 
 ### `projects.create`
 
-Creates a project, and with it the chief. A new project has no name, no intent and no code directory: the chief sets it up once the builder's messages say what it is. With `dir`, it starts on that existing folder, which is its code directory from the start, and a git repository is started there if there is none. `settings` defaults to the daemon's. A client creates one as the builder sends its first message, then sends that message.
+Creates a ready project without starting a chief turn. The source has kind `new` and a name,
+`local` and an absolute path, or `repository` and a provider (github or gitlab), owner and repo.
+A disconnected provider returns a setup instruction. Settings default to the daemon's.
 
 Params type `CreateProject`, result type `ProjectCreated`.
 
@@ -1490,7 +1515,7 @@ Errors: rejected, unavailable
 
 ```json params
 {
-  "dir": null,
+  "source": { "kind": "new", "name": "Project" },
   "settings": {
     "allowed": [
       "hns_01M74XBRM00000000000000002"

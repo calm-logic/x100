@@ -400,7 +400,7 @@ fn specs_settings_preview_and_the_sidebar() {
     );
 
     let project = s.project().unwrap();
-    assert_eq!(project.name(), Some("Fernleaf"));
+    assert_eq!(project.name(), "Fernleaf");
     assert_eq!(
         project.code_dir.as_deref(),
         Some(std::path::Path::new("/home/builder/x100/fernleaf"))

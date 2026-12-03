@@ -2,7 +2,7 @@
 //! makes for the same thing.
 
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -305,20 +305,51 @@ fn target_words(t: StopTarget) -> String {
 }
 
 async fn new_project(c: &Client, a: &Args) -> Result<String, String> {
-    let dir = a.text("dir").map(str::trim).map(str::to_owned);
-    if let Some(d) = &dir
-        && !Path::new(d).is_absolute()
-    {
-        return Err(format!("{d} is not an absolute path"));
+    use x100_proto::{ProjectSource, RepositoryProvider};
+    let field = |name| {
+        a.text(name)
+            .filter(|v| !v.trim().is_empty())
+            .map(str::to_owned)
+            .ok_or_else(|| format!("Give a {name} for this source"))
+    };
+    let kind = a.needed("kind");
+    let fields: &[&str] = match kind {
+        "new" => &["name"],
+        "local" => &["path"],
+        "repository" => &["provider", "owner", "repo"],
+        _ => return Err("Choose new, local or repository".into()),
+    };
+    for key in ["name", "path", "provider", "owner", "repo"] {
+        if a.text(key).is_some() && !fields.contains(&key) {
+            return Err(format!("{key} does not apply to a {kind} project"));
+        }
     }
-    let id = c.create_project(dir.clone()).await.map_err(failed)?;
+    let source = match a.needed("kind") {
+        "new" => ProjectSource::New {
+            name: field("name")?,
+        },
+        "local" => ProjectSource::Local {
+            path: field("path")?,
+        },
+        "repository" => {
+            let provider = match a.text("provider") {
+                Some("github") => RepositoryProvider::GitHub,
+                Some("gitlab") => RepositoryProvider::GitLab,
+                _ => return Err("Choose github or gitlab".into()),
+            };
+            ProjectSource::Repository {
+                provider,
+                owner: field("owner")?,
+                repo: field("repo")?,
+            }
+        }
+        _ => return Err("Choose new, local or repository".into()),
+    };
+    let id = c.create_project(source).await.map_err(failed)?;
     c.wait_for(SETTLE, |s| s.projects.get(&id)?.project().map(|_| ()))
         .await
         .map_err(failed)?;
-    let mut out = match &dir {
-        Some(d) => format!("Created project {id} on the existing folder {d}."),
-        None => format!("Created project {id}; the chief sets it up from your first message."),
-    };
+    let mut out = format!("Created project {id}. The project is ready.");
     if let Some(m) = a.text("message").filter(|m| !m.trim().is_empty()) {
         let sent = c.send_chat(id, m, vec![], None).await.map_err(failed)?;
         let seq = message_seq(c, id, sent).await;

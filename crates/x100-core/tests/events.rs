@@ -108,6 +108,7 @@ fn project_events() -> Vec<ProjectEvent> {
     };
     vec![
         P::Created {
+            name: "Fernleaf".into(),
             ceo: agent(0),
             charter: "Own the outcome.".into(),
             effort: EffortRange::FULL,
@@ -131,15 +132,10 @@ fn project_events() -> Vec<ProjectEvent> {
                 .collect(),
             build_room: Some(x100_core::capacity::ByteCount::gib(70)),
         })),
-        P::SetUp(Identity {
-            name: "Fernleaf".into(),
-            intent: "A waitlist page for a plant shop.".into(),
-        }),
         P::Renamed(Identity {
             name: "Fernleaf shop".into(),
             intent: "A waitlist page for a plant shop.".into(),
         }),
-        P::ProjectInitialized,
         P::SettingChanged(SettingChange::Allow {
             harness: hm().harness,
             allowed: false,
@@ -261,7 +257,7 @@ fn project_events() -> Vec<ProjectEvent> {
         },
         P::Driver {
             driver: DriverId::from_u128(3),
-            event: DriverEvent::Retired(RetireReason::ProjectSetUp),
+            event: DriverEvent::Retired(RetireReason::SandboxChanged),
         },
         // A limit that named no reset, held for the account's backoff.
         P::Driver {
@@ -1384,9 +1380,7 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::Created { .. } => "Created",
         P::CodeDirSet { .. } => "CodeDirSet",
         P::Opened(_) => "Opened",
-        P::SetUp(_) => "SetUp",
         P::Renamed(_) => "Renamed",
-        P::ProjectInitialized => "ProjectInitialized",
         P::SettingChanged(_) => "SettingChanged",
         P::PreviewSet { .. } => "PreviewSet",
         P::AgentAdded(_) => "AgentAdded",

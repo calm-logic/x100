@@ -76,7 +76,9 @@ steps = [
 when = {{ input_contains = "\nBRIEF" }}
 repeat = true
 steps = [
-  {{ call = {{ set_up_project = {{ name = "Lab", intent = "Try the lab.", brief = "Write the greeting." }} }} }},
+  {{ call = {{ write_spec = {{ spec = "brd", status = "draft", body = "Business requirements\n## Request\nTry the lab." }} }} }},
+  {{ call = {{ raise_task = {{ title = "Write the greeting", ask = "Write the greeting.", attachments = [], serves = {{ spec = "brd", section = "Request" }} }} }}, save = "requested" }},
+  {{ call = {{ start_task = {{ task = "{{{{requested.task}}}}" }} }} }},
 ]
 
 # The chief hands the greeting to a Greetings lead, which hands it to a worker under the title the

@@ -325,7 +325,9 @@ steps = [
 [[turn]]
 when = {{ input_contains = "A message from the builder." }}
 steps = [
-  {{ call = {{ set_up_project = {{ name = "Fernleaf", intent = "A farm's site.", brief = "One page." }} }} }},
+  {{ call = {{ write_spec = {{ spec = "brd", status = "draft", body = "Business requirements\n## Request\nA farm's site." }} }} }},
+  {{ call = {{ raise_task = {{ title = "One page", ask = "One page.", attachments = [], serves = {{ spec = "brd", section = "Request" }} }} }}, save = "requested" }},
+  {{ call = {{ start_task = {{ task = "{{{{requested.task}}}}" }} }} }},
   {{ call = {{ message = {{ to = "builder", body = "set up", attachments = [] }} }} }},
 ]
 

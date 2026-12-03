@@ -113,32 +113,14 @@ fn the_first_message_creates_the_project_and_the_team_tab_follows_the_organisati
     run.long_waits(&client);
     let (window, mut vcx) = run.open(client.clone());
 
-    // No project: the CEO and the box for the first message straight away, no form, no panel.
-    pump_until(&mut vcx, "the message box is drawn", |vcx| {
-        bounds(vcx, "composer-input").is_some()
-    });
-    assert!(
-        bounds(&mut vcx, "tab-Team").is_none(),
-        "the main panel is hidden"
-    );
-    assert!(bounds(&mut vcx, "new-project-path").is_none(), "no form");
-
+    new_from_picker(&mut vcx, "Fernleaf");
     // "+" opens the system's file dialog. Cancelled, it adds nothing and says nothing.
     let files = run.daemon.dir.path().join("attach");
     std::fs::create_dir_all(&files).unwrap();
     std::fs::write(files.join("sketch.png"), PNG).unwrap();
     std::fs::write(files.join("notes.md"), "# Notes\nForest greens, maybe.\n").unwrap();
     run.cx.update(|cx| cx.set_global(FileDialog::System));
-    let composer = vcx.read(|cx| {
-        window
-            .read(cx)
-            .unwrap()
-            .start()
-            .expect("the start of a new project")
-            .read(cx)
-            .composer()
-            .clone()
-    });
+    let composer = selected_composer(window, &vcx);
     click(&mut vcx, "add-files");
     assert!(run.cx.did_prompt_for_paths(), "the file dialog opened");
     run.cx.simulate_path_prompt_response(|_| None);
@@ -159,11 +141,11 @@ fn the_first_message_creates_the_project_and_the_team_tab_follows_the_organisati
         move |_| Some(chosen)
     });
     pump_until(&mut vcx, "both files are chosen", |vcx| {
-        vcx.read(|cx| composer.read(cx).pending() == chosen.as_slice())
+        vcx.read(|cx| composer.read(cx).attachments().len() == chosen.len())
     });
     assert!(
-        client.with_state(|s| s.projects.is_empty()),
-        "nothing is created before the first message"
+        client.with_state(|s| s.projects.values().all(|p| p.drivers().count() == 0)),
+        "no turn runs before the first message"
     );
 
     // The first message, typed and sent with Enter, creates the project.
@@ -635,22 +617,23 @@ fn a_new_project_is_named_when_its_ceo_sets_it_up_and_another_waits_for_its_mess
     let client = run.client();
     run.long_waits(&client);
     let (window, mut vcx) = run.open(client.clone());
+    new_from_picker(&mut vcx, "Fernleaf");
     pump_until(&mut vcx, "the message box is drawn", |vcx| {
         bounds(vcx, "composer-input").is_some()
     });
 
     let dir = run.daemon.dir.path().to_path_buf();
-    let composer = vcx.read(|cx| {
-        window
-            .read(cx)
-            .unwrap()
-            .start()
-            .expect("the start of a new project")
-            .read(cx)
-            .composer()
-            .clone()
-    });
-    let pending = |vcx: &mut VisualTestContext| vcx.read(|cx| composer.read(cx).pending().to_vec());
+    let composer = selected_composer(window, &vcx);
+    let pending = |vcx: &mut VisualTestContext| {
+        vcx.read(|cx| {
+            composer
+                .read(cx)
+                .attachments()
+                .iter()
+                .map(|f| dir.join(&f.name))
+                .collect::<Vec<_>>()
+        })
+    };
     let dialog_closes = |vcx: &mut VisualTestContext| {
         pump_until(vcx, "the dialog closes", |vcx| {
             bounds(vcx, "choosing-files").is_none()
@@ -683,7 +666,9 @@ fn a_new_project_is_named_when_its_ceo_sets_it_up_and_another_waits_for_its_mess
         .update(|cx| cx.set_global(powershell(&dir, "chose", &answer)));
     click(&mut vcx, "add-files");
     dialog_closes(&mut vcx);
-    assert_eq!(pending(&mut vcx), [note.clone(), sketch.clone()]);
+    pump_until(&mut vcx, "files uploaded", |vcx| {
+        pending(vcx) == [note.clone(), sketch.clone()]
+    });
 
     // With no dialog to open, "+" opens a field for a file's path in its place, saying why, and
     // Enter adds the file.
@@ -742,9 +727,12 @@ fn a_new_project_is_named_when_its_ceo_sets_it_up_and_another_waits_for_its_mess
     pump_until(&mut vcx, "the new project is listed and selected", |vcx| {
         let selected = vcx.read(|cx| window.read(cx).unwrap().session().read(cx).selected());
         selected == Some(project)
-            && listed(window, vcx) == (vec!["Untitled".into()], "x100 \u{b7} Untitled".into())
+            && listed(window, vcx) == (vec!["Fernleaf".into()], "x100 \u{b7} Fernleaf".into())
     });
-    assert!(!state(&client, project).project().unwrap().is_set_up());
+    assert_eq!(
+        state(&client, project).project().unwrap().name(),
+        "Fernleaf"
+    );
 
     // A CEO with no leads opens straight to the unified chief detail view with output expanded.
     pump_until(&mut vcx, "the main panel opens", |vcx| {
@@ -833,38 +821,23 @@ fn a_new_project_is_named_when_its_ceo_sets_it_up_and_another_waits_for_its_mess
         "the output keeps room above skills: {own:?} in {column:?}"
     );
 
-    // "+ New project" opens the start of another, which exists only once its message is sent.
     click(&mut vcx, "new-project");
-    pump_until(&mut vcx, "the start of a new project", |vcx| {
-        let selected = vcx.read(|cx| window.read(cx).unwrap().session().read(cx).selected());
-        selected.is_none() && bounds(vcx, "composer-input").is_some()
-    });
-    assert_eq!(
-        listed(window, &vcx),
-        (vec!["Fernleaf".into()], "x100".into())
+    pump_until(
+        &mut vcx,
+        "the picker opens over the current project",
+        |vcx| bounds(vcx, "project-picker").is_some(),
     );
-    assert_eq!(
-        client.with_state(|s| s.projects.len()),
-        1,
-        "nothing created"
-    );
-
-    // On an existing folder: chosen via the folder picker under the box, then the first message
-    // starts it there.
+    assert_eq!(client.with_state(|s| s.projects.len()), 1);
     let shop = run.daemon.dir.path().join("shop");
     std::fs::create_dir_all(&shop).unwrap();
     std::fs::write(shop.join("README.md"), "# Shop\n").unwrap();
     run.cx.update(|cx| cx.set_global(FileDialog::System));
-    click(&mut vcx, "open-folder");
+    click(&mut vcx, "project-source-Local folder");
     assert!(run.cx.did_prompt_for_paths(), "the folder dialog opened");
     run.cx.simulate_path_prompt_response({
         let shop = shop.clone();
         move |_| Some(vec![shop])
     });
-    pump_until(&mut vcx, "the folder is named", |vcx| {
-        bounds(vcx, "no-folder").is_some()
-    });
-    send(&mut vcx, "hi there");
     let started = pump_for(&mut vcx, &client, ("a project on the folder", WAIT), |s| {
         s.projects
             .iter()
@@ -876,5 +849,5 @@ fn a_new_project_is_named_when_its_ceo_sets_it_up_and_another_waits_for_its_mess
         let selected = vcx.read(|cx| window.read(cx).unwrap().session().read(cx).selected());
         selected == Some(started.0) && listed(window, vcx).0.len() == 2
     });
-    assert!(listed(window, &vcx).0.contains(&"Untitled".to_owned()));
+    assert!(listed(window, &vcx).0.contains(&"shop".to_owned()));
 }

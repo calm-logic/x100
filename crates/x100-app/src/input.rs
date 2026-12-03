@@ -188,6 +188,11 @@ impl TextInput {
         self.selection.clone()
     }
 
+    pub fn set_placeholder(&mut self, value: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.placeholder = value.into();
+        cx.notify();
+    }
+
     /// Currently selected substring, or empty when nothing is selected.
     pub fn selected_text(&self) -> &str {
         &self.text[self.selection.clone()]

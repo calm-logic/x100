@@ -289,11 +289,9 @@ fn comment_text(c: &Comment, n: &Names, on: Option<String>) -> String {
 fn text(event: &ProjectEvent, n: &Names) -> String {
     use ProjectEvent as P;
     match event {
-        P::Created { .. } => "Started a new project, not set up yet".into(),
+        P::Created { name, .. } => format!("Created project {}", quote(name)),
         P::CodeDirSet { dir } => format!("Keeps the project's code in {}", dir.display()),
         P::Opened(o) => opened(o),
-        P::SetUp(i) => format!("Set the project up as {}: {}", quote(&i.name), i.intent),
-        P::ProjectInitialized => "Initialized the project: its team can be formed".into(),
         P::Renamed(i) => format!("Renamed the project {}: {}", quote(&i.name), i.intent),
         P::SettingChanged(change) => setting(n, change),
         P::PreviewSet { url } => format!("Set the preview address to {url}"),

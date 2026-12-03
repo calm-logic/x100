@@ -55,12 +55,12 @@ ffmpeg -loglevel error -f lavfi -i "color=c=0x2fd27a:s=160x120" -vf "drawbox=x=4
   -frames:v 1 "$work/sketch.png"
 printf '# Notes\nForest greens, maybe.\n' >"$work/notes.md"
 
-# No project: the window opens on the box for the first message, with no form and no face, once its
-# opening has played.
-shot new-project
-# "hi" creates the project, listed as "Untitled" until its CEO names it; the CEO only answers,
-# and with no leads the Team tab is its drilldown.
-drive click 785 470 sleep 0.5 type "hi" key Return sleep 5
+# Capture both source lists, then create a named project before chatting.
+shot project-sources
+drive key Down key Down key Return sleep 1
+shot project-providers
+drive key BackSpace key Return type "Fernleaf" key Return sleep 2
+drive click 380 759 type "hi" key Return sleep 5
 shot new-project-hi
 
 # The brief, in the chat's box, with both files chosen in the file dialog "+" opens.

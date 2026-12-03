@@ -269,6 +269,7 @@ fn the_chiefs_first_driver_after_its_rating_says_its_tier_and_why() {
         b.push(
             Actor::Builder,
             ProjectEvent::Created {
+                name: "Fernleaf".into(),
                 ceo,
                 charter: "c".into(),
                 effort: EffortRange::FULL,
@@ -419,32 +420,6 @@ fn held_team_change_names_what_it_changes_and_its_details() {
     );
 }
 
-#[test]
-fn initialization_reads_as_a_sentence() {
-    use x100_core::event::Seq;
-    use x100_core::time::Timestamp;
-    let f = fernleaf();
-    let state = ProjectState::fold(&f.log).unwrap();
-    let daemon = DaemonState::default();
-    let files = HashMap::new();
-    let names = Names {
-        project: &state,
-        daemon: &daemon,
-        files: &files,
-    };
-    let at = Timestamp::from_millis(1_000);
-    let initialized = Envelope {
-        seq: Seq(1),
-        at,
-        by: Actor::Agent(f.ceo),
-        event: ProjectEvent::ProjectInitialized,
-    };
-    assert_eq!(
-        line(&initialized, &names).text,
-        "Initialized the project: its team can be formed"
-    );
-}
-
 /// PRD-84: a driver that stopped on a spent account says which account, why and until when.
 #[test]
 fn a_driver_stopped_on_a_spent_account_names_the_account_why_and_until_when() {
@@ -465,6 +440,7 @@ fn a_driver_stopped_on_a_spent_account_names_the_account_why_and_until_when() {
         b.push(
             Actor::Builder,
             ProjectEvent::Created {
+                name: "Fernleaf".into(),
                 ceo,
                 charter: "c".into(),
                 effort: EffortRange::FULL,
@@ -556,6 +532,7 @@ fn the_log_says_what_chose_each_drivers_model_and_when_the_pick_changes() {
     b.push(
         Actor::Builder,
         ProjectEvent::Created {
+            name: "Fernleaf".into(),
             ceo,
             charter: "c".into(),
             effort: EffortRange::FULL,

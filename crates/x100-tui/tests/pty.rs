@@ -145,13 +145,13 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
     let mut x = Pty::spawn(&run);
 
     // The first run: a box to write in, no form.
-    let text = x.wait_for("the first screen", |s| {
-        s.contains("Tell the chief what you want to build.")
-    });
+    let text = x.wait_for("the first screen", |s| s.contains("Sources"));
     capture("first-run", &text);
+    x.send("\rFernleaf\r");
+    x.wait_for("the project opens", |s| s.contains("x100 · Fernleaf"));
     x.send("Launch Fernleaf\nA landing page for Fernleaf, a plant shop, with a waitlist.\r");
     let text = x.wait_for("the CEO's answer", |s| {
-        s.contains("x100 · Fernleaf") && s.contains("Setting it up now.")
+        s.contains("x100 · Fernleaf") && s.contains("Fernleaf it is")
     });
     assert!(text.contains("You    Launch Fernleaf"), "{text}");
     let project = *run
@@ -235,10 +235,7 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
     // The next run opens on the same project, and on the tab left open.
     let mut again = Pty::spawn(&run);
     let text = again.wait_for("the same project", |s| s.contains("x100 · Fernleaf"));
-    assert!(
-        !text.contains("Tell the chief what you want to build."),
-        "{text}"
-    );
+    assert!(!text.contains("Sources"), "{text}");
     assert!(
         text.contains("Ask me about"),
         "it opens on Settings: {text}"

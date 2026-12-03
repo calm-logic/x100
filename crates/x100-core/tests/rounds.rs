@@ -36,6 +36,7 @@ fn objective() -> Objective {
 fn start() -> Vec<ProjectEvent> {
     vec![
         ProjectEvent::Created {
+            name: "Fernleaf".into(),
             ceo: CEO,
             charter: "Own the outcome.".into(),
             effort: EffortRange::FULL,
@@ -55,7 +56,7 @@ fn start() -> Vec<ProjectEvent> {
         ProjectEvent::CodeDirSet {
             dir: "/code/shop".into(),
         },
-        ProjectEvent::SetUp(Identity {
+        ProjectEvent::Renamed(Identity {
             name: "Shop".into(),
             intent: "A shop.".into(),
         }),
@@ -268,7 +269,7 @@ fn an_objective_needs_a_code_directory() {
     let created = start().into_iter().take(1).collect();
     assert_eq!(
         fold(with(created, vec![set()])).unwrap_err(),
-        Corrupt::NotSetUp
+        Corrupt::NoCodeDirectory
     );
 }
 

@@ -429,7 +429,9 @@ steps = [
     let project = run
         .rt
         .block_on(client.request(x100_proto::CreateProject {
-            dir: None,
+            source: x100_proto::ProjectSource::New {
+                name: "Project".into(),
+            },
             settings: None,
         }))
         .expect("project created")

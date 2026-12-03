@@ -49,6 +49,7 @@ pub struct IntegrationsPart {
     open_menu: Option<OpenMenu>,
     homebox_outcome: Option<Outcome>,
     github_outcome: Option<Outcome>,
+    gitlab_outcome: Option<Outcome>,
     _submit: Subscription,
     _subscription: Subscription,
 }
@@ -81,6 +82,7 @@ impl IntegrationsPart {
             open_menu: None,
             homebox_outcome: None,
             github_outcome: None,
+            gitlab_outcome: None,
             _submit: submit,
             _subscription: subscription,
         };
@@ -260,6 +262,7 @@ impl IntegrationsPart {
         let outcome = Some(Outcome::Working);
         match which {
             Integration::Homebox => self.homebox_outcome = outcome,
+            Integration::GitLab => self.gitlab_outcome = outcome,
             Integration::GitHub => {
                 self.github_outcome = outcome;
                 self.github_code = None;
@@ -272,6 +275,7 @@ impl IntegrationsPart {
             move |this, result, cx| {
                 match which {
                     Integration::Homebox => this.homebox_outcome = result.err(),
+                    Integration::GitLab => this.gitlab_outcome = result.err(),
                     Integration::GitHub => this.github_outcome = result.err(),
                 }
                 this.look(cx);
@@ -618,6 +622,47 @@ impl Render for IntegrationsPart {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut rows = self.homebox_rows(cx);
         rows.extend(self.github_rows(cx));
+        let connected = self
+            .model
+            .found
+            .as_ref()
+            .is_some_and(|f| f.gitlab.connected);
+        let button = ui::button(
+            "gitlab-connect",
+            if connected { "Disconnect" } else { "Connect" },
+        )
+        .on_click(cx.listener(move |this, _, _, cx| {
+            if connected {
+                this.disconnect(Integration::GitLab, cx);
+            } else {
+                let client = this.client(cx);
+                this.gitlab_outcome = Some(Outcome::Working);
+                notice::run(
+                    cx,
+                    async move { client.connect_gitlab().await },
+                    |this, result, cx| {
+                        this.gitlab_outcome = result.err();
+                        this.look(cx);
+                        cx.notify();
+                    },
+                );
+            }
+        }));
+        rows.push(
+            ui::row(
+                "help-gitlab",
+                "GitLab",
+                Some(SharedString::from(if connected {
+                    "Connected through glab on this machine."
+                } else {
+                    "Run glab auth login for gitlab.com, then connect."
+                })),
+                div()
+                    .children(self.gitlab_outcome.as_ref().map(notice::line))
+                    .child(button),
+            )
+            .into_any_element(),
+        );
         div()
             .flex()
             .flex_col()

@@ -166,6 +166,7 @@ fn spawn(dir: &Path, scripts: &Path, at: Timestamp, env: &[(String, String)]) ->
         .env("X100_NO_KEYCHAIN", "1")
         .env("X100_DOCKER", "/nonexistent/x100-test/docker")
         .env("X100_GH", "/nonexistent/x100-test/gh")
+        .env("X100_GLAB", "/nonexistent/x100-test/glab")
         .envs(env.iter().map(|(k, v)| (k, v)))
         .stdin(Stdio::null())
         .spawn()
@@ -264,7 +265,9 @@ impl Run {
             };
             let project = client
                 .request(CreateProject {
-                    dir: None,
+                    source: x100_proto::ProjectSource::New {
+                        name: "Fernleaf".into(),
+                    },
                     settings: Some(settings),
                 })
                 .await
@@ -380,6 +383,35 @@ pub fn bounds(vcx: &mut VisualTestContext, selector: &'static str) -> Option<Bou
 /// Clicks what is drawn as `selector`, first scrolling the page under the pointer, as the wheel
 /// would, until its centre is inside the window: a part added above it must not leave it under
 /// the fold.
+pub fn new_from_picker(vcx: &mut VisualTestContext, name: &str) {
+    pump_until(vcx, "project sources appear", |vcx| {
+        bounds(vcx, "project-source-New project").is_some()
+    });
+    click(vcx, "project-source-New project");
+    vcx.simulate_input(name);
+    vcx.simulate_keystrokes("enter");
+    pump_until(vcx, "the new project opens", |vcx| {
+        bounds(vcx, "composer-input").is_some()
+    });
+}
+
+pub fn selected_composer(
+    window: WindowHandle<Shell>,
+    vcx: &VisualTestContext,
+) -> gpui::Entity<x100_app::chat::Composer> {
+    vcx.read(|cx| {
+        let shell = window.read(cx).unwrap();
+        let project = shell.session().read(cx).selected().unwrap();
+        shell
+            .project(project)
+            .unwrap()
+            .chat
+            .read(cx)
+            .composer()
+            .clone()
+    })
+}
+
 pub fn click(vcx: &mut VisualTestContext, selector: &'static str) {
     let drawn = |vcx: &mut VisualTestContext| {
         vcx.debug_bounds(selector)

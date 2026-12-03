@@ -36,7 +36,7 @@ pub use activity::{ActivityFeed, ActivityStep, TurnActivity};
 pub use composer::{Composer, Target};
 pub use model_picker::{ModelCatalog, ModelOption, ModelPicker, ModelSelection, ProviderGroup};
 pub use pick::{PickEvent, PickFrom, Picker};
-pub use start::{Opening, StartView};
+pub use start::StartView;
 
 use crate::glass;
 use crate::held::HeldStrip;

@@ -27,7 +27,9 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Try two strategies" }
 steps = [
-  { call = { set_up_project = { name = "Strategies", intent = "Try two strategies.", brief = "Compare A and B." } }, save = "setup" },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nTry two strategies." } } },
+  { call = { raise_task = { title = "Compare A and B", ask = "Compare A and B.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "setup" },
+  { call = { start_task = { task = "{{setup.task}}" } } },
   { call = { form_team = { leads = [{ role = "Tech", charter = "Runs the strategies.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Try two strategies", ask = "Try A and B.", attachments = [] } }, effort = "medium" } }, save = "opt" },
   { call = { wait = { task = "{{setup.task}}", progress = { note = "Tech is on it.", done = 10 } } } },
@@ -80,7 +82,9 @@ fn started() -> Open {
     std::fs::create_dir_all(&dir).expect("the project's folder");
     let project = run
         .rt
-        .block_on(run.client.create_project(Some(dir.display().to_string())))
+        .block_on(run.client.create_project(x100_proto::ProjectSource::Local {
+            path: dir.display().to_string(),
+        }))
         .expect("a project");
     run.rt
         .block_on(

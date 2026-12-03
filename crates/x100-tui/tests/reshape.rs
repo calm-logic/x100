@@ -46,7 +46,9 @@ fn the_setting_is_turned_on_in_settings_and_the_chiefs_change_is_shown_and_rever
     let project = run
         .rt
         .block_on(client.request(CreateProject {
-            dir: None,
+            source: x100_proto::ProjectSource::New {
+                name: "Project".into(),
+            },
             settings: None,
         }))
         .expect("the project is created")
@@ -76,7 +78,7 @@ fn the_setting_is_turned_on_in_settings_and_the_chiefs_change_is_shown_and_rever
                 let reported = p
                     .tasks()
                     .all(|t| !matches!(t.state, x100_core::task::TaskState::InProgress(_)));
-                (p.project()?.is_set_up() && reported && p.tasks().count() > 0).then_some(())
+                (p.project()?.code_dir.is_some() && reported && p.tasks().count() > 0).then_some(())
             })
             .await
             .expect("the chief sets the project up and reports its first task");

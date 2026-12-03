@@ -5,6 +5,11 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- Project creation runs in the daemon. The desktop and terminal pickers offer a named repository,
+  a local folder, and a GitHub or GitLab clone. The chief starts with the builder's first message.
+  Existing installations run `scripts/migrate-project-creation.py` with the daemon stopped and
+  the candidate `x100-fold-check` before starting this build.
+
 - **Threads, cut 1b: the views (2026-12-03, branch `feat/threads-1b` from d169f315).** **Decided by the owner,
   2026-12-03:** agents and subagents are shown as threads, not as terminals, in the manner of a T3 Code thread (the
   owner's reference screenshot: plain assistant blocks, work folded into one summary row, thinking as a row of its

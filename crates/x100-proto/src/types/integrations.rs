@@ -16,6 +16,7 @@ pub struct ListIntegrations {}
 pub struct IntegrationList {
     pub homebox: HomeboxStatus,
     pub github: GitHubStatus,
+    pub gitlab: GitLabStatus,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,6 +28,15 @@ pub struct HomeboxStatus {
     /// The way offered first: `local` when one is found here.
     pub default_way: HomeboxWay,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct GitLabStatus {
+    pub connected: bool,
+    pub logged_in: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ConnectGitLab {}
 
 /// A way GitHub can be connected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -92,6 +102,7 @@ pub enum GitHubConnecting {
 pub enum Integration {
     Homebox,
     GitHub,
+    GitLab,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

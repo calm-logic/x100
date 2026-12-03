@@ -49,6 +49,7 @@ pub const PROXY_UPSTREAM_CA_ENV: &str = "X100_PROXY_UPSTREAM_CA";
 /// local": `docker` on the path unless named.
 pub const DOCKER_ENV: &str = "X100_DOCKER";
 /// The `gh` program GitHub's "use local" runs: `gh` on the path unless named.
+pub const GLAB_ENV: &str = "X100_GLAB";
 pub const GH_ENV: &str = "X100_GH";
 /// Where a project's repository is pushed, as `<base>/<owner>/<name>.git`: GitHub unless named.
 /// For tests, a `file://` directory of bare repositories.
@@ -142,6 +143,7 @@ pub struct Config {
     pub proxy_upstream_ca: Option<PathBuf>,
     pub docker: PathBuf,
     pub gh: PathBuf,
+    pub glab: PathBuf,
     pub github_git_base: String,
     pub github_client_id: Option<String>,
 }
@@ -175,6 +177,7 @@ impl Config {
             proxy_resolve: std::collections::HashMap::new(),
             proxy_upstream_ca: None,
             docker: PathBuf::from("docker"),
+            glab: PathBuf::from("glab"),
             gh: PathBuf::from("gh"),
             github_git_base: "https://github.com".into(),
             github_client_id: None,
@@ -278,6 +281,9 @@ impl Config {
         }
         if let Some(docker) = env(DOCKER_ENV) {
             config.docker = PathBuf::from(docker);
+        }
+        if let Some(glab) = env(GLAB_ENV) {
+            config.glab = glab.into();
         }
         if let Some(gh) = env(GH_ENV) {
             config.gh = PathBuf::from(gh);

@@ -26,7 +26,9 @@ const TURNS: &str = r##"
 [[turn]]
 when = { input_contains = "\nSCENARIO ALPHA" }
 steps = [
-  { call = { set_up_project = { name = "Alpha", intent = "Asks and spends.", brief = "ALPHA: the work." } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nAsks and spends." } } },
+  { call = { raise_task = { title = "ALPHA: the work", ask = "ALPHA: the work.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
 ]
 
 [[turn]]
@@ -48,7 +50,9 @@ steps = [
 [[turn]]
 when = { input_contains = "\nSCENARIO BETA" }
 steps = [
-  { call = { set_up_project = { name = "Beta", intent = "Merges and writes.", brief = "BETA: the work." } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nMerges and writes." } } },
+  { call = { raise_task = { title = "BETA: the work", ask = "BETA: the work.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
 ]
 
 # Beta's lead writes a file, so its task lands on main when the chief accepts it, and that

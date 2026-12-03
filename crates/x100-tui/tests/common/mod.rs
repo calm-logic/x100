@@ -108,6 +108,7 @@ impl Daemon {
             .env("X100_NO_KEYCHAIN", "1")
             .env("X100_DOCKER", "/nonexistent/x100-test/docker")
             .env("X100_GH", "/nonexistent/x100-test/gh")
+            .env("X100_GLAB", "/nonexistent/x100-test/glab")
             .envs(env.iter().map(|(k, v)| (k, v)))
             .stdin(Stdio::null())
             .spawn()
@@ -228,7 +229,9 @@ impl Run {
             };
             let project = client
                 .request(CreateProject {
-                    dir: None,
+                    source: x100_proto::ProjectSource::New {
+                        name: "Fernleaf".into(),
+                    },
                     settings: Some(settings),
                 })
                 .await

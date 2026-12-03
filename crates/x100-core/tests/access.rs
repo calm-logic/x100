@@ -34,6 +34,7 @@ impl Log {
             seq: 0,
         };
         let created = ProjectEvent::Created {
+            name: "Fernleaf".into(),
             ceo: CEO,
             charter: "Own the outcome.".into(),
             effort: EffortRange::FULL,

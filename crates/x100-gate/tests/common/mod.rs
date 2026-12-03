@@ -57,6 +57,7 @@ pub fn bare(level: AskMeAbout) -> (ProjectState, AgentId) {
         &mut state,
         Actor::Builder,
         ProjectEvent::Created {
+            name: "Fernleaf".into(),
             ceo,
             charter: "Test".into(),
             effort: EffortRange::FULL,

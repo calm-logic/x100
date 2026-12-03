@@ -26,9 +26,11 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "PROJECT: not set up yet" }
+when = { start_pack_contains = "ROLE: Chief\n" }
 steps = [
-  { call = { set_up_project = { name = "Todo", intent = "A todo page.", brief = "Build the todo page." } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nA todo page." } } },
+  { call = { raise_task = { title = "Build the todo page", ask = "Build the todo page.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
 ]
 
 [[turn]]
@@ -89,7 +91,9 @@ fn a_recorded_page_shows_in_files_as_evidence_of_its_task() {
     let project = run.rt.block_on(async {
         let project = client
             .request(CreateProject {
-                dir: Some(dir.to_string_lossy().into_owned()),
+                source: x100_proto::ProjectSource::Local {
+                    path: dir.to_string_lossy().into_owned(),
+                },
                 settings: None,
             })
             .await

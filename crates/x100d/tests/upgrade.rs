@@ -67,7 +67,9 @@ steps = [
 [[turn]]
 when = { input_contains = "\nHOLD ME" }
 steps = [
-  { call = { set_up_project = { name = "Hold", intent = "Waits.", brief = "HOLD: the work." } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nWaits." } } },
+  { call = { raise_task = { title = "HOLD: the work", ask = "HOLD: the work.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
 ]
 
 [[turn]]

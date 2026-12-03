@@ -18,6 +18,7 @@ const CEO: AgentId = AgentId::from_u128(1);
 
 fn created() -> ProjectEvent {
     ProjectEvent::Created {
+        name: "Fernleaf".into(),
         ceo: CEO,
         charter: "Own the outcome.".into(),
         effort: EffortRange::FULL,
@@ -80,9 +81,9 @@ fn a_new_project_has_its_ceo_and_no_name_intent_or_code_directory() {
     ])
     .unwrap();
     let project = state.project().unwrap();
-    assert_eq!(project.name(), None);
-    assert!(!project.is_set_up());
-    assert_eq!(project.identity, None);
+    assert_eq!(project.name(), "Fernleaf");
+    assert!(project.code_dir.is_none());
+    assert!(project.identity.intent.is_empty());
     assert_eq!(project.code_dir, None);
     assert_eq!(project.ceo, CEO);
     assert_eq!(state.agent(CEO).unwrap().role, "Chief");
@@ -96,15 +97,12 @@ fn setting_up_names_the_project_and_renaming_changes_only_the_name_and_intent() 
     let (state, parts) = fold(vec![
         created(),
         ProjectEvent::CodeDirSet { dir: dir.into() },
-        ProjectEvent::SetUp(identity("Fernleaf")),
+        ProjectEvent::Renamed(identity("Fernleaf")),
     ])
     .unwrap();
     let project = state.project().unwrap();
-    assert_eq!(project.name(), Some("Fernleaf"));
-    assert_eq!(
-        project.identity.as_ref().unwrap().intent,
-        "A waitlist page for a plant shop."
-    );
+    assert_eq!(project.name(), "Fernleaf");
+    assert_eq!(project.identity.intent, "A waitlist page for a plant shop.");
     assert_eq!(project.code_dir.as_deref(), Some(Path::new(dir)));
     for part in [
         ProjectPart::Sidebar,
@@ -117,12 +115,12 @@ fn setting_up_names_the_project_and_renaming_changes_only_the_name_and_intent() 
     let (renamed, parts) = fold(vec![
         created(),
         ProjectEvent::CodeDirSet { dir: dir.into() },
-        ProjectEvent::SetUp(identity("Fernleaf")),
+        ProjectEvent::Renamed(identity("Fernleaf")),
         ProjectEvent::Renamed(identity("Fernleaf Shop")),
     ])
     .unwrap();
     let project = renamed.project().unwrap();
-    assert_eq!(project.name(), Some("Fernleaf Shop"));
+    assert_eq!(project.name(), "Fernleaf Shop");
     assert_eq!(project.code_dir.as_deref(), Some(Path::new(dir)));
     assert!(parts.contains(&ProjectPart::Sidebar));
 }
@@ -137,22 +135,11 @@ fn a_project_on_an_existing_folder_has_its_directory_before_it_is_set_up() {
     ])
     .unwrap();
     let project = state.project().unwrap();
-    assert!(!project.is_set_up());
     assert_eq!(project.code_dir.as_deref(), Some(Path::new("/home/b/shop")));
 }
 
 #[test]
-fn out_of_turn_naming_and_a_moved_directory_are_errors() {
-    let renamed_first = fold(vec![created(), ProjectEvent::Renamed(identity("A"))]);
-    assert_eq!(renamed_first.unwrap_err(), Corrupt::NotSetUp);
-
-    let twice = fold(vec![
-        created(),
-        ProjectEvent::SetUp(identity("A")),
-        ProjectEvent::SetUp(identity("B")),
-    ]);
-    assert_eq!(twice.unwrap_err(), Corrupt::AlreadySetUp);
-
+fn a_moved_directory_is_refused() {
     let moved = fold(vec![
         created(),
         ProjectEvent::CodeDirSet { dir: "/a".into() },

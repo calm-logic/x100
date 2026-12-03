@@ -49,17 +49,37 @@ pub struct GetProject {
     pub project: ProjectId,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RepositoryProvider {
+    GitHub,
+    GitLab,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ProjectSource {
+    New {
+        name: String,
+    },
+    Local {
+        path: String,
+    },
+    Repository {
+        provider: RepositoryProvider,
+        owner: String,
+        repo: String,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CreateProject {
-    /// An existing folder to start the project on, as an absolute path: its code directory from
-    /// the start, where a git repository is started if it has none. Without it the project has
-    /// no code until its chief sets it up.
-    pub dir: Option<String>,
+    pub source: ProjectSource,
     /// Defaults to the daemon's.
     pub settings: Option<Settings>,
 }
 
-/// The builder renames a project its chief has set up. The intent and the code directory stay.
+/// The builder renames a project. The intent and the code directory stay.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RenameProject {
     pub project: ProjectId,

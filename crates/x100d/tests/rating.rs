@@ -560,7 +560,9 @@ steps = [
 [[turn]]
 when = {{ input_contains = "Fix the typo" }}
 steps = [
-  {{ call = {{ set_up_project = {{ name = "Typo", intent = "Fixes things.", brief = "TYPO: fix it." }} }} }},
+  {{ call = {{ write_spec = {{ spec = "brd", status = "draft", body = "Business requirements\n## Request\nFixes things." }} }} }},
+  {{ call = {{ raise_task = {{ title = "TYPO: fix it", ask = "TYPO: fix it.", attachments = [], serves = {{ spec = "brd", section = "Request" }} }} }}, save = "requested" }},
+  {{ call = {{ start_task = {{ task = "{{{{requested.task}}}}" }} }} }},
 ]
 
 [[turn]]

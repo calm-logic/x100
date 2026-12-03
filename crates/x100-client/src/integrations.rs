@@ -33,6 +33,10 @@ impl Client {
         .await
     }
 
+    pub async fn connect_gitlab(&self) -> Result<(), ClientError> {
+        self.request(x100_proto::ConnectGitLab {}).await.map(|_| ())
+    }
+
     pub async fn connect_github(&self, way: GitHubMethod) -> Result<GitHubConnecting, ClientError> {
         self.request(ConnectGitHub { way }).await
     }

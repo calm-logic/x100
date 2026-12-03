@@ -158,9 +158,12 @@ Each item is tagged:
 ### The app window
 
 - **v1** A native desktop window with three areas: a projects sidebar, a chat with the chief, and a main panel.
-- **v1** With no project open, the window shows the chief and a box to write in. There is no form. Sending the
-  first message creates the project and opens the main panel. The project shows as "Untitled" until the chief
-  names it. A small control starts a project on a folder that already exists.
+- **v1** Choose **New project** in the sidebar to open the source picker. Start a new Git repository
+  by name, open a local folder in place, or clone a repository through GitHub or GitLab. New and
+  cloned folders live under the projects root. A local folder without Git gets an initial commit
+  of its eligible files so agents have a common starting revision. The daemon returns a ready
+  project. The chief starts when the builder sends a message. The builder can ask the chief to
+  describe an imported codebase in specifications as ordinary work.
   - **decided (owner, 2026-11-17)** x100's own repository can be such a folder: its chief, leads and workers do
     the roadmap's work there under the rules in its `AGENTS.md`.
   - **proposed (R12)** On a repository x100 did not create, x100 adds one line, `.x100/`, to `.git/info/exclude`,
@@ -281,16 +284,6 @@ Each item is tagged:
 
 ### Team
 
-- **v1** A project is initialized before its team is formed. A brand-new project is initialized by its first
-  `set_up_project`, with no folder or on an empty one; an imported folder, one that held files or commits before x100
-  opened it, by `initialize_project`, once the chief has written a specification in each of its BRD, PRD and ADD. Until
-  then no lead or worker joins the team: `form_team`, `create_worker`, `delegate` to a new worker and a team change
-  that adds a lead are refused, and the refusal names what is missing. Every project is held to this. A project
-  whose team was formed before the rule existed keeps that team at work, and reads as not initialized until its
-  chief calls `initialize_project`. When the daemon starts on such a project, it wakes the chief with a note to
-  initialize it, and the list of what needs the builder shows the project until it is initialized. The terminal's Settings, the app's Settings, and the `projects` and `settings`
-  the builder's MCP server shows each say whether the project is not set up, not initialized or initialized, in the
-  same words from `x100_client::words::Initialization`.
 - **v1** **decided (owner, 2026-11-28)** The chief invents any lead role it needs, each described in a short
   charter the builder can read; there is no list of roles to choose from.
 - **v1** Unified agent detail view focused on one agent at a time, starting on the chief. The focused agent's face
@@ -1003,7 +996,7 @@ say whether its teams climb better than a lone agent or a team that never change
   not reviewed, an agent that has waited too long for a driver, whose work is never given up for it, an agent
   whose drivers kept failing, named with the
   last error and when it is tried again, a chief that
-  stopped without answering, a project with a team that was never initialized), a harness that needs the
+  stopped without answering), a harness that needs the
   builder (no login, its program gone, or a key or login still refused after a quarter of an hour of the
   daemon's tries, which says to sign in again, as `/login` in Claude Code), work the builder stopped, paused
   projects, and a merge whose check could not run. Each says its project, what it

@@ -122,6 +122,7 @@ pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
         Call::SetDecisionModelEnabled(p) => out(decision::set_enabled(hub, p).await),
         Call::ListIntegrations(_) => out(Ok(integrations::list(hub).await)),
         Call::ConnectHomebox(p) => out(integrations::connect_homebox(hub, p).await),
+        Call::ConnectGitLab(_) => out(integrations::connect_gitlab(hub).await),
         Call::ConnectGitHub(p) => out(integrations::connect_github(hub, p).await),
         Call::DisconnectIntegration(p) => out(integrations::disconnect(hub, p).await),
         Call::ListHomeboxProjects(_) => out(integrations::homebox_projects(hub).await),

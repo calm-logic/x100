@@ -141,6 +141,9 @@ pub struct DaemonSettings {
     /// The GitHub account x100 creates repositories under and pushes to. Until it is connected,
     /// a project's repository stays on this machine.
     pub github: Option<GitHubConnection>,
+    /// The builder connected glab for repository cloning. Its login stays with the CLI.
+    #[serde(default)]
+    pub gitlab: bool,
     /// The desktop app shows a notification for each new thing that waits for the builder. The
     /// app's own setting, kept here with the rest so every window and machine reads one value.
     #[serde(default = "on")]
@@ -232,6 +235,7 @@ impl Default for DaemonSettings {
             decision_models: Vec::new(),
             decision_threshold: percent(70),
             homebox: None,
+            gitlab: false,
             github: None,
             desktop_notifications: true,
             accounts: Vec::new(),
@@ -281,6 +285,7 @@ pub enum DaemonSetting {
     DecisionModels(Vec<ConfiguredDecisionModel>),
     DecisionThreshold(Percent),
     Homebox(Option<HomeboxConnection>),
+    GitLab(bool),
     GitHub(Option<GitHubConnection>),
     DesktopNotifications(bool),
     HarnessAccounts(Vec<HarnessAccount>),
@@ -351,6 +356,7 @@ impl DaemonSettings {
             }
             S::DecisionThreshold(v) => self.decision_threshold = v,
             S::Homebox(v) => self.homebox = v,
+            S::GitLab(v) => self.gitlab = v,
             S::GitHub(v) => self.github = v,
             S::DesktopNotifications(v) => self.desktop_notifications = v,
             S::HarnessAccounts(v) => self.accounts = v,

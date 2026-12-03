@@ -96,7 +96,9 @@ impl Run {
         };
         let project = client
             .request(CreateProject {
-                dir: None,
+                source: x100_proto::ProjectSource::New {
+                    name: "Project".into(),
+                },
                 settings: Some(settings),
             })
             .await
@@ -365,8 +367,10 @@ efforts = ["low", "medium", "high"]
 price = {{ input = 1.0, output = 5.0 }}
 
 [[turn]]
-when = {{ start_pack_contains = "PROJECT: not set up yet" }}
-steps = [{{ call = {{ set_up_project = {{ name = "Twenty", intent = "Twenty agents at once.", brief = "Start: build it all." }} }} }}]
+when = {{ start_pack_contains = "ROLE: Chief\n" }}
+steps = [{{ call = {{ write_spec = {{ spec = "brd", status = "draft", body = "Business requirements\n## Request\nTwenty agents at once." }} }} }},
+  {{ call = {{ raise_task = {{ title = "Start: build it all", ask = "Start: build it all.", attachments = [], serves = {{ spec = "brd", section = "Request" }} }} }}, save = "requested" }},
+  {{ call = {{ start_task = {{ task = "{{{{requested.task}}}}" }} }} }}]
 
 [[turn]]
 when = {{ start_pack_contains = "ROLE: Chief\n", input_contains = "Start: " }}
@@ -511,7 +515,9 @@ async fn twenty_agents_run_a_scripted_project_to_the_end_within_the_caps() {
     };
     let project = client
         .request(CreateProject {
-            dir: None,
+            source: x100_proto::ProjectSource::New {
+                name: "Project".into(),
+            },
             settings: Some(settings),
         })
         .await
@@ -688,8 +694,10 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "PROJECT: not set up yet" }
-steps = [{ call = { set_up_project = { name = "Limited", intent = "One login, used up.", brief = "Start: build it." } } }]
+when = { start_pack_contains = "ROLE: Chief\n" }
+steps = [{ call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nOne login, used up." } } },
+  { call = { raise_task = { title = "Start: build it", ask = "Start: build it.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } }]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Start: " }
@@ -809,7 +817,9 @@ async fn a_reset_that_fell_due_while_the_daemon_was_stopped_fires_when_it_starts
     };
     let project = client
         .request(CreateProject {
-            dir: None,
+            source: x100_proto::ProjectSource::New {
+                name: "Project".into(),
+            },
             settings: Some(settings),
         })
         .await

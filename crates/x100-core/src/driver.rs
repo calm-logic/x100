@@ -278,9 +278,6 @@ pub enum RetireReason {
     /// It is healthy, but between turns it no longer fits its agent's work. Retired, not handed
     /// off: between turns there is nothing left for a last turn to write.
     Unfit(Unfit),
-    /// It worked in a scratch directory because the project had no code yet. The project is set
-    /// up now, and a driver cannot move into the code directory, so a new one starts there.
-    ProjectSetUp,
     /// What the project's sandboxes show changed since its sandbox was made: the builder granted
     /// or took back a path, or changed the sandbox setup. A sandbox's mounts are fixed when it
     /// is made, so the agent's next turn is on a new driver in a new sandbox.

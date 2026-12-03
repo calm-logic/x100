@@ -237,6 +237,9 @@ methods! {
     /// Homebox refuses, is `rejected`.
     ConnectHomebox, "integrations.connect_homebox", ConnectHomebox => HomeboxConnected, [Rejected, Unavailable];
 
+    /// Connects the local glab CLI after checking its sign-in to gitlab.com.
+    ConnectGitLab, "integrations.connect_gitlab", ConnectGitLab => Done, [Rejected];
+
     /// Connects GitHub, where a project's repository is created and pushed so Homebox can deploy
     /// it. `local_gh` uses the `gh` command line logged in here, whose token the daemon never
     /// reads. `device_flow` starts GitHub's device flow and answers with the code the builder

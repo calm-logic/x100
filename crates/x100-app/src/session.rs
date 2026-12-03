@@ -95,9 +95,9 @@ pub enum Aside {
 
 pub struct Session {
     client: Client,
-    /// `None` while the builder is starting a new project: the window shows the CEO and the box
-    /// for the first message, and the project is created when that is sent.
+    /// The project behind the picker, if one is open.
     selected: Option<ProjectId>,
+    pub(crate) choosing_project: bool,
     link: Link,
     previews: HashMap<FileId, Preview>,
     /// Every file's name as long as the window has been open, so the Log can say which file was
@@ -245,6 +245,7 @@ impl Session {
         Self {
             client,
             selected: None,
+            choosing_project: true,
             link,
             previews: HashMap::new(),
             file_names: HashMap::new(),
@@ -293,7 +294,12 @@ impl Session {
     }
 
     pub fn select(&mut self, project: ProjectId, cx: &mut Context<Self>) {
-        if self.selected != Some(project) || self.aside.is_some() || self.settings_open {
+        if self.choosing_project
+            || self.selected != Some(project)
+            || self.aside.is_some()
+            || self.settings_open
+        {
+            self.choosing_project = false;
             self.selected = Some(project);
             self.aside = None;
             self.settings_open = false;
@@ -301,12 +307,14 @@ impl Session {
         }
     }
 
-    /// Shows the start of a new project, which exists only once its first message is sent.
     pub fn start_new(&mut self, cx: &mut Context<Self>) {
-        let was_open = self.aside.take().is_some() || std::mem::take(&mut self.settings_open);
-        if self.selected.take().is_some() || was_open {
-            cx.emit(SessionEvent::Selected);
-        }
+        self.choosing_project = true;
+        cx.emit(SessionEvent::Selected);
+    }
+
+    pub(crate) fn close_project_picker(&mut self, cx: &mut Context<Self>) {
+        self.choosing_project = false;
+        cx.emit(SessionEvent::Selected);
     }
 
     /// Reads one project's state, with the daemon's for the names of harnesses and machines.
@@ -481,6 +489,7 @@ impl Session {
                 .or_else(|| s.daemon.projects().next())
                 .map(|(id, _)| id)
         });
+        self.choosing_project = self.selected.is_none();
     }
 
     /// The image to preview a file with, fetched from the daemon the first time it is asked for.

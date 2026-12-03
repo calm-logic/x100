@@ -1,5 +1,4 @@
-# Fernleaf, modelled on the demo: the builder's first message to a new project, which the CEO sets
-# up from it, a BRD, three leads, workers under each of them and a
+# Fernleaf, modelled on the demo: the builder's first message to a new project, a BRD, three leads, workers under each of them and a
 # worker with a worker of its own, a lead asking another lead, a question to the builder, a worker
 # waiting on a job of its own, a daily job delegating smoke tests, and the final report. Only
 # workers write files: the chief and the leads hand the work out.
@@ -29,26 +28,19 @@ cache_lifetime_secs = 300
 efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0, cache_read = 0.1 }
 
-# The project is new: the CEO, on a driver in the scratch directory, sets it up from the builder's
-# first message, which opens its task. Its next turn is on a new driver in the code directory.
+# The builder asks for work. The chief records the requirement and takes up the task.
 [[turn]]
-when = { start_pack_contains = "PROJECT: not set up yet", input_contains = "Launch Fernleaf" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Launch Fernleaf" }
 steps = [
-  { text = "The builder wants a waitlist page for a plant shop." },
-  { call = { message = { to = "builder", body = "Fernleaf it is: a waitlist page for a plant shop. Setting it up now.", attachments = [], in_reply_to = "{{input:Message}}" } } },
-  { call = { set_up_project = { name = "Fernleaf", intent = "A waitlist page for Fernleaf, a plant shop.", brief = "Launch Fernleaf\nA landing page for Fernleaf, a plant shop, with a waitlist." } } },
-  { usage = { input = 900, output = 120, cost_micros = 9000 } },
+  { call = { message = { to = "builder", body = "Fernleaf it is: a waitlist page for a plant shop.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Launch\nA waitlist for Fernleaf." } } },
+  { call = { raise_task = { title = "Launch Fernleaf", ask = "Build a waitlist page for Fernleaf.", attachments = [], serves = { spec = "brd", section = "Launch" } } }, save = "launch" },
+  { call = { start_task = { task = "{{launch.task}}" } } },
 ]
-
-# Anything else said before the project is set up tells the CEO nothing yet, so it only answers.
-[[turn]]
-when = { start_pack_contains = "PROJECT: not set up yet" }
-repeat = true
-steps = [{ call = { message = { to = "builder", body = "Hello! What would you like to build?", attachments = [], in_reply_to = "{{input:Message}}" } } }]
 
 # The CEO answers, writes the BRD and initial PRD, forms the team, delegates to two leads and asks the builder.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Launch Fernleaf" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Launch Fernleaf" }
 steps = [
   { text = "Reading the brief: the BRD first, then a team." },
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n- BRD-1: A waitlist page for Fernleaf, a plant shop." } } },
@@ -279,3 +271,9 @@ steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { usage = { input = 500, output = 50, cost_micros = 1000 } },
 ]
+
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "hi" }
+repeat = true
+steps = [{ call = { message = { to = "builder", body = "Hello! What would you like to build?", attachments = [], in_reply_to = "{{input:Message}}" } } }]

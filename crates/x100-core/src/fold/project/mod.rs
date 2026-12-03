@@ -56,7 +56,7 @@ use crate::objective::RoundNo;
 use crate::party::Actor;
 use crate::project::{Identity, SettingChange, Settings};
 use crate::spec::SpecKind;
-use crate::team::{Team, TeamOp, TeamStep};
+use crate::team::{Team, TeamOp};
 use crate::time::Timestamp;
 
 /// The parts of a project's interface an event can change: the main panel's tabs, and the chat,
@@ -82,21 +82,13 @@ pub enum ProjectPart {
 /// The project itself, once its log has created it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Project {
-    /// Its name and intent, from the moment the CEO sets it up. `None` while it is not set up.
-    pub identity: Option<Identity>,
-    /// Where its repository is. `None` until it is set up, unless it started on an existing
-    /// folder.
+    /// The name supplied at creation and the current description.
+    pub identity: Identity,
+    /// Where the daemon prepared its repository.
     pub code_dir: Option<PathBuf>,
     pub ceo: AgentId,
     pub created: Timestamp,
     pub settings: Settings,
-    /// When the project was initialized, by `initialize_project`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub initialized: Option<Timestamp>,
-    /// Whether the project was opened on a folder that held something, whose specifications must
-    /// be written before it is initialized. A project on an empty folder is a new one.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub imported: bool,
     /// The address of the development build, from `set_preview`.
     pub preview: Option<String>,
     /// How to start the project's preview server when none is running. Derived from exposed
@@ -125,19 +117,8 @@ pub struct Project {
 }
 
 impl Project {
-    /// The name the CEO gave it, once it is set up.
-    pub fn name(&self) -> Option<&str> {
-        self.identity.as_ref().map(|i| i.name.as_str())
-    }
-
-    pub fn is_set_up(&self) -> bool {
-        self.identity.is_some()
-    }
-
-    /// Whether a lead or a worker may join the team. A log from before initialization existed
-    /// reads as not initialized, though the team it folds to stands as it is.
-    pub fn is_initialized(&self) -> bool {
-        self.initialized.is_some()
+    pub fn name(&self) -> &str {
+        &self.identity.name
     }
 }
 
@@ -339,10 +320,6 @@ impl ProjectState {
     /// not. A log written before a rule existed may break it, and still folds, so the rule is
     /// checked here, before the event is written, and never by [`Self::apply`] on replay.
     ///
-    /// Initialization is such a rule. A lead or a worker joins the team only once the project is
-    /// initialized, and the project is initialized once, when what it needs is written. A log from
-    /// before initialization holds a team and no `ProjectInitialized`: it folds with its team,
-    /// reads as not initialized, and takes no new agent until its chief initializes it.
     pub fn admit(&self, e: &Envelope<ProjectEvent>) -> Result<(), FoldError> {
         let refuse = |cause| {
             Err(FoldError {
@@ -355,19 +332,7 @@ impl ProjectState {
         let Some(project) = &self.project else {
             return Ok(());
         };
-        let joins = match &e.event {
-            ProjectEvent::AgentAdded(_) => true,
-            ProjectEvent::TeamChanged(c) => c.steps.iter().any(|s| matches!(s, TeamStep::Join(_))),
-            ProjectEvent::ProjectInitialized => {
-                if project.is_initialized() {
-                    return refuse(Corrupt::AlreadyInitialized);
-                }
-                let missing = self.initialization_missing();
-                if !missing.is_empty() {
-                    return refuse(Corrupt::NotReadyToInitialize(missing.join("; ")));
-                }
-                false
-            }
+        match &e.event {
             // Every driver starts within its agent's effort range, but the builder's chat pick
             // may run the chief beyond it without widening it. Admission, not apply: until
             // PRD-83 the override was a builder message at that effort waiting in the chief's
@@ -382,7 +347,6 @@ impl ProjectState {
                         item.text.trim()
                     )));
                 }
-                false
             }
             ProjectEvent::SpecificationWritten(spec) => {
                 let title = spec.title.trim();
@@ -398,7 +362,6 @@ impl ProjectState {
                         spec.code.as_deref().unwrap_or("BRD-1"),
                     )));
                 }
-                false
             }
             ProjectEvent::DriverStarted(d) => {
                 if let Some(range) = project.team.effort(d.agent) {
@@ -426,12 +389,8 @@ impl ProjectState {
                         });
                     }
                 }
-                false
             }
-            _ => false,
-        };
-        if joins && !project.is_initialized() {
-            return refuse(Corrupt::NotInitialized);
+            _ => {}
         }
         Ok(())
     }
@@ -477,21 +436,17 @@ impl ProjectState {
         }
         match event {
             P::Created {
+                name,
                 ceo,
                 charter,
                 effort,
                 settings,
-            } => self.create(s.at, *ceo, charter, *effort, settings, ch),
+            } => self.create(s.at, name, *ceo, charter, *effort, settings, ch),
             P::CodeDirSet { dir } => self.code_dir_set(dir, ch),
             // A record for the builder: what the folder held and what x100 added, which the
             // project's state does not need.
-            P::Opened(opened) => {
-                self.project_mut()?.imported = opened.held;
-                Ok(())
-            }
-            P::SetUp(identity) => self.identify(identity, false, ch),
-            P::Renamed(identity) => self.identify(identity, true, ch),
-            P::ProjectInitialized => self.initialize(s.at, ch),
+            P::Opened(_) => Ok(()),
+            P::Renamed(identity) => self.identify(identity, ch),
             P::SettingChanged(
                 SettingChange::ReshapeTeam(_)
                 | SettingChange::MergeReview(_)
@@ -691,9 +646,11 @@ impl ProjectState {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn create(
         &mut self,
         at: Timestamp,
+        name: &str,
         ceo: AgentId,
         charter: &str,
         effort: EffortRange,
@@ -704,15 +661,16 @@ impl ProjectState {
             return Err((None, Corrupt::AlreadyCreated));
         }
         self.project = Some(Project {
-            identity: None,
+            identity: Identity {
+                name: name.to_owned(),
+                intent: String::new(),
+            },
             code_dir: None,
             ceo,
             created: at,
             settings: settings.clone(),
             preview: None,
             preview_command: None,
-            initialized: None,
-            imported: false,
             team: Team::new(ceo, effort),
             homebox: None,
             repository: None,
@@ -751,14 +709,9 @@ impl ProjectState {
     }
 
     /// The first naming sets the project up; a later one renames it. Neither moves anything.
-    fn identify(&mut self, identity: &Identity, rename: bool, ch: &mut Ch) -> Result<(), Fail> {
+    fn identify(&mut self, identity: &Identity, ch: &mut Ch) -> Result<(), Fail> {
         let project = self.project_mut()?;
-        match (rename, project.is_set_up()) {
-            (false, true) => return Err((None, Corrupt::AlreadySetUp)),
-            (true, false) => return Err((None, Corrupt::NotSetUp)),
-            _ => {}
-        }
-        project.identity = Some(identity.clone());
+        project.identity = identity.clone();
         for part in [
             ProjectPart::Settings,
             ProjectPart::Chat,
@@ -766,42 +719,6 @@ impl ProjectState {
         ] {
             ch.part(part);
         }
-        Ok(())
-    }
-
-    /// What stands between the project and its initialization, one phrase each, in the order the
-    /// chief would write them: its name and intent, then the specifications of an imported folder.
-    /// Empty when `initialize_project` may run.
-    pub fn initialization_missing(&self) -> Vec<String> {
-        let mut missing = Vec::new();
-        let Some(project) = &self.project else {
-            return vec!["the project does not exist".into()];
-        };
-        if !project.is_set_up() {
-            missing
-                .push("the project has no name and intent yet: `set_up_project` names it".into());
-        }
-        if project.imported {
-            for (kind, name) in [
-                (SpecKind::Brd, "BRD"),
-                (SpecKind::Prd, "PRD"),
-                (SpecKind::Add, "ADD"),
-            ] {
-                // A specification is an item of the document, whether `write_spec` wrote it as a
-                // line of the body or `upsert_spec` on its own.
-                let doc = crate::id::SpecDocId::legacy(kind);
-                if !self.spec_items.values().any(|r| r.spec.doc == doc) {
-                    missing.push(format!("the {name} has no specifications yet"));
-                }
-            }
-        }
-        missing
-    }
-
-    /// Records the initialization. Whether it was ready is [`Self::admit`]'s to judge.
-    fn initialize(&mut self, at: Timestamp, ch: &mut Ch) -> Result<(), Fail> {
-        self.project_mut()?.initialized.get_or_insert(at);
-        ch.part(ProjectPart::Settings).part(ProjectPart::Sidebar);
         Ok(())
     }
 

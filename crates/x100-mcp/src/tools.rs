@@ -110,18 +110,14 @@ pub const TOOLS: &[Spec] = &[
     Spec {
         tool: Tool::NewProject,
         name: "new_project",
-        about: "Start a project, as the app's composer does. With `dir`, an absolute path to an \
-                existing folder, the folder is imported: it is the project's code directory from \
-                the start, a git repository is started there if it has none, and the chief reads \
-                it and writes the project's specs. With `message`, that is sent to the chief as \
-                the first message. Change settings with `change_setting` before the first message \
-                if they matter to it. Returns the project's id.",
+        about: "Create a ready project immediately. The chief starts on the first message.",
         params: &[
-            opt(
-                "dir",
-                Kind::Text,
-                "An existing folder to import, as an absolute path on the daemon's machine.",
-            ),
+            req("kind", Kind::Text, "new, local or repository"),
+            opt("name", Kind::Text, "Name for a new project."),
+            opt("path", Kind::Text, "Absolute path to the local folder."),
+            opt("provider", Kind::Text, "github or gitlab"),
+            opt("owner", Kind::Text, "Repository owner or namespace."),
+            opt("repo", Kind::Text, "Repository name."),
             opt("message", Kind::Text, "The first message to the chief."),
         ],
     },

@@ -50,7 +50,9 @@ fn climb(run: &Run) -> ProjectId {
         };
         let project = client
             .request(CreateProject {
-                dir: None,
+                source: x100_proto::ProjectSource::New {
+                    name: "Project".into(),
+                },
                 settings: Some(settings),
             })
             .await
@@ -70,7 +72,8 @@ fn climb(run: &Run) -> ProjectId {
                 s.projects
                     .get(&project)?
                     .project()?
-                    .is_set_up()
+                    .code_dir
+                    .is_some()
                     .then_some(())
             })
             .await

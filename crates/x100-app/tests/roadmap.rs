@@ -55,7 +55,9 @@ fn shop() -> Open {
     let project = run.rt.block_on(async {
         let project = client
             .request(CreateProject {
-                dir: None,
+                source: x100_proto::ProjectSource::New {
+                    name: "Project".into(),
+                },
                 settings: None,
             })
             .await
@@ -474,9 +476,11 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "PROJECT: not set up yet" }
+when = { start_pack_contains = "ROLE: Chief\n" }
 steps = [
-  { call = { set_up_project = { name = "Large", intent = "Large tree.", brief = "Build large tree." } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nLarge tree." } } },
+  { call = { raise_task = { title = "Build large tree", ask = "Build large tree.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
 ]
 
 [[turn]]
@@ -514,7 +518,9 @@ steps = [{ text = "Noted." }]
     let (project, top) = run.rt.block_on(async {
         let project = client
             .request(CreateProject {
-                dir: None,
+                source: x100_proto::ProjectSource::New {
+                    name: "Project".into(),
+                },
                 settings: None,
             })
             .await

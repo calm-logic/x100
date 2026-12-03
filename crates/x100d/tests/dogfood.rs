@@ -73,11 +73,12 @@ steps = [
 [[turn]]
 when = { input_contains = "A message from the builder." }
 steps = [
-  { call = { set_up_project = { name = "x100", intent = "x100 builds x100.", brief = "One change." } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nx100 builds x100." } } },
+  { call = { raise_task = { title = "One change", ask = "One change.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { write_spec = { spec = "brd", status = "draft", body = "- BRD-1: x100 builds x100." } } },
   { call = { write_spec = { spec = "prd", status = "draft", body = "- PRD-1: A change lands on main." } } },
   { call = { write_spec = { spec = "add", status = "draft", body = "- ADD-1: One Cargo workspace." } } },
-  { call = { initialize_project = {} } },
   { call = { message = { to = "builder", body = "set up", attachments = [] } } },
 ]
 
@@ -660,7 +661,9 @@ async fn a_link_that_leads_to_credentials_is_refused_naming_them() {
     let client = env.client().await;
     let project = client
         .request(CreateProject {
-            dir: None,
+            source: x100_proto::ProjectSource::New {
+                name: "Project".into(),
+            },
             settings: None,
         })
         .await
@@ -718,7 +721,9 @@ async fn a_detached_checkout_is_refused_and_left_as_it_was() {
     let client = env.client().await;
     let refused = client
         .request(CreateProject {
-            dir: Some(repo.display().to_string()),
+            source: x100_proto::ProjectSource::Local {
+                path: repo.display().to_string(),
+            },
             settings: None,
         })
         .await

@@ -143,11 +143,6 @@ fn opening(
     let p = s
         .project()
         .ok_or_else(|| Refused::NotFound("the project has no chief".into()))?;
-    if !p.is_set_up() || p.code_dir.is_none() {
-        return Err(Refused::WrongState(
-            "the project is not set up yet, so there is no work to reflect on".into(),
-        ));
-    }
     // A paused project starts nothing, a reflection included. A trigger that falls due in the
     // pause starts none: its signals wait for the next reflection, and the schedule's job is held
     // and fires once on resume.

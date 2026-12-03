@@ -68,8 +68,6 @@ const CEO_ONLY: [&str; 18] = [
     "form_team",
     "set_effort",
     "set_budget",
-    "set_up_project",
-    "initialize_project",
     "write_spec",
     "write_spec_doc",
     "delete_spec_doc",

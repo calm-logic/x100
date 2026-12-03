@@ -65,7 +65,9 @@ pub async fn run(ctx: &Ctx<'_>, client: &Client) -> Result<Ran, String> {
     copy_dir(&ctx.task.start, &ctx.code)?;
     let project = client
         .request(CreateProject {
-            dir: Some(ctx.code.display().to_string()),
+            source: x100_proto::ProjectSource::Local {
+                path: ctx.code.display().to_string(),
+            },
             settings: Some(settings),
         })
         .await
@@ -132,7 +134,8 @@ async fn objective(
             s.projects
                 .get(&project)?
                 .project()?
-                .is_set_up()
+                .code_dir
+                .is_some()
                 .then_some(())
         })
         .await
@@ -374,7 +377,6 @@ fn waits(kind: &WaitingKind) -> Option<Waits> {
             Stuck::GaveUp { .. } => Waits::GaveUp,
             Stuck::Unanswered { .. } => Waits::Unanswered,
             // A benchmark's project is made initialized.
-            Stuck::NotInitialized => return None,
         },
         WaitingKind::Stopped { .. } => Waits::Stopped,
         WaitingKind::Paused => Waits::Paused,

@@ -376,6 +376,7 @@ mod tests {
         };
         let mut events = vec![
             ProjectEvent::Created {
+                name: "Fernleaf".into(),
                 ceo: AgentId::from_u128(1),
                 charter: "Own the outcome.".into(),
                 effort: EffortRange::FULL,
@@ -395,7 +396,7 @@ mod tests {
             ProjectEvent::CodeDirSet {
                 dir: "/code/climb".into(),
             },
-            ProjectEvent::SetUp(Identity {
+            ProjectEvent::Renamed(Identity {
                 name: "Climb".into(),
                 intent: "Raise a number.".into(),
             }),

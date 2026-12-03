@@ -96,7 +96,7 @@ table! {
         "tool.routine",
         "report, wait, update_task, raise_task, cancel_task, reassign_task, start_task, review, message, write_spec, add_file, set_preview, \
          load_skill, remember, scratch_write, scratch_update, scratch_prune, promote, cancel_job, stop_process, read_log, read_memories, \
-         set_up_project, propose_change (a trial, or a correction of a note against the log)",
+         propose_change (a trial, or a correction of a note against the log)",
         Other,
         Low,
         "Changes the project's own records and nothing outside it.",

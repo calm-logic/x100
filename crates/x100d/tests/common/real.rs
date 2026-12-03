@@ -210,7 +210,9 @@ impl Real {
         let project = self
             .client
             .request(CreateProject {
-                dir: None,
+                source: x100_proto::ProjectSource::New {
+                    name: "Todo app".into(),
+                },
                 settings: Some(settings),
             })
             .await

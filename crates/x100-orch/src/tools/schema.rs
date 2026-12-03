@@ -474,25 +474,6 @@ pub(crate) fn schema(tool: Tool) -> Value {
             &[],
         ),
         Tool::SetPreview => object(&[("url", text("The address to preview."))], &[]),
-        Tool::SetUpProject => object(
-            &[
-                (
-                    "name",
-                    text("A short name for the project, such as \"Todo app\"."),
-                ),
-                ("intent", text("One line saying what the project is for.")),
-            ],
-            &[(
-                "brief",
-                text(
-                    "For a new project with no code yet: required, what the builder asks for as \
-                     you understand it, written as your first task. For an imported existing \
-                     folder: pass it only when the builder asked for specific work to execute \
-                     right away, and leave it out when they only asked to import or set up the \
-                     project.",
-                ),
-            )],
-        ),
         Tool::LoadSkill => object(&[("skill", skill_ref())], &[]),
         Tool::StartProcess => object(
             &[
@@ -652,7 +633,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
         ),
         Tool::ReadMemories => object(&[("agent", id(AgentId::PREFIX, "The agent."))], &[]),
         Tool::ProposeChange => proposal(),
-        Tool::InitializeProject | Tool::ListIntegrations => object(&[], &[]),
+        Tool::ListIntegrations => object(&[], &[]),
         Tool::LinkProject => object(
             &[(
                 "homebox_project",

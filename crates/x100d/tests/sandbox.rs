@@ -125,7 +125,9 @@ steps = [
 when = { input_contains = "SHIP" }
 repeat = true
 steps = [
-  { call = { set_up_project = { name = "Shop", intent = "A shop.", brief = "Ship the page." } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nA shop." } } },
+  { call = { raise_task = { title = "Ship the page", ask = "Ship the page.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
 ]
 
 [[turn]]

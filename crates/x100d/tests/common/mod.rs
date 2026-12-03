@@ -232,7 +232,8 @@ impl Env {
         config.fake_program = Some(env!("CARGO_BIN_EXE_x100d-fake-harness").into());
         config.sandbox_helper = Some(env!("CARGO_BIN_EXE_x100d-sandbox").into());
         config.no_keychain = true;
-        let [(_, docker), (_, gh)] = no_integrations();
+        let [(_, docker), (_, glab), (_, gh)] = no_integrations();
+        config.glab = glab.into();
         (config.docker, config.gh) = (docker.into(), gh.into());
         config
     }
@@ -314,9 +315,10 @@ pub struct DaemonProc {
 
 /// A test's daemon finds no Homebox and no `gh` of the builder's: it is pointed at programs that
 /// do not exist, unless the test names its own stand-ins.
-pub fn no_integrations() -> [(&'static str, &'static str); 2] {
+pub fn no_integrations() -> [(&'static str, &'static str); 3] {
     [
         (x100d::DOCKER_ENV, "/nonexistent/x100-test/docker"),
+        (x100d::GLAB_ENV, "/nonexistent/x100-test/glab"),
         (x100d::GH_ENV, "/nonexistent/x100-test/gh"),
     ]
 }
@@ -505,7 +507,9 @@ pub async fn create_project(client: &Client, env: &Env, name: &str) -> ProjectId
     std::fs::create_dir_all(env.project_dir(name)).expect("the project's folder");
     let project = client
         .request(CreateProject {
-            dir: Some(env.project_dir(name)),
+            source: x100_proto::ProjectSource::Local {
+                path: env.project_dir(name),
+            },
             settings: None,
         })
         .await

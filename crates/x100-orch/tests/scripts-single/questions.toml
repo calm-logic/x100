@@ -10,10 +10,12 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "PROJECT: not set up yet", input_contains = "Ask me three things" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Ask me three things" }
 steps = [
   { call = { message = { to = "builder", body = "Setting it up.", attachments = [], in_reply_to = "{{input:Message}}" } } },
-  { call = { set_up_project = { name = "Asks", intent = "Three questions.", brief = "Ask me three things." } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nThree questions." } } },
+  { call = { raise_task = { title = "Ask me three things", ask = "Ask me three things.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
 ]
 
 [[turn]]

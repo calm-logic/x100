@@ -14,9 +14,7 @@ use crate::review::{CheckCommand, MergeReview, Review};
 use crate::sandbox::SandboxSetup;
 use crate::signal::{AutoTrigger, ReflectEvery, ReflectionSettings};
 
-/// What a project is called and what it is for. A new project has neither: its CEO sets them with
-/// `set_up_project` once the builder has said enough, and the CEO or the builder may change them
-/// later.
+/// The name supplied at creation and the intent recorded as the project develops.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Identity {
     pub name: String,

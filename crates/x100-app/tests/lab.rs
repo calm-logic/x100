@@ -85,14 +85,18 @@ steps = [
 when = {{ input_contains = "\nBRIEF" }}
 repeat = true
 steps = [
-  {{ call = {{ set_up_project = {{ name = "Lab", intent = "Try the lab.", brief = "Write the greeting." }} }} }},
+  {{ call = {{ write_spec = {{ spec = "brd", status = "draft", body = "Business requirements\n## Request\nTry the lab." }} }} }},
+  {{ call = {{ raise_task = {{ title = "Write the greeting", ask = "Write the greeting.", attachments = [], serves = {{ spec = "brd", section = "Request" }} }} }}, save = "requested" }},
+  {{ call = {{ start_task = {{ task = "{{{{requested.task}}}}" }} }} }},
 ]
 
 [[turn]]
 when = {{ input_contains = "\nHOLD" }}
 repeat = true
 steps = [
-  {{ call = {{ set_up_project = {{ name = "Held", intent = "Hold on.", brief = "Hold the line." }} }} }},
+  {{ call = {{ write_spec = {{ spec = "brd", status = "draft", body = "Business requirements\n## Request\nHold on." }} }} }},
+  {{ call = {{ raise_task = {{ title = "Hold the line", ask = "Hold the line.", attachments = [], serves = {{ spec = "brd", section = "Request" }} }} }}, save = "requested" }},
+  {{ call = {{ start_task = {{ task = "{{{{requested.task}}}}" }} }} }},
 ]
 
 # The chief hands the greeting to a worker, under the same title, and reports once it accepts it.
@@ -201,7 +205,9 @@ impl Open {
                 .expect("the setting is taken");
             let project = client
                 .request(CreateProject {
-                    dir: Some(dir.to_string_lossy().into_owned()),
+                    source: x100_proto::ProjectSource::Local {
+                        path: dir.to_string_lossy().into_owned(),
+                    },
                     settings: None,
                 })
                 .await

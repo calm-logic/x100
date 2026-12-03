@@ -100,6 +100,7 @@ impl Run {
         x100_store::Git::new(code.clone()).prepare().unwrap();
         let ceo = x100_orch::new_id(&*shared, AgentId::new);
         let created = ProjectEvent::Created {
+            name: "Fernleaf".into(),
             ceo,
             charter: "Own Fernleaf's launch.".into(),
             effort: EffortRange::FULL,
@@ -126,8 +127,7 @@ impl Run {
             .append_all(vec![
                 (Actor::Builder, created),
                 (Actor::Builder, ProjectEvent::CodeDirSet { dir: code }),
-                (Actor::Agent(ceo), ProjectEvent::SetUp(identity)),
-                (Actor::Agent(ceo), ProjectEvent::ProjectInitialized),
+                (Actor::Agent(ceo), ProjectEvent::Renamed(identity)),
             ])
             .unwrap();
 

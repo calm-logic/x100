@@ -1244,6 +1244,7 @@ mod tests {
                 at: Timestamp::from_millis(1000),
                 by: Actor::Builder,
                 event: ProjectEvent::Created {
+                    name: "Fernleaf".into(),
                     ceo: AgentId::from_u128(1),
                     charter: "Own it".into(),
                     effort: EffortRange::FULL,

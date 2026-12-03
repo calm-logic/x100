@@ -357,7 +357,7 @@ fn project_facts(s: &ProjectState) -> Map<String, Value> {
     let facts = json!({
         "events": s.seq().map_or(0, |s| s.0),
         "name": p.name(),
-        "intent": p.identity.as_ref().map(|i| i.intent.clone()),
+        "intent": p.identity.intent,
         "code_dir": p.code_dir,
         "chief": p.ceo.to_string(),
         "settings": serde_json::to_value(&p.settings).unwrap(),

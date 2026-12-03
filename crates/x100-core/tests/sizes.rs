@@ -143,6 +143,7 @@ fn project() -> Log {
     log.push_by(
         Actor::Daemon,
         ProjectEvent::Created {
+            name: "Fernleaf".into(),
             ceo: CHIEF,
             charter: "Run it.".into(),
             effort: EffortRange::FULL,

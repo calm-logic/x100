@@ -26,15 +26,19 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "PROJECT: not set up yet", input_contains = "Launch the Fernleaf shop" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Launch the Fernleaf shop" }
 steps = [
-  { call = { set_up_project = { name = "Fernleaf", intent = "A plant shop.", brief = "Launch the Fernleaf shop: a landing page, a waitlist, checkout and reviews." } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nA plant shop." } } },
+  { call = { raise_task = { title = "Launch the Fernleaf shop: a landing page, a waitlist, checkout and reviews", ask = "Launch the Fernleaf shop: a landing page, a waitlist, checkout and reviews.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "PROJECT: not set up yet", input_contains = "Record the todo page" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Record the todo page" }
 steps = [
-  { call = { set_up_project = { name = "Todo", intent = "A todo page.", brief = "Record the todo page working." } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nA todo page." } } },
+  { call = { raise_task = { title = "Record the todo page working", ask = "Record the todo page working.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
 ]
 
 [[turn]]

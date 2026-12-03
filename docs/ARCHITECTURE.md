@@ -1491,47 +1491,11 @@ made, and the project's review setting says which landings the gate holds: see [
 merge](#review-before-merge). A task's branch starts from main, and takes main in whenever the task reaches its
 agent again.
 
-**decided (owner, 2026-11-12)** A project begins uninitialized. Starting a conversation creates it, with its chief
-and with no name, intent or code directory. Until it is set up, a builder's message opens no task: the chief
-answers and its turn ends. The chief sets the project up with `set_up_project` (a name, a line on what it is for,
-and the brief as it understands it) when it knows enough: at once for a clear brief, later if the builder only
-said hello. On a brand-new project the first call records the name and intent, makes the code directory, and opens
-the builder's task with the files the builder attached. On a project imported from an existing folder (`code_dir`
-already set at creation), `brief` is optional: omitting it records the name and intent without opening a setup
-task when the builder only imported the repository and has not requested immediate work yet. A later call only
-changes the name or intent.
-
-**decided (the chief, at the builder's request, 2026-11-28; the marker removed at the builder's request the same
-day)** Initialization is a separate step from naming, and every project log is held to it.
-`ProjectEvent::ProjectInitialized` is the chief's `initialize_project`. It is admitted only once the project has a
-name and intent and, for an import, its BRD, PRD and ADD each hold a specification: an item of the document,
-written by `write_spec` or `upsert_spec`. An import is a folder that held something before x100 opened it, a file
-other than `.git` and `.x100` or a commit. `Git::prepare_holding` asks before it adds or commits anything and
-`Opened.held` records the answer, so a project created on an empty folder is a new project like one with no folder.
-A second `ProjectInitialized` is not admitted, and the tool answers a second call with "The project is already
-initialized." and records nothing. Until the project is initialized, `AgentAdded` and a `TeamChanged` with a
-`Join` step are not admitted, so no path adds a lead or a worker; the tools (`form_team`, `create_worker`,
-`delegate` to a new worker, `propose_change` adding a lead) refuse first, and name what is missing. The first
-`set_up_project` of a project that is not an import records `ProjectInitialized` in the same append as the naming,
-so a new project needs no second call; a later call, a rename, records none. These are rules of admission, not of
-the fold, so a log written before them, with a team and no `ProjectInitialized`, opens with its team, and that
-team keeps taking turns, delegating to the workers it has and reporting. `Project::is_initialized` is
-`initialized.is_some()`, so such a project reads as not initialized until its chief calls `initialize_project`.
-Clients show the state from the folded project. Nothing else would bring such a project up, so when the daemon
-attaches one that has a team and is not initialized, it wakes the chief with a note to call `initialize_project`
-(a wake job scheduled and fired in one append, `tools::setup::remind_to_initialize`), unless such a note still
-waits in its inbox. The builder's list of what needs them shows the project as `Stuck::NotInitialized` for the
-chief, worked out from the fold, until it is initialized.
-
-**proposed** The builder's task is titled in the builder's own words, never the chief's. When the project is set
-up, the title comes from the longest of the builder's messages so far, so a greeting or a short answer does not
-name it. When a message opens a task, the title comes from that message. A title is the first line with text,
-cut on a word boundary to 60 characters with an ellipsis, with no closing full stop and a capital first letter.
-The task's ask is the chief's brief, or the message itself.
-
-**proposed** A chief that began in its scratch directory cannot move, so setting the project up ends its turn and
-retires that driver, and the task starts a new one in the worktree, whose start pack carries the chat so far. A
-project started on an existing folder has its code directory from the start.
+**decided (owner, 2026-12-03)** The daemon prepares the project's code directory and records its
+name and chief during `projects.create`. A local folder stays in place. New and cloned folders
+are claimed by creating a directory beneath the projects root. Concurrent claims take distinct
+names. GitHub and GitLab clones use the connected local CLI. The daemon discards authentication
+status output and leaves cloning to the CLI.
 
 **decided (owner, 2026-11-17)** A builder's message opens no task by itself. The chief decides, for each one,
 whether it is answered in the chat, joins work under way, or opens new work; only new work makes a task.
@@ -1558,7 +1522,7 @@ always, so a message it reads then joins that work; a reminder the chief earns a
 item, until the round is scored and the next one opens.
 
 **proposed** The builder delegates to the chief. The builder's tasks are the ones the chief holds with the builder
-as delegator: the first, opened by `set_up_project`; each piece of new work the chief raises at the top of the
+as delegator: each piece of new work the chief raises at the top of the
 tree and takes up with `start_task`; a follow-up it raises under finished work and takes up the same way; and
 Reflect now's reflection task. Between them the chief may hold none. The builder has no review step. A task the
 builder delegated is accepted when the chief reports it, the report appears in the chat, and the chief's branch is
@@ -1663,7 +1627,7 @@ acts on one of the [API resources](#api-resources):
 
 | Acts on | All workers (incl. non-managers) | Managers (Chief, Leads, `manager: true`) | Chief only |
 |---|---|---|---|
-| `/projects/` | `set_preview` | `update_project_settings` (Tier 1: name, intent, preview) | `set_up_project`, `initialize_project` |
+| `/projects/` | `set_preview` | `update_project_settings` (Tier 1: name, intent, preview) | |
 | `/tasks/` | `update_task`, `report`, `comment`, `search_tasks`, `read_task` | `raise_task`, `discard_task`, `delegate`, `review` (`Accept`, `SendBack`, `Discard`) | `start_task` |
 | `/messages/` | | | `message` (Chief <-> Builder only; worker DMs disallowed) |
 | Waits & jobs | `wait`, `schedule` (Wake self), `cancel_job` | `schedule` (Wake/Delegate children) | |
@@ -1724,7 +1688,7 @@ specs or updates per their function via `message` or `report`. Who may put a tas
 
 | Opening | Rule, enforced by the daemon |
 |---|---|
-| At the top | The chief alone, naming at least one section or line item of a written spec. The builder does not raise tasks directly. The first task, opened by `set_up_project` when a brief is given before any spec, names the BRD whole: the chief writes the project BRD first. Reflection's task names none: it is about the team, not the product. Nor does a round's task of the objective, which serves the builder's objective rather than a part of a spec. |
+| At the top | The chief alone, naming at least one section or line item of a written spec. The builder does not raise tasks directly. Reflection's task names none: it is about the team, not the product. Nor does a round's task of the objective, which serves the builder's objective rather than a part of a spec. |
 | `delegate` | The new task goes under a task the delegator holds, or a planned one under it; left out, under the one task it holds. May attach `spec_links` to tie a story or worker task directly to specific PRD, ADD or BRD line items. A raised task is delegated only by whoever holds the task above it, and one at the top only by the chief, with `start_task`. A task the delegator holds with no tasks under it is handed on whole (`task: { held }`), opening nothing: only by the agent that holds it, only to one of its own agents, and never a task with parts or a reflection. |
 | `set_task_size` | Chief and leads (`tool.routine`). Changes the size of a task the caller delegated, or raised and has not handed out, with a nonempty `why` that the timeline shows; refused for anyone else and for a number outside 1 to 5. See "Task size". |
 | `search_tasks` | Read-only (`tool.recall`), offered to every agent. Finds tasks in any state, discarded included, by the Tasks tab's filter (see [The roadmap](#the-roadmap), "Filtering"): `query` (every word, ignoring case, in the number, id, title, ask, comments or linked spec codes and text), `status` (any of `new_idea`, `queued`, `in_progress`, `assigned`, `in_review`, `promoting`, `done`, `discarded`, the shown status of "Task" under [State machines](#state-machines-to-make-explicit-and-verify), so `in_progress` is a task someone is on now and `assigned` one nobody is), `assignee` (agent ids or roles), `parent` (a task id or `T-` number), `under` (any task above), `spec` (a first-class spec id or code, or a heading or line item a task links to), `priority`, `size`, `level`, `opened_after` and `opened_before`, combined, with `limit` (twenty by default, at most 100). Returns the matches in opening order with their stable roadmap numbers, and the total. The numbers are the roadmap's whatever the filter. The MCP `tasks` tool takes the same filter and reuses the same matching in `x100_core::task_search`. |
@@ -4099,7 +4063,7 @@ in `docs/BENCHMARK.md`, and what Track C, learning across tasks, measures.
   the stall's, since its ask says what a stall usually needs. The close of the builder's task on the chief's report starts `Accepted` in the
   close's append, unless that close ended a round, whose score will start one. The builder's task is the one
   the builder delegates, which is the work the chief takes up with `start_task` (an epic, or a follow-up under
-  finished work) and the first task `set_up_project` opens. A story or task below lands on main as its
+  finished work). A story or task below lands on main as its
   delegator accepts it and starts none, since the epic's acceptance covers its signals, and a
   question answered in a line opens no task and so starts none. The schedule is a repeating
   daemon routine, `ProjectRoutine::Reflect`, which the project's loop brings in line with the setting when it

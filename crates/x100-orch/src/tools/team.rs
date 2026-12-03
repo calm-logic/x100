@@ -34,9 +34,6 @@ fn one(at: &At, event: ProjectEvent) -> Plan {
 }
 
 pub(super) fn form(at: &At, leads: &[LeadSpec]) -> Result<Plan, Refusal> {
-    if !at.project.is_initialized() {
-        return Err(super::setup::uninitialized(at));
-    }
     let team = &at.project.team;
     if team
         .members()
@@ -427,9 +424,6 @@ pub(super) fn create_worker(
     budget: Option<Money>,
     max_concurrency: Option<u32>,
 ) -> Result<Plan, Refusal> {
-    if !at.project.is_initialized() {
-        return Err(super::setup::uninitialized(at));
-    }
     let role = role.trim();
     if role.is_empty() {
         return Err("a new worker needs a role".into());
@@ -538,13 +532,7 @@ pub(super) fn update_project_settings(
     }
     let mut events = Vec::new();
     if name.is_some() || intent.is_some() {
-        let Some(current) = &at.project.identity else {
-            return Err(
-                "the project is not set up yet: the chief sets the initial name and intent with \
-                 `set_up_project`"
-                    .into(),
-            );
-        };
+        let current = &at.project.identity;
         let next = x100_core::project::Identity {
             name: name.unwrap_or(&current.name).to_owned(),
             intent: intent.unwrap_or(&current.intent).to_owned(),

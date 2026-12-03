@@ -226,12 +226,15 @@ pub async fn run(client: Client, command: Command, remember: &Remember) -> Resul
             });
             rows.iter().try_for_each(|r| out(r))
         }
-        Command::New { dir, message: text } => {
+        Command::New {
+            source,
+            message: text,
+        } => {
             let text = match text {
                 Some(t) => Some(message(t).await?),
                 None => None,
             };
-            let id = client.create_project(dir).await?;
+            let id = client.create_project(source).await?;
             if let Some(t) = text.filter(|t| !t.is_empty()) {
                 client.send_chat(id, t, vec![], None).await?;
             }

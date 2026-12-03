@@ -88,7 +88,7 @@ async fn climb(client: &Client, env: &Env, reshape: bool) -> ProjectId {
             let reported = p
                 .tasks()
                 .all(|t| !matches!(t.state, TaskState::InProgress(_)));
-            (p.project()?.is_set_up() && reported && p.tasks().count() > 0).then_some(())
+            (p.project()?.code_dir.is_some() && reported && p.tasks().count() > 0).then_some(())
         })
         .await
         .expect("the chief sets the project up");

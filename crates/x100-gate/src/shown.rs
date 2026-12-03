@@ -342,8 +342,6 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
                 .join("; "),
             shorten(telemetry, 600)
         ),
-        T::SetUpProject { name, .. } => format!("Set up the project \"{}\"", shorten(name, 120)),
-        T::InitializeProject {} => "Initialize the project".to_owned(),
         T::ListIntegrations {} => "List the connected integrations".to_owned(),
         T::LinkProject {
             homebox_project, ..

@@ -36,9 +36,11 @@ price = { input = 1.0, output = 5.0 }
 
 # The chief's copy of the builder's message, sent back to the builder whole.
 [[turn]]
-when = { start_pack_contains = "PROJECT: not set up yet" }
+when = { start_pack_contains = "ROLE: Chief\n" }
 steps = [
-  { call = { set_up_project = { name = "plans", intent = "Plans.", brief = "Read the plan." } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nPlans." } } },
+  { call = { raise_task = { title = "Read the plan", ask = "Read the plan.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { message = { to = "builder", body = "{{input}}", attachments = [] } } },
 ]
 

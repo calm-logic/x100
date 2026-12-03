@@ -15,10 +15,12 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "PROJECT: not set up yet", input_contains = "Remember the shop" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Remember the shop" }
 steps = [
   { call = { message = { to = "builder", body = "On it.", attachments = [], in_reply_to = "{{input:Message}}" } } },
-  { call = { set_up_project = { name = "Shop", intent = "A shop whose workers keep two kinds of memory.", brief = "Remember the shop." } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nA shop whose workers keep two kinds of memory." } } },
+  { call = { raise_task = { title = "Remember the shop", ask = "Remember the shop.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
 ]
 
 [[turn]]

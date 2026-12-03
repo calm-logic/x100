@@ -496,6 +496,7 @@ pub fn samples() -> Vec<Sample> {
         s(
             ListIntegrations {},
             IntegrationList {
+                gitlab: GitLabStatus::default(),
                 homebox: HomeboxStatus {
                     connected: Some(homebox()),
                     local: Some("http://127.0.0.1:7765".into()),
@@ -524,6 +525,7 @@ pub fn samples() -> Vec<Sample> {
                 },
             },
         ),
+        s(ConnectGitLab {}, Done {}),
         s(
             ConnectGitHub {
                 way: GitHubMethod::DeviceFlow,
@@ -566,7 +568,9 @@ pub fn samples() -> Vec<Sample> {
         s(GetProject { project: prj }, small_project()),
         s(
             CreateProject {
-                dir: None,
+                source: x100_proto::ProjectSource::New {
+                    name: "Project".into(),
+                },
                 settings: Some(settings()),
             },
             ProjectCreated { project: prj },

@@ -61,8 +61,10 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "PROJECT: not set up yet", input_contains = "COMMENT TEST" }
-steps = [{ call = { set_up_project = { name = "triage", intent = "Triage test.", brief = "COMMENT TEST" } } }]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "COMMENT TEST" }
+steps = [{ call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nTriage test." } } },
+  { call = { raise_task = { title = "COMMENT TEST", ask = "COMMENT TEST", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } }]
 
 [[turn]]
 when = { input_contains = "COMMENT TEST" }
@@ -87,8 +89,10 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "PROJECT: not set up yet", input_contains = "FLAKE TEST" }
-steps = [{ call = { set_up_project = { name = "flake", intent = "Flake test.", brief = "FLAKE TEST" } } }]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "FLAKE TEST" }
+steps = [{ call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nFlake test." } } },
+  { call = { raise_task = { title = "FLAKE TEST", ask = "FLAKE TEST", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } }]
 
 [[turn]]
 when = { input_contains = "FLAKE TEST" }

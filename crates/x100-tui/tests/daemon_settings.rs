@@ -53,11 +53,7 @@ fn every_daemon_setting_is_shown_set_refused_and_reset_on_its_own_page() {
     let client = run.client.clone();
     let defaults = DaemonSettings::default();
     let mut screen = run.tui_sized(Remember::none(), 160, 200);
-    assert!(
-        screen
-            .text()
-            .contains("Tell the chief what you want to build")
-    );
+    assert!(screen.text().contains("Sources"));
     screen.ctrl('g');
     let text = screen.text();
     assert!(text.contains("x100 · Settings for every project"), "{text}");
@@ -105,12 +101,7 @@ fn every_daemon_setting_is_shown_set_refused_and_reset_on_its_own_page() {
     assert_eq!(settings(&client).stall_timeout, defaults.stall_timeout);
 
     screen.press(KeyCode::Esc);
-    assert!(
-        screen
-            .text()
-            .contains("Tell the chief what you want to build"),
-        "back where it was"
-    );
+    assert!(screen.text().contains("Sources"), "back where it was");
 }
 
 #[test]

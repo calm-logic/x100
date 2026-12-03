@@ -321,9 +321,7 @@ pub(crate) fn readable(event: &ProjectEvent) -> Option<(&'static str, String)> {
             _ => return None,
         },
         ProjectEvent::SpecWritten(s) => ("spec", s.body.clone()),
-        ProjectEvent::SetUp(i) | ProjectEvent::Renamed(i) => {
-            ("project", format!("{}: {}", i.name, i.intent))
-        }
+        ProjectEvent::Renamed(i) => ("project", format!("{}: {}", i.name, i.intent)),
         // Never the command: it is the builder's and hidden from every agent.
         ProjectEvent::ObjectiveSet { objective, .. } => (
             "objective",

@@ -39,7 +39,9 @@ fn chief_thoughts_and_tool_calls_stream_into_chat_and_expand_on_click() {
     let project = run.rt.block_on(async {
         let project = client
             .request(x100_proto::CreateProject {
-                dir: None,
+                source: x100_proto::ProjectSource::New {
+                    name: "Project".into(),
+                },
                 settings: None,
             })
             .await
@@ -154,7 +156,9 @@ fn a_long_live_list_scrolls_in_itself_follows_the_newest_and_folds_from_its_foot
     let project = run.rt.block_on(async {
         let project = client
             .request(x100_proto::CreateProject {
-                dir: None,
+                source: x100_proto::ProjectSource::New {
+                    name: "Project".into(),
+                },
                 settings: None,
             })
             .await
@@ -432,7 +436,9 @@ fn hovering_another_model_before_clicking_effort_keeps_selected_model() {
     let project = run.rt.block_on(async {
         let project = client
             .request(x100_proto::CreateProject {
-                dir: None,
+                source: x100_proto::ProjectSource::New {
+                    name: "Project".into(),
+                },
                 settings: None,
             })
             .await
@@ -510,7 +516,9 @@ fn the_picker_fixes_subagents_to_a_picked_model_and_not_on_auto() {
     let project = run.rt.block_on(async {
         let project = client
             .request(x100_proto::CreateProject {
-                dir: None,
+                source: x100_proto::ProjectSource::New {
+                    name: "Project".into(),
+                },
                 settings: None,
             })
             .await

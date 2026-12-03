@@ -466,7 +466,6 @@ impl Loop {
             events.extend(crate::decide::unfinished(s, clock));
             events.extend(crate::lab::unfinished(s));
             events.extend(crate::reflect::schedule_job(s, clock));
-            events.extend(crate::tools::setup::remind_to_initialize(s, clock));
             // Promotions a daemon stopped before it appended them.
             events.extend(crate::tools::promoted(s, clock));
             // The watchdog's tick as the log and the settings now have it: what it told before

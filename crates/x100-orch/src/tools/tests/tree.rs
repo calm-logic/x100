@@ -74,6 +74,41 @@ fn with_sections() -> Scene {
 }
 
 #[test]
+fn a_new_projects_chief_can_form_a_team_and_delegate_its_first_task() {
+    let mut s = scene();
+    let ceo = s.f.ceo;
+    s.state = ProjectState::fold(&s.f.log[..2]).unwrap();
+    assert!(s.state.project().unwrap().code_dir.is_some());
+    assert_eq!(s.state.tasks().count(), 0);
+    s.state = s.folds(
+        ceo,
+        &ToolCall::FormTeam {
+            leads: vec![LeadSpec {
+                role: "Engineering".into(),
+                charter: "Build the project.".into(),
+                effort: EffortRange::FULL,
+                budget: Money::from_dollars(1),
+            }],
+        },
+    );
+    let lead = s.state.children(ceo)[0];
+    s.state = s.folds(
+        ceo,
+        &ToolCall::WriteSpec {
+            spec: SpecKind::Brd,
+            status: SpecStatus::Draft,
+            body: "# Project\n## Launch\nShip it.".into(),
+        },
+    );
+    s.state = s.folds(ceo, &raise("Launch", None, brd(Some("Launch"))));
+    let epic = opened(&s.state, "Launch");
+    s.state = s.folds(ceo, &ToolCall::StartTask { task: epic });
+    s.state = s.folds(ceo, &delegate_under(lead, "Build it", Some(epic)));
+    let task = s.state.task(opened(&s.state, "Build it")).unwrap();
+    assert_eq!(task.state.assignment().unwrap().assignee, lead);
+}
+
+#[test]
 fn a_request_becomes_an_epic_tied_to_a_spec_with_stories_under_it() {
     let mut s = with_sections();
     s.state = s.folds(
@@ -814,7 +849,7 @@ fn review_discard_closes_task_without_merge_and_update_project_settings_is_tier1
     };
     assert!(s.refused(s.f.backend, &update).contains("only managers"));
     let updated = s.folds(s.f.tech, &update);
-    assert_eq!(updated.project().unwrap().name(), Some("Fernleaf v2"));
+    assert_eq!(updated.project().unwrap().name(), "Fernleaf v2");
     assert_eq!(
         updated.project().unwrap().preview.as_deref(),
         Some("http://127.0.0.1:4173")

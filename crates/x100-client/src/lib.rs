@@ -495,13 +495,14 @@ impl Client {
         answer.await.map_err(|_| ClientError::Closed)?
     }
 
-    /// Creates a project with the daemon's default settings, as the builder sends its first
-    /// message. It has no name or code until its CEO sets it up, unless `dir` names an existing
-    /// folder to start on.
-    pub async fn create_project(&self, dir: Option<String>) -> Result<ProjectId, ClientError> {
+    /// Creates a ready project with the daemon's default settings.
+    pub async fn create_project(
+        &self,
+        source: x100_proto::ProjectSource,
+    ) -> Result<ProjectId, ClientError> {
         let created = self
             .request(CreateProject {
-                dir,
+                source,
                 settings: None,
             })
             .await?;
@@ -577,4 +578,5 @@ impl Client {
     }
 }
 
+pub mod project_picker;
 pub mod questions;

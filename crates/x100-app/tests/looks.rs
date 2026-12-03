@@ -11,8 +11,6 @@ use std::collections::BTreeSet;
 
 use common::*;
 use gpui::{Entity, VisualTestContext, WindowHandle};
-use x100_app::chat::Opening;
-use x100_app::chat::StartView;
 use x100_app::log::LogView;
 use x100_app::shell::Shell;
 use x100_app::tabs::{MainPanel, Tab};
@@ -21,72 +19,44 @@ use x100_client::{Client, Options};
 use x100_core::appearance::{Appearance, Hue, Outline};
 use x100_core::fold::ProjectState;
 use x100_core::id::ProjectId;
-use x100_proto::{CreateProject, GetProject};
-
-fn start_view(window: WindowHandle<Shell>, vcx: &VisualTestContext) -> Entity<StartView> {
-    vcx.read(|cx| window.read(cx).unwrap().start().cloned())
-        .expect("the start of a new project")
-}
+use x100_proto::GetProject;
 
 #[test]
-fn the_first_run_opens_on_the_box_with_no_face_and_plays_its_opening_once() {
+fn the_source_picker_filters_and_explains_setup_before_opening_a_project() {
     let mut run = Run::start();
     let client = run.client();
-    let (window, mut vcx) = run.open(client.clone());
-    pump_until(&mut vcx, "the message box is drawn", |vcx| {
-        bounds(vcx, "composer-input").is_some()
+    let (_window, mut vcx) = run.open(client.clone());
+    pump_until(&mut vcx, "sources appear", |vcx| {
+        bounds(vcx, "project-picker").is_some()
     });
-    assert!(
-        bounds(&mut vcx, "face").is_none(),
-        "no face on the first run"
-    );
-    let start = start_view(window, &vcx);
-    let opening = vcx.read(|cx| start.read(cx).opening());
-    assert!(matches!(opening, Opening::Playing(_)), "{opening:?}");
-    // A click anywhere ends it, and the box is there under it.
-    click(&mut vcx, "composer-input");
-    assert_eq!(vcx.read(|cx| start.read(cx).opening()), Opening::Off);
-
-    // Under reduced motion it never plays.
-    run.cx.update(|cx| cx.set_reduce_motion(true));
-    let (second, mut vcx2) = run.open(client.clone());
-    pump_until(&mut vcx2, "the second window's box", |vcx| {
-        bounds(vcx, "composer-input").is_some()
-    });
-    let start = start_view(second, &vcx2);
-    assert_eq!(vcx2.read(|cx| start.read(cx).opening()), Opening::Off);
-    run.cx.update(|cx| cx.set_reduce_motion(false));
-
-    // Once a project exists it is not the first run: no opening, and a project's chat before its
-    // first message is the box alone, with no face either.
-    let project = run
-        .rt
-        .block_on(client.request(CreateProject {
-            dir: None,
-            settings: None,
-        }))
-        .expect("created")
-        .project;
-    let (third, mut vcx3) = run.open(client.clone());
-    pump_until(&mut vcx3, "the third window's box", |vcx| {
-        bounds(vcx, "composer-input").is_some()
-    });
-    // The window may open on the project itself; either way nothing plays.
-    let opening = vcx3.read(|cx| {
-        third
-            .read(cx)
-            .unwrap()
-            .start()
-            .map(|s| s.read(cx).opening())
-    });
-    assert!(matches!(opening, None | Some(Opening::Off)), "{opening:?}");
-    let session = vcx3.read(|cx| third.read(cx).unwrap().session().clone());
-    vcx3.update(|_, cx| session.update(cx, |s, cx| s.select(project, cx)));
-    pump_until(&mut vcx3, "the project's chat is shown", |vcx| {
-        let shown = vcx.read(|cx| third.read(cx).unwrap().project(project).is_some());
-        shown && bounds(vcx, "composer-input").is_some()
-    });
-    assert!(bounds(&mut vcx3, "face").is_none(), "no face in the chat");
+    for source in [
+        "project-source-New project",
+        "project-source-Local folder",
+        "project-source-Repository",
+    ] {
+        assert!(bounds(&mut vcx, source).is_some());
+    }
+    vcx.simulate_input("repos");
+    pump(&mut vcx);
+    assert!(bounds(&mut vcx, "project-source-New project").is_none());
+    vcx.simulate_keystrokes("enter");
+    pump(&mut vcx);
+    assert!(bounds(&mut vcx, "project-source-GitHub").is_some());
+    click(&mut vcx, "project-source-GitLab");
+    assert!(bounds(&mut vcx, "project-picker-error").is_some());
+    vcx.simulate_keystrokes("backspace");
+    pump(&mut vcx);
+    assert!(bounds(&mut vcx, "project-source-Local folder").is_some());
+    vcx.simulate_keystrokes("escape");
+    pump(&mut vcx);
+    assert!(bounds(&mut vcx, "project-picker").is_none());
+    click(&mut vcx, "new-project");
+    new_from_picker(&mut vcx, "Arrival");
+    assert!(client.with_state(|s| {
+        s.projects
+            .values()
+            .any(|p| p.project().map(|p| p.name()) == Some("Arrival") && p.drivers().count() == 0)
+    }));
 }
 
 struct Open {

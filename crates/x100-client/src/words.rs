@@ -283,7 +283,7 @@ pub fn media_type(name: &str) -> &'static str {
 /// Not "New project", which is what the control under the list says.
 pub fn project_name(p: Option<&x100_core::fold::ProjectState>) -> String {
     p.and_then(|p| p.project())
-        .and_then(|p| p.name())
+        .map(|p| p.name())
         .unwrap_or("Untitled")
         .to_owned()
 }
@@ -700,58 +700,6 @@ impl Connecting {
     }
 }
 
-/// Whether a project is initialized, which its team waits for, in the words every client shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Initialization {
-    /// The chief has not named the project yet.
-    NotSetUp,
-    /// Named, and not initialized yet: no lead or worker can join.
-    NotInitialized,
-    Initialized,
-}
-
-impl Initialization {
-    pub fn of(project: &x100_core::fold::Project) -> Self {
-        if !project.is_set_up() {
-            Self::NotSetUp
-        } else if project.is_initialized() {
-            Self::Initialized
-        } else {
-            Self::NotInitialized
-        }
-    }
-
-    /// The state in a few words, such as "not initialized", for a list or a line.
-    pub fn word(self) -> &'static str {
-        match self {
-            Self::NotSetUp => "not set up",
-            Self::NotInitialized => "not initialized",
-            Self::Initialized => "initialized",
-        }
-    }
-
-    /// The state as a value on its own, such as "Not initialized".
-    pub fn value(self) -> &'static str {
-        match self {
-            Self::NotSetUp => "Not set up",
-            Self::NotInitialized => "Not initialized",
-            Self::Initialized => "Initialized",
-        }
-    }
-
-    /// What the state means for the team.
-    pub fn meaning(self) -> &'static str {
-        match self {
-            Self::NotSetUp => "The chief sets the project up first, then initializes it.",
-            Self::NotInitialized => {
-                "No lead or worker joins the team until the chief initializes the project with \
-                 `initialize_project`. An imported folder needs its BRD, PRD and ADD written first."
-            }
-            Self::Initialized => "The project is initialized, so the chief can form its team.",
-        }
-    }
-}
-
 /// The tag at the foot of Settings in both clients, such as "x100 0.1.0-dev · build e313f776cd85":
 /// the workspace's version and the build id a client and a daemon compare, so a builder reporting
 /// a problem can say exactly which x100 they run.
@@ -873,54 +821,6 @@ mod tests {
             "Connecting to the daemon… The daemon's state is here, and the window has not taken \
              it yet."
         );
-    }
-
-    /// A log an earlier build wrote before initialization existed: set up, with a lead on its
-    /// team and no `ProjectInitialized`. Every client reads its state through these words.
-    #[test]
-    fn a_log_from_before_initialization_reads_not_initialized_until_its_chief_initializes_it() {
-        use x100_core::event::{Envelope, ProjectEvent, Seq};
-        use x100_core::fold::ProjectState;
-        use x100_core::testing::fernleaf;
-        let f = fernleaf();
-        let mut log: Vec<Envelope<ProjectEvent>> = Vec::new();
-        for e in &f.log {
-            if matches!(e.event, ProjectEvent::AgentAdded(_)) {
-                // Its first lead joins; the log stops there, as an old build stored it.
-                let mut e = e.clone();
-                e.seq = Seq(log.len() as u64 + 1);
-                log.push(e);
-                break;
-            }
-            if !matches!(e.event, ProjectEvent::ProjectInitialized) {
-                let mut e = e.clone();
-                e.seq = Seq(log.len() as u64 + 1);
-                log.push(e);
-            }
-        }
-        let mut state = ProjectState::fold(&log).expect("a stored log folds");
-        let project = state.project().unwrap();
-        assert!(
-            project.team.members().count() > 1,
-            "its lead is on the team"
-        );
-        let before = Initialization::of(project);
-        assert_eq!(before, Initialization::NotInitialized);
-        assert_eq!(before.word(), "not initialized");
-        assert_eq!(before.value(), "Not initialized");
-
-        let last = log.last().unwrap();
-        let initialized = Envelope {
-            seq: Seq(last.seq.0 + 1),
-            at: last.at,
-            by: last.by,
-            event: ProjectEvent::ProjectInitialized,
-        };
-        state.admit(&initialized).expect("nothing is missing");
-        state.apply(&initialized).unwrap();
-        let after = Initialization::of(state.project().unwrap());
-        assert_eq!(after, Initialization::Initialized);
-        assert_eq!(after.word(), "initialized");
     }
 
     #[test]

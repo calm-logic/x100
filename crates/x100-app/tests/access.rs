@@ -39,16 +39,7 @@ steps = [{ text = "noted" }]
 "#;
 
 fn composer(window: WindowHandle<Shell>, vcx: &VisualTestContext) -> Entity<Composer> {
-    vcx.read(|cx| {
-        window
-            .read(cx)
-            .unwrap()
-            .start()
-            .expect("the start of a new project")
-            .read(cx)
-            .composer()
-            .clone()
-    })
+    selected_composer(window, vcx)
 }
 
 fn typed(composer: &Entity<Composer>, vcx: &VisualTestContext) -> String {
@@ -67,6 +58,7 @@ fn a_folder_picked_with_at_is_the_chiefs_in_its_first_turn_and_taken_back_from_s
     run.cx
         .update(|cx| cx.set_global(PickFrom(outside.path().to_path_buf())));
     let (window, mut vcx) = run.open(client.clone());
+    new_from_picker(&mut vcx, "Access");
     pump_until(&mut vcx, "the message box is drawn", |vcx| {
         bounds(vcx, "composer-input").is_some()
     });
@@ -259,6 +251,7 @@ fn a_folder_with_a_space_picked_with_at_is_written_in_quotes_and_granted_as_chos
     let client = run.client();
     run.cx.update(|cx| cx.set_global(PickFrom(out.clone())));
     let (window, mut vcx) = run.open(client.clone());
+    new_from_picker(&mut vcx, "Access");
     pump_until(&mut vcx, "the message box is drawn", |vcx| {
         bounds(vcx, "composer-input").is_some()
     });

@@ -63,7 +63,9 @@ repeat = true
 steps = [
   { run = "cat %PHOTO%; echo chief-wrote >> %PHOTO%; cat %ALBUM%/inside.txt; echo chief > %ALBUM%/from-chief.txt; echo MARK-at" },
   { call = { start_process = { name = "watch", command = "while true; do date +%s%N > %ALBUM%/alive; sleep 0.1; done" } } },
-  { call = { set_up_project = { name = "Pictures", intent = "The builder's pictures.", brief = "Look at them." } }, save = "setup" },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nThe builder's pictures." } } },
+  { call = { raise_task = { title = "Look at them", ask = "Look at them.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "setup" },
+  { call = { start_task = { task = "{{setup.task}}" } } },
   { call = { form_team = { leads = [{ role = "Ops", charter = "Looks at pictures.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Ops}}" }, task = { new = { title = "Look at them", ask = "LOOK", attachments = [] } }, effort = "low" } }, save = "look" },
   { call = { wait = { task = "{{setup.task}}", progress = { note = "Ops looks.", done = 20 } } } },
@@ -915,7 +917,9 @@ steps = [
 [[turn]]
 when = { input_contains = "A message from the builder." }
 steps = [
-  { call = { set_up_project = { name = "Site", intent = "A site.", brief = "One page." } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nA site." } } },
+  { call = { raise_task = { title = "One page", ask = "One page.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { message = { to = "builder", body = "set up", attachments = [] } } },
 ]
 
@@ -1066,7 +1070,7 @@ async fn the_objectives_eval_reads_what_is_granted_and_shown_until_a_grant_is_ta
             let reported = p
                 .tasks()
                 .all(|t| !matches!(t.state, x100_core::task::TaskState::InProgress(_)));
-            (p.project()?.is_set_up() && reported && p.tasks().count() > 0).then_some(())
+            (p.project()?.code_dir.is_some() && reported && p.tasks().count() > 0).then_some(())
         })
         .await
         .unwrap_or_else(|_| panic!("the chief sets the project up\n{}", dump(&run.client, a)));

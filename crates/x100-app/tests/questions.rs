@@ -13,7 +13,9 @@ fn three_cards_fold_and_answer_by_number_click_and_free_form_in_order() {
     let project = run
         .rt
         .block_on(client.request(CreateProject {
-            dir: None,
+            source: x100_proto::ProjectSource::New {
+                name: "Project".into(),
+            },
             settings: None,
         }))
         .unwrap()
@@ -99,7 +101,9 @@ fn choosing_a_card_answered_elsewhere_keeps_the_draft_and_attachments_and_shows_
     let project = run
         .rt
         .block_on(client.request(CreateProject {
-            dir: None,
+            source: x100_proto::ProjectSource::New {
+                name: "Project".into(),
+            },
             settings: None,
         }))
         .unwrap()

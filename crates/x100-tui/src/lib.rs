@@ -18,6 +18,7 @@ pub mod needs;
 mod objective_edits;
 pub mod page;
 mod pages;
+mod project_picker;
 pub mod remember;
 mod review;
 pub mod run;

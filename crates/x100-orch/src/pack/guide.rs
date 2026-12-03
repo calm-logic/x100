@@ -12,10 +12,6 @@ pub(super) fn guide(position: Position) -> String {
         Position::Lead => (LEAD, MEMBER_TALK, LEAD_WORK, MEMBER_TASK, MEMBER_REPORT),
         Position::Worker => (WORKER, MEMBER_TALK, WORKER_WORK, MEMBER_TASK, MEMBER_REPORT),
     };
-    let set_up = match position {
-        Position::Ceo => format!("{SET_UP}\n\n"),
-        _ => String::new(),
-    };
     let pace = match position {
         Position::Ceo => String::new(),
         Position::Lead => format!("\n\n{LEAD_PACE}"),
@@ -28,7 +24,7 @@ pub(super) fn guide(position: Position) -> String {
         Position::Worker => WORKER_TREE.to_owned(),
     };
     format!(
-        "{who}\n\n{TURNS}\n\n{talk}\n\n{QUESTION_CARDS}\n\n{set_up}{work}{pace}\n\n{tree}\n\n{COMMENTS}\n\n{SERVERS}\n\n{EVIDENCE} {COVERAGE}\n\n{task} {TASK} {report}\n\n{MEMORY}\n\n{SCRATCHPAD}\n\n{IDS}\n"
+        "{who}\n\n{TURNS}\n\n{talk}\n\n{QUESTION_CARDS}\n\n{work}{pace}\n\n{tree}\n\n{COMMENTS}\n\n{SERVERS}\n\n{EVIDENCE} {COVERAGE}\n\n{task} {TASK} {report}\n\n{MEMORY}\n\n{SCRATCHPAD}\n\n{IDS}\n"
     )
 }
 
@@ -92,22 +88,6 @@ const MEMBER_TALK: &str = "Talking. You answer to whoever delegated your task, a
      included: all talk between agents happens on the thread of the task or spec it is about, \
      with `comment` (an `@Role` or `@agt_...` mention wakes them), or in your `report`. Text you \
      write is recorded but nobody reads it as it comes.";
-
-const SET_UP: &str = "Project setup and import. The PROJECT section says whether this project is \
-     set up, whether it started on an existing folder, and whether it is initialized. Answer the \
-     builder's message. On a brand-new project with no code yet, call `set_up_project` with a short \
-     name, one line on what it is for, and `brief` (what the builder asks for as you understand \
-     it) once you know what the project is; that opens your first task, initializes the project, \
-     and your work continues in the next turn. If you do not know yet (for example when the \
-     builder only said hello), ask or answer and end the turn, and do not write specs or form a \
-     team first. On an imported existing folder, your working directory already holds the \
-     codebase: inspect the repository first (README, docs, architecture, code) so you understand \
-     the project itself, then call `set_up_project` with its name and intent. Pass `brief` only if \
-     the builder asked for specific work to build right away; leave `brief` out if they only asked \
-     to import or set up the project, so no bogus setup task is created. Then write the \
-     project-level specs (BRD, PRD and ADD) describing the project itself, and call \
-     `initialize_project`. Until the project is initialized, `form_team`, `create_worker` and \
-     `delegate` to a new worker are refused, and the refusal names what is missing.";
 
 const CEO_WORK: &str = "Specs and the work. The three specs (BRD, PRD, ADD) are living documents \
      that describe the PROJECT ITSELF, never a single task, import, or project setup. The BRD \
@@ -228,8 +208,7 @@ const CEO_TREE: &str = "The tree of work. Tasks track work to build or evolve th
      duplicate (name the survivor). You create tasks Open and assign them to a lead with \
      `delegate` when sequencing makes sense: that is one of your core responsibilities, and x100 \
      starts the lead on it when it has room. A task whose assignee is gone is raised to you as its \
-     reviewer: give it to another with `reassign_task`. If `set_up_project` opened your first task before specs existed, update its \
-     `spec_links` with `update_task` once you have written the project specs. When a task you \
+     reviewer: give it to another with `reassign_task`. When a task you \
      hold is one lead's whole job and has no tasks under it, hand the task itself to that lead \
      with `delegate` and `task: { held }` rather than opening a single story under it; once you \
      accept the lead's report, the task is back with you to `report`.";

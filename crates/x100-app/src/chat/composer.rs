@@ -51,10 +51,6 @@ enum Adding {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
     Project(ProjectId),
-    /// A project that does not exist yet, on an existing folder if one is named.
-    New {
-        folder: Option<String>,
-    },
 }
 
 pub struct Composer {
@@ -205,18 +201,9 @@ impl Composer {
         &self.target
     }
 
-    /// The existing folder a new project starts on, or none.
-    pub fn set_folder(&mut self, folder: Option<String>, cx: &mut Context<Self>) {
-        if let Target::New { folder: f } = &mut self.target {
-            *f = folder;
-            cx.notify();
-        }
-    }
-
     fn project(&self) -> Option<ProjectId> {
         match self.target {
             Target::Project(p) => Some(p),
-            Target::New { .. } => None,
         }
     }
 
@@ -573,13 +560,6 @@ impl Composer {
             // A new project is made now, and what was chosen for it uploaded to it.
             let project = match target {
                 Target::Project(p) => p,
-                Target::New { folder } => match client.create_project(folder).await {
-                    Ok(p) => p,
-                    Err(e) => {
-                        let _ = this.update(cx, |c, cx| c.failed(None, pending, e.to_string(), cx));
-                        return;
-                    }
-                },
             };
             for (i, path) in pending.iter().enumerate() {
                 let read = cx.background_spawn({
@@ -614,11 +594,6 @@ impl Composer {
                     c.input.update(cx, |i, cx| i.set_text("", cx));
                     c.attachments.clear();
                     c.reply = Reply::Latest;
-                    if c.project().is_none() {
-                        // The start is ready for another project; this one is shown.
-                        c.target = Target::New { folder: None };
-                        c.session.update(cx, |s, cx| s.select(project, cx));
-                    }
                     cx.notify();
                 }
                 Err(e) => c.failed(Some(project), Vec::new(), e.to_string(), cx),

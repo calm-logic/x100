@@ -83,10 +83,6 @@ pub enum Start {
     New,
     /// New, on the existing folder `existing` in the test's directory, which holds a README.
     Existing,
-    /// Set up as Fernleaf by a build from before `initialize_project`: named, with a lead Dev on
-    /// its team, and never initialized. The lead is written into the stored log as that build
-    /// wrote it, which a new append would refuse.
-    BeforeInitialization,
 }
 
 /// One script, and more for more providers. Every provider's harness is allowed unless the setup
@@ -356,6 +352,7 @@ impl World {
             .collect();
         let ceo = x100_orch::new_id(&*shared, AgentId::new);
         let created = ProjectEvent::Created {
+            name: "Fernleaf".into(),
             ceo,
             charter: "Own Fernleaf's launch, from brief to a live site.".into(),
             effort: EffortRange::FULL,
@@ -374,9 +371,7 @@ impl World {
         };
         let mut events = vec![(Actor::Builder, created)];
         let code_dir = match setup.start {
-            Start::SetUp | Start::BeforeInitialization => {
-                Some(dir.path().join("projects").join("fernleaf"))
-            }
+            Start::SetUp | Start::New => Some(dir.path().join("projects").join("fernleaf")),
             Start::Existing => {
                 let existing = dir.path().join("existing");
                 std::fs::create_dir_all(&existing).expect("the folder");
@@ -384,7 +379,6 @@ impl World {
                     .expect("its README");
                 Some(existing)
             }
-            Start::New => None,
         };
         if let Some(code) = code_dir {
             x100_store::Git::new(code.clone())
@@ -392,44 +386,14 @@ impl World {
                 .expect("a repository");
             events.push((Actor::Builder, ProjectEvent::CodeDirSet { dir: code }));
         }
-        if matches!(setup.start, Start::SetUp | Start::BeforeInitialization) {
+        if matches!(setup.start, Start::SetUp | Start::New) {
             let identity = x100_core::project::Identity {
                 name: "Fernleaf".into(),
                 intent: "A waitlist page for Fernleaf, a plant shop.".into(),
             };
-            events.push((Actor::Agent(ceo), ProjectEvent::SetUp(identity)));
-        }
-        if setup.start == Start::SetUp {
-            // As `set_up_project` leaves a new project: initialized, so its team can be formed.
-            events.push((Actor::Agent(ceo), ProjectEvent::ProjectInitialized));
+            events.push((Actor::Agent(ceo), ProjectEvent::Renamed(identity)));
         }
         store.log.append_all(events).expect("created");
-        let store = match setup.start {
-            Start::BeforeInitialization => {
-                let lead = x100_core::agent::Agent {
-                    id: x100_orch::new_id(&*shared, AgentId::new),
-                    role: "Dev".into(),
-                    charter: "Builds.".into(),
-                    position: x100_core::agent::Position::Lead {
-                        effort: EffortRange::FULL,
-                        budget: Money::from_dollars(10),
-                    },
-                    appearance: Default::default(),
-                    max_concurrency: 1,
-                };
-                let seq = store.log.last().map_or(1, |s| s.0 + 1);
-                drop(store);
-                stored_before_admission(
-                    &store_dir,
-                    seq,
-                    clock.now(),
-                    Actor::Agent(ceo),
-                    ProjectEvent::AgentAdded(lead),
-                );
-                ProjectStore::open(&store_dir, Arc::clone(&shared)).expect("the store again")
-            }
-            _ => store,
-        };
 
         let (daemon, daemon_jobs) = daemon_log(
             &dir.path().join("daemon"),

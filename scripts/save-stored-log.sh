@@ -30,7 +30,7 @@ scenarios="
 questions      questions     decision_cards_and_their_options_survive_restart_and_only_the_answered_card_closes
 fernleaf       fernleaf      fernleaf_runs_through_the_daemon
 discard        discard_planned the_chief_discards_a_planned_branch_and_keeps_its_history
-beginning      beginning     the_first_message_creates_a_project_that_survives_a_restart_before_it_is_set_up
+beginning      beginning     the_project_is_ready_before_chat_and_its_conversation_survives_restart
 held           gate          a_held_action_survives_a_restart_and_can_be_decided
 high-risk      gate          at_high_risk_only_a_deploy_waits_for_the_builder_and_the_rest_goes_through
 memory         memory        remember_and_load_skill_round_trip_through_the_files_and_each_is_a_commit_and_an_event

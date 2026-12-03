@@ -75,7 +75,7 @@ fn main() -> ExitCode {
         let project = store.log.state();
         let name = project
             .project()
-            .and_then(|p| p.name())
+            .map(|p| p.name())
             .unwrap_or("not named yet");
         let mut by_status = BTreeMap::<&str, usize>::new();
         let (mut open, mut closed) = (0, 0);

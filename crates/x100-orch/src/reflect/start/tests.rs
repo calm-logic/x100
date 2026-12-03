@@ -45,6 +45,7 @@ fn scene(reflection: ReflectionSettings) -> Scene {
     b.push(
         Actor::Builder,
         ProjectEvent::Created {
+            name: "Fernleaf".into(),
             ceo,
             charter: "Own it.".into(),
             effort: EffortRange::FULL,
@@ -70,7 +71,7 @@ fn scene(reflection: ReflectionSettings) -> Scene {
     );
     b.push(
         Actor::Agent(ceo),
-        ProjectEvent::SetUp(Identity {
+        ProjectEvent::Renamed(Identity {
             name: "Shop".into(),
             intent: "A shop.".into(),
         }),

@@ -427,6 +427,7 @@ fn imported_folder_start_pack_tells_chief_to_inspect_repo_and_write_project_spec
     let mut s = ProjectState::default();
     let events = [
         ProjectEvent::Created {
+            name: "Fernleaf".into(),
             ceo,
             charter: "Own the project.".into(),
             effort: EffortRange::FULL,

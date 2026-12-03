@@ -33,7 +33,9 @@ fn project(run: &Run) -> x100_core::id::ProjectId {
     let p = run
         .rt
         .block_on(run.client.request(CreateProject {
-            dir: None,
+            source: x100_proto::ProjectSource::New {
+                name: "Project".into(),
+            },
             settings: None,
         }))
         .unwrap()
@@ -145,7 +147,9 @@ steps = [
 [[turn]]
 when = { input_contains = "\nKEYS" }
 steps = [
-  { call = { set_up_project = { name = "Keys", intent = "Wait.", brief = "KEYS: the work." } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nWait." } } },
+  { call = { raise_task = { title = "requestedS: the work", ask = "requestedS: the work.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
 ]
 
 [[turn]]

@@ -17,7 +17,9 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { input_contains = "\nSTART ALPHA" }
 steps = [
-  { call = { set_up_project = { name = "Alpha", intent = "A plant shop.", brief = "Alpha, a plant shop." } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nA plant shop." } } },
+  { call = { raise_task = { title = "Alpha, a plant shop", ask = "Alpha, a plant shop.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
 ]
 
 [[turn]]
@@ -31,7 +33,9 @@ steps = [
 [[turn]]
 when = { input_contains = "\nSTART BETA" }
 steps = [
-  { call = { set_up_project = { name = "Beta", intent = "A newsletter.", brief = "Beta, a newsletter." } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nA newsletter." } } },
+  { call = { raise_task = { title = "Beta, a newsletter", ask = "Beta, a newsletter.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
 ]
 
 [[turn]]
@@ -58,7 +62,9 @@ steps = [
 [[turn]]
 when = { input_contains = "\nSTART GAMMA" }
 steps = [
-  { call = { set_up_project = { name = "Gamma", intent = "A booking site.", brief = "Gamma, a booking site." } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nA booking site." } } },
+  { call = { raise_task = { title = "Gamma, a booking site", ask = "Gamma, a booking site.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
 ]
 
 [[turn]]
