@@ -177,21 +177,21 @@ fn research_carries_on_in_a_run_of_its_own_after_a_change_of_driver() {
         .read(|cx| pane.read(cx).shown_key(cx))
         .expect("a run is shown");
 
-    // An hour on, the job wakes Research on a new driver. Its thread is a run of its own, shown
-    // as the current one, with the change of driver marked in it, and the first stays one click
-    // away among the earlier runs.
+    // The second driver reports into the same thread as the first.
     run.rt
         .block_on(client.request(SetClock { at: START + HOUR }))
         .expect("the clock moves");
     run.settle(&client, project);
-    pump_until(&mut vcx, "the second driver's turn is shown", |vcx| {
-        items(vcx, &pane).iter().any(|i| i.text == "Turn 1 ended")
-            && items(vcx, &pane).iter().any(|i| i.kind == "work")
+    pump_until(&mut vcx, "the second driver has reported", |vcx| {
+        vcx.read(|cx| pane.read(cx).shown_key(cx))
+            .is_some_and(|key| key != first)
+            && items(vcx, &pane)
+                .iter()
+                .any(|i| i.text.contains("tool report"))
     });
-    // Its report is a call, a row that opens to what it said.
     let work = items(&vcx, &pane)
         .iter()
-        .position(|i| i.kind == "work")
+        .rposition(|i| i.kind == "work")
         .unwrap();
     let key = vcx.read(|cx| pane.read(cx).item_keys())[work].clone();
     team.update(&mut vcx, |_, cx| {
@@ -381,8 +381,18 @@ steps = [
     pump_until(&mut vcx, "the main panel opens", |vcx| {
         bounds(vcx, "tab-Team").is_some()
     });
-    let team = team(window, &vcx, project);
-    let pane = pane(&vcx, &team);
+    let pane = vcx
+        .read(|cx| {
+            window
+                .read(cx)
+                .unwrap()
+                .project(project)
+                .unwrap()
+                .chat
+                .read(cx)
+                .thread()
+        })
+        .unwrap();
     pump_until(&mut vcx, "the whole thread arrives", |vcx| {
         items(vcx, &pane)
             .iter()

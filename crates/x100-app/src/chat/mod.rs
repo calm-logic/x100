@@ -73,6 +73,9 @@ impl ChatView {
     pub fn composer(&self) -> &Entity<Composer> {
         &self.composer
     }
+    pub fn thread(&self) -> Option<Entity<ThreadPane>> {
+        self.thread.clone()
+    }
     pub fn held(&self) -> &Entity<HeldStrip> {
         &self.held
     }
