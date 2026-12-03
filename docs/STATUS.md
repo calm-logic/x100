@@ -21,7 +21,13 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   `a_run_is_read_as_a_thread_with_its_subagent_linked_and_the_task_lists_its_threads`; old transcripts read as
   historical threads (`stored_logs` `every_stored_transcript_reads_through_the_thread_reads_as_historical_threads`, and
   `x100-fold-check --threads` on backup copies of the live data: 98,401 entries in 559 threads, all read whole). Fixtures
-  are from 5bf8110d; `1171188d/refused` and `8ccdd7d4/refused` stay as transcripts written before threads. **Known
+  are from 6d48a983; `1171188d/refused` and `8ccdd7d4/refused` stay as transcripts written before threads. **Repaired after
+  review (GPT Astra):** a terminal driver charges each request once, under the request's id, so a resumed session read from
+  its top charges only the requests it did not hold; a subagent is placed on its meta file's and its call's hook's word
+  together (one alone after two seconds), on a clock, and a stopped one is read until its file is whole; stream-json
+  calls and results keep the id of their row; a subagent with only a start, a gap or an end is a thread; its start and
+  end carry the turn that spawned it; entries say which event of the log they came after, so a follower and a reader
+  agree at one millisecond. **Known
   limits:** a terminal driver does not charge a subagent's own requests (it did not before); a late `Stop` of the
   driver's own after a subagent's report can still arrive in a later turn; x100's stream driver (`--bare`) and Codex
   (sub-agents off) start no subagents; Antigravity's subagent is the call and result only (not run against a model);
