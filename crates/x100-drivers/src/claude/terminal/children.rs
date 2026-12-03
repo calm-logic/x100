@@ -79,6 +79,9 @@ struct Child {
     last_text: Option<String>,
     polls: u32,
     seen_file: bool,
+    /// How many times it has been started: a subagent that finished may be sent another message
+    /// and go on, which is its next run, with an end of its own.
+    runs: u32,
 }
 
 pub(super) struct Children {
@@ -156,6 +159,11 @@ impl Children {
     pub fn started(&mut self, agent: &str, kind: Option<&str>) {
         if let Some(c) = self.child(agent) {
             c.hook_kind = kind.map(str::to_owned);
+            // Started again after it ended: it was sent another message, and goes on.
+            if c.ended && c.announced {
+                (c.ended, c.stopped, c.meta.finished) = (false, None, false);
+                c.runs += 1;
+            }
         }
     }
 
@@ -192,6 +200,7 @@ impl Children {
             last_text: None,
             polls: 0,
             seen_file: false,
+            runs: 1,
         }))
     }
 
@@ -342,7 +351,13 @@ impl Child {
                     call: key.clone(),
                     event: SubEvent::Ended { how },
                 }
-                .placed(None, Some(format!("{scope}:ended"))),
+                .placed(
+                    None,
+                    Some(match self.runs {
+                        1 => format!("{scope}:ended"),
+                        n => format!("{scope}:ended:{n}"),
+                    }),
+                ),
             );
             self.ended = true;
         } else if !self.seen_file && self.polls >= GIVE_UP_AFTER && !self.ended {

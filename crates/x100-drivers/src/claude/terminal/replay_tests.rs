@@ -475,3 +475,133 @@ fn every_block_has_an_id_of_its_own_and_a_second_driver_reading_the_session_make
     b.sort();
     assert_eq!(a, b);
 }
+
+#[test]
+fn a_subagents_file_is_read_as_it_is_written_row_by_row_even_when_a_row_is_half_written() {
+    let mut r = Replay::new();
+    spawn(&mut r);
+    r.hook("PostToolUse", CALL_A);
+    let file = r.session_dir().join(r.child_file(A, "jsonl"));
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    // The meta file says `finished` only once every row is written, so it is not yet.
+    r.put(&r.child_file(A, "meta.json"), |t| {
+        t.replace(",\"finished\":true", "")
+    });
+    let all = std::fs::read_to_string(format!(
+        "{FIXTURE}/home/.claude/projects/-work/{}",
+        r.child_file(A, "jsonl")
+    ))
+    .unwrap();
+    // The first rows, and half of the last: the half row waits for the rest of it.
+    let cut = all.rfind("child A says").unwrap();
+    std::fs::write(&file, &all[..cut]).unwrap();
+    r.polls(2);
+    assert!(r.texts(CALL_A).is_empty(), "{:#?}", r.out);
+    assert!(
+        r.under(CALL_A)
+            .iter()
+            .any(|o| matches!(o, DriverOutput::ToolResult { .. })),
+        "the rows before it are read"
+    );
+    use std::io::Write;
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(&file)
+        .unwrap()
+        .write_all(all[cut..].as_bytes())
+        .unwrap();
+    r.polls(2);
+    assert_eq!(r.texts(CALL_A), ["child A says ANSWER-A"], "once, whole");
+    assert_eq!(r.lifecycle(CALL_A).len(), 1, "it has not ended");
+    r.put_whole(&r.child_file(A, "meta.json"));
+    r.polls(2);
+    assert_eq!(r.lifecycle(CALL_A).len(), 2, "now it has");
+}
+
+#[test]
+fn a_subagent_that_is_sent_another_message_and_goes_on_ends_again_with_an_end_of_its_own() {
+    let mut r = Replay::new();
+    spawn(&mut r);
+    r.put_whole(&r.child_file(A, "jsonl"));
+    r.put_whole(&r.child_file(A, "meta.json"));
+    r.hook("PostToolUse", CALL_A);
+    r.polls(2);
+    let first = r.lifecycle(CALL_A).len();
+    assert!(matches!(
+        r.lifecycle(CALL_A).last(),
+        Some(SubEvent::Ended { .. })
+    ));
+    // It starts again, its meta file says it is not finished, it writes a row, and finishes.
+    r.put(&r.child_file(A, "meta.json"), |t| {
+        t.replace(",\"finished\":true", "")
+    });
+    r.hook("SubagentStart", A);
+    use std::io::Write;
+    let file = r.session_dir().join(r.child_file(A, "jsonl"));
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(&file)
+        .unwrap()
+        .write_all(
+            br#"{"type":"assistant","uuid":"later-1","isSidechain":true,"agentId":"a246ed270c6b17e2b","message":{"id":"m9","content":[{"type":"text","text":"a second answer"}]}}
+"#,
+        )
+        .unwrap();
+    r.polls(2);
+    assert!(
+        r.texts(CALL_A).contains(&"a second answer".to_owned()),
+        "{:#?}",
+        r.out
+    );
+    r.put_whole(&r.child_file(A, "meta.json"));
+    r.polls(2);
+    let ends = r
+        .lifecycle(CALL_A)
+        .iter()
+        .filter(|e| matches!(e, SubEvent::Ended { .. }))
+        .count();
+    assert_eq!(ends, 2, "an end for each run");
+    assert!(r.lifecycle(CALL_A).len() > first);
+}
+
+#[test]
+fn a_subagents_file_that_is_a_link_is_never_followed_and_nor_is_a_directory_that_is() {
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(
+        outside.path().join("secret.jsonl"),
+        format!(
+            "{{\"type\":\"assistant\",\"uuid\":\"u9\",\"isSidechain\":true,\"agentId\":\"{A}\",\"message\":{{\"content\":[{{\"type\":\"text\",\"text\":\"OUTSIDE-THE-LOGIN\"}}]}}}}\n"
+        ),
+    )
+    .unwrap();
+    // A link in place of the file.
+    let mut r = Replay::new();
+    spawn(&mut r);
+    r.hook("PostToolUse", CALL_A);
+    let dir = r.session_dir().join(r.session()).join("subagents");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::os::unix::fs::symlink(
+        outside.path().join("secret.jsonl"),
+        dir.join(format!("agent-{A}.jsonl")),
+    )
+    .unwrap();
+    r.polls(3);
+    assert!(!format!("{:?}", r.out).contains("OUTSIDE-THE-LOGIN"));
+    // A link in place of the directory.
+    let mut r = Replay::new();
+    spawn(&mut r);
+    r.hook("PostToolUse", CALL_A);
+    std::fs::rename(
+        outside.path().join("secret.jsonl"),
+        outside.path().join(format!("agent-{A}.jsonl")),
+    )
+    .unwrap();
+    std::fs::create_dir_all(r.session_dir().join(r.session())).unwrap();
+    std::os::unix::fs::symlink(
+        outside.path(),
+        r.session_dir().join(r.session()).join("subagents"),
+    )
+    .unwrap();
+    r.polls(3);
+    assert!(!format!("{:?}", r.out).contains("OUTSIDE-THE-LOGIN"));
+}
