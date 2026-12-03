@@ -112,7 +112,6 @@ fn an_agent_three_levels_down_shows_its_thread_as_it_works() {
     let migrations = role(&p, "Migrations");
     assert_eq!(vcx.read(|cx| pane.read(cx).agent()), migrations);
     let shown = items(&vcx, &pane);
-    eprintln!("{shown:#?}");
     let kinds: Vec<&str> = shown.iter().map(|i| i.kind).collect();
     let order = [
         "separator",
