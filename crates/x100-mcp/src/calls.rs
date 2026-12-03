@@ -100,10 +100,16 @@ pub async fn call(
             };
             if tool == Tool::CreateTask {
                 for item in &mut items {
-                    if let Some(obj) = item.as_object_mut() {
-                        obj.entry("request_id").or_insert_with(|| {
-                            Value::String(x100_core::id::Ulid::generate().to_string())
-                        });
+                    if let Some(obj) = item.as_object_mut()
+                        && !obj.contains_key("request_id")
+                    {
+                        let mut bytes = [0; 16];
+                        getrandom::fill(&mut bytes)
+                            .map_err(|e| format!("could not create a request id: {e}"))?;
+                        obj.insert(
+                            "request_id".into(),
+                            Value::String(format!("{:032x}", u128::from_be_bytes(bytes))),
+                        );
                     }
                 }
             }
