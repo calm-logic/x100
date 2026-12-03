@@ -59,8 +59,6 @@ pub enum Target {
 pub enum Setting {
     AskMeAbout,
     Budget,
-    LabShare,
-    TrialBeforeCommit,
     /// Remote GitHub repository sync (auto-pull and push; creates private repo on first enable).
     RemoteRepo,
     /// Whether the chief applies its reflections' team changes itself.

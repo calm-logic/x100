@@ -1026,7 +1026,6 @@ pub fn samples() -> Vec<Sample> {
                 commit: CommitId("4b825dc642cb6eb9a060e54bf8d69288fbee4904".into()),
             },
         ),
-        s(ListTrials { project: prj }, Trials { trials: vec![] }),
     ]
 }
 

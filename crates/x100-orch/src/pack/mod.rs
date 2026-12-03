@@ -325,19 +325,6 @@ fn memory(git: Option<&Git>, agent: AgentId, position: guide::Position) -> Memor
     })
 }
 
-/// The skills an agent's pack carries in full, and those it is not told of, by its position.
-pub(crate) fn skill_rules(
-    state: &ProjectState,
-    agent: AgentId,
-) -> (&'static [&'static str], &'static [&'static str]) {
-    let position = match state.project().and_then(|p| p.team.position(agent)) {
-        Some(Position::Ceo { .. }) => guide::Position::Ceo,
-        Some(Position::Lead { .. }) => guide::Position::Lead,
-        _ => guide::Position::Worker,
-    };
-    (always(position), hidden(position))
-}
-
 /// The most of a repository's `AGENTS.md` a pack carries.
 const RULES_MAX: usize = 16 * 1024;
 

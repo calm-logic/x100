@@ -390,30 +390,6 @@ pub(super) fn execute(
         );
         return Ok(Done::Reply(reply));
     }
-    if let Some(trial) = &plan.trial {
-        let Some(shared) = using.shared.clone() else {
-            return fail(head, "this daemon has no lab".into());
-        };
-        let proposed = match crate::lab::propose(ctx, w, trial, agent) {
-            Ok(p) => p,
-            Err(e) => return fail(head, e),
-        };
-        head.extend(proposed.events);
-        let reply = proposed.reply;
-        match proposed.trial {
-            // The action stays open until the trial is done; then it ends, and the agent is told.
-            Some(trial) => {
-                append(w, head)?;
-                crate::lab::start(shared, Arc::clone(ctx), action.clone(), trial, tell);
-            }
-            None => {
-                head.push(gate::finished(action.id, None));
-                head.extend(told(Ok(&reply)));
-                append(w, head)?;
-            }
-        }
-        return Ok(Done::Reply(reply));
-    }
     if let Some(reply) = plan.reply {
         reply_override = Some(reply);
     }

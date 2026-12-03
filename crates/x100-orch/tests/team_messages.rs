@@ -35,19 +35,23 @@ async fn a_direct_message_appears_in_the_sending_and_receiving_threads() {
     let w = World::new(Setup::new(SCRIPT)).await;
     w.send("Check direct messages").await;
     w.until("the chief received the reply", |s| {
-        s.messages().any(|m| m.message.body == "Both messages arrived.")
-    }).await;
+        s.messages()
+            .any(|m| m.message.body == "Both messages arrived.")
+    })
+    .await;
     let lead = agent(&w.state(), "Tech");
     for (agent, sent, received) in [
         (w.ceo, "Please confirm receipt.", "Receipt confirmed."),
         (lead, "Receipt confirmed.", "Please confirm receipt."),
     ] {
         let rows = w.store.transcripts.read(agent, None, 1000).unwrap();
-        assert!(rows.iter().any(|(_, e)| e.parent.is_none() && matches!(
-            &e.item, Item::ToolCall { input, .. } if input.to_string().contains(sent)
-        )));
-        assert!(rows.iter().any(|(_, e)| e.parent.is_none() && matches!(
-            &e.item, Item::Input { text, .. } if text.contains(received)
-        )));
+        assert!(rows.iter().any(|(_, e)| e.parent.is_none()
+            && matches!(
+                &e.item, Item::ToolCall { input, .. } if input.to_string().contains(sent)
+            )));
+        assert!(rows.iter().any(|(_, e)| e.parent.is_none()
+            && matches!(
+                &e.item, Item::Input { text, .. } if text.contains(received)
+            )));
     }
 }

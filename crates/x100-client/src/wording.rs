@@ -875,15 +875,6 @@ fn setting(n: &Names, change: &SettingChange) -> String {
         SettingChange::Budget(total) => {
             format!("Set the project budget to {}", words::money(*total))
         }
-        SettingChange::LabShare(share) => {
-            format!("Set the lab's share of the budget to {}%", share.value())
-        }
-        SettingChange::TrialBeforeCommit(true) => {
-            "Turned on trial before commit: reflection's changes are tried in the lab first".into()
-        }
-        SettingChange::TrialBeforeCommit(false) => {
-            "Turned off trial before commit: reflection's changes are committed directly".into()
-        }
         SettingChange::Allow { harness, allowed } => format!(
             "{} {}",
             if *allowed {

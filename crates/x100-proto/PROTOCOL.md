@@ -2687,26 +2687,6 @@ Errors: not_found, rejected, wrong_state
 }
 ```
 
-### `trials.list`
-
-Reflection's trials, oldest first, with both arms' runs and scores, the verdict, and why one was discarded or stopped.
-
-Params type `ListTrials`, result type `Trials`.
-
-Errors: not_found
-
-```json params
-{
-  "project": "prj_01M74XBRM00000000000000001"
-}
-```
-
-```json result
-{
-  "trials": []
-}
-```
-
 ## Notifications
 
 ### `events.event`

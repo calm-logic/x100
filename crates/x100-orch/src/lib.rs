@@ -44,7 +44,6 @@ mod gate;
 mod ids;
 mod integrate;
 mod jobs;
-mod lab;
 mod mcp;
 mod merging;
 mod oneoff;

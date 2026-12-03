@@ -94,7 +94,6 @@ pub enum Then {
     NewProjectDir,
     AttachPath,
     ProjectBudget,
-    LabShare,
     LeadBudget(AgentId),
     /// A comment on a spec item, a task or a file, for the agent that owns it.
     Comment(x100_core::comment::Target),

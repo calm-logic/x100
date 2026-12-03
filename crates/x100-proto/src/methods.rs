@@ -517,9 +517,6 @@ methods! {
     /// an event, and agents started after it load the new text.
     WriteSkill, "skills.write", WriteSkill => SkillWritten, [NotFound, Rejected, WrongState];
 
-    /// Reflection's trials, oldest first, with both arms' runs and scores, the verdict, and why
-    /// one was discarded or stopped.
-    ListTrials, "trials.list", ListTrials => Trials, [NotFound];
 }
 
 macro_rules! notices {

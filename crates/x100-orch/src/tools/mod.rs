@@ -46,7 +46,7 @@ pub(crate) use catalogue::{
 pub(crate) use evidence::RecordJob;
 pub(crate) use memory::{MemoryPlan, QUERY_WORDS};
 pub(crate) use process::ProcessPlan;
-pub(crate) use reflect::{READ_LOG_MAX, TrialPlan};
+pub(crate) use reflect::READ_LOG_MAX;
 pub(crate) use schema::schema;
 pub(crate) use team::{read_as_image, unreadable};
 pub(crate) use work::{merged, promoted, report_failed};
@@ -116,9 +116,6 @@ pub(crate) struct Plan {
     /// Upserting the project in Homebox and reading its remote environments and URLs, run outside
     /// the project's writer lock.
     pub upsert_homebox: Option<UpsertHomeboxJob>,
-    /// A change to try in the lab, which also runs after the call returns; its verdict reaches the
-    /// agent's inbox.
-    pub trial: Option<TrialPlan>,
     /// A recording to make outside the project's lock, whose file is appended when it is done.
     pub record: Option<RecordJob>,
     /// A batch classification to run in parallel against the connected decision model outside the
@@ -244,14 +241,6 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
                 "only the chief updates the specs with `write_spec`: propose new specs or spec \
                  updates to the chief by commenting on a task or spec thread (`comment`) or in \
                  your `report`"
-                    .into(),
-            );
-        }
-        if tool == Tool::Message {
-            return Err(
-                "only the chief uses `message`, and only to write to the builder; agents talk to \
-                 each other on the thread of the task or spec it is about, with `comment` \
-                 (an @mention wakes them)"
                     .into(),
             );
         }

@@ -464,7 +464,6 @@ impl Loop {
         self.commit(move |s, clock| {
             let mut events = settle::reconcile(s, clock);
             events.extend(crate::decide::unfinished(s, clock));
-            events.extend(crate::lab::unfinished(s));
             events.extend(crate::reflect::schedule_job(s, clock));
             events.extend(crate::tools::setup::remind_to_initialize(s, clock));
             // Promotions a daemon stopped before it appended them.

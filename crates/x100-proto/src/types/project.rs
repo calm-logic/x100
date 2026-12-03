@@ -442,16 +442,6 @@ pub struct Skills {
     pub skills: Vec<SkillInfo>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ListTrials {
-    pub project: ProjectId,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Trials {
-    pub trials: Vec<x100_core::fold::TrialRecord>,
-}
-
 /// A page of a task's merge, from 0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReadMergeDiff {

@@ -1,4 +1,4 @@
-//! Settings, Reflection: "trial before commit", automatic reflection triggers and schedule,
+//! Settings, Reflection: automatic reflection triggers and schedule,
 //! whether the chief reshapes the team itself, and Reflect now.
 
 use gpui::{Context, Entity, SharedString, Subscription, Window, div, prelude::*, px};
@@ -24,13 +24,10 @@ pub enum Reflected {
 pub struct ReflectionPart {
     session: Entity<Session>,
     project: ProjectId,
-    /// The project's setting, `None` until the client holds the project.
-    trial_before_commit: Option<bool>,
     /// When the chief reflects by itself, `None` until the client holds the project.
     triggers: Option<ReflectionSettings>,
     /// What came back from changing one of them.
     triggers_said: Option<Outcome>,
-    outcome: Option<Outcome>,
     reflected: Option<Reflected>,
     schedule_open: bool,
     _subscription: Subscription,
@@ -55,10 +52,8 @@ impl ReflectionPart {
         let mut part = Self {
             session,
             project,
-            trial_before_commit: None,
             triggers: None,
             triggers_said: None,
-            outcome: None,
             reflected: None,
             schedule_open: false,
             _subscription: subscription,
@@ -67,30 +62,9 @@ impl ReflectionPart {
         part
     }
 
-    /// The setting as the tab shows it.
-    pub fn trial_before_commit(&self) -> Option<bool> {
-        self.trial_before_commit
-    }
-
     /// When the chief reflects by itself, as the tab shows it.
     pub fn triggers(&self) -> Option<ReflectionSettings> {
         self.triggers
-    }
-
-    /// Tooltip description for Trial before commit as it stands.
-    pub fn meaning(&self) -> &'static str {
-        if self.trial_before_commit.unwrap_or(false) {
-            "On: each skill change or memory compaction reflection proposes is tried in the lab \
-             first, and kept only if it helps. Corrections of notes are never put on trial."
-        } else {
-            "Off: reflection's changes are committed directly, and can be reverted. Corrections \
-             of notes are never put on trial."
-        }
-    }
-
-    /// What came back beside the setting.
-    pub fn outcome(&self) -> Option<&Outcome> {
-        self.outcome.as_ref()
     }
 
     /// What came back beside Reflect now.
@@ -107,27 +81,11 @@ impl ReflectionPart {
             .session
             .read(cx)
             .project(self.project, |p, _| {
-                p.project()
-                    .map(|p| (p.settings.trial_before_commit, p.settings.reflection))
+                p.project().map(|p| p.settings.reflection)
             })
             .flatten();
-        self.trial_before_commit = now.map(|n| n.0);
-        self.triggers = now.map(|n| n.1);
+        self.triggers = now;
         cx.notify();
-    }
-
-    pub fn set_trial_before_commit(&mut self, on: bool, cx: &mut Context<Self>) {
-        let (client, project) = (self.client(cx), self.project);
-        self.outcome = Some(Outcome::Working);
-        cx.notify();
-        notice::run(
-            cx,
-            async move { client.set_trial_before_commit(project, on).await },
-            |this, result, cx| {
-                this.outcome = result.err();
-                cx.notify();
-            },
-        );
     }
 
     /// Changes when the chief reflects by itself.
@@ -187,8 +145,6 @@ fn every_label(every: ReflectEvery) -> &'static str {
 
 impl Render for ReflectionPart {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let on = self.trial_before_commit.unwrap_or(false);
-        let meaning = self.meaning();
         let settings = self.triggers.unwrap_or_default();
         let reflected = match &self.reflected {
             Some(Reflected::Said(o)) => Some(notice::line(o)),
@@ -243,26 +199,6 @@ impl Render for ReflectionPart {
 
         let reshape = settings.reshape_team;
         let rows = vec![
-            ui::row(
-                "trial-before-commit-meaning",
-                "Trial before commit",
-                Some(SharedString::from(meaning)),
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_end()
-                    .gap(px(6.))
-                    .children(self.outcome.as_ref().map(notice::line))
-                    .child(
-                        ui::toggle("trial-before-commit", on, false)
-                            .debug_selector(|| "trial-before-commit".to_owned())
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.set_trial_before_commit(!on, cx)
-                            })),
-                    ),
-            )
-            .debug_selector(|| "trial-before-commit-meaning".to_owned())
-            .into_any_element(),
             ui::row(
                 "help-reflect-round-end",
                 "At the end of each round",

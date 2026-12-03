@@ -1,13 +1,4 @@
-//! The CEO's reflection tools: `read_log` and `propose_change`. The planner checks what the folded
-//! state decides. Reading the log, writing a note or a skill, and building an eval set need the
-//! store and the repositories, so the plan names that work and the desk does it: a correction or
-//! a change committed directly through [`crate::recall`], a trial through [`crate::lab`].
-//!
-//! The project's "trial before commit" setting decides what a skill change or a compaction does:
-//! off, it is committed at once, as a commit and an event; on, it is tried in the lab first. A
-//! correction of a note against the log is never put on trial. A team change is one event. The
-//! gate holds it for the builder, unless the project lets the chief reshape its team and the
-//! change comes from a reflection; either way the limits here apply.
+//! Reflection reads the log and proposes changes to memories, skills and the team.
 
 use std::collections::BTreeMap;
 
@@ -19,7 +10,7 @@ use x100_core::memory::{NoteName, SkillScope};
 use x100_core::party::{Actor, Party};
 use x100_core::team::{Team, TeamChange, TeamChanged, TeamOp, TeamStep};
 use x100_core::tool::Proposal;
-use x100_core::trial::{EvalSet, TrialChange};
+use x100_core::trial::TrialChange;
 
 use super::memory::MemoryPlan;
 use super::{At, Plan, Refusal, who};
@@ -31,13 +22,6 @@ pub(crate) const READ_LOG_MAX: u64 = 200;
 /// The longest charter a team change may write, in characters. A charter is read in every start
 /// pack of its agent, so one that grows without limit costs every turn.
 pub(crate) const CHARTER_CHARS: usize = 2_000;
-
-/// A change to try in the lab, which the desk hands to [`crate::lab`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct TrialPlan {
-    pub change: TrialChange,
-    pub eval: EvalSet,
-}
 
 fn memory(memory: MemoryPlan) -> Plan {
     Plan {
@@ -81,22 +65,12 @@ pub(crate) fn propose(at: &At, proposal: &Proposal) -> Result<Plan, Refusal> {
             sources,
             ..
         } => correction(at, *agent, note, body, sources),
-        Proposal::Trial { change, eval, .. } => {
+        Proposal::Trial { change, .. } => {
             need_code_dir(at)?;
             check_change(at, change)?;
-            if at.project.settings.trial_before_commit {
-                Ok(Plan {
-                    trial: Some(TrialPlan {
-                        change: change.clone(),
-                        eval: eval.clone(),
-                    }),
-                    ..Plan::default()
-                })
-            } else {
-                Ok(memory(MemoryPlan::Commit {
-                    change: change.clone(),
-                }))
-            }
+            Ok(memory(MemoryPlan::Commit {
+                change: change.clone(),
+            }))
         }
         Proposal::Team {
             changes,

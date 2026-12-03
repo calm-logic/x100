@@ -2,7 +2,6 @@
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use x100_core::action::AskMeAbout;
-use x100_core::money::Percent;
 use x100_core::project::SettingChange;
 
 use crate::app::{App, Then};
@@ -51,13 +50,6 @@ impl App {
                         self.change(project, SettingChange::AskMeAbout(next));
                     }
                     Setting::Budget => self.ask("Project budget in dollars", Then::ProjectBudget),
-                    Setting::LabShare => {
-                        self.ask("Lab share of the budget, 0 to 100", Then::LabShare)
-                    }
-                    Setting::TrialBeforeCommit => self.change(
-                        project,
-                        SettingChange::TrialBeforeCommit(!settings.trial_before_commit),
-                    ),
                     Setting::RemoteRepo => {
                         self.change(project, SettingChange::RemoteRepo(!settings.remote_repo))
                     }
@@ -182,10 +174,6 @@ impl App {
             Then::ProjectBudget => match parse_money(&text) {
                 Some(m) => self.change(project, SettingChange::Budget(m)),
                 None => self.fail("That is not an amount of dollars"),
-            },
-            Then::LabShare => match text.parse::<u8>().ok().and_then(|n| Percent::new(n).ok()) {
-                Some(p) => self.change(project, SettingChange::LabShare(p)),
-                None => self.fail("That is not a share from 0 to 100"),
             },
             Then::LeadBudget(lead) => match parse_money(&text) {
                 Some(m) => self.spawn(async move {

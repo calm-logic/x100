@@ -70,19 +70,6 @@ fn whole_states_round_trip_as_results() {
     }
 }
 
-#[test]
-fn trials_with_real_runs_round_trip() {
-    let project = ProjectState::fold(&fernleaf().log).unwrap();
-    let trials: Vec<_> = project.trials().cloned().collect();
-    assert!(!trials.is_empty());
-    let result = Trials { trials };
-    let r = Response::ok::<ListTrials>(Id::Number(1), &result);
-    let Ok(Message::Response(back)) = Message::parse(&Message::Response(r).to_line()) else {
-        panic!()
-    };
-    assert_eq!(back.into_result::<ListTrials>().unwrap(), result);
-}
-
 fn through_a_line(notice: Notice) -> Notice {
     let line = Message::Notice(notice).to_line();
     let top: Value = serde_json::from_str(&line).unwrap();

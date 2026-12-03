@@ -79,15 +79,10 @@ fn only_the_ceo_reflects_and_reads_within_the_log() {
 }
 
 #[test]
-fn the_setting_decides_between_committing_at_once_and_a_trial() {
-    let mut s = scene();
+fn reflection_commits_valid_edits_directly() {
+    let s = scene();
     let off = s.call(s.f.ceo, &edit()).unwrap();
-    assert!(off.trial.is_none());
     assert!(matches!(off.memory, Some(MemoryPlan::Commit { .. })));
-    trials_on(&mut s);
-    let on = s.call(s.f.ceo, &edit()).unwrap();
-    assert!(on.memory.is_none() && on.trial.is_some());
-    // Whatever the setting, a compaction must keep some note.
     let empty = ToolCall::ProposeChange(Proposal::Trial {
         change: TrialChange::CompactMemory {
             agent: s.f.tech,
@@ -116,7 +111,6 @@ fn a_correction_cites_events_in_the_log_and_is_never_a_trial() {
         })
     };
     let plan = s.call(s.f.ceo, &correct(vec![Seq(3)])).unwrap();
-    assert!(plan.trial.is_none(), "corrections are never put on trial");
     assert_eq!(
         plan.memory,
         Some(MemoryPlan::Correct {

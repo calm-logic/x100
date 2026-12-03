@@ -228,20 +228,6 @@ pub fn page(c: &Ctx, ig: &crate::integrations::Integrations) -> Page {
         ]),
         Target::Setting(Setting::Budget),
     );
-    page.row(
-        spans(vec![
-            span(cell("  Lab share of the budget", 28), Default::default()),
-            span(format!("{}%", s.lab_share.value()), BOLD),
-        ]),
-        Target::Setting(Setting::LabShare),
-    );
-    page.row(
-        spans(vec![
-            span(cell("  Trial before commit", 28), Default::default()),
-            span(if s.trial_before_commit { "On" } else { "Off" }, BOLD),
-        ]),
-        Target::Setting(Setting::TrialBeforeCommit),
-    );
     let remote_val = match (s.remote_repo, &project.repository) {
         (true, Some(repo)) => format!("On ({repo}, auto-pull & push)"),
         (true, None) => "On (auto-pull & push)".to_owned(),

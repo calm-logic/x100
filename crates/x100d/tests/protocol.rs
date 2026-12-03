@@ -445,7 +445,6 @@ fn every_method_is_real_and_listed_here() {
         "tasks.times",
         "projects.reflect",
         "projects.set_objective",
-        "trials.list",
         "comments.post",
         "projects.pause",
         "projects.resume",

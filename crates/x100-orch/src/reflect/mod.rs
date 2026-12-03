@@ -135,7 +135,7 @@ pub(crate) fn commit(
         }
         TrialChange::CompactMemory { agent, notes } => {
             let changes = memory.compaction(*agent, notes).map_err(failed)?;
-            let branch = format!("trial/direct-{}", now.as_millis());
+            let branch = format!("reflection/compact-{}", now.as_millis());
             let target = Target::Branch(branch.clone());
             let message = "reflection's compaction";
             memory
@@ -145,7 +145,7 @@ pub(crate) fn commit(
                 memory.size_on(*agent, &Target::Main).map_err(failed)?,
                 memory.size_on(*agent, &target).map_err(failed)?,
             );
-            if let Err(why) = x100_lab::rule::compaction(size(sizes.0), size(sizes.1)) {
+            if let Err(why) = check_compaction(sizes.0, sizes.1) {
                 memory
                     .discard(x100_core::memory::SkillScope::Agent(*agent), &branch)
                     .map_err(failed)?;
@@ -189,10 +189,33 @@ pub(crate) fn skill_exists(
     }
 }
 
-/// The measure the rule for compactions reads.
-pub(crate) fn size(s: x100_memory::Size) -> x100_lab::rule::MemorySize {
-    x100_lab::rule::MemorySize {
-        bytes: s.bytes,
-        unlisted: s.unlisted,
+fn check_compaction(before: x100_memory::Size, after: x100_memory::Size) -> Result<(), String> {
+    if after.bytes >= before.bytes {
+        return Err(format!(
+            "the compaction leaves the memory at {} bytes, and it was {}: a compaction must \
+             make it smaller",
+            after.bytes, before.bytes
+        ));
     }
+    if after.unlisted > 0 {
+        return Err(format!(
+            "after the compaction the index is over its limit: {} notes would not be listed",
+            after.unlisted
+        ));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_compaction_must_make_the_memory_smaller_and_fit_its_index() {
+    let size = |bytes, unlisted| x100_memory::Size {
+        bytes,
+        unlisted,
+        notes: 4,
+    };
+    assert!(check_compaction(size(1000, 3), size(600, 0)).is_ok());
+    assert!(check_compaction(size(1000, 0), size(1000, 0)).is_err());
+    assert!(check_compaction(size(1000, 0), size(1200, 0)).is_err());
+    let over = check_compaction(size(9000, 10), size(8000, 2)).unwrap_err();
+    assert!(over.contains("over its limit"), "{over}");
 }
