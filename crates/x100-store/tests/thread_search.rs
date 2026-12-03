@@ -356,15 +356,19 @@ fn three_delegations_link_to_readable_task_evidence_without_granting_private_dri
     );
     private.task = Some(children[2]);
     store.transcripts.append(f.frontend, private).unwrap();
-    for thread in [
-        parent.to_string(),
-        x100_core::thread::ThreadKey::driver(f.backend, f.backend_driver).to_string(),
+    for (thread_kind, thread) in [
+        (ThreadKind::Task, parent.to_string()),
+        (
+            ThreadKind::Agent,
+            x100_core::thread::ThreadKey::driver(f.backend, f.backend_driver).to_string(),
+        ),
     ] {
         let hits = store
             .search_threads(
                 caller,
                 &Query {
                     kind: Some(BlockKind::Subagent),
+                    thread_kind: Some(thread_kind),
                     thread: Some(thread),
                     ..Default::default()
                 },

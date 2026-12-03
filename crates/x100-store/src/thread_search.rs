@@ -91,9 +91,11 @@ fn visible(q: &Query, p: &Passage, state: &ProjectState, reader: Reader) -> bool
         }
         _ => false,
     };
-    q.thread_kind
-        .is_none_or(|v| v == r.thread_kind || (task_child && v == ThreadKind::Task))
-        && q.kind.is_none_or(|v| v == p.kind)
+    q.thread_kind.is_none_or(|v| {
+        v == r.thread_kind
+            || (task_child && v == ThreadKind::Task)
+            || (own_task_link && v == ThreadKind::Agent)
+    }) && q.kind.is_none_or(|v| v == p.kind)
         && q.thread
             .as_ref()
             .is_none_or(|v| v == &r.thread || task_child || own_task_link)
