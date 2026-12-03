@@ -95,6 +95,9 @@ pub struct ThreadUi {
     /// The subagents opened one under another, from the run: the last is the thread shown.
     pub path: Vec<ThreadKey>,
     loaded: Option<Loaded>,
+    pub history: HashMap<ThreadKey, View>,
+    reading: Option<JoinHandle<()>>,
+    pub history_error: Option<String>,
     /// The rows opened.
     /// The rows opened, by thread: a row opened in one is not open in another, and is as it was
     /// left when its thread is shown again.
@@ -117,6 +120,9 @@ fn backoff(tries: u32) -> std::time::Duration {
 
 impl Drop for ThreadUi {
     fn drop(&mut self) {
+        if let Some(job) = &self.reading {
+            job.abort();
+        }
         if let Some(l) = &self.loaded {
             l.follow.abort();
         }
@@ -147,6 +153,9 @@ impl ThreadUi {
             run: None,
             path: Vec::new(),
             loaded: None,
+            history: HashMap::new(),
+            reading: None,
+            history_error: None,
             expanded: HashMap::new(),
             raw_on: false,
             screen: None,
@@ -378,27 +387,44 @@ impl ThreadUi {
         self.sync(p, d);
     }
 
-    /// Shows the run `by` places on from the one shown, going ones first, then earlier ones,
-    /// wrapping round.
-    pub fn step_run(&mut self, by: isize, p: &ProjectState, d: &DaemonState) {
-        let runs = self.runs(p);
-        let all: Vec<ThreadKey> = runs
-            .active
-            .iter()
-            .chain(&runs.earlier)
-            .map(|t| t.key.clone())
-            .collect();
-        if all.is_empty() {
+    pub fn read_older(&mut self, project: &ProjectState) {
+        if self.raw_on || !self.path.is_empty() || self.reading.is_some() {
             return;
         }
-        let at = self
-            .root(p)
-            .and_then(|r| all.iter().position(|k| *k == r))
-            .unwrap_or(0);
-        let next = (at as isize + by).rem_euclid(all.len() as isize) as usize;
-        self.run = Some(all[next].clone());
-        self.path.clear();
-        self.sync(p, d);
+        let current = self.root(project);
+        let key = self
+            .infos
+            .iter()
+            .rev()
+            .find(|i| {
+                !i.key.is_child()
+                    && tv::is_work(project, &i.key)
+                    && Some(&i.key) != current.as_ref()
+                    && !self.history.contains_key(&i.key)
+            })
+            .map(|i| i.key.clone());
+        let Some(key) = key else { return };
+        let (client, tx, project, token) = (
+            self.client.clone(),
+            self.tx.clone(),
+            self.project,
+            self.token,
+        );
+        self.reading = Some(self.handle.spawn(async move {
+            let result = tv::read_run(&client, project, &key).await;
+            let _ = tx.send(Msg::OlderRun { token, key, result });
+        }));
+    }
+
+    pub fn older_arrived(&mut self, key: ThreadKey, result: Result<View, ClientError>) {
+        self.reading = None;
+        self.history_error = None;
+        match result {
+            Ok(view) => {
+                self.history.insert(key, view);
+            }
+            Err(error) => self.history_error = Some(error.to_string()),
+        }
     }
 
     /// Opens the thread of the subagent a call started, with the way back to this one.

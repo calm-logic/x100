@@ -10,7 +10,7 @@ use gpui::{
 use x100_client::thread_view::{
     self as tv, Item, Separator, SubState, call_input, call_line, call_output, first_line,
 };
-use x100_core::thread::ThreadKey;
+
 use x100_core::time::Timestamp;
 
 use super::{OPEN_CHARS, RawState, ThreadPane};
@@ -69,32 +69,6 @@ impl ThreadPane {
     }
 
     fn bar(&self, cx: &mut Context<Self>) -> AnyElement {
-        let runs = self.runs(cx);
-        let root = self.root(cx);
-        let labels: Vec<(ThreadKey, String, bool)> = self
-            .session
-            .read(cx)
-            .project(self.project, |p, _| {
-                runs.active
-                    .iter()
-                    .chain(&runs.earlier)
-                    .map(|t| {
-                        (
-                            t.key.clone(),
-                            format!(
-                                "Run {} · {} · {}",
-                                tv::number(p, &t.key, &self.infos),
-                                tv::run_title(p, t),
-                                tv::run_state(t)
-                            ),
-                            tv::live(t),
-                        )
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        let active = labels.iter().filter(|(_, _, live)| *live).count();
-        let earlier = labels.len() - active;
         let has_terminal = self.has_terminal(cx);
         let raw_on = self.raw_on;
         div()
@@ -109,86 +83,6 @@ impl ThreadPane {
             .border_b_1()
             .border_color(theme::line())
             .text_size(px(theme::TINY))
-            .children(
-                labels
-                    .iter()
-                    .take(active)
-                    .enumerate()
-                    .map(|(i, (key, label, _))| {
-                        let on = root.as_ref() == Some(key);
-                        let key = key.clone();
-                        widgets::clickable_active(("run", i), on)
-                            .debug_selector(move || format!("run-{i}"))
-                            .flex_none()
-                            .max_w(px(320.))
-                            .px(px(9.))
-                            .py(px(4.))
-                            .rounded_full()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .when(on, |d| d.bg(theme::selected()))
-                            .on_click(
-                                cx.listener(move |this, _, _, cx| this.pick_run(key.clone(), cx)),
-                            )
-                            .child(widgets::dot(6., theme::live()))
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .text_ellipsis()
-                                    .child(select::label(label.clone())),
-                            )
-                    }),
-            )
-            // An earlier run that is the one shown keeps its chip, so which run is on screen is
-            // always said, with its number, whichever the list of earlier ones is doing.
-            .children(
-                labels
-                    .iter()
-                    .skip(active)
-                    .find(|(key, _, _)| root.as_ref() == Some(key))
-                    .map(|(_, label, _)| {
-                        div()
-                            .debug_selector(|| "run-selected".into())
-                            .flex_none()
-                            .max_w(px(320.))
-                            .px(px(9.))
-                            .py(px(4.))
-                            .rounded_full()
-                            .bg(theme::selected())
-                            .text_color(theme::text())
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .child(select::label(label.clone()))
-                    }),
-            )
-            .when(earlier > 0, |d| {
-                d.child(
-                    widgets::clickable_active("earlier-runs", self.earlier_open)
-                        .debug_selector(|| "earlier-runs".into())
-                        .flex_none()
-                        .px(px(9.))
-                        .py(px(4.))
-                        .rounded_full()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            let open = !this.earlier_open;
-                            this.set_earlier_open(open, cx);
-                        }))
-                        .child(format!(
-                            "{} earlier run{} {}",
-                            earlier,
-                            if earlier == 1 { "" } else { "s" },
-                            if self.earlier_open {
-                                "\u{25be}"
-                            } else {
-                                "\u{25b8}"
-                            }
-                        )),
-                )
-            })
             .child(div().flex_1())
             .child(
                 widgets::clickable_active("raw-terminal", raw_on)
@@ -208,63 +102,6 @@ impl ThreadPane {
             .into_any_element()
     }
 
-    fn earlier(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.earlier_open {
-            return None;
-        }
-        let runs = self.runs(cx);
-        let root = self.root(cx);
-        let rows: Vec<(ThreadKey, String)> = self
-            .session
-            .read(cx)
-            .project(self.project, |p, _| {
-                runs.earlier
-                    .iter()
-                    .map(|t| {
-                        (
-                            t.key.clone(),
-                            format!(
-                                "Run {} · {} · {}{}",
-                                tv::number(p, &t.key, &self.infos),
-                                tv::run_title(p, t),
-                                tv::run_state(t),
-                                t.started
-                                    .map(|at| format!(" · {}", x100_client::words::moment(at)))
-                                    .unwrap_or_default()
-                            ),
-                        )
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        Some(
-            div()
-                .debug_selector(|| "earlier-list".into())
-                .flex_none()
-                .w_full()
-                .flex()
-                .flex_col()
-                .px(px(12.))
-                .py(px(4.))
-                .border_b_1()
-                .border_color(theme::line())
-                .text_size(px(theme::TINY))
-                .children(rows.into_iter().enumerate().map(|(i, (key, label))| {
-                    let on = root.as_ref() == Some(&key);
-                    widgets::clickable_active(("earlier", i), on)
-                        .debug_selector(move || format!("earlier-{i}"))
-                        .px(px(6.))
-                        .py(px(4.))
-                        .rounded(px(6.))
-                        .when(on, |d| d.bg(theme::selected()))
-                        .on_click(cx.listener(move |this, _, _, cx| this.pick_run(key.clone(), cx)))
-                        .child(select::label(label))
-                }))
-                .into_any_element(),
-        )
-    }
-
-    /// The way back from a subagent's thread: each thread above it, then it.
     fn crumbs(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if self.path.is_empty() {
             return None;
@@ -399,6 +236,9 @@ impl ThreadPane {
 
     /// One item of the list.
     fn item(&mut self, i: usize, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        if i == 0 {
+            self.read_older(cx);
+        }
         let Some(shown) = self.drawn.get(i).map(|d| d.shown.clone()) else {
             return div().into_any_element();
         };
@@ -629,7 +469,11 @@ impl ThreadPane {
                             .rounded(px(10.))
                             .border_1()
                             .border_color(theme::line())
-                            .on_click(cx.listener(move |this, _, _, cx| this.open_child(&call, cx)))
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| {
+                                    this.open_child_from(i, &call, cx)
+                                }),
+                            )
                             .child(
                                 div()
                                     .flex()
@@ -695,6 +539,7 @@ impl ThreadPane {
                         .child(line(tv::action_line(&a))),
                 )
                 .into_any_element(),
+            Item::RunBoundary(text) => separator(text, theme::dim()),
             Item::Separator(at, what) => {
                 let colour = match &what {
                     Separator::TurnEnded(x100_core::transcript::TurnEnd::Failed { .. }) => {
@@ -857,7 +702,7 @@ fn text_block(text: &str, colour: gpui::Rgba) -> AnyElement {
 impl Render for ThreadPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.renders += 1;
-        self.rebuild();
+        self.rebuild(cx);
         let body = if self.raw_on {
             self.raw_body(window, cx)
         } else {
@@ -873,7 +718,11 @@ impl Render for ThreadPane {
             .overflow_hidden()
             .children(self.title(cx))
             .child(self.bar(cx))
-            .children(self.earlier(cx))
+            .children(
+                self.history_error
+                    .clone()
+                    .map(|error| div().child(format!("Could not load earlier turns: {error}"))),
+            )
             .children(self.crumbs(cx))
             .child(body)
             .children(if self.raw_on { None } else { self.foot_row(cx) })

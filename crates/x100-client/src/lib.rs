@@ -37,6 +37,7 @@ pub mod paths;
 pub mod review;
 pub mod roadmap;
 pub mod task_view;
+pub mod team_view;
 /// A thread as a builder reads it: the items, summary rows and cards both interfaces draw.
 pub mod thread_view;
 /// Threads as text: the list of them, and the rows of one.

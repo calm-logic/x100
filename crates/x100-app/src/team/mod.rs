@@ -11,15 +11,10 @@ mod raw;
 mod row;
 mod threads;
 
-use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
-use std::rc::Rc;
-
 use gpui::{
-    AnyElement, Bounds, Context, CursorStyle, DispatchPhase, Entity, Focusable, FontWeight,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, StyleRefinement,
-    Subscription, Window, canvas, div, prelude::*, px, relative,
+    AnyElement, Context, Entity, Focusable, FontWeight, Subscription, Window, div, prelude::*, px,
 };
+use std::collections::HashMap;
 use x100_client::Change;
 use x100_core::fold::{ProjectPart, ProjectState};
 use x100_core::id::{AgentId, ProjectId};
@@ -33,16 +28,6 @@ use crate::reflection::Reflection;
 use crate::select;
 use crate::session::{Session, SessionEvent};
 use crate::{face, theme, widgets};
-
-/// Default share of the split body height given to the expanded thread section.
-const DEFAULT_THREAD_SHARE: f32 = 0.62;
-/// Minimum heights for the top team pane and bottom terminal pane while resizing, in pixels.
-const MIN_TEAM_HEIGHT: f32 = 160.;
-const MIN_THREAD_HEIGHT: f32 = 96.;
-/// Dragging the divider below this distance from the bottom collapses the terminal to its strip.
-const COLLAPSE_THRESHOLD: f32 = 64.;
-/// Height of the collapsed bottom strip showing the agent's most recent thought.
-const STRIP_HEIGHT: f32 = 34.;
 
 pub struct TeamView {
     session: Entity<Session>,
@@ -58,13 +43,7 @@ pub struct TeamView {
     _threads_observer: Option<Subscription>,
     /// The agent's memories, skills and trials, under its thread.
     reflection: Option<Entity<Reflection>>,
-    /// User override for whether the bottom terminal pane is expanded; `None` uses the default
-    /// (collapsed to the latest-thought strip when the agent has subagents, expanded otherwise).
-    thread_open: Option<bool>,
-    /// Fraction of the split body height given to the bottom terminal pane when expanded.
-    thread_share: f32,
-    resizing_thread: Rc<Cell<bool>>,
-    split_bounds: Rc<RefCell<Bounds<Pixels>>>,
+    idle_expanded: bool,
     /// The popover that changes the focused agent's look, while it is open.
     picker: Option<(Entity<LookPicker>, Subscription)>,
     /// Pending request from clicking the focused agent's face to open the look picker on next render.
@@ -89,10 +68,7 @@ impl TeamView {
             threads: None,
             _threads_observer: None,
             reflection: None,
-            thread_open: None,
-            thread_share: DEFAULT_THREAD_SHARE,
-            resizing_thread: Rc::new(Cell::new(false)),
-            split_bounds: Rc::new(RefCell::new(Bounds::default())),
+            idle_expanded: false,
             picker: None,
             want_picker: false,
             _subscriptions: vec![subscription],
@@ -114,31 +90,6 @@ impl TeamView {
     /// Whether the view is focused on an agent below the chief (so parent breadcrumbs are shown).
     pub fn drilled(&self) -> bool {
         self.focus.is_some()
-    }
-
-    /// Whether the bottom terminal pane is currently expanded.
-    pub fn thread_open(&self) -> bool {
-        self.thread_open.unwrap_or(self.listed.is_empty())
-    }
-
-    /// Expands or collapses the bottom terminal pane.
-    pub fn set_thread_open(&mut self, open: bool, cx: &mut Context<Self>) {
-        self.thread_open = Some(open);
-        if !open {
-            self.resizing_thread.set(false);
-        }
-        cx.notify();
-    }
-
-    /// Toggles the bottom terminal pane between expanded and its collapsed thought strip.
-    pub fn toggle_thread(&mut self, cx: &mut Context<Self>) {
-        let next = !self.thread_open();
-        self.set_thread_open(next, cx);
-    }
-
-    /// Fraction of the split body height currently given to the expanded terminal pane.
-    pub fn thread_share(&self) -> f32 {
-        self.thread_share
     }
 
     /// The rows listed now, in order.
@@ -187,58 +138,11 @@ impl TeamView {
         self.picker = None;
         self.want_picker = false;
         self.focus = normalized;
-        self.thread_open = None;
-        self.resizing_thread.set(false);
         self.header = None;
         self.threads = None;
         self._threads_observer = None;
         self.reflection = None;
         self.relist(cx);
-        cx.notify();
-    }
-
-    fn resize_thread_to(&mut self, y: Pixels, cx: &mut Context<Self>) {
-        let bounds = *self.split_bounds.borrow();
-        let height = f32::from(bounds.size.height);
-        if height <= 0. {
-            return;
-        }
-        let bottom_px = f32::from(bounds.bottom() - y);
-        if bottom_px < COLLAPSE_THRESHOLD {
-            if self.thread_open() {
-                self.thread_open = Some(false);
-                cx.notify();
-            }
-            return;
-        }
-        let min_share = (MIN_THREAD_HEIGHT / height).clamp(0.15, 0.5);
-        let max_share = (1. - MIN_TEAM_HEIGHT / height).clamp(min_share, 0.85);
-        let share = (bottom_px / height).clamp(min_share, max_share);
-        let opened = !self.thread_open();
-        self.thread_open = Some(true);
-        if opened || (share - self.thread_share).abs() > 1e-4 {
-            self.thread_share = share;
-            cx.notify();
-        }
-    }
-
-    fn on_divider_down(
-        &mut self,
-        event: &MouseDownEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        select::clear(window, cx);
-        cx.stop_propagation();
-        if event.click_count >= 2 {
-            self.resizing_thread.set(false);
-            self.thread_share = DEFAULT_THREAD_SHARE;
-            self.thread_open = Some(true);
-            cx.notify();
-            return;
-        }
-        self.resizing_thread.set(true);
-        self.resize_thread_to(event.position.y, cx);
         cx.notify();
     }
 
@@ -334,9 +238,8 @@ impl TeamView {
         if let Some(header) = &self.header {
             header.update(cx, |h, cx| h.refresh(cx));
         }
-        if self.relist(cx) {
-            cx.notify();
-        }
+        self.relist(cx);
+        cx.notify();
     }
 
     /// Breadcrumb bar at the top when focused on any sub-worker: parent agents from chief down
@@ -411,273 +314,132 @@ impl TeamView {
         Some(bar.into_any_element())
     }
 
-    /// The rows of direct subagents under the focused agent, each opening that subagent.
-    fn rows_list(&self, cx: &mut Context<Self>) -> AnyElement {
-        let names: Vec<String> = self
-            .state(cx, |p| {
-                self.listed
-                    .iter()
-                    .map(|a| p.agent(*a).map_or_else(String::new, |r| r.role.clone()))
-                    .collect()
+    fn team_table(&self, cx: &mut Context<Self>) -> AnyElement {
+        let (rows, more) = self
+            .state(cx, |project| {
+                let (rows, more) = x100_client::team_view::hierarchy(project, self.idle_expanded);
+                let rows = rows
+                    .into_iter()
+                    .filter_map(|row| {
+                        let agent = project.agent(row.agent)?;
+                        Some((
+                            row,
+                            agent.role.clone(),
+                            x100_client::words::agent_state(&agent.state),
+                        ))
+                    })
+                    .collect::<Vec<_>>();
+                (rows, more)
             })
             .unwrap_or_default();
         div()
-            .w_full()
-            .max_w(px(460.))
-            .flex()
-            .flex_col()
-            .gap(px(8.))
-            .children(self.listed.iter().zip(names).map(|(agent, name)| {
-                // The wrapper is part of this view, so tests find a row by name even while the
-                // row itself is reused from its cache.
-                div()
-                    .w_full()
-                    .debug_selector(move || format!("agent-{name}"))
-                    .child(
-                        self.rows[agent]
-                            .clone()
-                            .cached(StyleRefinement::default().w_full().h(px(row::ROW_HEIGHT))),
-                    )
-            }))
-            .into_any_element()
-    }
-
-    /// The centered focused-agent detail pane: large focused agent face & status in the middle,
-    /// followed by its direct subagents (if any). Identical for chief and sub-workers.
-    fn team_pane(&self, cx: &mut Context<Self>) -> AnyElement {
-        let picker = self.picker.as_ref().map(|(p, _)| p.clone());
-        div()
-            .id("top-level-agents")
-            .debug_selector(|| "agent-detail-pane".into())
+            .id("team-table")
             .flex_1()
-            .min_h_0()
-            .w_full()
             .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap(px(18.))
-            .px(px(16.))
-            .py(px(14.))
-            // Centered by two spacers that give way, not by `justify_center`: content taller than
-            // the pane, as it is with the thread dragged tall, would be cut at its top and could
-            // not be scrolled to.
-            .child(div().flex_1())
-            .children(self.header.clone().map(|h| {
-                div()
-                    .relative()
+            .children(rows.into_iter().map(|(row, name, status)| {
+                widgets::clickable(format!("agent-{}", row.agent))
+                    .debug_selector(move || format!("agent-{name}"))
                     .w_full()
+                    .pl(px(12. + row.depth as f32 * 18.))
+                    .py(px(5.))
                     .flex()
-                    .flex_col()
-                    .items_center()
-                    .child(h)
-                    .children(picker.map(|p| {
-                        div().absolute().top(px(88.)).child(gpui::deferred(
-                            gpui::anchored().snap_to_window_with_margin(px(8.)).child(p),
-                        ))
-                    }))
+                    .gap(px(10.))
+                    .when(row.idle, |d| d.text_color(theme::dim()))
+                    .child(if row.idle { "○" } else { "●" })
+                    .child(
+                        self.state(cx, |p| p.agent(row.agent).map(|a| a.role.clone()))
+                            .flatten()
+                            .unwrap_or_default(),
+                    )
+                    .child(status)
+                    .on_click(cx.listener(move |this, _, _, cx| this.open(Some(row.agent), cx)))
             }))
-            .when(!self.listed.is_empty(), |d| d.child(self.rows_list(cx)))
-            .child(div().flex_1())
+            .when(more, |d| {
+                d.child(
+                    widgets::clickable("idle-agents")
+                        .child(if self.idle_expanded {
+                            "Show fewer"
+                        } else {
+                            "…"
+                        })
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.idle_expanded = !this.idle_expanded;
+                            cx.notify();
+                        })),
+                )
+            })
             .into_any_element()
     }
 
-    /// The clickable strip at the top of the bottom terminal section (and its entire collapsed
-    /// state), showing the agent's most recent thought and an expand/collapse chevron.
-    fn thread_strip(&self, open: bool, cx: &mut Context<Self>) -> AnyElement {
-        // Open, the thread's own last words are below: the strip says which thread it is, and
-        // does not say them twice.
-        let thought = self.threads.as_ref().and_then(|o| {
-            let pane = o.read(cx);
-            if open {
-                pane.title_text(cx)
-            } else {
-                pane.latest_thought()
-            }
+    fn detail(&self, cx: &mut Context<Self>) -> AnyElement {
+        let pane = self.reflection.as_ref().and_then(|r| r.read(cx).pane);
+        let task = self.focus.and_then(|id| {
+            self.state(cx, |p| {
+                let task = p.row(id)?.task?;
+                Some((task.task.id, task.task.title.clone()))
+            })
+            .flatten()
         });
-        let has_thought = thought.is_some();
-        let summary = thought.unwrap_or_else(|| "No thoughts yet".to_owned());
-        widgets::clickable("thread-strip")
-            .debug_selector(|| "thread-strip".into())
-            .flex_none()
-            .h(px(STRIP_HEIGHT))
-            .w_full()
-            .px(px(14.))
-            .bg(theme::raised())
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .on_click(cx.listener(|this, _, _, cx| this.toggle_thread(cx)))
-            .child(
-                div()
-                    .flex_none()
-                    .text_size(px(theme::TINY))
-                    .child("\u{25cc}"),
-            )
-            .child(
-                div()
-                    .debug_selector(|| "thread-latest-thought".into())
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .text_size(px(theme::SMALL))
-                    .when(!has_thought, |d| d.text_color(theme::body()))
-                    .child(select::label(summary)),
-            )
-            .child(div().flex_none().text_size(px(theme::TINY)).child(if open {
-                "\u{25be}"
-            } else {
-                "\u{25b4}"
-            }))
-            .into_any_element()
-    }
-
-    /// The bottom terminal and reflection column, taking `self.thread_share` of the split body.
-    fn thread_pane(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some(threads) = self.threads.clone() else {
-            return div().into_any_element();
-        };
         div()
-            .debug_selector(|| "drill-thread".into())
-            .w_full()
-            .flex_none()
-            .h(relative(self.thread_share))
-            .flex()
-            .flex_col()
-            .bg(gpui::rgb(crate::term::BACKGROUND))
-            .child(self.thread_strip(true, cx))
-            .child(
-                div()
-                    .debug_selector(|| "drill-own-thread".into())
-                    .flex_1()
-                    .min_h_0()
-                    .w_full()
-                    .overflow_hidden()
-                    .child(threads),
-            )
-            // A skill can run to pages, so its share is bounded and scrolls; the output above
-            // keeps the rest.
-            .children(self.reflection.clone().map(|r| {
-                div()
-                    .id("drill-reflection")
-                    .debug_selector(|| "drill-reflection".into())
-                    .flex_none()
-                    .w_full()
-                    .max_h(relative(0.4))
-                    .bg(theme::bg())
-                    .px(px(16.))
-                    .py(px(8.))
-                    .overflow_y_scroll()
-                    .child(r)
-            }))
-            .into_any_element()
-    }
-
-    /// Two-section vertical split with the focused agent detail on top and its terminal on the
-    /// bottom, resizable by dragging between them.
-    fn split_body(&self, cx: &mut Context<Self>) -> AnyElement {
-        let open = self.thread_open();
-        let split_bounds = self.split_bounds.clone();
-        let resizing = self.resizing_thread.clone();
-        let is_resizing = resizing.get();
-        let team_entity = cx.entity();
-        let handle = if open {
-            div()
-                .id("thread-resize-handle")
-                .debug_selector(|| "thread-resize-handle".into())
-                .group("thread-resize")
-                .absolute()
-                .left_0()
-                .right_0()
-                .top(relative(1. - self.thread_share))
-                .mt(px(-4.))
-                .h(px(8.))
-                .cursor(CursorStyle::ResizeRow)
-                .flex()
-                .items_center()
-                .on_mouse_down(MouseButton::Left, cx.listener(Self::on_divider_down))
-                .child(
-                    div()
-                        .h(px(2.))
-                        .w_full()
-                        .when(is_resizing, |d| d.bg(theme::muted()))
-                        .group_hover("thread-resize", |s| s.bg(gpui::rgba(0xffffff44))),
-                )
-        } else {
-            div()
-                .id("thread-resize-handle")
-                .debug_selector(|| "thread-resize-handle".into())
-                .group("thread-resize")
-                .absolute()
-                .left_0()
-                .right_0()
-                .bottom(px(STRIP_HEIGHT - 4.))
-                .h(px(8.))
-                .cursor(CursorStyle::ResizeRow)
-                .flex()
-                .items_center()
-                .on_mouse_down(MouseButton::Left, cx.listener(Self::on_divider_down))
-                .child(
-                    div()
-                        .h(px(2.))
-                        .w_full()
-                        .when(is_resizing, |d| d.bg(theme::muted()))
-                        .group_hover("thread-resize", |s| s.bg(gpui::rgba(0xffffff44))),
-                )
-        };
-        div()
-            .relative()
             .size_full()
             .flex()
             .flex_col()
-            .child(self.team_pane(cx))
-            .child(if open {
-                self.thread_pane(cx)
-            } else {
-                self.thread_strip(false, cx)
-            })
-            // Tracks split bounds and window-wide pointer drags so fast drags never drop.
             .child(
-                canvas(
-                    |_, _, _| (),
-                    move |bounds, (), window, _| {
-                        *split_bounds.borrow_mut() = bounds;
-                        let entity = team_entity.clone();
-                        let active = resizing.clone();
-                        window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-                            if phase != DispatchPhase::Bubble || !active.get() {
-                                return;
-                            }
-                            if event.pressed_button == Some(MouseButton::Left) {
-                                entity.update(cx, |this, cx| {
-                                    this.resize_thread_to(event.position.y, cx);
-                                });
-                            } else {
-                                active.set(false);
-                                entity.update(cx, |_, cx| cx.notify());
-                            }
-                        });
-                        let entity = team_entity.clone();
-                        let active = resizing.clone();
-                        window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
-                            if phase == DispatchPhase::Bubble
-                                && event.button == MouseButton::Left
-                                && active.replace(false)
-                            {
-                                entity.update(cx, |_, cx| cx.notify());
-                            }
-                        });
-                    },
-                )
-                .absolute()
-                .inset_0(),
+                div()
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .when(self.drilled(), |d| d.children(self.header.clone()))
+                    .child(div().flex_1())
+                    .children(crate::reflection::Pane::ALL.map(|(kind, name, glyph)| {
+                        widgets::round_button(name, glyph)
+                            .debug_selector(move || format!("pane-{name}"))
+                            .tooltip(move |_, cx| cx.new(|_| widgets::HoverTip(name.into())).into())
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(r) = &this.reflection {
+                                    r.update(cx, |r, cx| {
+                                        r.pane = (r.pane != Some(kind)).then_some(kind);
+                                        cx.notify();
+                                    });
+                                }
+                                cx.notify();
+                            }))
+                    })),
             )
-            .child(handle)
+            .children(self.picker.as_ref().map(|(p, _)| p.clone()))
+            .children(task.map(|(id, title)| {
+                widgets::clickable("current-task")
+                    .child(title)
+                    .on_click(cx.listener(move |_, _, _, cx| cx.emit(id)))
+            }))
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .when(self.drilled(), |d| d.children(self.threads.clone()))
+                            .when(!self.drilled(), |d| d.child(self.team_table(cx))),
+                    )
+                    .when(pane.is_some(), |d| {
+                        d.child(
+                            div()
+                                .id("agent-pane")
+                                .w(px(320.))
+                                .p(px(12.))
+                                .overflow_y_scroll()
+                                .children(self.reflection.clone()),
+                        )
+                    }),
+            )
             .into_any_element()
     }
 }
+
+impl gpui::EventEmitter<x100_core::id::TaskId> for TeamView {}
 
 impl Render for TeamView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -686,7 +448,7 @@ impl Render for TeamView {
             self.pick_look(window, cx);
         }
         let crumbs = self.breadcrumbs(cx);
-        let body = self.split_body(cx);
+        let body = self.detail(cx);
         div()
             .id("team")
             .size_full()

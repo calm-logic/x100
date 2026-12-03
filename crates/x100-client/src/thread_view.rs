@@ -35,11 +35,20 @@ pub struct Shown {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Item {
     /// What reached the driver for a turn: a message, a wake, a task.
-    Input { at: Timestamp, text: String },
+    Input {
+        at: Timestamp,
+        text: String,
+    },
     /// The assistant's words, in full width, with no bubble.
-    Message { at: Timestamp, text: String },
+    Message {
+        at: Timestamp,
+        text: String,
+    },
     /// What the harness shows of its reasoning. Collapsed to its first line.
-    Thinking { at: Timestamp, text: String },
+    Thinking {
+        at: Timestamp,
+        text: String,
+    },
     /// Calls with nothing between them, folded.
     Work(Work),
     /// A call that starts a subagent whose own thread was not captured. The result is all there is.
@@ -48,6 +57,7 @@ pub enum Item {
     Subagent(Subagent),
     /// What x100 did about an action of the driver's.
     Action(ActionBlock),
+    RunBoundary(String),
     /// A turn or a driver changing.
     Separator(Stamp, Separator),
     /// The start pack the driver began from.
@@ -342,6 +352,51 @@ pub fn first_line(text: &str) -> String {
         .find(|l| !l.is_empty())
         .map(|l| one_line(l.trim_matches(['*', '#', '_', ' ']), 200))
         .unwrap_or_default()
+}
+
+/// Reads a historical run in bounded requests, keeping tool calls and their results together
+/// when they land on opposite sides of a page boundary.
+pub async fn read_run(
+    client: &crate::Client,
+    project: x100_core::id::ProjectId,
+    thread: &ThreadKey,
+) -> Result<View, crate::ClientError> {
+    let mut view = View::default();
+    let mut after = Default::default();
+    loop {
+        let page = client
+            .request(x100_proto::ReadThread {
+                project,
+                thread: thread.clone(),
+                after,
+                limit: 128,
+            })
+            .await?;
+        for row in page.slice.rows {
+            view.push(row);
+        }
+        if !page.slice.more {
+            return Ok(view);
+        }
+        after = page.slice.cursor;
+    }
+}
+
+pub fn run_items(project: &ProjectState, info: &ThreadInfo, view: &View) -> Vec<Shown> {
+    let mut title = run_title(project, info);
+    if let Some(at) = info.started {
+        title.push_str(" · ");
+        title.push_str(&words::moment(at));
+    }
+    let mut rows = vec![Shown {
+        key: format!("{}:boundary", info.key),
+        item: Item::RunBoundary(title),
+    }];
+    rows.extend(items(view).into_iter().map(|mut row| {
+        row.key = format!("{}:{}", info.key, row.key);
+        row
+    }));
+    rows
 }
 
 /// The thread's blocks as what is shown, in order. Calls with nothing between them fold into one

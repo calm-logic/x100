@@ -20,80 +20,8 @@ use crate::thread::{ScreenState, ThreadUi};
 /// The lines above the page for a thread: the runs the agent is in, and the way back from a
 /// subagent's thread.
 pub fn header(c: &Ctx, t: &ThreadUi) -> Vec<Line<'static>> {
-    let runs = t.runs(c.p);
     let root = t.root(c.p);
     let mut out = Vec::new();
-    if runs.active.is_empty() && runs.earlier.is_empty() {
-        return out;
-    }
-    let chips: Vec<(String, ratatui::style::Style)> = runs
-        .active
-        .iter()
-        .chain(&runs.earlier)
-        .map(|info| {
-            let on = root.as_ref() == Some(&info.key);
-            let live = tv::live(info);
-            let text = format!(
-                "{} {} {} ({})",
-                if live { "●" } else { "○" },
-                tv::number(c.p, &info.key, t.infos()),
-                clip(&tv::run_title(c.p, info), 28),
-                tv::run_state(info)
-            );
-            let style = match (on, live) {
-                (true, _) => crate::page::BOLD,
-                (false, true) => GOOD,
-                (false, false) => DIM,
-            };
-            (
-                if on {
-                    format!("[{text}]")
-                } else {
-                    format!(" {text} ")
-                },
-                style,
-            )
-        })
-        .collect();
-    let at = runs
-        .active
-        .iter()
-        .chain(&runs.earlier)
-        .position(|i| root.as_ref() == Some(&i.key))
-        .unwrap_or(0);
-    // As many runs as the line holds, around the one shown, which is always among them.
-    let room = c.width.saturating_sub("Runs ".len() + 4);
-    let width = |i: usize| chips[i].0.chars().count();
-    let (mut from, mut to) = (at, at);
-    let mut used = width(at);
-    loop {
-        let more = to + 1 < chips.len() && used + width(to + 1) <= room;
-        if more {
-            to += 1;
-            used += width(to);
-        }
-        let before = from > 0 && used + width(from - 1) <= room;
-        if before {
-            from -= 1;
-            used += width(from);
-        }
-        if !more && !before {
-            break;
-        }
-    }
-    let mut parts = vec![span("Runs ", DIM)];
-    if from > 0 {
-        parts.push(span("‹ ", DIM));
-    }
-    parts.extend(
-        chips[from..=to]
-            .iter()
-            .map(|(text, style)| span(text.clone(), *style)),
-    );
-    if to + 1 < chips.len() {
-        parts.push(span(" ›", DIM));
-    }
-    out.push(spans(parts));
     if let Some(why) = t.follow_notice() {
         out.push(spans(vec![span(
             clip(
@@ -163,8 +91,26 @@ pub fn page(c: &Ctx, t: &ThreadUi) -> Page {
     };
     let info = t.info(&key);
     let live = info.is_some_and(tv::live);
-    for shown in tv::items(view) {
-        item(&mut page, c, t, &shown, live);
+    if key.is_child() {
+        for shown in tv::items(view) {
+            item(&mut page, c, t, &shown, live);
+        }
+    } else {
+        if let Some(reason) = &t.history_error {
+            page.styled(format!("Could not load earlier turns: {reason}"), WARN);
+        }
+        for run in t.infos() {
+            let run_view = if run.key == key {
+                Some(view)
+            } else {
+                t.history.get(&run.key)
+            };
+            if let Some(run_view) = run_view {
+                for shown in tv::run_items(c.p, run, run_view) {
+                    item(&mut page, c, t, &shown, tv::live(run));
+                }
+            }
+        }
     }
     if let Some(info) = info {
         let foot = tv::foot(info, view);
@@ -379,6 +325,9 @@ fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool) {
         }
         Item::Action(a) => {
             page.styled(clip(&format!("◆ {}", tv::action_line(a)), w), DIM);
+        }
+        Item::RunBoundary(title) => {
+            page.styled(clip(&format!("── {title} ──"), w), DIM);
         }
         Item::Separator(at, what) => {
             let style = match what {

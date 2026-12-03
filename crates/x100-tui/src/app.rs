@@ -540,6 +540,11 @@ impl App {
                     ui.task_runs = runs;
                 }
             }
+            Msg::OlderRun { token, key, result } => {
+                if let Some((thread, _)) = self.thread_mut(token) {
+                    thread.older_arrived(key, result);
+                }
+            }
             Msg::ThreadFollow { token, key, notice } => {
                 if let Some((t, _)) = self.thread_mut(token) {
                     t.following(&key, notice);

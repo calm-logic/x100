@@ -307,6 +307,9 @@ impl App {
             KeyCode::End => isize::MAX / 2,
             _ => return false,
         };
+        if delta < 0 {
+            self.read_older_run();
+        }
         let width = self.body.0 as usize;
         let Some(page) = self.page(width) else {
             return false;
@@ -327,8 +330,23 @@ impl App {
         true
     }
 
+    fn read_older_run(&mut self) {
+        if self.project_ui().is_some_and(|ui| {
+            ui.tab == Tab::Team
+                && ui
+                    .agent
+                    .as_ref()
+                    .is_some_and(|a| a.mode == AgentMode::Thread)
+        }) {
+            self.thread_act(|thread, project, _| thread.read_older(project));
+        }
+    }
+
     /// Scrolls the page: down is towards newer lines in a tab that follows its end.
     pub fn scroll(&mut self, delta: isize) {
+        if delta < 0 {
+            self.read_older_run();
+        }
         let Some(ui) = self.project_ui_mut() else {
             return;
         };
@@ -718,10 +736,6 @@ impl App {
                 }
                 _ => {}
             },
-            (Some(a), KeyCode::Char(c @ ('[' | ']'))) if a.mode == AgentMode::Thread => {
-                let by = if c == '[' { -1 } else { 1 };
-                self.thread_act(move |t, p, d| t.step_run(by, p, d));
-            }
             (Some(a), KeyCode::Char('R')) if a.mode == AgentMode::Thread => {
                 self.thread_act(|t, p, d| t.toggle_raw(p, d));
             }

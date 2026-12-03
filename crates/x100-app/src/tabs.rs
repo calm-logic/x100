@@ -162,6 +162,9 @@ impl MainPanel {
             }
         });
         let team = cx.new(|cx| TeamView::new(session.clone(), project, cx));
+        let team_sub = cx.subscribe(&team, |this, _, task: &x100_core::id::TaskId, cx| {
+            this.open_task(*task, cx)
+        });
         Self {
             session,
             project,
@@ -169,7 +172,7 @@ impl MainPanel {
             unseen: BTreeSet::new(),
             team,
             others: HashMap::new(),
-            tab_subs: HashMap::new(),
+            tab_subs: HashMap::from([(Tab::Team, team_sub)]),
             pausing: None,
             _subscription: subscription,
         }
@@ -247,7 +250,7 @@ impl MainPanel {
         self.team.update(cx, |t, cx| {
             t.open(agent, cx);
             // Wide enough to see it: the thread is what was asked for.
-            t.set_thread_open(true, cx);
+
             if let Some(pane) = t.threads() {
                 pane.update(cx, |p, cx| p.pick_run(key, cx));
             }
