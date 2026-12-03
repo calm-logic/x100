@@ -210,7 +210,7 @@ fn pick(s: &Snapshot, given: Option<&str>) -> Result<ProjectId, String> {
             .iter()
             .filter(|(_, p)| {
                 p.project()
-                    .and_then(|x| x.name())
+                    .map(|x| x.name())
                     .is_some_and(|n| n.eq_ignore_ascii_case(given))
             })
             .map(|(id, _)| *id)

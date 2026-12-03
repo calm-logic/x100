@@ -1,5 +1,7 @@
 //! The builder chooses a project source before starting a conversation.
 
+use std::time::Instant;
+
 use gpui::{Context, Entity, Focusable, KeyDownEvent, Subscription, Window, div, prelude::*, px};
 use x100_client::project_picker::{Choice, ProjectPicker};
 
@@ -13,6 +15,7 @@ pub struct StartView {
     input: Entity<TextInput>,
     _changes: Subscription,
     available: (bool, bool),
+    opening: Option<Instant>,
 }
 
 impl StartView {
@@ -27,7 +30,24 @@ impl StartView {
                 cx.notify();
             }
         });
+        let opening = (!cx.reduce_motion()
+            && session
+                .read(cx)
+                .client()
+                .with_state(|s| s.projects.is_empty()))
+        .then(Instant::now);
+        if opening.is_some() {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(super::opening::LENGTH).await;
+                let _ = this.update(cx, |view, cx| {
+                    view.opening = None;
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
         Self {
+            opening,
             session,
             picker: Default::default(),
             input,
@@ -59,6 +79,7 @@ impl StartView {
     }
 
     fn choose(&mut self, choice: Choice, window: &mut Window, cx: &mut Context<Self>) {
+        self.opening = None;
         let (gh, gl) = self.available;
         self.picker.select(choice, gh, gl);
         self.sync_input(cx);
@@ -122,6 +143,7 @@ impl StartView {
         if self.picker.busy {
             return;
         }
+        self.opening = None;
         match e.keystroke.key.as_str() {
             "escape" => self.session.update(cx, |s, cx| s.close_project_picker(cx)),
             "backspace" if self.picker.text.is_empty() => {
@@ -229,21 +251,25 @@ impl Render for StartView {
                 );
             }
         }
-        background.child(
-            panel
-                .when_some(self.picker.error.clone(), |p, e| {
-                    p.child(
+        background
+            .child(
+                panel
+                    .when_some(self.picker.error.clone(), |p, e| {
+                        p.child(
+                            div()
+                                .debug_selector(|| "project-picker-error".into())
+                                .text_color(theme::error())
+                                .child(e),
+                        )
+                    })
+                    .child(
                         div()
-                            .debug_selector(|| "project-picker-error".into())
-                            .text_color(theme::error())
-                            .child(e),
-                    )
-                })
-                .child(
-                    div()
-                        .text_color(theme::muted())
-                        .child("↑ ↓ Navigate    Enter Select    Backspace Back    Esc Close"),
-                ),
-        )
+                            .text_color(theme::muted())
+                            .child("↑ ↓ Navigate    Enter Select    Backspace Back    Esc Close"),
+                    ),
+            )
+            .when_some(self.opening, |d, since| {
+                d.child(super::opening::overlay(since))
+            })
     }
 }

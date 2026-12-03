@@ -47,12 +47,9 @@ fn every_event_of_the_fernleaf_run_reads_as_a_sentence() {
     has("Held for the builder: ");
     has("Changed Ask me about to");
     has("Brought in a Tech lead");
-    // The beginning: a new project, set up by the CEO, its code directory, the scratch driver.
-    has("Started a new project, not set up yet");
-    has("Set the project up as \u{201c}Fernleaf\u{201d}: A waitlist page");
+    has("Created project \u{201c}Fernleaf\u{201d}");
+    has("Renamed the project \u{201c}Fernleaf\u{201d}: A waitlist page");
     has("Keeps the project's code in /home/builder/x100/fernleaf");
-    has("wants to set the project up as");
-    has("the project was set up, and work goes on in its code directory");
     // A wait names nothing it waits for: the Log, the MCP server and the terminal say so.
     has(": Waiting on inbox until ");
     has("'s wait on its inbox ended: something reached it");

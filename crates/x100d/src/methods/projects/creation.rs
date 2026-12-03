@@ -91,6 +91,7 @@ pub(super) async fn prepare(hub: &Hub, source: ProjectSource) -> Result<(String,
 
 fn reserve(root: &Path, name: &str) -> Result<PathBuf, String> {
     std::fs::create_dir_all(root).map_err(|e| e.to_string())?;
+    let root = root.canonicalize().map_err(|e| e.to_string())?;
     let base = slug(name);
     for number in 1u64.. {
         let dir = root.join(if number == 1 {

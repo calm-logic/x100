@@ -1,9 +1,7 @@
 //! What the builder's requests do to a project's log. There is one chat per project, with the
 //! CEO: the builder's messages go to the CEO only.
 //!
-//! A message opens no task. A new project is not set up, and the chief answers until it knows
-//! enough to set the project up, which opens the builder's first task from the conversation
-//! ([`crate::tools`]). After that the chief decides, message by message, whether one is answered
+//! The chief decides whether to answer a message
 //! in the chat, joins work under way, or opens new work, which it raises at the top of the tree
 //! and takes up with `start_task`. Only the last makes a task, so a short answer leaves the task
 //! list as it was.

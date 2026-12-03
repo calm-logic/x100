@@ -70,41 +70,48 @@ pub async fn create(hub: &Hub, p: CreateProject) -> Result<ProjectCreated, RpcEr
         ));
     }
 
+    let owns_directory = !matches!(p.source, x100_proto::ProjectSource::Local { .. });
     let (name, code_dir) = creation::prepare(hub, p.source).await.map_err(rejected)?;
     let clock = Arc::clone(&hub.clock);
     let id = new_id(&*clock, ProjectId::new);
-    let (store, opened) = {
-        let (dir, clock) = (project_dir(&hub.config.data_dir, id), Arc::clone(&clock));
-        let code = code_dir.clone();
-        blocking(move || open_store(&dir, &code, clock))
-            .await
-            .map_err(rejected)?
-    };
-    let events = vec![
-        (
-            Actor::Builder,
-            ProjectEvent::Created {
-                name,
-                ceo: new_id(&*clock, AgentId::new),
-                charter:
-                    "Own this project, from what the builder asks for to a result the builder \
-                          accepts."
-                        .into(),
-                effort: defaults::ceo_effort(),
-                settings,
-            },
-        ),
-        (Actor::Builder, ProjectEvent::CodeDirSet { dir: code_dir }),
-        (Actor::Builder, ProjectEvent::Opened(opened)),
-    ];
-    let log = store.log.clone();
-    blocking(move || log.append_all(events))
-        .await
-        .map_err(|e| store_error(&e))?;
-    let log = hub.log.clone();
-    blocking(move || log.append(Actor::Builder, DaemonEvent::ProjectAdded { project: id }))
-        .await
-        .map_err(|e| store_error(&e))?;
+    let directory = project_dir(&hub.config.data_dir, id);
+    let daemon_log = hub.log.clone();
+    let store = blocking(move || {
+        let claim = std::fs::create_dir_all(directory.parent().expect("the project's store parent"))
+            .and_then(|()| std::fs::create_dir(&directory));
+        if let Err(error) = claim {
+            if owns_directory {
+                let _ = std::fs::remove_dir_all(&code_dir);
+            }
+            return Err(rejected(error.to_string()));
+        }
+        let persist = || {
+            let (store, opened) = open_store(&directory, &code_dir, Arc::clone(&clock))
+                .map_err(rejected)?;
+            store.log.append_all(vec![
+                (Actor::Builder, ProjectEvent::Created {
+                    name,
+                    ceo: new_id(&*clock, AgentId::new),
+                    charter: "Own this project, from what the builder asks for to a result the builder accepts.".into(),
+                    effort: defaults::ceo_effort(),
+                    settings,
+                }),
+                (Actor::Builder, ProjectEvent::CodeDirSet { dir: code_dir.clone() }),
+                (Actor::Builder, ProjectEvent::Opened(opened)),
+            ]).map_err(|e| store_error(&e))?;
+            daemon_log.append(Actor::Builder, DaemonEvent::ProjectAdded { project: id })
+                .map_err(|e| store_error(&e))?;
+            Ok(store)
+        };
+        let result: Result<_, RpcError> = persist();
+        if result.is_err() {
+            let _ = std::fs::remove_dir_all(directory);
+            if owns_directory {
+                let _ = std::fs::remove_dir_all(code_dir);
+            }
+        }
+        result
+    }).await?;
     hub.open_project(id, store.clone());
     hub.start_project(id, store);
     Ok(ProjectCreated { project: id })

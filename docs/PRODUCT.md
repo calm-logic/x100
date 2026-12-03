@@ -404,9 +404,8 @@ Each item is tagged:
 - **v1** A task names the specs it serves by their id or their code (for example `PRD-105`), and the Tasks tab shows
   those specs in the task's row. A manager that handed a task on whole can relink it once the work below is accepted.
 - **v1** Specs always describe the project itself (its business goals, product capabilities and architecture),
-  never a single task or the act of importing or setting up the project. When importing an existing folder, the
-  chief inspects the repository and writes project-level specs from what the software does and aims to do,
-  without opening a setup task unless the builder asked for immediate work.
+  never a single task or the act of importing or setting up the project. After opening an existing folder, the
+  builder may ask the chief to inspect the repository and write project-level specs as ordinary work.
 - **v1** The builder can comment directly on individual specifications (and legacy spec line items) by clicking the
   spec items inline inside the document rather than in separate lists underneath. Spec items with comments unread
   by the builder show an inline green dot on their bullet or item marker. Opening a spec item shows its thread and

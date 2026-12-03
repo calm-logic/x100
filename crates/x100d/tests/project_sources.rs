@@ -46,7 +46,7 @@ async fn sources_are_ready_on_return_and_creation_spends_no_turn() {
         let cli = bin.join(name);
         std::fs::write(&cli, r#"#!/bin/sh
 case "$1 $2" in
-  "auth status") exit 0 ;;
+  "auth status") test ! -e "$LOCAL_BARE/signed-out"; exit $? ;;
   "api user") echo builder ;;
   "repo clone")
     case "$3" in
@@ -89,7 +89,10 @@ esac
         let err = client.create_project(source.clone()).await.unwrap_err();
         assert!(err.to_string().contains("setup required"), "{err}");
     }
+    let before = client.list_integrations().await.unwrap().gitlab;
+    assert!(before.logged_in && !before.connected);
     client.connect_gitlab().await.unwrap();
+    assert!(client.list_integrations().await.unwrap().gitlab.connected);
     client.connect_github(GitHubMethod::LocalGh).await.unwrap();
     for (source, expected) in [
         (
@@ -130,6 +133,18 @@ esac
             );
         }
     }
+    std::fs::write(bare.join("signed-out"), "").unwrap();
+    let signed_out = client.list_integrations().await.unwrap().gitlab;
+    assert!(!signed_out.logged_in && !signed_out.connected);
+    assert!(
+        client
+            .create_project(gitlab.clone())
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("glab auth login")
+    );
+    std::fs::remove_file(bare.join("signed-out")).unwrap();
     client
         .disconnect_integration(Integration::GitLab)
         .await

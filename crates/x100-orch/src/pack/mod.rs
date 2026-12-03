@@ -153,8 +153,7 @@ impl Split {
 }
 
 /// Builds an agent's start pack split into its static system prompt and volatile initial-turn
-/// context. Blocks on the store and git. `git` is the project's code directory, which a project
-/// that is not set up may not have.
+/// context. Blocks on the store and git.
 pub(crate) fn build_split(
     store: &ProjectStore,
     git: Option<&Git>,
