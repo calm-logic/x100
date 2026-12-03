@@ -83,7 +83,13 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   runs numbered by their order; and the top of the Team pane is no longer cut off when the thread is dragged tall
   (the row over the header was the strip, which now names the open thread instead of repeating its last words).
   Tests: `x100-app --test agent_terminal` and `output`, `x100-tui --test thread_follow`, `x100-client` `thread_view`;
-  each fails with its fix taken out.
+  each fails with its fix taken out. Workspace tests after the repairs, in two passes because one was stopped by its
+  time limit (everything but x100-app and x100-bench: 1,703 passed; x100-app and the start of x100-bench: 173 passed):
+  failures are x100-app `evidence` (snap Chromium cannot start here), `real_e2e` and x100-bench `endings` (both on the
+  task's flaky list; `endings` fails again alone), x100d `terminal` (two Codex tests, flaky list), x100-sandbox
+  `contract::container` (six, the machine's sandbox; the crate is unchanged), x100-tui `daemon_settings`
+  `running_without_a_sandbox_asks_before_it_turns_on_from_the_page` (needs a sandbox; the same in the first run), and
+  x100-tui `tabs` (settle timeouts under load; all six pass alone). `X100_SKIP` was not set. Not verified on macOS.
 
 - **Sandboxes come with a Node and Playwright's Chromium; x100's commits skip dependency folders (2026-12-02,
   branch `feat/sandbox-toolchain` from bfc80e9b).** In benchmark project prj_01M8WGNBE1XXNET8GJ7V3HAMYC the
