@@ -207,6 +207,7 @@ impl ThreadPane {
                     });
                     t.dirty = true;
                     t.infos = list.threads;
+                    t.infos.sort_by_key(|info| (info.started, info.key.driver));
                     t.sync(cx);
                 }
                 if again {

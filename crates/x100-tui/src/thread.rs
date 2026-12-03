@@ -220,6 +220,7 @@ impl ThreadUi {
                 new.is_some() && old == new
             });
             self.infos = threads;
+            self.infos.sort_by_key(|info| (info.started, info.key.driver));
             self.sync(p, d);
         }
         if again {
