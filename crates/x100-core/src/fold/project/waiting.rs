@@ -74,9 +74,10 @@ pub enum WaitingKind {
     Stopped { target: StopTarget },
     /// The project is paused. Leaves when the builder resumes it.
     Paused,
-    /// A harness a project allows failed for a reason only the builder can fix, and is kept out
-    /// of every project. Leaves when the builder says to try it again, gives a new credential, or
-    /// no project allows it any more. The daemon's, not one project's: [`DaemonState::waiting`].
+    /// A harness a project allows is blocked in a way that needs the builder: its program or login
+    /// is gone, or its key was refused for longer than the daemon's tries last. The daemon goes
+    /// on trying it. Leaves when a try works, the builder gives a new credential, or no project
+    /// allows it any more. The daemon's, not one project's: [`DaemonState::waiting`].
     Harness { harness: HarnessId, why: Blocked },
     /// The project's after-merge command did not pass on `commit`. Leaves when a run passes, or
     /// the builder clears the command.
@@ -175,8 +176,6 @@ pub enum Act {
     LookAtAgent,
     StartAgain,
     Resume,
-    /// Let a blocked harness be tried again.
-    TryAgain,
     /// Run the after-merge command again, on main as it is.
     RunAfterMerge,
     /// Cancel a report the builder reviews.
@@ -225,7 +224,9 @@ impl Waiting {
             WaitingKind::Stuck { .. } => &[Act::LookAtAgent],
             WaitingKind::Stopped { .. } => &[Act::StartAgain],
             WaitingKind::Paused => &[Act::Resume],
-            WaitingKind::Harness { .. } => &[Act::TryAgain],
+            // The daemon tries it again by itself, and the first try that works clears it: what
+            // the builder does is outside x100, such as signing in again.
+            WaitingKind::Harness { .. } => &[],
             WaitingKind::AfterMerge { .. } => &[Act::RunAfterMerge],
         }
     }
@@ -711,7 +712,8 @@ impl ProjectState {
 
 impl DaemonState {
     /// What waits for the builder outside any one project: each blocked harness that a project
-    /// in `projects` allows, since it was blocked.
+    /// in `projects` allows, since it was blocked. A refused key is listed only once it outlasted
+    /// the daemon's tries, since until then the next try most often gets past it.
     pub fn waiting<'a>(
         &self,
         projects: impl IntoIterator<Item = &'a ProjectState>,
@@ -722,7 +724,7 @@ impl DaemonState {
             .flat_map(|p| p.settings.allowed.iter().copied())
             .collect();
         self.blocked()
-            .filter(|(h, _)| allowed.contains(h))
+            .filter(|(h, b)| allowed.contains(h) && (b.why != Blocked::KeyRefused || b.told))
             .map(|(harness, b)| Waiting {
                 kind: WaitingKind::Harness {
                     harness,

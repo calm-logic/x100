@@ -34,15 +34,23 @@ pub enum DaemonEvent {
         ends: JobId,
     },
     CoolOffEnded(HarnessModel),
-    /// A driver of the harness failed for a reason only the builder can fix: the harness is kept
-    /// out of every project until it is unblocked.
+    /// A driver of the harness failed in a way no driver of it gets past: the harness is kept out
+    /// of every project, except for one driver at a time the daemon lets start to try it again,
+    /// until it is unblocked. Recorded when the harness becomes blocked or its reason changes, not
+    /// for each try that fails the same way.
     HarnessBlocked {
         harness: HarnessId,
         why: Blocked,
     },
-    /// The builder says the harness may be tried again. A new credential, or the harness found
-    /// again, unblocks it too, without this.
+    /// A turn on the harness completed, which proves it works again, so the daemon unblocked it. A
+    /// new credential, or the harness found again, unblocks it too, without this.
     HarnessUnblocked {
+        harness: HarnessId,
+    },
+    /// A refused key outlasted the daemon's tries for
+    /// [`KEY_REFUSED_LIMIT`](crate::harness::KEY_REFUSED_LIMIT): it needs the builder,
+    /// who is told. The daemon goes on trying, and the next try that works unblocks it.
+    HarnessStillBlocked {
         harness: HarnessId,
     },
     /// What a harness reported of an account's usage windows. Each window named replaces what was

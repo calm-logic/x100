@@ -85,6 +85,8 @@ pub struct Occupancy {
     machines: BTreeMap<MachineId, u32>,
     logins: BTreeMap<Login, u32>,
     kept: BTreeMap<Login, u32>,
+    /// Blocked harnesses one driver may start on now, to try them again.
+    trials: BTreeSet<HarnessId>,
 }
 
 impl Occupancy {
@@ -140,6 +142,16 @@ impl Occupancy {
 
     pub fn on_login(&self, login: &Login) -> u32 {
         self.logins.get(login).copied().unwrap_or(0)
+    }
+
+    /// Lets one driver start on the blocked `harness`, whose try is due.
+    pub fn allow_trial(&mut self, harness: HarnessId) {
+        self.trials.insert(harness);
+    }
+
+    /// Whether a driver may start on the blocked `harness` to try it again.
+    pub fn on_trial(&self, harness: HarnessId) -> bool {
+        self.trials.contains(&harness)
     }
 
     /// The slots `login` keeps for managers without a live driver.

@@ -17,7 +17,7 @@ use x100_core::driver::{DriverEvent, Failure, InFlight, PlannedReason, StopReaso
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::git::CommitId;
-use x100_core::harness::{HarnessModel, ProviderFailure};
+use x100_core::harness::{Blocked, HarnessModel, ProviderFailure};
 use x100_core::id::{AgentId, DriverId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::JobEvent;
@@ -84,8 +84,18 @@ impl Actor_ {
                 provider: None,
             });
         if let (Some(why), Some(r)) = (failure.blocks(), &self.record) {
-            let (shared, harness) = (Arc::clone(&self.shared), r.harness);
-            blocking(move || route::block(&shared, harness, why)).await;
+            if why == Blocked::KeyRefused && self.login.as_ref().is_some_and(|l| l.replaced()) {
+                // It read a login file the builder's own program has since renamed a new one
+                // over: the refusal was of the old file, which the next driver does not see.
+                eprintln!(
+                    "x100: driver {} was refused on a login file replaced since it started; the \
+                     harness is not blocked, and its agent's next driver reads the current file",
+                    self.driver
+                );
+            } else {
+                let (shared, harness, driver) = (Arc::clone(&self.shared), r.harness, self.driver);
+                blocking(move || route::block(&shared, harness, why, driver)).await;
+            }
         } else if let (
             Failure::Error {
                 provider: Some(why),

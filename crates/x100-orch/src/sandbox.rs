@@ -77,6 +77,56 @@ pub(crate) struct Login {
     pub files: &'static [&'static str],
 }
 
+/// Which files a login's paths name now: each file's device and inode, read with `stat`, never
+/// by opening it. A sandbox binds each login file by what the path names when the driver starts,
+/// and keeps it for the driver's life. The builder's own program refreshes the login by writing a
+/// new file and renaming it over the old one, so a driver started before then still reads the old
+/// file, whose refresh token the refresh spent, and is refused once its access token runs out.
+/// Comparing these tells that driver apart from one refused on the login as it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LoginFiles(Vec<Option<(u64, u64)>>);
+
+impl LoginFiles {
+    pub fn of(dir: &Path, files: &[&str]) -> Self {
+        use std::os::unix::fs::MetadataExt;
+        LoginFiles(
+            files
+                .iter()
+                .map(|f| {
+                    std::fs::metadata(dir.join(f))
+                        .ok()
+                        .map(|m| (m.dev(), m.ino()))
+                })
+                .collect(),
+        )
+    }
+
+    pub fn of_login(login: &Login) -> Self {
+        Self::of(&login.dir, login.files)
+    }
+}
+
+/// The builder's login a contained driver was shown, and its files as they were when it started.
+#[derive(Debug, Clone)]
+pub(crate) struct ShownLogin {
+    login: Login,
+    files: LoginFiles,
+}
+
+impl ShownLogin {
+    pub fn now(login: Login) -> Self {
+        let files = LoginFiles::of_login(&login);
+        Self { login, files }
+    }
+
+    /// Whether a file the driver reads was replaced since it started, so a refusal it met was of
+    /// the old file and not of the login. A refresh the driver made itself writes the file in
+    /// place, which replaces nothing.
+    pub fn replaced(&self) -> bool {
+        LoginFiles::of_login(&self.login) != self.files
+    }
+}
+
 /// What a sandbox whose own directory will be `sandbox` shows of `login`, and where its driver
 /// finds it there. The login's files, each bound read-write, go in a directory of the sandbox's
 /// own beside its home, `logins/<harness>`, out of the agent's reach but through that bind, and
@@ -1478,6 +1528,30 @@ mod login_tests {
             .collect();
         assert_eq!(names, [".credentials.json"]);
         assert_eq!(std::fs::read(own.join(".credentials.json")).unwrap(), b"");
+    }
+
+    /// The builder's program refreshing by renaming a new file over the old one leaves a driver
+    /// started before on the old file; a driver's own refresh, written in place, does not.
+    #[test]
+    fn a_login_renamed_over_is_replaced_and_one_written_in_place_is_not() {
+        let base = tempfile::tempdir().unwrap();
+        let (claude, _) = logins(base.path());
+        let login = Login {
+            harness: HarnessId::from_u128(1),
+            dir: claude.clone(),
+            files: &[".credentials.json"],
+        };
+        let shown = super::ShownLogin::now(login.clone());
+        assert!(!shown.replaced());
+        std::fs::write(claude.join(".credentials.json"), "refreshed in place").unwrap();
+        assert!(!shown.replaced(), "written in place");
+        write(&claude.join("new"), "refreshed elsewhere");
+        std::fs::rename(claude.join("new"), claude.join(".credentials.json")).unwrap();
+        assert!(shown.replaced(), "renamed over");
+        assert!(
+            !super::ShownLogin::now(login).replaced(),
+            "a new driver's is current"
+        );
     }
 
     #[test]

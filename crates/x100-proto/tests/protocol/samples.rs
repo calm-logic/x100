@@ -336,12 +336,6 @@ pub fn samples() -> Vec<Sample> {
             },
         ),
         s(
-            TryHarnessAgain {
-                harness: id(HarnessId::new, 2),
-            },
-            Done {},
-        ),
-        s(
             ReleaseWindow {
                 account: x100_core::capacity::Account::Login(x100_core::harness::Login(
                     "/home/ada/.claude".into(),

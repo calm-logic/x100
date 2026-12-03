@@ -254,8 +254,11 @@ repeat = true
 steps = [{ fail = "key_refused" }]
 "#;
 
+/// A refused key is not listed while the daemon's tries go on; once it outlasted them it is, in
+/// words that say to sign in again, and the footer offers no key that tries it, since the daemon
+/// does that by itself.
 #[test]
-fn a_blocked_harness_selected_in_the_list_names_t_in_the_footer_at_80_columns() {
+fn a_refused_key_is_listed_only_after_the_daemons_tries_and_offers_no_try_again() {
     use x100_core::fold::WaitingKind;
 
     let run = Run::scripted(REFUSED, &[]);
@@ -263,14 +266,27 @@ fn a_blocked_harness_selected_in_the_list_names_t_in_the_footer_at_80_columns() 
     run.rt
         .block_on(run.client.send_chat(id, "Hello.", vec![], None))
         .unwrap();
-    run.rt
+    let since = run
+        .rt
         .block_on(
             run.client
-                .wait_for(WAIT, |s| s.daemon.blocked().next().map(|_| ())),
+                .wait_for(WAIT, |s| s.daemon.blocked().next().map(|(_, b)| b.since)),
         )
         .expect("the harness is blocked");
     let mut screen = run.tui_sized(Remember::none(), 80, 24);
     screen.ctrl('w');
+    let listed = |run: &Run| {
+        run.client
+            .with_state(|s| x100_client::waiting::Across::default().update(&s.projects, &s.daemon))
+            .iter()
+            .any(|i| matches!(i.waiting.kind, WaitingKind::Harness { .. }))
+    };
+    assert!(!listed(&run), "not while the daemon tries it");
+    run.rt
+        .block_on(run.client.request(x100_proto::SetClock {
+            at: since + x100_core::harness::KEY_REFUSED_LIMIT,
+        }))
+        .unwrap();
     screen.wait_for("the harness is listed", |t| t.contains("cannot be used"));
     let at = screen
         .tui
@@ -283,19 +299,16 @@ fn a_blocked_harness_selected_in_the_list_names_t_in_the_footer_at_80_columns() 
     for _ in 0..at {
         screen.press(KeyCode::Down);
     }
-    let text = screen.wait_for("the footer names t", |t| {
+    let text = screen.wait_for("the footer has the list's keys", |t| {
         t.lines()
             .last()
-            .is_some_and(|l| l.starts_with("t try again"))
+            .is_some_and(|l| l.starts_with("X stop everything"))
     });
     let footer = text.lines().last().unwrap();
     assert!(footer.chars().count() <= 80, "{footer}");
+    assert!(!footer.contains("try"), "{footer}");
     assert!(
         !footer.contains("Enter opens"),
         "a harness is in no project: {footer}"
     );
-    screen.press(KeyCode::Char('t'));
-    screen.wait_for("t tries it again", |t| {
-        t.contains("It will be tried with the next work that needs it")
-    });
 }

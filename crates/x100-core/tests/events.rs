@@ -1259,6 +1259,9 @@ fn daemon_events() -> Vec<DaemonEvent> {
             harness: HarnessId::from_u128(1),
             why: Blocked::ProgramMissing,
         },
+        D::HarnessStillBlocked {
+            harness: HarnessId::from_u128(1),
+        },
         D::HarnessUnblocked {
             harness: HarnessId::from_u128(1),
         },
@@ -1474,6 +1477,7 @@ fn daemon_variant(e: &DaemonEvent) -> &'static str {
         D::CoolOffEnded(_) => "CoolOffEnded",
         D::HarnessBlocked { .. } => "HarnessBlocked",
         D::HarnessUnblocked { .. } => "HarnessUnblocked",
+        D::HarnessStillBlocked { .. } => "HarnessStillBlocked",
         D::UsageReported { .. } => "UsageReported",
         D::BackoffReset { .. } => "BackoffReset",
         D::WindowReset { .. } => "WindowReset",
@@ -1518,7 +1522,7 @@ fn every_project_event_round_trips() {
 
 #[test]
 fn every_daemon_event_round_trips() {
-    round_trip(&daemon_events(), daemon_variant, 24);
+    round_trip(&daemon_events(), daemon_variant, 25);
 }
 
 /// A project's log outlives the build that wrote it: a report recorded before recordings existed

@@ -41,7 +41,7 @@ use x100_core::driver::{DriverWait, Incompatible};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{Envelope, ProjectEvent};
 use x100_core::fold::{ChatItem, Key, ProjectState, Stuck, WaitingKind};
-use x100_core::harness::{Blocked, HarnessKind, OneOffPurpose, Tier};
+use x100_core::harness::{HarnessKind, OneOffPurpose, Tier};
 use x100_core::id::{AgentId, DriverId, HarnessId, ProjectId, TaskId};
 use x100_core::ledger::{ChargeSource, Payer};
 use x100_core::message::{ChatPick, Route};
@@ -51,8 +51,8 @@ use x100_core::rating::{Difficulty, Rated, Rates};
 use x100_core::signal::AutoTrigger;
 use x100_core::task::TaskState;
 use x100_proto::{
-    LogId, LogPage, Page, PauseProject, ReadLog, ResumeProject, StartWorkAgain, StopEverything,
-    StopWork, TryHarnessAgain,
+    LogId, LogPage, Page, PauseProject, ReadLog, ResumeProject, SetClock, StartWorkAgain,
+    StopEverything, StopWork,
 };
 
 use Effort::*;
@@ -793,7 +793,8 @@ fn refusing(name: &str, small: &str, mid: &str, top: &str) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_chief_rated_hard_whose_only_top_tier_harness_is_blocked_waits_for_it_and_is_told() {
+async fn a_chief_rated_hard_whose_only_top_tier_harness_is_blocked_waits_for_it_until_a_try_works()
+{
     if common::available::skip_without_sandbox() {
         return;
     }
@@ -843,17 +844,11 @@ async fn a_chief_rated_hard_whose_only_top_tier_harness_is_blocked_waits_for_it_
         .expect("the chief waits on the blocked harness");
     assert_eq!(DriverWait::of(&why), DriverWait::Harness, "{why:?}");
     assert!(
-        items.iter().any(|i| i.project.is_none()
-            && i.waiting.kind
-                == WaitingKind::Harness {
-                    harness: blocked,
-                    why: Blocked::KeyRefused
-                }),
-        "the harness is listed: {items:#?}"
-    );
-    assert!(
-        !items.iter().any(|i| i.waiting.key() == Key::NoDriver(ceo)),
-        "the harness is the item, not the chief: {items:#?}"
+        !items
+            .iter()
+            .any(|i| i.waiting.key() == Key::Harness(blocked)
+                || i.waiting.key() == Key::NoDriver(ceo)),
+        "a refused key needs no one while the daemon tries it: {items:#?}"
     );
     let tried: Vec<String> = chief_drivers(&r, id).into_iter().map(|d| d.1).collect();
     assert_eq!(tried, [a_top], "the top tier only, never the mid tier");
@@ -879,11 +874,13 @@ async fn a_chief_rated_hard_whose_only_top_tier_harness_is_blocked_waits_for_it_
         .expect("the wait is in the Log");
     assert!(said.starts_with("No driver fits Chief: "), "{said}");
     assert!(
-        said.contains(&format!("{anthropic} cannot be used until you act on it")),
+        said.contains(&format!("{anthropic} is blocked until a try of it works")),
         "{said}"
     );
     // The notice comes in the same append as the wait, after it, so the client's copy is waited on.
-    let notice = format!("{anthropic} cannot be used until the builder acts on it");
+    let notice = format!(
+        "{anthropic} is blocked, and the daemon tries it again by itself until a try works"
+    );
     r.client
         .wait_for(WAIT, |s| {
             s.projects
@@ -910,11 +907,17 @@ async fn a_chief_rated_hard_whose_only_top_tier_harness_is_blocked_waits_for_it_
             panic!("the chat names the harness: {chat:?}")
         });
 
-    // The builder mends the key and tries the harness again: the chief starts on the top tier at
-    // the rated effort, and nothing is asked again.
+    // The key works again, and the daemon's first try finds it: the chief starts on the top tier
+    // at the rated effort, and nothing is asked again.
     std::fs::write(&file, script(anthropic, a_small, a_mid, a_top)).unwrap();
+    let since = r
+        .client
+        .with_state(|s| s.daemon.is_blocked(blocked).map(|b| b.since))
+        .expect("still blocked");
     r.client
-        .request(TryHarnessAgain { harness: blocked })
+        .request(SetClock {
+            at: since + Duration::from_secs(10),
+        })
         .await
         .unwrap();
     let before: Vec<DriverId> = chief_drivers(&r, id).into_iter().map(|d| d.0).collect();

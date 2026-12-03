@@ -7,7 +7,7 @@
 //! |---|---|---|
 //! | 1 | Its effort is inside the agent's range and at least what the task needs, clamped into it | `NoEffortInRange` |
 //! | 2 | The builder allows its harness in the project | `NothingAllowed` |
-//! | 3 | Its harness is not blocked for a reason only the builder can fix | `HarnessBlocked` |
+//! | 3 | Its harness is not blocked, or the daemon lets it start as the harness's due try | `HarnessBlocked` |
 //! | 4 | Its harness and model are not cooling off | `CoolingOff` |
 //! | 5 | Every usage window of the account it runs on that covers its model is below where this work stops, by its [`crate::Rank`] | `Allowance` |
 //! | 6 | Its machine is under its cap on live drivers and above its floors of free memory and disk, with the project's build room for it and each of the project's live drivers, and a terminal driver's login under its cap, with a worker's leaving a slot for each chief and lead without a driver | `MachineFull`, `MemoryLow`, `DiskLow`, `BuildRoom`, `LoginFull`, `LoginKeptForManagers` |
@@ -311,12 +311,15 @@ pub(crate) fn allowed(ask: &Ask, c: &Candidate) -> Result<(), Incompatible> {
     }
 }
 
-/// A harness that failed for a reason only the builder can fix is not tried again until it is
-/// unblocked: no wait cures a refused key or a missing program.
+/// A blocked harness is kept out, except for the one driver the daemon lets start on it when its
+/// next try is due: every driver of it would fail the same way until something changes, which
+/// only a try shows.
 pub(crate) fn blocked(ask: &Ask, c: &Candidate) -> Result<(), Incompatible> {
     match ask.world.daemon.is_blocked(c.harness) {
-        Some(_) => Err(Incompatible::HarnessBlocked(c.harness)),
-        None => Ok(()),
+        Some(_) if !ask.world.occupancy.on_trial(c.harness) => {
+            Err(Incompatible::HarnessBlocked(c.harness))
+        }
+        _ => Ok(()),
     }
 }
 

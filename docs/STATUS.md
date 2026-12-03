@@ -61,6 +61,32 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     timed out under the run's load and passed 2 of 2 alone; x100-store `crash` ("the child rarely got anywhere")
     passed 2 of 2 alone; x100-tui `daemon_settings` `running_without_a_sandbox_asks…` failed 1 of 2 alone, in
     code this change does not touch, and was not run on main. Not verified on macOS.
+
+- **A refused login clears by itself; there is no Try again (2026-12-02, owner's decision, branch
+  `fix/key-refused-auto-retry`).** The terminal Claude Code harness was blocked as `key_refused` three times on
+  2 Dec while the login was fine, and every Claude agent waited until the builder pressed Try again.
+  - Root cause: a sandbox binds each login file by what its path names when the driver starts. The builder's
+    own Claude Code refreshes by renaming a new `~/.claude/.credentials.json` over the old one, so drivers
+    started before keep the old file, whose refresh token that refresh spent; at expiry their refresh is
+    refused ("Login expired · Please run /login"). New drivers read the new file, which is why Try again always
+    worked at once. Evidence: at 17:20:49 local the file and `~/.claude` were both rewritten (a rename); the
+    login's shared lock directory changed at 17:20:53; the first `harness_blocked` is 23:20:54 UTC. The
+    bubblewrap test `a_login_file_renamed_over_outside_reaches_only_the_commands_started_after` shows a running
+    command reading the old file and the next the new one. A contained driver now keeps its login files' device
+    and inode (`ShownLogin`); a refusal after they were replaced blocks nothing, and the next driver reads the
+    current file.
+  - Auto-retry: a blocked harness lets one driver at a time start on it when its try is due, 10 s after the
+    block, doubling to 5 min (`x100-orch` `retry`, `Occupancy::allow_trial`). The first completed turn on it
+    records `HarnessUnblocked` by the daemon and the waiting agents start. A change to the login files, as a
+    sign-in makes, brings the next try forward. A key refused for 15 minutes (`KEY_REFUSED_LIMIT`) records the
+    new `DaemonEvent::HarnessStillBlocked`, which lists it and notifies the desktop with words to sign in again;
+    tries go on. A try that fails the same way adds no line. `harnesses.try_again`, the app's button and the
+    terminal's `t` are gone; the builder MCP had none.
+  - Tests: x100d `needs_drivers` (refused once and cleared; refused past the limit, listed once, cleared),
+    `rating`, x100-tui and x100-app `needs`, x100-core `waiting` and `events`, x100-orch `retry`, `fleet` and
+    `sandbox` units, x100-sandbox `contract`. Mutations removing the tries, listing at once, a line per try, the
+    unblock on a completed turn and the stale check each failed the tests named for them. Fixture saved from
+    `8ccdd7d4` (`refused`). The live daemon log, copied read-only, folds with this build. Not verified on macOS.
 - **"Fix subagents" holds every agent to the chat pick's model, and a turn queued on room starts once room frees
   (2026-12-02, owner's requests, branch `feat/fix-subagents`).**
   - The model picker's bottom left has a "Fix subagents" checkbox (off and disabled on Auto). With it on, every

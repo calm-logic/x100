@@ -738,7 +738,10 @@ fn settle(w: &WaitingKind, project: Option<ProjectId>) -> String {
         }
         WaitingKind::Paused => format!("`resume`{p}"),
         WaitingKind::Harness { .. } => {
-            "the harness's account, in the app's settings; credentials are not handled here".into()
+            "nothing here: the daemon tries it again by itself and clears it once a try works; \
+             sign in again with the harness's program (`/login` in Claude Code), or replace its key \
+             in the app's settings, since credentials are not handled here"
+                .into()
         }
         WaitingKind::AfterMerge { .. } => {
             format!("`run_after_merge`{p}, or `settings` and `change_setting` for the command")

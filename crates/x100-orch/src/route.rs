@@ -17,8 +17,8 @@ use x100_core::agent::{AgentEvent, AgentState, Waiting};
 use x100_core::capacity::{Account, UsageWindow};
 use x100_core::driver::{Driver, DriverWait, Incompatible, PlannedReason, Purpose};
 use x100_core::event::{DaemonEvent, ProjectEvent};
-use x100_core::fold::{DaemonState, ProjectState};
-use x100_core::harness::{Blocked, HarnessModel, ProviderFailure};
+use x100_core::fold::{BlockedRecord, DaemonState, ProjectState};
+use x100_core::harness::{Blocked, HarnessModel, KEY_REFUSED_LIMIT, ProviderFailure};
 use x100_core::id::{AgentId, DriverId, HarnessId, JobId, MessageId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{Job, JobEvent, JobState, ProjectJob, ProjectRoutine, Schedule};
@@ -120,13 +120,17 @@ pub(crate) fn decide(
             }
             Ok((Decision::Start { choice, ending }, slot)) => {
                 let driver = new_id(&*shared.clock, DriverId::new);
-                let slot = slot.expect("a start takes room");
+                let taken = crate::fleet::Taken {
+                    driver,
+                    slot: slot.expect("a start takes room"),
+                    harness: choice.harness,
+                };
                 let planned = Planned::Start {
                     driver,
                     choice,
                     ending,
                 };
-                ((Ok(planned), task), Some((driver, slot)))
+                ((Ok(planned), task), Some(taken))
             }
             Err(why) => ((Err(why), task), None),
         }
@@ -478,7 +482,8 @@ pub(crate) fn limit_reached(
 }
 
 /// A turn completed on `harness`: its account's backoff, if it has one, starts again from the
-/// shortest hold, since the account answered. Blocks.
+/// shortest hold, since the account answered, and a block of it is cleared, since it works.
+/// Blocks.
 pub(crate) fn turn_completed(shared: &Shared, harness: HarnessId) {
     let event = shared.daemon.with_state(|d| {
         let account = d.harness(harness).map(Account::of)?;
@@ -488,6 +493,80 @@ pub(crate) fn turn_completed(shared: &Shared, harness: HarnessId) {
         && let Err(e) = shared.daemon.append(Actor::Daemon, event)
     {
         eprintln!("x100: the end of a backoff could not be recorded: {e}");
+    }
+    unblock(shared, harness);
+}
+
+/// The harness works again: its block is cleared and every project's loop looks again, so the
+/// agents waiting for it start. Blocks.
+fn unblock(shared: &Shared, harness: HarnessId) {
+    let _held = shared.blocks.lock().expect("blocks lock");
+    let Some(why) = shared
+        .daemon
+        .with_state(|d| d.is_blocked(harness).map(|b| b.why))
+    else {
+        return;
+    };
+    match shared
+        .daemon
+        .append(Actor::Daemon, DaemonEvent::HarnessUnblocked { harness })
+    {
+        Ok(_) => {
+            eprintln!(
+                "x100: harness {harness}, blocked as {why:?}, works again: a turn on it completed"
+            );
+            shared.fleet.changed();
+        }
+        Err(e) => eprintln!("x100: the end of a harness's block could not be recorded: {e}"),
+    }
+}
+
+/// The daemon's tries of blocked harnesses, at the clock's time: the builder is told of a refused
+/// key that outlasted [`KEY_REFUSED_LIMIT`], and each try that fell due is let start. Blocks.
+pub(crate) fn retry_blocked(shared: &Shared) {
+    let now = shared.clock.now();
+    let blocked: Vec<(HarnessId, BlockedRecord)> = shared
+        .daemon
+        .with_state(|d| d.blocked().map(|(h, b)| (h, *b)).collect());
+    for (harness, b) in &blocked {
+        if b.why == Blocked::KeyRefused && !b.told && b.since + KEY_REFUSED_LIMIT <= now {
+            tell_still_blocked(shared, *harness);
+        }
+    }
+    let blocks = blocked
+        .into_iter()
+        .map(|(harness, b)| {
+            let login = shared.harness(harness).and_then(|program| {
+                crate::spec::login(shared, harness, &*program)
+                    .map(|l| crate::sandbox::LoginFiles::of_login(&l))
+            });
+            crate::retry::Block {
+                harness,
+                since: b.since,
+                login,
+            }
+        })
+        .collect();
+    shared.fleet.retry(blocks);
+}
+
+fn tell_still_blocked(shared: &Shared, harness: HarnessId) {
+    let _held = shared.blocks.lock().expect("blocks lock");
+    let still = shared
+        .daemon
+        .with_state(|d| d.is_blocked(harness).is_some_and(|b| !b.told));
+    if !still {
+        return;
+    }
+    match shared
+        .daemon
+        .append(Actor::Daemon, DaemonEvent::HarnessStillBlocked { harness })
+    {
+        Ok(_) => eprintln!(
+            "x100: harness {harness}'s key is still refused after the daemon's tries: the \
+             builder is told, and the tries go on"
+        ),
+        Err(e) => eprintln!("x100: a harness still blocked could not be recorded: {e}"),
     }
 }
 
@@ -505,14 +584,27 @@ pub(crate) fn cool_off(shared: &Shared, of: HarnessModel, why: ProviderFailure) 
     }
 }
 
-/// A harness failed for a reason only the builder can fix: it is kept out of every project until
-/// the builder acts, and every project's loop looks again. Blocks.
-pub(crate) fn block(shared: &Shared, harness: HarnessId, why: Blocked) {
+/// `driver` of `harness` failed in a way every driver of it would: the harness is kept out of
+/// every project but the daemon's tries ([`crate::retry`]), and if the driver was a try, the next
+/// waits longer, counted from now rather than from when its room is given back. Recorded only
+/// when the harness was not blocked already for the same reason, so a try that fails the same way
+/// adds nothing to the log. Blocks.
+pub(crate) fn block(shared: &Shared, harness: HarnessId, why: Blocked, driver: DriverId) {
+    shared.fleet.try_ended(driver);
+    let _held = shared.blocks.lock().expect("blocks lock");
+    if shared
+        .daemon
+        .with_state(|d| d.is_blocked(harness).is_some_and(|b| b.why == why))
+    {
+        return;
+    }
     match shared
         .daemon
         .append(Actor::Daemon, DaemonEvent::HarnessBlocked { harness, why })
     {
-        Ok(_) => {}
+        Ok(_) => eprintln!(
+            "x100: harness {harness} is blocked as {why:?}: the daemon tries it again by itself"
+        ),
         Err(e) => eprintln!("x100: a blocked harness could not be recorded: {e}"),
     }
 }
@@ -551,8 +643,7 @@ fn reasons(state: &ProjectState, daemon: &DaemonState, why: &[Incompatible]) -> 
                 model.0
             ),
             Incompatible::HarnessBlocked(h) => format!(
-                "{} cannot be used until the builder acts on it, as the list of what needs the \
-                 builder says",
+                "{} is blocked, and the daemon tries it again by itself until a try works",
                 harness(*h)
             ),
             Incompatible::CoolingOff(of) => format!(

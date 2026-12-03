@@ -962,11 +962,14 @@ say whether its teams climb better than a lone agent or a team that never change
   not reviewed, an agent that has waited too long for a driver, whose work is never given up for it, an agent
   whose drivers kept failing, named with the
   last error and when it is tried again, a chief that
-  stopped without answering, a project with a team that was never initialized), a harness that cannot be used
-  until the builder acts (a refused key, no login, its program gone), work the builder stopped, paused projects,
-  and a merge whose check could not run. Each says its project, what it
+  stopped without answering, a project with a team that was never initialized), a harness that needs the
+  builder (no login, its program gone, or a key or login still refused after a quarter of an hour of the
+  daemon's tries, which says to sign in again, as `/login` in Claude Code), work the builder stopped, paused
+  projects, and a merge whose check could not run. Each says its project, what it
   concerns and since when, and carries what the builder can do: Approve or Deny, Review, Send back, Check again,
-  Answer, Raise the budget, Look at the agent, Start again, Resume, Try it again. An item leaves the list when it is handled. Work that clears by itself is not in it, though a harness
+  Answer, Raise the budget, Look at the agent, Start again, Resume. A harness item has nothing to press: the
+  daemon tries a blocked harness again by itself, and the first try that works clears it, so signing in again
+  is all the builder does (the owner's decision of 2026-12-02). An item leaves the list when it is handled. Work that clears by itself is not in it, though a harness
   the builder turned off is among its reasons: work queued for a usage window, the machine's room or a cool-off,
   or held by the objective's round; the Budget tab shows it.
 - **v1** In the desktop app the list is the sidebar's first row, "Needs you", with how many items wait and how
