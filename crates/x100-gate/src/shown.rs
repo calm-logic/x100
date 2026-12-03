@@ -205,6 +205,14 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
             None => "Search the tasks".to_owned(),
         },
         T::ReadTask { task } => format!("Read the task {}", shorten(task, 120)),
+        T::ReadMergeRequest { task, file, .. } => match file {
+            Some(f) => format!(
+                "Read {} in the merge request of {}",
+                shorten(f, 120),
+                title(state, *task)
+            ),
+            None => format!("Read the merge request of {}", title(state, *task)),
+        },
         T::CancelTask { task, reason } => {
             format!("Cancel {}: {}", title(state, *task), shorten(reason, 120))
         }

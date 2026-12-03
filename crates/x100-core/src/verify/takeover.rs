@@ -202,6 +202,8 @@ impl Takeover {
             outcome: Outcome::Failed(failure),
             summary: String::new(),
             shown: crate::evidence::Shown::Nothing,
+            change: None,
+            coverage: Vec::new(),
         };
         if let Ok(task) = (self.m.task)(&s.task, &TaskEvent::Reported(report)) {
             s.task = task;
@@ -362,6 +364,8 @@ impl Model for Takeover {
                             outcome: Outcome::Completed,
                             summary: String::new(),
                             shown: crate::evidence::Shown::Nothing,
+                            change: None,
+                            coverage: Vec::new(),
                         };
                         s.task = (self.m.task)(&s.task, &TaskEvent::Reported(report)).ok()?;
                         s.reported = true;

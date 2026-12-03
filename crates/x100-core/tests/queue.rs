@@ -89,6 +89,8 @@ fn report() -> Report {
         outcome: Outcome::Completed,
         summary: "Done.".into(),
         shown: Shown::Nothing,
+        change: None,
+        coverage: Vec::new(),
     }
 }
 

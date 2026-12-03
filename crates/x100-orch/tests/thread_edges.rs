@@ -103,7 +103,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The page is dark." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Dark mode is live." } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Dark mode is live.", coverage = [{ requirement = "A dark theme", spec = "BRD: Dark mode", met = true, how = "opened the page", ran = { command = "open index.html", result = "dark" } }] } } },
 ]
 
 # A chief that hands new work straight to a lead, never taking it up with `start_task`, and ends

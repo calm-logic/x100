@@ -519,6 +519,31 @@ Each item is tagged:
   recording it has, or why there is none, and the chief's report on the builder's task carries the same.
   Recording needs Google Chrome or Chromium on the builder's machine; without one the agent is told what to
   install and reports why there is no recording.
+- **v1 (owner, 2026-12-02)** A reviewer sees the work, and the work shows it covers the ask. **Decided by the
+  owner:** "Let reviewers see the work: makes sense, we must fix this urgently." A file converter once passed two
+  reviews while turning non-Latin text into "?" and dropping images and tables: its lead could not find the
+  worker's branch from its sandbox and accepted on the worker's word, and the chief re-ran the worker's own
+  happy-path tests.
+  - The report on a task reaches its reviewer with its merge request: the branch, the reported commit, the
+    commit it shares with main, and up to 12 files with their lines added and deleted, the rest counted. The
+    reviewer reads the whole diff, a page at a time, or any file at that commit with `read_merge_request`, for a
+    task it delegated or one under it. Its sandbox's git reads the same commit by its id (`git show`, `git diff`,
+    and `git archive` into its scratch to run it); another agent's branch is not shown there by name.
+  - A completed report carries its coverage: each requirement of the ask as the worker breaks it down, and every
+    spec section or line item the task links, each met or not, how it was checked, and what shows it (an
+    evidence item, or a command and its result). A report that leaves out a linked spec item is refused, naming
+    it; one with an item not met goes, and the reviewer sees what is not met first. The builder's `task` shows the
+    same. "The worker should check its own work and record one or more pieces of evidence that indicate all areas
+    of the request are covered."
+  - Reviewers are told to read the merge request before they accept, check the coverage against the ask and the
+    spec themselves, send back any required item not met, missing or without evidence, try a hard case
+    themselves when the work is risky, and refuse a diff that deletes work outside the task's scope. Work a
+    reviewer cannot see is an x100 blocker for the builder, never a reason to accept. Nothing refuses an accept
+    made without a read: the owner said not to overanchor on it.
+  - Whoever writes a task's ask or a spec requirement (the chief, and leads) is told to name the inputs that make
+    it hard: for text, non-Latin scripts, emoji and right-to-left; for documents, embedded images, tables, links
+    and nested structure; empty, very large and corrupt inputs; whatever else fits. "Instruct agents that create
+    tasks (chief and maybe leads in the future) to consider and specify edge cases."
 - **v1 (owner, 2026-11-17)** Review before merge. The builder can see what a task changed before it reaches the
   project's main branch: the diff, the checks that ran with their output, and the evidence. A comment on a line
   of the diff goes back to the worker that wrote the line, which answers it. Approve lands the merge exactly as

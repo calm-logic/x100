@@ -159,6 +159,26 @@ pub(super) fn plan(
             .map(|f| ctx.store.files.read(&f.hash).map_err(|e| e.to_string())),
         _ => None,
     };
+    // The merge request a reviewer reads, from the repository: the sandbox shows no other
+    // agent's branch by name.
+    let merge_request = match call {
+        ToolCall::ReadMergeRequest { task, page, file } => Some(
+            w.read(|s| {
+                let git = git_of(s).ok_or("the project has no code directory yet")?;
+                tools::merge_request::target(s, *task).map(|t| (git, t))
+            })
+            .and_then(|(git, (branch, reported))| {
+                tools::merge_request::fetch(
+                    &git,
+                    &branch,
+                    reported,
+                    page.unwrap_or(0),
+                    file.as_deref(),
+                )
+            }),
+        ),
+        _ => None,
+    };
     let daemon = using.shared.as_ref().map(|s| s.daemon.state());
     let (clock, dice) = (w.clock(), w.dice());
     w.read(|s| {
@@ -177,6 +197,7 @@ pub(super) fn plan(
             pages: &pages,
             found: found.as_ref(),
             file_read: file_read.as_ref(),
+            merge_request: merge_request.as_ref(),
             daemon: daemon.as_ref(),
             suppress_comment_wake: using.suppress_comment_wake,
         };
@@ -219,7 +240,7 @@ pub(super) fn execute(
         let tell = told(Err(&refusal));
         refuse(w, head, action.id, refusal, tell).map(Done::Reply)
     };
-    let plan = match planned {
+    let mut plan = match planned {
         Ok(plan) => plan,
         Err(refusal) => return fail(head, refusal),
     };
@@ -309,6 +330,9 @@ pub(super) fn execute(
                 return fail(head, e);
             }
         }
+    }
+    if let Some(g) = git.as_ref() {
+        summarize_reports(g, agent, &mut plan.events);
     }
     let mut reply_override = None;
     let mut carried_events = Vec::new();
@@ -556,4 +580,28 @@ fn append(w: &Writer, events: Events) -> Result<(), Outcome> {
     w.append(events)
         .map(drop)
         .map_err(|e| Outcome::Refused(format!("the log refused this call: {e}")))
+}
+
+/// Puts on each completed report in `events` by `agent` its merge request as the repository has
+/// it now that the report's commit is made, so its reviewer starts from the work. A summary that
+/// cannot be read is left out, and the reviewer reads the work with `read_merge_request`.
+fn summarize_reports(git: &x100_store::Git, agent: x100_core::id::AgentId, events: &mut Events) {
+    for (by, event) in events.iter_mut() {
+        let ProjectEvent::Task {
+            task,
+            event: TaskEvent::Reported(report),
+        } = event
+        else {
+            continue;
+        };
+        if *by != x100_core::party::Actor::Agent(agent)
+            || report.outcome != x100_core::task::Outcome::Completed
+        {
+            continue;
+        }
+        match branches::change_of(git, agent, *task) {
+            Ok(change) => report.change = change.map(Box::new),
+            Err(e) => eprintln!("x100: the merge request of {task} was not summarized: {e}"),
+        }
+    }
 }

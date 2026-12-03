@@ -99,6 +99,8 @@ fn close(state: &mut ProjectState) {
         outcome: x100_core::task::Outcome::Completed,
         summary: "Nothing to change.".into(),
         shown: Default::default(),
+        change: None,
+        coverage: Vec::new(),
     };
     for event in [
         x100_core::task::TaskEvent::Reported(report),

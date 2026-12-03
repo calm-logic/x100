@@ -104,6 +104,8 @@ fn a_report_whose_recording_was_removed_says_so_to_its_reviewer() {
         outcome: Outcome::Completed,
         summary: "The API is in.".into(),
         shown: Shown::Recorded(vec![kept, gone]),
+        change: None,
+        coverage: Vec::new(),
     };
     push(
         &mut s,
@@ -642,6 +644,8 @@ fn chief_and_lead_packs_enforce_internal_send_back_and_worker_reuse() {
         outcome: Outcome::Failed(x100_core::task::TaskFailure::NoProgress { turns: 3 }),
         summary: "3 turns in a row ended with the task neither reported nor waited on.".into(),
         shown: Shown::Nothing,
+        change: None,
+        coverage: Vec::new(),
     };
     push(
         &mut s,
@@ -679,6 +683,8 @@ fn chief_pack_warns_against_idle_checking_promises_and_shows_failed_epic_recover
         outcome: Outcome::Failed(x100_core::task::TaskFailure::NoProgress { turns: 3 }),
         summary: "stopped without progress".into(),
         shown: Shown::Nothing,
+        change: None,
+        coverage: Vec::new(),
     };
     push(
         &mut s,
@@ -1084,6 +1090,8 @@ fn a_failed_report_stays_in_its_delegators_open_business_until_reviewed() {
         }),
         summary: "Stopped at the schema.".into(),
         shown: Shown::Nothing,
+        change: None,
+        coverage: Vec::new(),
     };
     push(
         &mut s,
@@ -1170,4 +1178,54 @@ fn a_queued_task_is_in_its_workers_queue_and_its_managers_list_of_workers() {
     // A lead is started on everything it is given, so its own room is not shown.
     let chief = pack_of(&s, f.ceo);
     assert!(!chief.contains("; tasks: "), "{chief}");
+}
+
+/// Every position is told to show coverage of the ask; the chief and leads, who review and write
+/// tasks, are told to read the work before they accept it and to name the inputs that make a task
+/// hard. A worker, which neither reviews nor writes tasks, is told neither.
+#[test]
+fn reviewers_read_the_work_and_task_writers_name_the_hard_inputs() {
+    let (f, s) = scenario();
+    let for_ = Pack {
+        why: StartReason::Wake,
+        workspace: "Your working directory is a worktree.".into(),
+        window_tokens: 200_000,
+        share_percent: 50,
+        driver_model: None,
+        allowed_drivers: String::new(),
+        now: x100_core::time::Timestamp::from_millis(0),
+        cap: None,
+        task: None,
+    };
+    let sys = |agent| head_split(&s, agent, &for_, None, &history::History::default()).0;
+    let coverage = [
+        "check it yourself against each requirement of the ask and each hard input it names, \
+         with inputs of your own and not only the happy path",
+        "Give the list as `coverage` on `report`, every spec item the task links among it.",
+        "A known limit that breaks something the ask requires is not met, not a footnote.",
+    ];
+    let review = [
+        "Read it before you accept",
+        "`read_merge_request` the diff and any file at that commit",
+        "send back any required item that is not met, missing, or has no evidence",
+        "When the work is risky, try at least one hard case yourself.",
+        "Refuse a diff that deletes work outside the task's scope.",
+        "If you cannot see the work, that is an x100 blocker to report up to the builder, never a \
+         reason to accept on the worker's word.",
+        "for text, non-Latin scripts, emoji and right-to-left; for documents, embedded images, \
+         tables, links and nested structure; empty, very large and corrupt inputs",
+    ];
+    for agent in [f.ceo, f.tech] {
+        let text = sys(agent);
+        for what in coverage.iter().chain(&review) {
+            assert!(text.contains(what), "{agent} is not told {what:?}");
+        }
+    }
+    let worker = sys(f.backend);
+    for what in coverage {
+        assert!(worker.contains(what), "the worker is not told {what:?}");
+    }
+    for what in review {
+        assert!(!worker.contains(what), "the worker is told {what:?}");
+    }
 }

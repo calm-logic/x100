@@ -574,7 +574,7 @@ steps = [
 when = {{ input_contains = "Start at the beginning." }}
 repeat = true
 steps = [
-  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Done." }} }} }},
+  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Done.", coverage = [{{ requirement = "The kernel", spec = "BRD: Kernel", met = true, how = "booted it" }}, {{ requirement = "The compiler", spec = "BRD: Compiler", met = true, how = "compiled a file" }}] }} }} }},
 ]
 "##,
         os = ask("Build an operating system", "Operating system", "Kernel"),

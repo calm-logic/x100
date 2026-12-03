@@ -16,6 +16,7 @@ on_both!(
     contained,
     sandboxes_are_apart,
     git_commits_inside_and_merges_outside,
+    a_reviewer_reads_its_workers_reported_commit_inside,
     an_agent_commits_under_a_name_of_its_own,
     git_inside_cannot_touch_the_repository,
     a_ref_pack_on_the_host_leaves_commits_inside_working,
@@ -181,6 +182,48 @@ async fn git_commits_inside_and_merges_outside(backend: &dyn Backend) {
         std::fs::read_to_string(project.join("feature.txt")).unwrap(),
         "from the agent\n"
     );
+    sandbox.destroy().await.unwrap();
+}
+
+/// A reviewer's sandbox does not show another agent's branch by name, so a lead told "my branch"
+/// finds nothing, but every committed object of the project is readable: the commit a report
+/// names is shown, diffed against main and unpacked into the reviewer's scratch to run.
+async fn a_reviewer_reads_its_workers_reported_commit_inside(backend: &dyn Backend) {
+    let base = scratch();
+    let project = dir(base.path().join("project"));
+    std::fs::write(project.join("README"), "a project\n").unwrap();
+    let git = Git::new(&project);
+    git.prepare().unwrap();
+    let (lead, worker) = (AgentId::from_u128(11), AgentId::from_u128(12));
+    let theirs = format!("x100/{worker}");
+    let work = git.create_worktree(worker, &theirs, "main").unwrap();
+    std::fs::write(work.join("convert.py"), "print('converted')\n").unwrap();
+    let reported = git.commit(&work, "the worker's report").unwrap().unwrap();
+    let branch = format!("x100/{lead}");
+    let wt = git.create_worktree(lead, &branch, "main").unwrap();
+    let mut spec = spec("review", base.path(), &wt);
+    spec.paths = git_paths(&wt, &private(&git, &wt, &branch)).unwrap();
+    let sandbox = backend.create(spec).await.unwrap();
+    let script = format!(
+        "git rev-parse --verify -q {theirs} >/dev/null && echo NAMED || echo NOT-NAMED
+         echo \"KIND $(git cat-file -t {sha})\"
+         git diff --stat main {sha} | head -1
+         echo \"SHOWN $(git show {sha}:convert.py)\"
+         mkdir \"$TMPDIR/review\" && git archive {sha} | tar -x -C \"$TMPDIR/review\" &&
+         echo \"RAN $(sh -c 'cat \"$TMPDIR/review/convert.py\"')\"",
+        sha = reported.0
+    );
+    let out = run(&sandbox, &script).await;
+    let said = stdout(&out);
+    for line in [
+        "NOT-NAMED",
+        "KIND commit",
+        " convert.py | 1 +",
+        "SHOWN print('converted')",
+        "RAN print('converted')",
+    ] {
+        assert!(said.contains(line), "{line:?}: {}", text(&out));
+    }
     sandbox.destroy().await.unwrap();
 }
 

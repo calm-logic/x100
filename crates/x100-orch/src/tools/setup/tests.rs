@@ -114,6 +114,7 @@ fn call(
         pages: &[],
         found: None,
         file_read: None,
+        merge_request: None,
         daemon: None,
         suppress_comment_wake: false,
     };

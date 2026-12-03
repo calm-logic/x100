@@ -9,11 +9,13 @@
 
 mod access;
 mod catalogue;
+mod coverage;
 mod curate;
 mod entities;
 mod evidence;
 mod integrate;
 mod memory;
+pub(crate) mod merge_request;
 mod process;
 mod reflect;
 mod schema;
@@ -38,7 +40,9 @@ use x100_core::tool::ToolCall;
 
 use crate::ctx::Events;
 
-pub(crate) use catalogue::{END_THE_TURN, ON_MAIN, SET_UP, SET_UP_IMPORTED, SET_UP_READY, Tool};
+pub(crate) use catalogue::{
+    END_THE_TURN, HARD_INPUTS, ON_MAIN, SET_UP, SET_UP_IMPORTED, SET_UP_READY, Tool,
+};
 pub(crate) use evidence::RecordJob;
 pub(crate) use memory::{MemoryPlan, QUERY_WORDS};
 pub(crate) use process::ProcessPlan;
@@ -74,6 +78,9 @@ pub(crate) struct Ctx<'a> {
     /// For `read_file`: the file's bytes, read from the file store when the file is one the tool
     /// reads, or why they could not be.
     pub file_read: Option<&'a Result<Vec<u8>, String>>,
+    /// For `read_merge_request`: what the daemon read of the merge request from the repository,
+    /// or why it could not.
+    pub merge_request: Option<&'a Result<merge_request::Read, String>>,
     /// The daemon's state when available, used to validate requested harnesses and models.
     pub daemon: Option<&'a DaemonState>,
     /// For `comment`: whether the decision model judged this worker comment as FYI-only so its
@@ -283,6 +290,7 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             summary,
             no_evidence,
             evidence,
+            coverage,
         } => work::report(
             &at,
             *task,
@@ -290,7 +298,9 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             summary,
             no_evidence.as_deref(),
             evidence,
+            coverage,
         ),
+        ToolCall::ReadMergeRequest { task, page, .. } => merge_request::read(&at, *task, *page),
         ToolCall::RecordEvidence {
             task,
             target,

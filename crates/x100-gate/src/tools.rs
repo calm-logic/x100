@@ -98,6 +98,7 @@ pub fn rule(
         | T::ListSpecDocs {}
         | T::SearchTasks { .. }
         | T::ReadTask { .. }
+        | T::ReadMergeRequest { .. }
         | T::ReadSpecDoc { .. }
         | T::ListCodebases {}
         | T::ListEnvironments {} => &rule::RECALL,

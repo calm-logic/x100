@@ -71,6 +71,7 @@ impl Scene {
             pages: &self.pages,
             found: None,
             file_read: None,
+            merge_request: None,
             daemon: None,
             suppress_comment_wake: false,
         };
@@ -785,6 +786,7 @@ fn only_the_assignee_reports_updates_or_waits_on_its_task() {
         summary: "Done.".into(),
         no_evidence: None,
         evidence: vec![],
+        coverage: Vec::new(),
     };
     assert!(
         s.refused(s.f.product, &report(s.f.api))
@@ -945,6 +947,7 @@ fn a_process_is_started_once_by_name_and_stopped_only_while_it_runs() {
     assert!(!processes.contains_key(&ProcessName("web".into())));
 }
 
+mod coverage;
 mod evidence;
 mod memory;
 mod reflect;
@@ -1021,6 +1024,8 @@ fn all_in_below(s: &mut Scene, task: TaskId) {
                     outcome: Outcome::Completed,
                     summary: "Done.".into(),
                     shown: Shown::Nothing,
+                    change: None,
+                    coverage: Vec::new(),
                 }),
             )
         };
@@ -1047,6 +1052,8 @@ fn all_in_below(s: &mut Scene, task: TaskId) {
                         outcome: Outcome::Completed,
                         summary: "Done.".into(),
                         shown: Shown::Nothing,
+                        change: None,
+                        coverage: Vec::new(),
                     }),
                 ),
                 (by_delegator, discard),
@@ -1087,6 +1094,7 @@ fn a_completed_report_waits_for_the_work_delegated_under_it() {
         summary: "Launched.".into(),
         no_evidence: None,
         evidence: vec![],
+        coverage: Vec::new(),
     };
     let refused = s.refused(ceo, &report(AgentOutcome::Completed));
     let (site, copy) = (s.f.site, s.f.copy);
@@ -1165,6 +1173,8 @@ fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
                     outcome: Outcome::Failed(TaskFailure::NoProgress { turns: 3 }),
                     summary: "stopped without progress".into(),
                     shown: Shown::Nothing,
+                    change: None,
+                    coverage: Vec::new(),
                 }),
             },
         })
@@ -1221,6 +1231,7 @@ fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
         summary: "All tests pass and the work is ready.".into(),
         no_evidence: None,
         evidence: vec![],
+        coverage: Vec::new(),
     };
     let refused = s.refused(ceo, &report);
     assert!(
@@ -1273,6 +1284,7 @@ fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
                 summary: "retry".into(),
                 no_evidence: None,
                 evidence: vec![],
+                coverage: Vec::new(),
             }
         )
         .contains("waiting on its reviewer")
@@ -1307,6 +1319,7 @@ fn delegate_takes_an_ordered_list_of_models_checked_against_what_is_allowed() {
             pages: &s.pages,
             found: None,
             file_read: None,
+            merge_request: None,
             daemon: Some(&daemon),
             suppress_comment_wake: false,
         };
@@ -1615,6 +1628,7 @@ fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes(
         pages: &[],
         found: None,
         file_read: None,
+        merge_request: None,
         daemon: Some(&daemon),
         suppress_comment_wake: false,
     };
@@ -1725,6 +1739,7 @@ fn a_project_from_before_initialization_keeps_its_team_at_work_and_grows_it_once
         summary: "Done.".into(),
         no_evidence: None,
         evidence: vec![],
+        coverage: Vec::new(),
     };
     let after = s.folds(s.f.backend, &report);
     assert!(matches!(
@@ -1868,6 +1883,7 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
         summary: "Done.".into(),
         no_evidence: None,
         evidence: vec![],
+        coverage: Vec::new(),
     };
     let review = |verdict| ToolCall::Review {
         task: story,

@@ -26,6 +26,7 @@ fn report(task: TaskId, no_evidence: Option<&str>) -> ToolCall {
         summary: "Done.".into(),
         no_evidence: no_evidence.map(Into::into),
         evidence: vec![],
+        coverage: Vec::new(),
     }
 }
 
@@ -173,6 +174,7 @@ fn work_that_changed_no_pages_needs_no_recording() {
         summary: "Blocked.".into(),
         no_evidence: None,
         evidence: vec![],
+        coverage: Vec::new(),
     };
     assert_eq!(
         reported(&s.folds(s.f.backend, &failed), s.f.api),

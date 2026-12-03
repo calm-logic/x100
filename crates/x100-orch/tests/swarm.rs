@@ -119,7 +119,7 @@ steps = [
   { call = { review = { task = "{{a.task}}", verdict = { discard = { reason = "Slower than vectorized hash (42ms vs 11ms)." } } } } },
   { call = { review = { task = "{{c.task}}", verdict = { discard = { reason = "Slower than vectorized hash (68ms vs 11ms)." } } } } },
   { call = { review = { task = "{{b.task}}", verdict = "accept" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Strategy B won at 11ms p99 and is merged; A and C discarded." } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Strategy B won at 11ms p99 and is merged; A and C discarded.", coverage = [{ requirement = "P99 query latency under 20ms", spec = "PERF-1", met = true, how = "benchmarked the three strategies", ran = { command = "cargo bench", result = "B at 11ms p99" } }] } } },
 ]
 
 [[turn]]

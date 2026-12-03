@@ -502,6 +502,30 @@ pub(crate) fn ready(
     Ok(ready)
 }
 
+/// The merge request of `agent`'s work on `task` as its branch has it now: what it changes on
+/// the commit it shares with main. `None` when the agent has no branch for the task, as the
+/// chief, whose work lands through its leads'.
+pub(crate) fn change_of(
+    git: &Git,
+    agent: AgentId,
+    task: TaskId,
+) -> Result<Option<x100_core::review::ChangeSummary>, String> {
+    let branch = task_branch(agent, task);
+    let Ok(commit) = git.resolve(&branch) else {
+        return Ok(None);
+    };
+    let main = main_branch(git)?;
+    let base = git
+        .merge_base(&main, &commit.0)
+        .map_err(|e| format!("could not find where {branch} leaves {main}: {e}"))?;
+    let changed = git
+        .changed(&base, &commit)
+        .map_err(|e| format!("could not read what {branch} changes: {e}"))?;
+    Ok(Some(x100_core::review::ChangeSummary::of(
+        branch, base, commit, &changed,
+    )))
+}
+
 /// The name of the branch the project's checkout has: main, where every task lands.
 pub(crate) fn main_branch(git: &Git) -> Result<String, String> {
     git.current_branch(git.project_dir())

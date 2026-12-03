@@ -276,6 +276,10 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                 text.push_str(&format!("\n{summary}"));
                 if let Some(r) = report {
                     text.push_str(&shown(state, &r.shown));
+                    if r.outcome == Outcome::Completed {
+                        text.push_str(&merge_request(r.change.as_deref()));
+                    }
+                    text.push_str(&coverage(r));
                 }
                 let attached_items: Vec<String> = state
                     .task_evidences(*task)
@@ -303,7 +307,10 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                          failure only if the task truly cannot be done.",
                     );
                 } else {
-                    text.push_str("\nAccept it or send it back with `review`.");
+                    text.push_str(
+                        "\nRead the merge request before you accept, and check the coverage \
+                         against the ask yourself. Accept it or send it back with `review`.",
+                    );
                 }
                 text
             }
@@ -1038,4 +1045,62 @@ fn since_review(state: &ProjectState, reader: AgentId, t: &x100_core::fold::Task
         return String::new();
     }
     format!("\nNew on its thread:\n{}", lines.join("\n"))
+}
+
+/// A report's merge request in a few lines: the commit and what it changes, so its reviewer
+/// starts from the work. The whole diff is `read_merge_request`'s.
+fn merge_request(change: Option<&x100_core::review::ChangeSummary>) -> String {
+    use crate::tools::merge_request::{counts, status};
+    let Some(c) = change else {
+        return "\nMerge request: none recorded with this report. `read_merge_request` reads its \
+                branch as it is."
+            .to_owned();
+    };
+    let short = |id: &x100_core::git::CommitId| id.0.get(..12).unwrap_or(&id.0).to_owned();
+    let (commit, base) = (short(&c.commit), short(&c.base));
+    let mut out = format!(
+        "\nMerge request: {} at {commit}, against main at {base}: {} file{}, +{} -{}.",
+        c.branch,
+        c.total_files,
+        if c.total_files == 1 { "" } else { "s" },
+        c.added,
+        c.removed
+    );
+    for f in &c.files {
+        out.push_str(&format!(
+            "\n  {} {} {}",
+            f.path,
+            status(f.status),
+            counts(f.added, f.removed)
+        ));
+    }
+    let (files, added, removed) = c.left_out();
+    if files > 0 {
+        out.push_str(&format!(
+            "\n  and {files} more file{}, +{added} -{removed}, not listed.",
+            if files == 1 { "" } else { "s" }
+        ));
+    }
+    out.push_str(&format!(
+        "\nRead it with `read_merge_request`, or in your sandbox with `git diff {base} {commit}`."
+    ));
+    out
+}
+
+/// What the report says each requirement came to, those not met first.
+fn coverage(r: &x100_core::task::Report) -> String {
+    let Some(heading) = r.coverage_heading() else {
+        return if r.outcome == Outcome::Completed {
+            "\nCoverage: none given. Hold the work to the ask yourself, and send it back for a \
+             coverage of each requirement if you cannot tell it is all there."
+                .to_owned()
+        } else {
+            String::new()
+        };
+    };
+    let mut out = format!("\n{heading}");
+    for c in r.coverage_unmet_first() {
+        out.push_str(&format!("\n  {}", c.line()));
+    }
+    out
 }

@@ -97,6 +97,8 @@ fn what_reaches_another_agent_or_happens_without_reaching_the_inbox_ends_nothing
             outcome: Outcome::Completed,
             summary: String::new(),
             shown: x100_core::evidence::Shown::Nothing,
+            change: None,
+            coverage: Vec::new(),
         }),
     };
     assert_eq!(w.ended_by(WAITER, &reported), None);
