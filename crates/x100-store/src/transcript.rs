@@ -172,11 +172,12 @@ impl Transcripts {
     ) -> Result<Vec<(Pos, Entry)>> {
         let g = self.lock();
         let sql = format!(
-            "SELECT pos, entry FROM transcript WHERE agent = ?1 AND {DRIVER} = ?2 AND {parent} \
-             AND pos > ?4 ORDER BY pos LIMIT ?5",
+            "SELECT pos, entry FROM transcript INDEXED BY transcript_thread \
+             WHERE agent = ?1 AND {DRIVER} = ?2 AND {parent} AND pos > ?4 ORDER BY pos LIMIT ?5",
             parent = if call.is_some() {
                 format!("{PARENT} = ?3")
             } else {
+                // `?3` is bound to nothing here, and is named only so the same parameters bind.
                 format!("{PARENT} IS NULL AND ?3 IS NULL")
             }
         );
@@ -203,8 +204,8 @@ impl Transcripts {
     ) -> Result<Vec<(Pos, Entry)>> {
         let g = self.lock();
         let sql = format!(
-            "SELECT pos, entry FROM transcript WHERE agent = ?1 AND {KIND} = ?2 \
-             AND {DRIVER} = ?3 AND {PARENT} IS NULL ORDER BY pos"
+            "SELECT pos, entry FROM transcript INDEXED BY transcript_kind \
+             WHERE agent = ?1 AND {KIND} = ?2 AND {DRIVER} = ?3 AND {PARENT} IS NULL ORDER BY pos"
         );
         let mut stmt = g.conn.prepare_cached(&sql)?;
         let rows = stmt.query_map(params![agent.to_string(), kind, driver.to_string()], |r| {
