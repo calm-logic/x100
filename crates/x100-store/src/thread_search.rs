@@ -77,7 +77,20 @@ fn visible(q: &Query, p: &Passage, state: &ProjectState, reader: Reader) -> bool
         && p.child.is_some()
         && r.task
             .is_some_and(|t| q.thread.as_ref().is_some_and(|id| id == &t.to_string()));
-    let own_task_link = matches!(reader,Reader::Run {agent,driver,task:Some(task)} if p.kind==BlockKind::Subagent && r.thread_kind==ThreadKind::Task && r.thread==task.to_string() && q.thread.as_deref()==Some(&ThreadKey::driver(agent,driver).to_string()));
+    let own_task_link = match reader {
+        Reader::Run {
+            agent,
+            driver,
+            task: Some(task),
+        } if p.kind == BlockKind::Subagent => {
+            r.thread_kind == ThreadKind::Task
+                && r.thread == task.to_string()
+                && q.thread
+                    .as_ref()
+                    .is_some_and(|id| id == &ThreadKey::driver(agent, driver).to_string())
+        }
+        _ => false,
+    };
     q.thread_kind
         .is_none_or(|v| v == r.thread_kind || (task_child && v == ThreadKind::Task))
         && q.kind.is_none_or(|v| v == p.kind)

@@ -98,7 +98,9 @@ fn every_stored_log_from_an_earlier_build_folds_to_what_its_build_folded() {
 /// check alone does not show it: the rows must be read through the thread reads.
 #[test]
 fn every_stored_transcript_reads_through_the_thread_reads_as_historical_threads() {
-    let Some(python) = available::installed("python3") else { return };
+    let Some(python) = available::installed("python3") else {
+        return;
+    };
     // Include a pre-thread recording after applying the same migration as a builder.
     let old =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/remove_trials_migration/6d48a983/trial");
