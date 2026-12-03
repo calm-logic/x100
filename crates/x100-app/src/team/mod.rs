@@ -8,14 +8,13 @@ mod threads;
 use gpui::{
     AnyElement, Context, Entity, Focusable, FontWeight, Subscription, Window, div, prelude::*, px,
 };
-use std::collections::HashMap;
 use x100_client::Change;
 use x100_core::fold::{ProjectPart, ProjectState};
 use x100_core::id::{AgentId, ProjectId};
 
 pub use look::{LookPicker, LookTab};
 pub use raw::{RawShown, RawState};
-pub use row::{AgentHeader, AgentModel, AgentRow, RowEvent};
+pub use row::{AgentHeader, AgentModel, RowEvent};
 pub use threads::{ItemShown, ThreadPane};
 
 use crate::reflection::Reflection;
@@ -29,10 +28,6 @@ pub struct TeamView {
     /// The agent the view is focused on; `None` is the chief.
     focus: Option<AgentId>,
     header: Option<Entity<AgentHeader>>,
-    /// Every row made so far, kept so a row seen again keeps its entity.
-    rows: HashMap<AgentId, Entity<AgentRow>>,
-    /// The direct subagents listed under the focused agent.
-    listed: Vec<AgentId>,
     threads: Option<Entity<ThreadPane>>,
     _threads_observer: Option<Subscription>,
     /// The Memory, Skills and Events pane.
@@ -69,8 +64,6 @@ impl TeamView {
             project,
             focus: None,
             header: None,
-            rows: HashMap::new(),
-            listed: Vec::new(),
             threads: None,
             _threads_observer: None,
             reflection: None,
@@ -96,11 +89,6 @@ impl TeamView {
     /// Whether the view is focused on an agent below the chief (so parent breadcrumbs are shown).
     pub fn drilled(&self) -> bool {
         self.focus.is_some()
-    }
-
-    /// The rows listed now, in order.
-    pub fn rows(&self) -> Vec<Entity<AgentRow>> {
-        self.listed.iter().map(|a| self.rows[a].clone()).collect()
     }
 
     pub fn threads(&self) -> Option<Entity<ThreadPane>> {
@@ -159,21 +147,12 @@ impl TeamView {
         self.session.read(cx).project(self.project, |p, _| f(p))
     }
 
-    /// Works out what is listed now, making views for anything new. Returns whether that changed.
-    fn relist(&mut self, cx: &mut Context<Self>) -> bool {
+    fn relist(&mut self, cx: &mut Context<Self>) {
         let focus = self.focus;
-        let Some((agent, children)) = self
-            .state(cx, |p| {
-                let agent = focus.or_else(|| p.project().map(|pr| pr.ceo))?;
-                // Agents that joined together, such as a team formed at once, are listed by
-                // name, so the order does not depend on their ids.
-                let mut children = p.children(agent);
-                children.sort_by_key(|a| p.agent(*a).map(|r| (r.joined, r.role.clone())));
-                Some((agent, children))
-            })
-            .flatten()
+        let Some(agent) =
+            focus.or_else(|| self.state(cx, |p| p.project().map(|pr| pr.ceo)).flatten())
         else {
-            return false;
+            return;
         };
         let session = self.session.clone();
         let project = self.project;
@@ -185,30 +164,12 @@ impl TeamView {
             let header = cx.new(|cx| AgentHeader::new(session.clone(), project, agent, cx));
             self._subscriptions
                 .push(cx.subscribe(&header, |this, _, event, cx| match event {
-                    RowEvent::Open(agent) => this.open(Some(*agent), cx),
                     RowEvent::PickLook => {
                         this.want_picker = true;
                         cx.notify();
                     }
                 }));
             self.header = Some(header);
-        }
-        for child in &children {
-            if let Some(row) = self.rows.get(child) {
-                // Listed again after a while: it may have missed changes.
-                if !self.listed.contains(child) {
-                    row.update(cx, |r, cx| r.refresh(cx));
-                }
-            } else {
-                let row = cx.new(|cx| AgentRow::new(session.clone(), project, *child, cx));
-                self._subscriptions
-                    .push(cx.subscribe(&row, |this, _, event, cx| {
-                        if let RowEvent::Open(agent) = event {
-                            this.open(Some(*agent), cx);
-                        }
-                    }));
-                self.rows.insert(*child, row);
-            }
         }
         if self.reflection.is_none() {
             self.reflection =
@@ -219,9 +180,6 @@ impl TeamView {
             self._threads_observer = Some(cx.observe(&threads, |_, _, cx| cx.notify()));
             self.threads = Some(threads);
         }
-        let changed = children != self.listed;
-        self.listed = children;
-        changed
     }
 
     fn changed(&mut self, change: &Change, cx: &mut Context<Self>) {
@@ -235,9 +193,6 @@ impl TeamView {
         };
         if !ours {
             return;
-        }
-        for agent in &self.listed {
-            self.rows[agent].update(cx, |r, cx| r.refresh(cx));
         }
         if let Some(header) = &self.header {
             header.update(cx, |h, cx| h.refresh(cx));
