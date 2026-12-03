@@ -754,10 +754,11 @@ The router looks in this order:
    deadline, the daemon reports the task failed to its delegator.
 
 **proposed** A harness and model that fail for a reason that looks like the provider's (an outage, a rate limit)
-cool off for a set time, for every project, and are skipped meanwhile. A refused key is not cooled off: no wait
-cures it, so it blocks the harness until the builder acts (proposed R8, round 2). The end of a cool-off is a
-job. Both harnesses retry a failing provider themselves, so their retry counts are set low and the router is
-what moves the work elsewhere.
+cool off for a set time, for every project, and are skipped meanwhile. A refused key is not cooled off: it
+blocks the harness, and the daemon tries it again by itself, one driver at a time, until a try works
+(Blocked harnesses, under [What needs the builder](#what-needs-the-builder-pause-and-stop)). The end of a
+cool-off is a job. Both harnesses retry a failing provider themselves, so their retry counts are set low and the
+router is what moves the work elsewhere.
 
 **decided (owner, 2026-11-11)** Budgets are per lead inside a project total. The ledger holds the project's
 budget and one budget per lead, set by the chief or by the builder. A driver's cost is charged to the lead at the
@@ -2179,7 +2180,7 @@ a fact of the log, never by a mark the builder sets:
 | Stuck: unanswered | The chief is idle, or holds only a reflection and is idle or waiting in it (R6a's reminders count a reflection as no work of the builder's), and is out of reminders (R6a's `Unanswered`), with messages of the builder's it was reminded of still neither answered nor taken up. A log from before the reminders holds none, so its old messages are never brought up. | It answers them or takes work up, or anything new reaches it. | Answer, Look at the agent |
 | Stopped | A stop of the builder's. | The builder starts it again. | Start again |
 | Paused | The project is paused. | The builder resumes it. | Resume |
-| Harness | A harness a project allows is blocked: a driver of it failed for a reason only the builder can fix. The daemon's, listed once and in no one project. | The builder says to try it again, gives a credential (for a refused key), the daemon finds the harness again, or no project allows it. | Try it again |
+| Harness | A harness a project allows is blocked and needs the builder: no login, its program gone, or a key refused for longer than the daemon's tries last (`KEY_REFUSED_LIMIT`, a quarter of an hour). The daemon's, listed once and in no one project. Its words say what to do outside x100, such as signing in again with `/login` in Claude Code. | A try of the daemon's works (a turn on the harness completes), the builder gives a credential (for a refused key), the daemon finds the harness again, or no project allows it. | Nothing: the daemon tries it by itself |
 
 A lead's budget is the chief's to set as well as the builder's (decided, 2026-11-11), so the chief, which is
 told when a lead's line stops it, may raise it within the project's total itself; that is intended, and the item
@@ -2214,17 +2215,58 @@ tab's queue and this list all go by:
 | a blocked harness, and none of the above | `Harness`: the builder mends it | as the harness item |
 | only nothing allowed and no effort in range | `Setting` | as "Stuck: no driver" |
 
-**Blocked harnesses** (proposed R8, round 2). A driver that fails for a reason only the builder can fix blocks its
+**Blocked harnesses.** **proposed** (R8, round 2; auto-retry decided by the owner, 2026-12-02: "This should auto-resolve inside of
+x100 - remove the 'Try again' button.") A driver that fails in a way every driver of its harness would blocks the
 harness for every project at once, instead of cooling it off: a refused key (the provider's 401 or 403, or a
 login it refuses), no login to run on, or the program gone from where the daemon found it, which a driver tells
-apart even when the sandbox wraps its command line. `DaemonEvent::HarnessBlocked { harness, why }` records it,
-and the router's rule 3 skips the harness, with the reason `HarnessBlocked`, until `HarnessUnblocked`: the
-builder's "try it again" (`harnesses.try_again`), after a login or with the program back. A credential added,
-replaced or given a new scope unblocks a refused key too, since the log cannot say which credential is which
-harness's, and a rescan that changed what it found unblocks everything; each is a new try, and the harness is
-blocked again if it fails the same way. Such a failure is `Failure::Unusable` for a start, or the provider's
-`KeyRefused`; `Failure::blocks` says which, and neither counts toward the three failures that hold an agent,
-since nothing about the work failed. The item is the daemon's, listed once, while any project allows the harness.
+apart even when the sandbox wraps its command line. Such a failure is `Failure::Unusable` for a start, or the
+provider's `KeyRefused`; `Failure::blocks` says which, and neither counts toward the three failures that hold an
+agent, since nothing about the work failed.
+
+*The log.* One line per change of state, none per try. `DaemonEvent::HarnessBlocked { harness, why }` when the
+harness becomes blocked or its reason changes; a try that fails the same way records nothing.
+`HarnessStillBlocked { harness }` when a refused key has lasted `KEY_REFUSED_LIMIT`, which tells the builder.
+`HarnessUnblocked { harness }` by the daemon when a turn on the harness completes. A credential added, replaced or
+given a new scope unblocks a refused key too, since the log cannot say which credential is which harness's, and a
+rescan that changed what it found unblocks everything.
+
+*The tries* (`x100-orch`'s `retry`). The router's rule 3 skips a blocked harness, with the reason
+`HarnessBlocked`, except for one driver at a time the daemon lets start on it when its try is due
+(`Occupancy::allow_trial`, chosen under the fleet's lock so no two projects take it). The first try is 10 seconds
+after the block, and each that ends without a completed turn makes the next wait twice as long, up to 5 minutes.
+The schedule is the running daemon's alone; a daemon started again tries each block in its log from the start.
+A try costs no model tokens: a refused login fails before the model runs. No harness offers a check that proves
+the provider accepts a login without a request: `claude auth status` reads the local file, and a check that
+refreshed the token would be one more process spending the shared refresh token, which is what refuses drivers
+(below). So the try is the next turn that needs the harness. A change to the harness's login files, by `stat`,
+as signing in again makes, brings the next try forward to now. The daemon ticks every 2 seconds on the real
+clock, and after `daemon.set_clock` on the fake one.
+
+*Why 10 seconds to 5 minutes, and 15 minutes.* A refused login is most often one a driver read just before
+another process refreshed it, which a driver started a moment later gets past, so the first try is soon. A login
+that needs signing in again stays refused, so the waits grow to keep the failed starts few, and 5 minutes is the
+longest the builder waits for x100 to notice a sign-in it could not see in the files. A quarter of an hour is
+seven tries: past any refresh race, so what is left needs the builder.
+
+*The builder.* A refused key is not listed while the tries go on, so a refusal that clears needs no one. Once
+`HarnessStillBlocked` is recorded the harness is listed, which notifies the desktop, in words that say to sign in
+again (`/login` in Claude Code) or replace the key in Credentials. No login and a missing program are listed at
+once, since only the builder mends them, and are tried the same way. A harness item has no act: the next try
+that works clears it.
+
+*Why logins were refused (2026-12-02).* A sandbox binds each login file by what its path names when the driver
+starts, and keeps that file for the driver's life. The builder's own Claude Code refreshes its OAuth token by
+writing a new `~/.claude/.credentials.json` and renaming it over the old. A driver started before then still
+reads the old file, whose refresh token that refresh spent, and when its access token runs out its own refresh
+is refused: Claude Code says "Login expired · Please run /login", which reads as `KeyRefused`. A driver started
+after reads the new file, which is why "try it again" always worked at once. A contained driver keeps the
+device and inode of each login file it was shown (`sandbox::ShownLogin`); a refusal after the builder's file was
+replaced does not block the harness, and the agent's next driver reads the current file. A refresh the driver
+made itself is written in place and replaces nothing. The builder's Claude Code and the drivers still take
+different refresh locks (`~/.claude.lock` and the login's shared `login.lock`), so they do not wait for each
+other; with each driver reading the file as it is at its start, that costs at most a driver's refused turn.
+
+The item is the daemon's, listed once, while any project allows the harness.
 
 **Nobody working and nothing listed.** Every way an agent can be left idle or waiting with no driver of its own,
 and why the builder is not needed or which item says so:
@@ -2244,7 +2286,8 @@ and why the builder is not needed or which item says so:
   after the third failure is something new, and it tries again, even when the loop hears of the failure after
   the message.
 - *Every harness cooling off.* A cool-off ends at a time, by a job, so the wait clears by itself; if it keeps
-  failing, its wait's deadline runs out and the case above lists it. A refused key no longer cools off.
+  failing, its wait's deadline runs out and the case above lists it. A refused key does not cool off: the
+  daemon tries it again by itself, and lists it once it has lasted a quarter of an hour.
 - *A held action whose agent was retired or stopped.* It stays a held item until the builder decides it: the
   list holds every held action, whatever became of its agent, and a stopped agent is an item of its own.
 - *A question asked just before a pause.* The question is listed whether or not the project is paused, and the
@@ -2363,10 +2406,10 @@ the start again. A stop just after the rating ends the chief's driver like any o
 is chosen with the rating's floor and range as before. A harness the builder allows on the rated tier that is
 blocked (a refused key, a login needed, a missing program) counts as one that cannot run now, as a cool-off does:
 the floor does not drop, and the chief waits rather than running hard work on the mid tier until the builder is
-back, since its warm driver would not be ended for its tier once the harness is mended. The builder learns of it at
-once: the harness is listed and notified, the chief's wait is the harness's (`DriverWait::Harness`), the Log says
-"No driver fits Chief: <harness> cannot be used until you act on it", and the chat says the chief is waiting and
-names the harness. Mended and tried again, the chief starts on the rated tier. A rated effort that no model of the tier
+back, since its warm driver would not be ended for its tier once the harness is mended. The chief's wait is the
+harness's (`DriverWait::Harness`), the Log says "No driver fits Chief: <harness> is blocked until a try of it
+works", and the chat says the chief is waiting and names the harness. A refused key is listed only once it outlasts
+the daemon's tries. Mended, the daemon's next try finds it, and the chief starts on the rated tier. A rated effort that no model of the tier
 on an allowed harness offers is a wait only a setting clears, so the chief is listed as stuck with no driver
 until the builder widens its range or allows a harness that offers it.
 
@@ -2378,7 +2421,10 @@ reaches them, and the tool catalogue's test holds that no agent tool is named fo
 are new variants, which no earlier log holds. Round 2 adds `DaemonEvent::HarnessBlocked` and `HarnessUnblocked`,
 `Incompatible::HarnessBlocked`, `Unfit::HarnessBlocked` and `Failure::Unusable`, new variants too: an earlier log
 cooled a refused key off and tried it again, so whether it was mended since cannot be read from it, and its
-harnesses are not blocked. "Waited too long" and "drivers failed" are derived from events every build wrote (a
+harnesses are not blocked. `DaemonEvent::HarnessStillBlocked` (2026-12-02) is a new variant: a log from before
+it reads as before, and a key it holds refused is not listed until it has lasted the limit with this build, or
+is cleared by its first try that works. The builder's `HarnessUnblocked` lines in an earlier log read as they
+did. "Waited too long" and "drivers failed" are derived from events every build wrote (a
 deadline job's firing, the failures), so an earlier log shows them too. `Project.paused` in the folded state defaults to not paused, and
 `DaemonSettings.desktop_notifications` to on. The fold's two maps keyed by an enum are written as lists of pairs
 in a snapshot, since JSON keys are strings.
