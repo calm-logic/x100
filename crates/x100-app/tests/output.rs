@@ -293,6 +293,71 @@ fn an_agent_that_runs_agents_shows_its_own_thread_too() {
     assert!(bounds(&mut vcx, "agent-Tech").is_some());
 }
 
+#[test]
+fn a_tasks_discussion_lists_its_runs_and_one_opens_that_runs_thread_on_its_agent() {
+    let mut run = Run::start();
+    let (client, project, window, mut vcx) = started(&mut run);
+    run.settle(&client, project);
+    let p = state(&client, project);
+    let migrations = role(&p, "Migrations");
+    let task = p
+        .tasks()
+        .find(|t| t.task.title == "Write the schema migrations")
+        .expect("the task")
+        .task
+        .id;
+    let main = vcx.read(|cx| {
+        window
+            .read(cx)
+            .unwrap()
+            .project(project)
+            .unwrap()
+            .main
+            .clone()
+    });
+
+    // The task's discussion: the ask and what was said, and under its title the runs that acted
+    // for it, each a link.
+    main.update(&mut vcx, |m, cx| m.open_task(task, cx));
+    let tasks = vcx
+        .read(|cx| {
+            main.read(cx)
+                .tab_view::<x100_app::tasks::TasksView>(x100_app::tabs::Tab::Tasks)
+        })
+        .expect("the Tasks tab is open");
+    pump_until(&mut vcx, "the task's runs are listed", |vcx| {
+        vcx.read(|cx| {
+            tasks
+                .read(cx)
+                .thread()
+                .is_some_and(|t| !t.read(cx).runs().is_empty())
+        })
+    });
+    let thread = vcx.read(|cx| tasks.read(cx).thread().cloned()).unwrap();
+    let runs = vcx.read(|cx| thread.read(cx).runs());
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    let (key, label) = runs[0].clone();
+    assert_eq!(key.agent, migrations);
+    assert!(label.starts_with("Run 1 · Migrations · "), "{label}");
+    assert!(bounds(&mut vcx, "task-runs").is_some());
+
+    // The link opens the Team tab on that agent, on that run's thread.
+    click(&mut vcx, "task-run-0");
+    let team = team(window, &vcx, project);
+    pump_until(&mut vcx, "the run's thread is shown on its agent's page", |vcx| {
+        vcx.read(|cx| {
+            team.read(cx)
+                .threads()
+                .is_some_and(|p| p.read(cx).agent() == migrations)
+        }) && bounds(vcx, "thread-bar").is_some()
+    });
+    let pane = pane(&vcx, &team);
+    pump_until(&mut vcx, "its thread is shown", |vcx| {
+        vcx.read(|cx| pane.read(cx).shown_key(cx)) == Some(key.clone())
+            && items(vcx, &pane).iter().any(|i| i.kind == "input")
+    });
+}
+
 /// Wheels the agent's thread by `lines`, up for positive, with the pointer over its middle.
 fn wheel(vcx: &mut VisualTestContext, lines: f32) {
     let at = bounds(vcx, "thread-list")

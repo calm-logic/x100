@@ -398,3 +398,44 @@ fn notes_and_trials_are_what_the_daemon_reads_for_the_agent() {
         "{text}"
     );
 }
+
+#[test]
+fn a_tasks_thread_lists_its_runs_and_enter_opens_one_on_its_agents_page() {
+    let mut o = started();
+    o.run.settle(o.project);
+    let task = o
+        .state()
+        .tasks()
+        .find(|t| t.task.title == "Write the schema migrations")
+        .expect("the task")
+        .task
+        .id;
+    o.screen.tui.app.set_tab(Tab::Tasks);
+    // Finished work is shown on request.
+    o.screen.press(KeyCode::Char('f'));
+    let tasks = o.screen.text();
+    assert!(o.screen.select(&Target::Task(task)), "the task is listed:\n{tasks}");
+    o.screen.press(KeyCode::Enter);
+    let text = o.wait("the task's runs are listed", |s| s.contains("RUNS"));
+    assert!(text.contains("Run 1 · Migrations · "), "{text}");
+
+    // Enter on the run is that run's thread on its agent's page.
+    o.screen.press(KeyCode::Home);
+    let found = (0..30).any(|_| {
+        o.screen.text();
+        if matches!(o.screen.tui.app.selected(), Some(Target::Run(_))) {
+            return true;
+        }
+        o.screen.press(KeyCode::Down);
+        false
+    });
+    assert!(found, "the run is a row that can be selected");
+    o.screen.press(KeyCode::Enter);
+    let shown = o.wait("the thread is shown on the agent's page", |s| {
+        s.contains("Chief > Tech > Backend > Migrations") && s.contains("↳ Input")
+    });
+    assert!(shown.contains("[● 1 Write the schema migrations") || shown.contains("[○ 1 Write the schema migrations"), "{shown}");
+    let ui = o.screen.tui.app.project_ui().unwrap();
+    assert_eq!(ui.tab, Tab::Team);
+    assert_eq!(ui.agent.as_ref().unwrap().mode, AgentMode::Thread);
+}

@@ -98,10 +98,13 @@ fn hints(app: &App) -> String {
                 Tab::Held => "a approve · d deny",
                 Tab::Team => match &ui.agent {
                     Some(a) if a.mode == crate::app::AgentMode::Skills => {
-                        "Esc back · n new skill · e rewrite it · c o w m k t switch · l look"
+                        "Esc back · n new skill · e rewrite it · c h w m k t switch · l look"
+                    }
+                    Some(a) if a.mode == crate::app::AgentMode::Thread => {
+                        "Esc back · Enter opens a row or a subagent · [ ] runs · R raw terminal · c h w m k t switch · r replaces its driver"
                     }
                     Some(_) => {
-                        "Esc back · c o w m k t switch what is shown · r replaces its driver · l look"
+                        "Esc back · c h w m k t switch what is shown · r replaces its driver · l look"
                     }
                     None if ui.drivers => "s stop · r replace driver · d agents",
                     None => "Enter opens · d drivers · S stop or start again · P pause",

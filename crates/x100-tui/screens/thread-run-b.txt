@@ -1,0 +1,60 @@
+x100 · Strategies · 3 agents · Needs you 1 * (Ctrl-W)
+ 1 Chat•  2 Held  3 Team  4 Specs  5 Tasks•  6 Budget•  7 Log•  8 Preview  9 Settings•
+Chief > Tech > Optimizer
+◐ ⯄ Optimizer [x2]      Waiting on inbox Strategy B              30%  fake-two-runs · fake-small · Low      Low to High
+ c agents  [h thread]  w waits and jobs   m memory   k skills   t trials   g signals
+Runs  ● 1 Strategy A (waiting) [● 2 Strategy B (waiting)]
+── Started from a start pack of 11299 characters ──
+── A new driver took over ──
+── Turn 1 started ──
+↳ Input · A task for you: Strategy B ▾
+
+Strategy B is under way.
+›_ Used 1 tool ▾
+◆ x100 · tool wait · carried out
+── Turn 1 ended ──
+
+Waiting for its next turn · 1/1 agents active
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Esc back · c o w m k t switch what is shown · r replaces its driver · l look  ·  Tab next · p projects · q quits
