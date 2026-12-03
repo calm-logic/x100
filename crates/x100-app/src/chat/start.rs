@@ -245,7 +245,18 @@ impl Render for StartView {
                                         })
                                         .child(choice.label()),
                                 )
-                                .when(required, |r| r.child("Setup Required")),
+                                .when(required, |r| {
+                                    r.child(
+                                        div()
+                                            .rounded_md()
+                                            .border_1()
+                                            .border_color(theme::line())
+                                            .px(px(7.))
+                                            .text_size(px(theme::TINY))
+                                            .text_color(theme::muted())
+                                            .child("Setup Required"),
+                                    )
+                                }),
                         )
                         .child(div().text_color(theme::muted()).child(choice.description())),
                 );

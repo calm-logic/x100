@@ -18,7 +18,10 @@ pub(super) async fn prepare(hub: &Hub, source: ProjectSource) -> Result<(String,
         return Ok((name, dir));
     }
     let settings = hub.log.with_state(|d| d.settings().clone());
-    let root = settings.projects_root.as_deref().unwrap_or(&hub.config.projects_root);
+    let root = settings
+        .projects_root
+        .as_deref()
+        .unwrap_or(&hub.config.projects_root);
     match source {
         ProjectSource::New { name } => {
             let name = name.trim();

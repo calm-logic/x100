@@ -45,8 +45,11 @@ window() {
     if [[ $(xprop -id "$w" _NET_WM_PID | awk '{print $3}') == "$app" ]]; then echo "$w"; fi
   done
 }
-until [[ -n $(window) ]]; do sleep 0.2; done
-sleep 6
+until [[ -n $(window) ]] && grep -q "the main window shown" "$work/app.log"; do
+  kill -0 "$app" || exit 1
+  sleep 0.2
+done
+sleep 3
 id=$(window)
 drive() { python3 -I "$here/xtest.py" "$id" "$@"; }
 shot() {
@@ -57,7 +60,7 @@ shot() {
 
 # Capture both source lists, then create a named project before chatting.
 shot project-sources
-drive key Down key Down key Return sleep 1
+drive click 530 534 sleep 3
 shot project-providers
 [[ $picker_only == --picker-only ]] && exit 0
 # Files to attach: a picture and a note.

@@ -328,7 +328,15 @@ async fn open(
     let client = env.client().await;
     let project = client
         .request(CreateProject {
-            dir: open_on_folder.then(|| repo.display().to_string()),
+            source: if open_on_folder {
+                x100_proto::ProjectSource::Local {
+                    path: repo.display().to_string(),
+                }
+            } else {
+                x100_proto::ProjectSource::New {
+                    name: "Dogfood".into(),
+                }
+            },
             settings: None,
         })
         .await

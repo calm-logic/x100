@@ -13,7 +13,7 @@ use common::real::{PATIENCE, Program, Real, Watch, read_all};
 use common::{gone, group_members, running};
 use serde_json::json;
 use x100_core::agent::AgentState;
-use x100_core::driver::{DriverEvent, DriverState, EndReason, RetireReason, View};
+use x100_core::driver::{DriverEvent, DriverState, View};
 use x100_core::effort::Effort;
 use x100_core::event::ProjectEvent;
 use x100_core::harness::HarnessKind;
