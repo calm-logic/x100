@@ -48,6 +48,26 @@ pub enum Reply {
     /// An OpenAI `compaction` item, which Codex asks for when it compacts on an OpenAI login.
     /// Its content is opaque to Codex and goes back in the next request.
     Compaction(String),
+    /// One Anthropic message of several content blocks, such as a thought, some text and two
+    /// parallel tool calls. Anthropic only: the other providers' replies are one item.
+    Blocks(Vec<Block>),
+    /// The reply, sent only after this many milliseconds, so one of several concurrent requests,
+    /// such as a subagent's, comes late.
+    After(u64, Box<Reply>),
+}
+
+/// A content block of an Anthropic message, for [`Reply::Blocks`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum Block {
+    Text(String),
+    /// A thinking block with the text the model shows.
+    Thinking(String),
+    /// A thinking block whose content is encrypted: what a model hides from the user.
+    RedactedThinking(String),
+    Tool {
+        name: String,
+        input: Value,
+    },
 }
 
 /// A model request the provider received.
@@ -80,6 +100,9 @@ struct Shared {
     replies: VecDeque<Reply>,
     /// Queues for the requests whose system prompt holds the marker, tried before `replies`.
     routed: Vec<(String, VecDeque<Reply>)>,
+    /// Queues for the requests whose first message holds the marker, tried before `routed`: how a
+    /// subagent, whose own prompt is that message, is told from its parent and its sibling.
+    asked: Vec<(String, VecDeque<Reply>)>,
     requests: Vec<Recorded>,
     mcp: Vec<McpCall>,
     connects: Vec<String>,
@@ -145,10 +168,25 @@ impl FakeProvider {
         }
     }
 
+    /// Queues the answer to a later model request whose first message holds `marker`, in order.
+    /// A subagent's conversation starts with the prompt its parent gave it, so this tells a child
+    /// from its parent and from its sibling.
+    pub fn reply_to_first(&self, marker: &str, reply: Reply) {
+        let mut shared = self.shared.lock().expect("lock");
+        match shared.asked.iter_mut().find(|(m, _)| m == marker) {
+            Some((_, queue)) => queue.push_back(reply),
+            None => shared
+                .asked
+                .push((marker.to_owned(), VecDeque::from([reply]))),
+        }
+    }
+
     /// Replies queued and not yet used, routed ones included.
     pub fn unused(&self) -> usize {
         let shared = self.shared.lock().expect("lock");
-        shared.replies.len() + shared.routed.iter().map(|(_, q)| q.len()).sum::<usize>()
+        shared.replies.len()
+            + shared.routed.iter().map(|(_, q)| q.len()).sum::<usize>()
+            + shared.asked.iter().map(|(_, q)| q.len()).sum::<usize>()
     }
 
     pub fn requests(&self) -> Vec<Recorded> {
@@ -169,11 +207,14 @@ async fn serve(mut stream: TcpStream, shared: Arc<Mutex<Shared>>) {
     let Ok(request) = http::read_request(&mut stream).await else {
         return;
     };
-    let (status, content_type, body) = answer(&request, &shared);
+    let (status, content_type, body, late) = answer(&request, &shared);
     // `hold` answers only after the seconds it is given, without the lock, so a harness's own
     // limit on how long a tool call may stay open can be measured.
     if let Some(secs) = held(&request) {
         tokio::time::sleep(std::time::Duration::from_secs(secs)).await;
+    }
+    if late > 0 {
+        tokio::time::sleep(std::time::Duration::from_millis(late)).await;
     }
     let _ = http::respond(&mut stream, status, content_type, &body).await;
 }
@@ -189,7 +230,18 @@ fn held(request: &http::Request) -> Option<u64> {
         .flatten()
 }
 
-fn answer(request: &http::Request, shared: &Mutex<Shared>) -> (u16, &'static str, Vec<u8>) {
+/// The answer to a request, and the milliseconds to wait before sending it.
+fn answer(request: &http::Request, shared: &Mutex<Shared>) -> (u16, &'static str, Vec<u8>, u64) {
+    let mut late = 0;
+    let (status, kind, body) = respond(request, shared, &mut late);
+    (status, kind, body, late)
+}
+
+fn respond(
+    request: &http::Request,
+    shared: &Mutex<Shared>,
+    late: &mut u64,
+) -> (u16, &'static str, Vec<u8>) {
     const JSON: &str = "application/json";
     const SSE: &str = "text/event-stream";
     let mut shared = shared.lock().expect("lock");
@@ -256,17 +308,39 @@ fn answer(request: &http::Request, shared: &Mutex<Shared>) -> (u16, &'static str
     strings(&body["system"], &mut system);
     strings(&body["instructions"], &mut system);
     strings(&body["systemInstruction"], &mut system);
-    let queue = match shared
-        .routed
+    let mut first = String::new();
+    if let Some(message) = body["messages"].as_array().and_then(|m| m.first()) {
+        strings(message, &mut first);
+    }
+    let Shared {
+        asked,
+        routed,
+        replies,
+        ..
+    } = &mut *shared;
+    let queue = match asked
         .iter_mut()
-        .find(|(marker, _)| system.contains(marker.as_str()))
+        .find(|(marker, q)| first.contains(marker.as_str()) && !q.is_empty())
     {
         Some((_, queue)) => queue,
-        None => &mut shared.replies,
+        None => match routed
+            .iter_mut()
+            .find(|(marker, _)| system.contains(marker.as_str()))
+        {
+            Some((_, queue)) => queue,
+            None => replies,
+        },
     };
     let Some(reply) = queue.pop_front() else {
         let error = json!({ "error": { "type": "x100_fake", "message": "the fake provider has no reply queued" } });
         return (400, JSON, error.to_string().into_bytes());
+    };
+    let reply = match reply {
+        Reply::After(ms, reply) => {
+            *late = ms;
+            *reply
+        }
+        reply => reply,
     };
     let reply = fill(reply, &body);
     let model = body["model"].clone();
@@ -414,6 +488,8 @@ fn anthropic_stream(reply: &Reply, model: &Value, n: u64) -> Vec<u8> {
             "tool_use",
         ),
         Reply::Status(_) => unreachable!("errors are not streamed"),
+        Reply::Blocks(blocks) => return anthropic_blocks(blocks, model, n),
+        Reply::After(..) => unreachable!("a delay is taken off before the reply is sent"),
     };
     out += &event(
         "content_block_start",
@@ -432,6 +508,70 @@ fn anthropic_stream(reply: &Reply, model: &Value, n: u64) -> Vec<u8> {
         &json!({
             "type": "message_delta",
             "delta": { "stop_reason": stop, "stop_sequence": null },
+            "usage": { "output_tokens": REPLY_OUTPUT },
+        }),
+    );
+    out += &event("message_stop", &json!({ "type": "message_stop" }));
+    out.into_bytes()
+}
+
+/// A message of several blocks. A block's id is made from the message's and its place in it.
+fn anthropic_blocks(blocks: &[Block], model: &Value, n: u64) -> Vec<u8> {
+    let mut out = event(
+        "message_start",
+        &json!({ "type": "message_start", "message": {
+            "id": format!("msg_{n}"), "type": "message", "role": "assistant", "model": model,
+            "content": [], "stop_reason": null, "stop_sequence": null,
+            "usage": {
+                "input_tokens": REPLY_INPUT, "output_tokens": 1,
+                "cache_creation_input_tokens": REPLY_CACHE_WRITE,
+                "cache_read_input_tokens": REPLY_CACHE_READ,
+            },
+        }}),
+    );
+    let mut calls = false;
+    for (index, block) in blocks.iter().enumerate() {
+        let (start, delta) = match block {
+            Block::Text(text) => (
+                json!({ "type": "text", "text": "" }),
+                json!({ "type": "text_delta", "text": text }),
+            ),
+            Block::Thinking(text) => (
+                json!({ "type": "thinking", "thinking": "", "signature": "" }),
+                json!({ "type": "thinking_delta", "thinking": text }),
+            ),
+            Block::RedactedThinking(data) => (
+                json!({ "type": "redacted_thinking", "data": data }),
+                json!({ "type": "text_delta", "text": "" }),
+            ),
+            Block::Tool { name, input } => {
+                calls = true;
+                (
+                    json!({ "type": "tool_use", "id": format!("toolu_{n}_{index}"), "name": name, "input": {} }),
+                    json!({ "type": "input_json_delta", "partial_json": input.to_string() }),
+                )
+            }
+        };
+        out += &event(
+            "content_block_start",
+            &json!({ "type": "content_block_start", "index": index, "content_block": start }),
+        );
+        if !matches!(block, Block::RedactedThinking(_)) {
+            out += &event(
+                "content_block_delta",
+                &json!({ "type": "content_block_delta", "index": index, "delta": delta }),
+            );
+        }
+        out += &event(
+            "content_block_stop",
+            &json!({ "type": "content_block_stop", "index": index }),
+        );
+    }
+    out += &event(
+        "message_delta",
+        &json!({
+            "type": "message_delta",
+            "delta": { "stop_reason": if calls { "tool_use" } else { "end_turn" }, "stop_sequence": null },
             "usage": { "output_tokens": REPLY_OUTPUT },
         }),
     );
@@ -487,6 +627,8 @@ fn openai_stream(reply: &Reply, model: &Value, n: u64) -> Vec<u8> {
             "call_id": format!("call_{n}"), "name": name, "input": input, "status": "completed" })
         }
         Reply::Status(_) => unreachable!("errors are not streamed"),
+        Reply::Blocks(_) => unreachable!("blocks are Anthropic's"),
+        Reply::After(..) => unreachable!("a delay is taken off before the reply is sent"),
     };
     if !matches!(reply, Reply::Text(_)) {
         out += &event(
@@ -538,6 +680,8 @@ fn gemini_candidate(reply: &Reply, n: u64) -> Value {
             }
         }),
         Reply::Status(_) => unreachable!("errors are not streamed"),
+        Reply::Blocks(_) => unreachable!("blocks are Anthropic's"),
+        Reply::After(..) => unreachable!("a delay is taken off before the reply is sent"),
     };
     json!({
         "candidates": [{

@@ -11,6 +11,7 @@ mod review;
 mod rounds;
 mod signals;
 mod team;
+mod trail;
 mod tree;
 mod waiting;
 mod work;
@@ -29,6 +30,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use self::gate::GateIndex;
+use self::trail::Trail;
 pub use self::rounds::{CurvePoint, ObjectiveRecord, RoundRecord};
 use super::records::{
     ActionRecord, AgentRecord, ChatEntry, DriverRecord, EvidenceEntry, FileRecord, JobRecord,
@@ -237,6 +239,9 @@ pub struct ProjectState {
     /// Not on the wire, so the protocol's snapshot is unchanged.
     #[serde(skip)]
     pub(super) gate: GateIndex,
+    /// What the gate did about each driver's actions, for threads. Not on the wire either.
+    #[serde(skip)]
+    pub(super) trail: Trail,
 }
 
 impl Serialize for ProjectState {
@@ -566,8 +571,16 @@ impl ProjectState {
             }
             P::JobScheduled(j) => self.job_scheduled(s, j, ch),
             P::Job { job, event } => self.job_event(job, event, ch),
-            P::ActionProposed(a) => self.action_proposed(s, a, ch),
-            P::Action { action, event } => self.action_event(s.at, *action, event, ch),
+            P::ActionProposed(a) => {
+                self.action_proposed(s, a, ch)?;
+                self.trail.proposed(s.seq, s.at, a);
+                Ok(())
+            }
+            P::Action { action, event } => {
+                self.action_event(s.at, *action, event, ch)?;
+                self.trail.stepped(s.seq, s.at, *action, event);
+                Ok(())
+            }
             P::RoutineEgress(r) => self.routine_egress(s, r, ch),
             P::SpecWritten(spec) => self.spec_written(s, spec, ch),
             P::FileAdded(f) => self.file_added(s, f, ch),

@@ -2,10 +2,10 @@
 
 use std::collections::BTreeSet;
 
-use x100_core::id::DriverId;
+use x100_core::id::{DriverId, InboxItemId, TaskId};
 use x100_core::money::Usage;
 use x100_core::time::Timestamp;
-use x100_core::transcript::{Entry, Item, TurnEnd};
+use x100_core::transcript::{Entry, Item, Partial, SubEnd, SubEvent, TurnEnd};
 
 fn driver(n: u128) -> DriverId {
     DriverId::from_u128(n)
@@ -56,6 +56,58 @@ fn items() -> Vec<Item> {
         Item::DriverChanged {
             from: Some(driver(1)),
         },
+        Item::Input {
+            text: "Inbox:\n- a message".into(),
+            inbox: vec![InboxItemId::from_u128(4)],
+        },
+        Item::Thinking {
+            text: "Looking at the schema first.".into(),
+        },
+        Item::Subagent {
+            call: "toolu_1".into(),
+            event: SubEvent::Started {
+                kind: Some("general-purpose".into()),
+                description: Some("look around".into()),
+                model: Some("claude-haiku-5-5".into()),
+                agent: Some("a12".into()),
+            },
+        },
+        Item::Subagent {
+            call: "toolu_1".into(),
+            event: SubEvent::Ended {
+                how: SubEnd::Completed {
+                    summary: Some("done".into()),
+                },
+            },
+        },
+        Item::Subagent {
+            call: "toolu_1".into(),
+            event: SubEvent::Ended {
+                how: SubEnd::Failed {
+                    detail: "no".into(),
+                },
+            },
+        },
+        Item::Subagent {
+            call: "agent:a12".into(),
+            event: SubEvent::Partial {
+                why: Partial::Unattributed,
+            },
+        },
+        Item::Subagent {
+            call: "toolu_1".into(),
+            event: SubEvent::Partial {
+                why: Partial::Gap {
+                    detail: "its file never appeared".into(),
+                },
+            },
+        },
+        Item::Subagent {
+            call: "toolu_2".into(),
+            event: SubEvent::Partial {
+                why: Partial::SummaryOnly,
+            },
+        },
     ]
 }
 
@@ -72,6 +124,9 @@ fn variant(item: &Item) -> &'static str {
         Item::Usage { .. } => "Usage",
         Item::TurnEnded { .. } => "TurnEnded",
         Item::DriverChanged { .. } => "DriverChanged",
+        Item::Input { .. } => "Input",
+        Item::Thinking { .. } => "Thinking",
+        Item::Subagent { .. } => "Subagent",
     }
 }
 
@@ -79,13 +134,13 @@ fn variant(item: &Item) -> &'static str {
 fn every_transcript_item_round_trips() {
     let items = items();
     let names: BTreeSet<_> = items.iter().map(variant).collect();
-    assert_eq!(names.len(), 9, "a variant has no sample");
+    assert_eq!(names.len(), 12, "a variant has no sample");
     for item in items {
-        let entry = Entry {
-            at: Timestamp::from_millis(5),
-            driver: driver(1),
-            item,
-        };
+        let mut entry = Entry::new(Timestamp::from_millis(5), driver(1), item);
+        entry.task = Some(TaskId::from_u128(8));
+        entry.turn = Some(3);
+        entry.parent = Some("toolu_1".into());
+        entry.source = Some("claude:s:row:0".into());
         let json = serde_json::to_string(&entry).unwrap();
         let back: Entry = serde_json::from_str(&json).unwrap();
         assert_eq!(back, entry, "{json}");
@@ -110,5 +165,28 @@ fn a_start_pack_is_written_as_its_text() {
     assert_eq!(
         serde_json::to_value(&item).unwrap(),
         serde_json::json!({"type": "start_pack", "text": "x"})
+    );
+}
+
+/// An entry written before threads were kept has none of the fields they add, and reads as an
+/// entry of the driver's own thread with no task, turn or source. Its text is what
+/// `crates/x100-store/tests/stored_logs` held before the change, so this fails if a field loses
+/// its default.
+#[test]
+fn an_entry_from_before_threads_still_reads() {
+    let old = r#"{"at":5,"driver":"drv_00000000000000000000000001","item":{"type":"text","text":"hi"}}"#;
+    let entry: Entry = serde_json::from_str(old).unwrap();
+    assert_eq!(
+        entry,
+        Entry::new(
+            Timestamp::from_millis(5),
+            driver(1),
+            Item::Text { text: "hi".into() }
+        )
+    );
+    assert_eq!(
+        serde_json::to_string(&entry).unwrap(),
+        old,
+        "an entry with none of the new fields is written as it was"
     );
 }
