@@ -729,7 +729,9 @@ terminal's views of it are cut 1b; until then the Team view still shows the stac
     of driver come before any turn and have none;
   - `parent`, for an entry of a subagent's own thread, the id of the tool call that spawned it (`agent:<id>` when none
     could be joined to it);
-  - `source`, the harness's own id for the entry, scoped to the provider session.
+  - `source`, the harness's own id for the entry, scoped to the provider session;
+  - `after`, the last event of the project's log when the entry was stored, which the store fills in (see "Reading a
+    thread").
   A **thread key** is `(agent, driver)` for a driver's own thread, and `(agent, driver, call)` for a subagent's.
   What a turn was given is recorded as `Input`, the redacted text exactly as the driver was given it, with the inbox
   items it came from. A subagent's start, end and partial capture are `Subagent` entries in the *driver's* thread, at
@@ -740,8 +742,13 @@ terminal's views of it are cut 1b; until then the Team view still shows the stac
   `uuid` and its place in the row, under the session's id (`claude:<session>:<uuid>:<n>`, and `<agent id>` inside it
   for a subagent): a session file's rows share a message id, so the message id is not one. Two blocks of equal text
   from two rows are two entries; one row read twice, or a session resumed by a later driver of the agent and read from
-  its start, is one. An entry with no id of its own (a live tool call) is stored each time it is told, and the harness
-  tells it once. Indexes on expressions over the stored entry (`transcript_thread`, `transcript_source`,
+  its start, is one. An entry with no id of its own is stored each time it is told, and the harness tells it once. What
+  the actor does about an item follows from whether it was stored: a call the harness gives an id for and tells twice
+  opens one call to wait for a result of, not two; and a **charge** is made once for each request: the terminal driver
+  tells each request's usage under the id of the request (`claude:<session>:usage:<message id>`), the entry that
+  records it is the one that says it was charged, and a duplicate is not charged again. So a session resumed by a later
+  driver, read from its top, charges only the requests it did not hold before (a session resumed once by a build before
+  this one has its old requests charged once more). Indexes on expressions over the stored entry (`transcript_thread`, `transcript_source`,
   `transcript_kind`) find a thread, a source and a kind of entry without a column, so rows written before are found too.
 - **Where each harness's thread comes from, and who owns what** (`docs/HARNESSES.md` has the wire facts).
   - Claude Code in a terminal: the driver's own calls and results come from its hooks, and its text and thinking from the
@@ -768,10 +775,14 @@ terminal's views of it are cut 1b; until then the Team view still shows the stac
   signature. Codex: a `reasoning` item's `summary`, never its `content`. Antigravity: `agent_thought_chunk`, joined into
   one entry per run of chunks.
 - **Reading a thread.** `threads.read` pages a thread by one cursor, a place in each of its two sources: the last
-  transcript position and the last project event read. The rows of a page are the two sources merged by
-  `(time, source, number)`: time first, then the transcript before the project's log where the milliseconds are
-  equal (a call comes before what the gate says of it), then each source's own number. Each source keeps its own order
-  whatever its clocks said. The project's side is the gate's steps for the driver's actions (`ProjectState::action_rows`,
+  transcript position and the last project event read. The rows of a page are the two sources merged, taking the
+  earlier head of the two each time, so each source keeps its own order whatever its clocks said. An entry stored with
+  `after` goes after that event and before the next: the store reads the project log's last event number as it stores
+  an entry, so what the gate did and what the driver said are ordered by what happened first, not by the clock, which
+  cannot tell within one millisecond. A follower, which hears an event and then an entry as they are stored, and a
+  reader that reads both later, then agree. (Two writes that race, an entry and an event stored at once, may be
+  ordered either way, once, for everyone.) An entry stored before `after` was kept is placed by its time, the
+  transcript before the project's log where the milliseconds are equal. The project's side is the gate's steps for the driver's actions (`ProjectState::action_rows`,
   a derived index like the gate's, rebuilt by folding): each action's proposal, rating, hold, approval or denial and
   outcome, with the action's id so a reader folds them into one row, and a merge is shown in the threads of the task it
   lands. Routine requests out are left out. `threads.subscribe` registers with both sources before it reads, reads to the
