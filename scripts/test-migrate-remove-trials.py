@@ -1,0 +1,39 @@
+import importlib.util
+from pathlib import Path
+import sqlite3
+import tempfile
+import unittest
+import json
+
+spec = importlib.util.spec_from_file_location("migration", Path(__file__).with_name("migrate-remove-trials.py"))
+migration = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(migration)
+
+
+class MigrationTest(unittest.TestCase):
+    def test_rewrite_keeps_positions_and_unrelated_text_and_can_run_twice(self):
+        events = [
+            {"created": {"settings": {"lab_share": 5, "trial_before_commit": False, "budget": 42}}},
+            {"setting_changed": {"trial_before_commit": True}},
+            {"trial_proposed": {"id": "old"}},
+            {"skill_committed": {"skill": "example", "trial": "old"}},
+            {"message_sent": {"body": "trial_before_commit"}},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            db = Path(directory) / "store.sqlite"
+            with sqlite3.connect(db) as conn:
+                conn.execute("CREATE TABLE events(seq INTEGER PRIMARY KEY, event TEXT)")
+                conn.executemany("INSERT INTO events VALUES (?,?)", list(enumerate(map(json.dumps, events), 1)))
+            self.assertEqual(migration.migrate(db), 4)
+            self.assertEqual(migration.migrate(db), 0)
+            with sqlite3.connect(db) as conn:
+                after = {seq: json.loads(e) for seq, e in conn.execute("SELECT * FROM events")}
+            self.assertEqual(after[1], {"created": {"settings": {"budget": 42}}})
+            for seq in (2, 3):
+                self.assertEqual(json.loads(after[seq]["removed"]["what"]), events[seq - 1])
+            self.assertEqual(after[4], {"skill_committed": {"skill": "example"}})
+            self.assertEqual(after[5], events[4])
+
+
+if __name__ == "__main__":
+    unittest.main()
