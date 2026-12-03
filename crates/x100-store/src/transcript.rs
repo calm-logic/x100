@@ -70,16 +70,17 @@ pub type FollowEntries = UnboundedReceiver<(Pos, Entry)>;
 #[derive(Clone)]
 pub struct Transcripts {
     inner: Arc<Mutex<Inner>>,
+    /// Asked for the log's last event as each entry is stored, so the entry says what it came
+    /// after. Asked before this store's lock is taken: a reader of the log may hold its lock and
+    /// ask for this one, and neither may wait for the other.
+    anchor: Arc<std::sync::OnceLock<Anchor>>,
 }
 
 /// Where the project's log is now: its last event's number.
-pub type Anchor = Box<dyn Fn() -> Option<Seq> + Send>;
+pub type Anchor = Box<dyn Fn() -> Option<Seq> + Send + Sync>;
 
 struct Inner {
     conn: Connection,
-    /// Asked for the log's last event as each entry is stored, so the entry says what it came
-    /// after.
-    anchor: Option<Anchor>,
     next: HashMap<AgentId, u64>,
     followers: HashMap<AgentId, Vec<UnboundedSender<(Pos, Entry)>>>,
     /// Told that an agent's transcript grew, without what it gained: a thread's reader reads
@@ -95,18 +96,18 @@ impl Transcripts {
         Ok(Self {
             inner: Arc::new(Mutex::new(Inner {
                 conn,
-                anchor: None,
                 next: HashMap::new(),
                 followers: HashMap::new(),
                 watchers: HashMap::new(),
             })),
+            anchor: Arc::default(),
         })
     }
 
     /// Has each entry stored from now on say which event of the project's log it came after,
     /// unless it says already.
     pub fn anchored_to(&self, anchor: Anchor) {
-        self.lock().anchor = Some(anchor);
+        let _ = self.anchor.set(anchor);
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
@@ -127,10 +128,10 @@ impl Transcripts {
     /// equal text with different sources are two. Followers are told of an entry only once it is
     /// stored.
     pub fn admit(&self, agent: AgentId, mut entry: Entry) -> Result<Option<Pos>> {
-        let mut g = self.lock();
         if entry.after.is_none() {
-            entry.after = g.anchor.as_ref().and_then(|anchor| anchor());
+            entry.after = self.anchor.get().and_then(|anchor| anchor());
         }
+        let mut g = self.lock();
         let pos = g.next_pos(agent)?;
         let text = serde_json::to_string(&entry).expect("an entry serialises");
         // The write lock is taken before the check, not after it: a transaction that reads first

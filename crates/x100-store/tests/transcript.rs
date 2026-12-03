@@ -315,3 +315,50 @@ fn entries_written_before_threads_were_kept_are_one_historical_thread_per_driver
     assert_eq!(t.read_thread(agent, d, None, None, 10).unwrap().len(), 3);
     assert!(!t.threads(agent).unwrap()[0].historical);
 }
+
+/// An entry says which event of the log it came after, and a reader of the log that reads
+/// transcripts while it holds the log's lock does not stop the entries being stored: neither lock
+/// is waited for while the other is held.
+#[test]
+fn an_entry_is_stored_after_the_logs_last_event_without_a_lock_held_against_the_log() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, clock) = common::clock();
+    let store = ProjectStore::open(dir.path(), clock).unwrap();
+    let (agent, d) = (AgentId::from_u128(1), DriverId::from_u128(1));
+    let before = store.log.last();
+    let pos = store.transcripts.append(agent, text(d, 1)).unwrap();
+    let stored = store.transcripts.read(agent, None, 1).unwrap();
+    assert_eq!(stored[0].0, pos);
+    assert_eq!(
+        stored[0].1.after, before,
+        "it came after the log's last event"
+    );
+
+    let (done, finished) = std::sync::mpsc::channel();
+    let (log, transcripts) = (store.log.clone(), store.transcripts.clone());
+    let reader = thread::spawn({
+        let done = done.clone();
+        move || {
+            for _ in 0..3000 {
+                log.with_state(|_| transcripts.read(agent, None, 5).unwrap());
+            }
+            done.send(()).unwrap();
+        }
+    });
+    let writer = thread::spawn({
+        let transcripts = store.transcripts.clone();
+        move || {
+            for i in 2..3000 {
+                transcripts.append(agent, text(d, i)).unwrap();
+            }
+            done.send(()).unwrap();
+        }
+    });
+    for _ in 0..2 {
+        finished
+            .recv_timeout(std::time::Duration::from_secs(60))
+            .expect("the reader and the writer finish: neither waits on the other's lock");
+    }
+    reader.join().unwrap();
+    writer.join().unwrap();
+}
