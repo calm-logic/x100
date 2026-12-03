@@ -1121,3 +1121,66 @@ async fn send_chat_with_effort_override_starts_chief_outside_standing_range() {
     );
     d.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn paused_builder_edits_record_revisions_and_notices_without_starting_a_turn() {
+    let d = Local::start(|_| {}).await;
+    let c = d.client().await;
+    let project = create_project(&c, &d.env, "builder-issues").await;
+    c.request(PauseProject { project }).await.unwrap();
+    let doc = c
+        .request(CreateSpecDocument {
+            project,
+            title: "Requirements".into(),
+            description: "Release criteria".into(),
+        })
+        .await
+        .unwrap();
+    let spec = c
+        .request(CreateSpecification {
+            project,
+            item: x100_core::builder_edit::NewSpecification {
+                document: doc.id,
+                section: None,
+                title: "Direct edits".into(),
+                text: "Save updates.".into(),
+                status: None,
+            },
+        })
+        .await
+        .unwrap();
+    let new = CreateTasks {
+        project,
+        items: vec![
+            serde_json::json!({"title":"Record changes","request_id":"release-1","assignee":"builder","specs":[spec.id]}),
+        ],
+    };
+    let one = c.request(new.clone()).await.unwrap();
+    assert_eq!(one, c.request(new).await.unwrap());
+    let TaskEditResult::Applied(first) = &one[0] else {
+        panic!("task creation failed: {one:?}")
+    };
+    let result=c.request(UpdateTasks{project,items:vec![serde_json::json!({"task":first.task,"title":"Record releases","if_revision":first.revision})]}).await.unwrap();
+    assert!(matches!(&result[0],TaskEditResult::Applied(r) if r.revision>first.revision));
+    let changed = c
+        .request(UpdateSpecification {
+            project,
+            item: x100_core::builder_edit::ChangeSpecification {
+                spec: spec.id,
+                if_revision: Some(1),
+                title: None,
+                text: Some("Retired.".into()),
+                status: Some(x100_core::spec::SpecStatus::Withdrawn),
+            },
+        })
+        .await
+        .unwrap();
+    assert_eq!(changed.revision, 2);
+    let state = c.request(GetProject { project }).await.unwrap();
+    assert_eq!(state.drivers().count(), 0);
+    let chief = state.agent(state.project().unwrap().ceo).unwrap();
+    assert_eq!(chief.inbox.waiting().count(), 5);
+    assert!(chief.inbox.waiting().all(|id| !chief.inbox.wakes(id)));
+    assert_eq!(state.task(first.task).unwrap().spec_ids(), &[spec.id]);
+    d.finish().await;
+}

@@ -557,7 +557,28 @@ pub const TOOLS: &[Spec] = &[
         about: "Create tasks in order. The chief sees each creation in its inbox on its next turn. Reuse a request_id to retry a creation.",
         params: &[
             PROJECT,
-            req(
+            opt("title", Kind::Text, "Issue title."),
+            opt(
+                "request_id",
+                Kind::Text,
+                "Reuse this client id for idempotent retries.",
+            ),
+            opt("specs", Kind::List, "Linked specification ids."),
+            opt("ask", Kind::Text, "Issue body."),
+            opt(
+                "priority",
+                Kind::OneOf(&["later", "normal", "urgent"]),
+                "Issue priority.",
+            ),
+            opt("size", Kind::Number, "Size from 1 to 5."),
+            opt("parent", Kind::Text, "Parent task id."),
+            opt("milestone", Kind::Text, "Milestone."),
+            opt(
+                "assignee",
+                Kind::OneOf(&["builder", "unassigned"]),
+                "Person assignment.",
+            ),
+            opt(
                 "items",
                 Kind::Items,
                 "One object per task with request_id and title. Optional ask, parent, priority, size, specs, milestone and assignee (builder or unassigned).",
@@ -570,7 +591,35 @@ pub const TOOLS: &[Spec] = &[
         about: "Patch tasks in order. The chief sees each edit in its inbox on its next turn. A worker on the task receives its thread notice.",
         params: &[
             PROJECT,
-            req(
+            opt("task", Kind::Text, "Task id."),
+            opt("title", Kind::Text, "New title."),
+            opt("if_revision", Kind::Number, "Expected task revision."),
+            opt("link_specs", Kind::List, "Link specification ids."),
+            opt("unlink_specs", Kind::List, "Unlink specification ids."),
+            opt(
+                "state",
+                Kind::OneOf(&["cancel", "discard", "done", "reopen"]),
+                "State transition.",
+            ),
+            opt("reason", Kind::Text, "Reason for closing."),
+            opt("survivor", Kind::Text, "Surviving task id for a duplicate."),
+            opt("sha", Kind::Text, "Full commit SHA on main."),
+            opt("note", Kind::Text, "Completion note."),
+            opt("ask", Kind::Text, "Issue body."),
+            opt(
+                "priority",
+                Kind::OneOf(&["later", "normal", "urgent"]),
+                "Issue priority.",
+            ),
+            opt("size", Kind::Number, "Size from 1 to 5."),
+            opt("parent", Kind::Text, "Parent task id."),
+            opt("milestone", Kind::Text, "Milestone."),
+            opt(
+                "assignee",
+                Kind::OneOf(&["builder", "unassigned"]),
+                "Person assignment.",
+            ),
+            opt(
                 "items",
                 Kind::Items,
                 "Each object names task and the fields to change: title, ask, parent, priority, size, link_specs, unlink_specs, milestone, assignee or state. Optional if_revision. Cancel requires reason, discard requires reason and survivor, done requires sha on main. Reopen with state reopen.",
@@ -1053,6 +1102,12 @@ impl Args {
             }
         }
         Ok(Args(args))
+    }
+
+    pub fn edit_fields(&self) -> Map<String, Value> {
+        let mut out = self.0.clone();
+        out.remove("project");
+        out
     }
 
     pub fn text(&self, name: &str) -> Option<&str> {

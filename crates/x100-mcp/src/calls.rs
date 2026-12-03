@@ -89,7 +89,24 @@ pub async fn call(
         Tool::Task => task(c, a).await,
         Tool::CreateTask | Tool::UpdateTask => {
             let project = project(c, a)?;
-            let items = serde_json::from_value(a.object("items")?).map_err(|e| format!("{e}"))?;
+            let mut args = a.edit_fields();
+            let mut items = if let Some(batch) = args.remove("items") {
+                if !args.is_empty() {
+                    return Err("use either items or the fields of one task".into());
+                }
+                serde_json::from_value::<Vec<Value>>(batch).map_err(|e| e.to_string())?
+            } else {
+                vec![Value::Object(args)]
+            };
+            if tool == Tool::CreateTask {
+                for item in &mut items {
+                    if let Some(obj) = item.as_object_mut() {
+                        obj.entry("request_id").or_insert_with(|| {
+                            Value::String(x100_core::id::Ulid::generate().to_string())
+                        });
+                    }
+                }
+            }
             let result = if tool == Tool::CreateTask {
                 c.request(x100_proto::CreateTasks { project, items }).await
             } else {

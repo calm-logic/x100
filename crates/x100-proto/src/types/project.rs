@@ -554,6 +554,7 @@ pub struct CheckAgain {
 
 /// Items are decoded separately so an invalid field refuses only its own item.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "TaskEditRequest")]
 pub struct CreateTasks {
     pub project: ProjectId,
     pub items: Vec<serde_json::Value>,
@@ -568,6 +569,7 @@ pub enum TaskEditResult {
 
 /// Items are decoded separately so an invalid field refuses only its own item.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "TaskEditRequest")]
 pub struct UpdateTasks {
     pub project: ProjectId,
     pub items: Vec<serde_json::Value>,
@@ -593,4 +595,40 @@ pub struct CreateSpecDocument {
     pub title: String,
     #[serde(default)]
     pub description: String,
+}
+
+impl TryFrom<TaskEditRequest> for CreateTasks {
+    type Error = String;
+    fn try_from(request: TaskEditRequest) -> Result<Self, String> {
+        let (project, items) = request.into_items()?;
+        Ok(Self { project, items })
+    }
+}
+
+impl TryFrom<TaskEditRequest> for UpdateTasks {
+    type Error = String;
+    fn try_from(request: TaskEditRequest) -> Result<Self, String> {
+        let (project, items) = request.into_items()?;
+        Ok(Self { project, items })
+    }
+}
+
+#[derive(Deserialize)]
+struct TaskEditRequest {
+    project: ProjectId,
+    #[serde(flatten)]
+    fields: serde_json::Map<String, serde_json::Value>,
+}
+
+impl TaskEditRequest {
+    fn into_items(mut self) -> Result<(ProjectId, Vec<serde_json::Value>), String> {
+        let items = match self.fields.remove("items") {
+            Some(serde_json::Value::Array(items)) if self.fields.is_empty() => items,
+            Some(_) => {
+                return Err("items must be an array supplied without other task fields".into());
+            }
+            None => vec![serde_json::Value::Object(self.fields)],
+        };
+        Ok((self.project, items))
+    }
 }

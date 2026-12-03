@@ -27,6 +27,7 @@ out=$root/crates/x100-store/tests/stored_logs/$name
 # fixture  test file  test: the daemon tests whose logs between them hold the most kinds of
 # event. A test missing from an older checkout is skipped.
 scenarios="
+builder-issues protocol paused_builder_edits_record_revisions_and_notices_without_starting_a_turn
 questions      questions     decision_cards_and_their_options_survive_restart_and_only_the_answered_card_closes
 fernleaf       fernleaf      fernleaf_runs_through_the_daemon
 discard        discard_planned the_chief_discards_a_planned_branch_and_keeps_its_history

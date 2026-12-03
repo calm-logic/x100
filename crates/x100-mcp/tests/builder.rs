@@ -2467,19 +2467,19 @@ async fn builder_edits_a_paused_project_in_batches() {
         String::from_utf8(output.stdout).unwrap().trim().to_owned()
     };
     let main = git(&["rev-parse", "refs/heads/main"]);
-    let tree = git(&["rev-parse", "main^{tree}"]);
-    let side = git(&[
+    git(&["switch", "-c", "unmerged"]);
+    git(&[
         "-c",
         "user.name=Builder",
         "-c",
         "user.email=builder@example.invalid",
-        "commit-tree",
-        &tree,
-        "-p",
-        &main,
+        "commit",
+        "--allow-empty",
         "-m",
         "outside main",
     ]);
+    let side = git(&["rev-parse", "HEAD"]);
+    git(&["switch", "main"]);
     let results:Value=serde_json::from_str(&call(&mcp,"update_task",json!({"items":[{"task":task,"state":"done","sha":side},{"task":task,"state":"done","sha":main},{"task":other,"state":"discard","reason":"same work","survivor":task}]})).await).unwrap();
     assert_eq!(results[0]["code"], "rejected");
     assert_eq!(results[1]["task"], task);
