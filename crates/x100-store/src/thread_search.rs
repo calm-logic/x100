@@ -400,9 +400,6 @@ impl ProjectStore {
                                     row.capture = Some(Capture::Whole);
                                     row.child_state = Some(x100_core::thread::ThreadState::Running);
                                     row.last_active = Some(row.reference.time);
-                                    row.model = row.model.or_else(|| {
-                                        state.driver(entry.driver).map(|r| r.driver.model.0.clone())
-                                    });
                                     children.insert(child, row);
                                 }
                                 SubEvent::Ended { how } => {
