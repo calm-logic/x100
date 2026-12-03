@@ -703,7 +703,7 @@ impl Pane {
         self.pane.update(&mut self.vcx, |t, cx| t.set_raw(on, cx));
     }
 
-    /// Picks an earlier run by its row in the list the bar opens: 0 is the newest.
+    /// Opens the run directly, as a task link does.
     fn pick_earlier(&mut self, n: usize) {
         let key = self
             .pane
@@ -720,6 +720,44 @@ impl Pane {
         });
         click(&mut self.vcx, leak(format!("subagent-{i}")));
     }
+}
+
+#[test]
+fn three_runs_are_drawn_in_order_in_one_agent_thread() {
+    let mut cx = TestAppContext::single();
+    let mut w = world();
+    let middle = ThreadKey::driver(w.research, w.live.1);
+    let project = &w.snapshot.projects[&FERNLEAF];
+    w.infos.push(info(
+        middle.clone(),
+        1000,
+        ThreadState::Ended,
+        false,
+        project,
+    ));
+    w.rows.insert(
+        middle,
+        vec![row(
+            1,
+            1000,
+            Item::Text {
+                text: "Middle run report".into(),
+            },
+        )],
+    );
+    let w = Arc::new(w);
+    let mut p = open(&mut cx, &w, w.research);
+    p.until("three runs have arrived", |p| {
+        p.texts()
+            .iter()
+            .filter(|(kind, _)| kind == "divider")
+            .count()
+            == 3
+    });
+    let first = p.place("message", "Shown in the thread");
+    let middle = p.place("message", "Middle run report");
+    let last = p.place("message", "Two of three price per seat.");
+    assert!(first < middle && middle < last);
 }
 
 #[test]
@@ -785,6 +823,7 @@ fn a_runs_raw_terminal_replays_and_one_the_daemon_will_not_show_says_so() {
                 "hello",
                 "events.subscribe",
                 "threads.list",
+                "threads.read",
                 "threads.subscribe",
                 "terminal.subscribe",
                 "unsubscribe",
