@@ -603,19 +603,63 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 count("How many matches, at most. Ten if left out."),
             )],
         ),
-        Tool::ReadTranscript => object(
+        Tool::Thread => object(
             &[],
             &[
                 (
+                    "query",
+                    json!({"type":"string","description":"Full-text words."}),
+                ),
+                (
+                    "thread_kind",
+                    json!({"type":"string","description":"agent, chief, task or spec."}),
+                ),
+                (
+                    "kind",
+                    json!({"type":"string","description":"message, thinking, tool or subagent."}),
+                ),
+                (
+                    "thread",
+                    json!({"type":"string","description":"A returned thread id."}),
+                ),
+                ("agent", json!({"type":"string","description":"Agent id."})),
+                ("role", json!({"type":"string","description":"Agent role."})),
+                ("task", json!({"type":"string","description":"Task id."})),
+                (
+                    "task_state",
+                    json!({"type":"string","description":"open, pending, in_progress, in_review, done or cancelled."}),
+                ),
+                (
+                    "landed",
+                    json!({"type":"boolean","description":"Whether task work landed."}),
+                ),
+                (
+                    "author",
+                    json!({"type":"string","description":"Author id or name."}),
+                ),
+                (
+                    "since",
+                    json!({"type":"integer","description":"Earliest UTC millisecond."}),
+                ),
+                (
+                    "until",
+                    json!({"type":"integer","description":"Latest UTC millisecond."}),
+                ),
+                (
+                    "around",
+                    json!({"type":"object","description":"A reference returned by this tool."}),
+                ),
+                (
+                    "after",
+                    json!({"type":"integer","description":"Positions after this one."}),
+                ),
+                (
                     "before",
-                    count(
-                        "Read the entries before this position, as a page or the start pack \
-                         names it. The latest entries if left out.",
-                    ),
+                    json!({"type":"integer","description":"Positions before this one, newest first."}),
                 ),
                 (
                     "limit",
-                    count("How many entries, at most. Fifty if left out, two hundred at most."),
+                    json!({"type":"integer","description":"Maximum results, up to 100."}),
                 ),
             ],
         ),

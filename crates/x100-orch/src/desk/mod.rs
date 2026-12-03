@@ -156,6 +156,7 @@ impl Desk {
         let integrations = self.integrations.get().cloned();
         let homebox = crate::integrate::prefetch(integrations.as_deref(), call, &settings).await;
         Using {
+            redactor: self.redactor.clone(),
             sandboxes: self.sandboxes.get().cloned(),
             integrations,
             settings,

@@ -65,3 +65,14 @@ pub struct ThreadNotice {
     pub rows: Vec<x100_core::thread::Row>,
     pub cursor: ThreadCursor,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchThreads {
+    pub project: ProjectId,
+    pub filter: x100_core::thread_search::Query,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThreadMatches {
+    pub passages: Vec<x100_core::thread_search::Passage>,
+}

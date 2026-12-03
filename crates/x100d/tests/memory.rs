@@ -1,11 +1,11 @@
 //! M13's check through the daemon as a child process, on the fake harness: what agents remember
 //! and load round-trips through the files, a start pack carries the index and not the notes, the
-//! log can be searched, a new driver gets the skills that are on main and not those on a trial
+//! log can be searched, a new driver gets the skills that are on main and not those on a staging
 //! branch, and every change is a git commit and an event.
 //!
 //! The CEO is the agent. Its driver is stopped between steps so that the next message starts a
 //! driver from a fresh start pack. Where a test needs an agent that has remembered a lot, or a
-//! change on a trial branch, it uses `x100-memory`'s interface on the project's folder, as the
+//! change on a staging branch, it uses `x100-memory`'s interface on the project's folder, as the
 //! lab will.
 
 mod common;
@@ -64,7 +64,7 @@ steps = [
 when = { input_contains = "STEP-FINDLOG" }
 repeat = true
 steps = [
-  { call = { search_log = { query = "orange tractor" } }, save = "f" },
+  { call = { thread = { query = "orange tractor", thread_kind = "chief" } }, save = "f" },
   { call = { message = { to = "builder", body = "log: {{f}}", attachments = [] } } },
 ]
 
@@ -530,7 +530,7 @@ async fn a_start_pack_holds_the_index_and_not_the_notes_and_stays_small_with_a_t
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_search_of_the_log_finds_a_past_message_and_not_its_own_query() {
+async fn a_search_of_the_chief_thread_finds_a_past_message_and_not_its_own_query() {
     let mut r = rig("search").await;
     r.say("My lucky orange tractor is parked behind the barn.")
         .await;
@@ -538,24 +538,14 @@ async fn a_search_of_the_log_finds_a_past_message_and_not_its_own_query() {
         r.say(&format!("filler message {i}")).await;
     }
     let found = r.say("STEP-FINDLOG please").await;
-    assert!(
-        found.contains(
-            "from the builder to the chief: My lucky orange tractor is parked behind the barn."
-        ),
-        "{found}"
-    );
-    // One match: the search's own call, which holds the same words, is not a result.
+    assert!(found.contains("My lucky orange tractor is parked behind the barn."), "{found}");
     assert_eq!(found.matches("orange tractor").count(), 1, "{found}");
-    assert_eq!(
-        found.matches("\\n#").count() + found.matches("log: #").count(),
-        1,
-        "{found}"
-    );
+    assert!(found.contains("builder") && found.contains("position"), "{found}");
     r.daemon.terminate();
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_driver_gets_the_skill_on_main_and_not_the_one_that_is_only_on_a_trial_branch() {
+async fn a_driver_gets_the_skill_on_main_and_not_the_one_that_is_only_on_a_staging_branch() {
     let mut r = rig("branches").await;
     r.say("hello").await;
     r.client
@@ -567,13 +557,13 @@ async fn a_driver_gets_the_skill_on_main_and_not_the_one_that_is_only_on_a_trial
         .await
         .unwrap();
 
-    // A change on trial: a branch of the shared repository, as the lab will make one.
+    // A staged change lives on a separate branch of the shared repository.
     let mem = Memory::new(&r.dir);
     let (trial_version, _) = mem
         .write_skill(
             &shared("deploy"),
             &deploy_text("Trial way to deploy.", "Run `make ship --fast`."),
-            &Target::Branch("trial/faster".into()),
+            &Target::Branch("reflection/faster".into()),
             "faster deploy",
         )
         .unwrap()
@@ -582,7 +572,7 @@ async fn a_driver_gets_the_skill_on_main_and_not_the_one_that_is_only_on_a_trial
 
     let before = r.drivers();
     r.replace_driver().await;
-    let loaded = r.say("STEP-LOAD while the change is on trial").await;
+    let loaded = r.say("STEP-LOAD while the change is staged").await;
     let on_trial = r.newest_pack(before).await;
     let listed = skill_list(&on_trial);
     assert!(
@@ -622,7 +612,7 @@ async fn a_driver_gets_the_skill_on_main_and_not_the_one_that_is_only_on_a_trial
     // The branch is still there, and only the builder's two writes to main are events.
     assert_eq!(
         mem.branches(SkillScope::Shared).unwrap(),
-        vec!["trial/faster"]
+        vec!["reflection/faster"]
     );
     let events = r.events().await;
     let committed = events

@@ -1,0 +1,252 @@
+use std::sync::Arc;
+use x100_core::comment::{Comment, Target};
+use x100_core::event::ProjectEvent;
+use x100_core::id::CommentId;
+use x100_core::party::{Actor, Party};
+use x100_core::testing::{Fernleaf, fernleaf};
+use x100_core::thread_search::{BlockKind, Query, ThreadKind};
+use x100_core::time::{FakeClock, Timestamp};
+use x100_core::transcript::{Entry, Item, Partial, SubEnd, SubEvent};
+use x100_store::{ProjectStore, thread_search::Reader};
+
+fn project() -> (tempfile::TempDir, ProjectStore, Fernleaf) {
+    let dir = tempfile::tempdir().unwrap();
+    let f = fernleaf();
+    let clock = FakeClock::new(f.log[0].at);
+    let store = ProjectStore::open(dir.path(), Arc::new(clock.clone())).unwrap();
+    for e in &f.log {
+        clock.set(e.at).unwrap();
+        store.log.append(e.by, e.event.clone()).unwrap();
+    }
+    (dir, store, f)
+}
+
+#[test]
+fn a_run_lists_three_verified_children_by_latest_activity_and_reads_the_returned_thread() {
+    let (_dir, store, f) = project();
+    let caller = Reader::Run {
+        agent: f.backend,
+        driver: f.backend_driver,
+        task: Some(f.api),
+    };
+    let write = |at, parent: Option<String>, item| {
+        let mut entry = Entry::new(Timestamp::from_millis(at), f.backend_driver, item);
+        entry.task = Some(f.api);
+        entry.parent = parent;
+        store.transcripts.append(f.backend, entry).unwrap()
+    };
+    for i in 1..=3 {
+        let call = format!("child-{i}");
+        write(
+            i,
+            None,
+            Item::Subagent {
+                call: call.clone(),
+                event: SubEvent::Started {
+                    kind: None,
+                    description: Some(format!("prior task {i}")),
+                    model: Some("model-a".into()),
+                    agent: None,
+                },
+            },
+        );
+        write(
+            i,
+            Some(call.clone()),
+            Item::Text {
+                text: format!("child {i} evidence"),
+            },
+        );
+        write(
+            i,
+            None,
+            Item::Subagent {
+                call,
+                event: SubEvent::Ended {
+                    how: SubEnd::Completed {
+                        summary: Some(format!("outcome {i}")),
+                    },
+                },
+            },
+        );
+    }
+    write(
+        4,
+        None,
+        Item::Subagent {
+            call: "child-3".into(),
+            event: SubEvent::Partial {
+                why: Partial::SummaryOnly,
+            },
+        },
+    );
+    write(
+        5,
+        Some("child-1".into()),
+        Item::Text {
+            text: "late evidence from first child".into(),
+        },
+    );
+    write(
+        6,
+        Some("unverified".into()),
+        Item::Text {
+            text: "no link".into(),
+        },
+    );
+    let parent = x100_core::thread::ThreadKey::driver(f.backend, f.backend_driver);
+    let list = store
+        .search_threads(
+            caller,
+            &Query {
+                thread: Some(parent.to_string()),
+                kind: Some(BlockKind::Subagent),
+                ..Default::default()
+            },
+            str::to_owned,
+        )
+        .unwrap();
+    assert_eq!(
+        list.iter().map(|p| p.quote.as_str()).collect::<Vec<_>>(),
+        ["prior task 1", "prior task 3", "prior task 2"]
+    );
+    assert_eq!(list[0].outcome.as_deref(), Some("outcome 1"));
+    assert_eq!(list[0].model.as_deref(), Some("model-a"));
+    assert!(list[1].capture.as_ref().unwrap().is_partial());
+    let read = |thread| {
+        store
+            .search_threads(
+                caller,
+                &Query {
+                    thread: Some(thread),
+                    ..Default::default()
+                },
+                str::to_owned,
+            )
+            .unwrap()
+    };
+    let child = read(list[0].child.clone().unwrap());
+    assert_eq!(child.len(), 2);
+    assert_eq!(child[1].quote, "late evidence from first child");
+    assert!(read(parent.child("unverified").to_string()).is_empty());
+}
+
+#[test]
+fn mixed_hits_windows_and_counts_use_the_authenticated_scope() {
+    let (_dir, store, f) = project();
+    let caller = Reader::Run {
+        agent: f.backend,
+        driver: f.backend_driver,
+        task: Some(f.api),
+    };
+    let reviewer = Reader::Run {
+        agent: f.tech,
+        driver: f.takeover_driver,
+        task: Some(f.api),
+    };
+    store.log.append(Actor::Builder,ProjectEvent::ObjectiveSet {
+        objective:x100_core::objective::Objective {command:"hiddenevaluator".into(),dir:".".into(),direction:x100_core::objective::Direction::Lower,eval_limit:std::time::Duration::from_secs(5),round_budget:x100_core::money::Money::from_dollars(2),round_time:None,network:false},
+        hidden:"hidden".into()
+    }).unwrap();
+    let mut private = Entry::new(
+        f.log.last().unwrap().at,
+        f.backend_driver,
+        Item::Thinking {
+            text: "marigold privatepass secretvalue".into(),
+        },
+    );
+    private.task = Some(f.api);
+    store.transcripts.append(f.backend, private).unwrap();
+    store
+        .log
+        .append(
+            Actor::Builder,
+            ProjectEvent::Commented(Comment {
+                id: CommentId::from_u128(90000),
+                on: Target::Task(f.api),
+                by: Party::Builder,
+                body: "marigold task evidence secretvalue hiddenevaluator".into(),
+                in_reply_to: None,
+                at: None,
+                mentions: vec![],
+                evidence: vec![],
+                stop: false,
+            }),
+        )
+        .unwrap();
+    let search = |who, q| {
+        store
+            .search_threads(who, &q, |s| s.replace("secretvalue", "[redacted]"))
+            .unwrap()
+    };
+    let q = Query {
+        query: Some("marigold".into()),
+        ..Default::default()
+    };
+    assert!(search(reviewer,Query{query:Some("hiddenevaluator".into()),..Default::default()}).is_empty());
+    let hits = search(caller, q.clone());
+    assert_eq!(hits.len(), 2);
+    let private = hits.iter().find(|p| p.kind == BlockKind::Thinking).unwrap();
+    let around = Query {
+        around: Some(private.reference.clone()),
+        ..Default::default()
+    };
+    assert!(
+        search(caller, around.clone())
+            .iter()
+            .any(|p| p.reference == private.reference)
+    );
+    assert!(search(reviewer, around).is_empty());
+    assert_eq!(search(reviewer, q.clone()).len(), 1);
+    assert_eq!(
+        search(
+            caller,
+            Query {
+                thread_kind: Some(ThreadKind::Task),
+                ..q.clone()
+            }
+        )
+        .len(),
+        1
+    );
+    assert!(
+        search(
+            caller,
+            Query {
+                query: Some("secretvalue".into()),
+                ..Default::default()
+            }
+        )
+        .is_empty()
+    );
+    assert!(
+        search(
+            reviewer,
+            Query {
+                query: Some("privatepass".into()),
+                ..Default::default()
+            }
+        )
+        .is_empty()
+    );
+    assert!(
+        search(
+            caller,
+            Query {
+                agent: Some(f.tech),
+                ..q.clone()
+            }
+        )
+        .is_empty()
+    );
+    assert!(
+        search(
+            caller,
+            Query {
+                until: Some(Timestamp::from_millis(0)),
+                ..q
+            }
+        )
+        .is_empty()
+    );
+}

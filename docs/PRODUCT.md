@@ -203,8 +203,7 @@ Each item is tagged:
   Switching to Auto keeps the picked model while the chief's driver on it is warm; after its warm period the
   router chooses. (PRD-13, PRD-83.)
 - **v1** "Fix subagents", a checkbox at the picker's bottom left, holds every agent of the project to the picked
-  model, so a run can be made on one model alone (a Haiku-only run, say). With it on, every lead, worker and lab
-  driver runs on that model on whichever allowed harness offers it, overriding the router and a task's own list
+  model, so a run can be made on one model alone (a Haiku-only run, say). With it on, every lead and worker runs on that model on whichever allowed harness offers it, overriding the router and a task's own list
   of models, and each keeps its own effort: its range and its task's effort, at the nearest level the model
   offers when it offers none inside them. If no allowed harness offers the model, the turn waits and says so; it
   never runs on another model. On Auto the checkbox is off and disabled. The pick carries it, so it is kept with
@@ -317,8 +316,7 @@ Each item is tagged:
   owner's decision of 2026-11-14.) The thread follows its newest row while scrolled to the bottom; scrolled up, it
   stays put, and a round button brings back the newest and follows it again. The terminal interface has the same,
   in text: `h` shows the thread, `[` and `]` switch between runs, Enter opens a row or a subagent, Esc goes back
-  from a subagent's thread, and `R` shows the raw terminal. Under the thread, the agent's memories, skills and
-  trials are folded to a row each, with a count, until opened. The agent's waits and jobs show in the Log. (The
+  from a subagent's thread, and `R` shows the raw terminal. Under the thread, the agent's memories and skills are folded to a row each, with a count, until opened. The agent's waits and jobs show in the Log. (The
   owner removed the table of drivers, waits, jobs and inbox from this view on 2026-11-12.) **Removed by this
   decision:** the stream of stitched sessions, with its seam at the top, its older sessions put in above it, and its
   "New Driver" indicator between sessions.
@@ -1114,7 +1112,6 @@ say whether its teams climb better than a lone agent or a team that never change
     own change only at "Every decision". **decided (owner, 2026-11-28; R3 round 3)** Under the builder's pause
     and stop the chief's changes behave as built: one from a turn running when the pause landed is held for the
     builder, a revert goes through in a pause, and an agent a stop holds is not retired, folded or demoted.
-- **later** Trials of team shape: the same work run by two different teams and compared.
 
 ### Maximum performance
 

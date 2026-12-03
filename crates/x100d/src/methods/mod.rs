@@ -63,6 +63,7 @@ pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
         Call::TaskThroughput(p) => out(daemon::task_throughput(hub, p).await),
         Call::ReadTranscript(p) => out(daemon::read_transcript(hub, p).await),
         Call::ListThreads(p) => out(daemon::list_threads(hub, p).await),
+        Call::SearchThreads(p) => out(daemon::search_threads(hub, p).await),
         Call::ReadThread(p) => out(daemon::read_thread(hub, p).await),
         Call::ReadTerminal(p) => out(daemon::read_terminal(hub, p).await),
         Call::GetDaemon(_) => out(Ok(hub.log.state())),

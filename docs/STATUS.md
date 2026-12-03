@@ -1898,17 +1898,8 @@ In the order they were accepted.
   while a skill change is only on a trial branch gets main's skill, and one started after the write to main gets
   the new one. The app's agent page shows notes and skills from the daemon. What an agent read is no longer lost
   on retiring, provided it remembered it.
-- **M14, the lab, trials and reflection.** The orchestrator's run: 621 tests, 0 failed, 13 ignored, clippy and fmt
-  clean, nothing left running. `x100d/tests/lab.rs` and `lab_isolation.rs`, daemon as a child process on the fake
-  harness, fake clock and seed 7. Setting off: Reflect now's correction, skill edit and compaction are each a
-  commit and an event with no trial, and no lab driver starts. Setting on: a skill that helps is committed and one
-  that does not is dropped, with every run's score in `trials.list`, and the project's code, refs, file store and
-  non-lab ledger lines are byte for byte unchanged. A compaction commits only when it is smaller, fits the index
-  and answers every probe. A trial that would pass the lab's cap is stopped at the cap, and a team change is held
-  with its telemetry shown. Each lab driver is contained: a read carries the credential's reference and never its
-  value, a POST gets 403 and never reaches the server, and going around the proxy reaches nothing. A trial cut off
-  by the daemon stopping is Stopped on restart and its branch deleted. In the app: the Trial before commit switch,
-  Reflect now and its refusal, and the chief's page listing trials.
+- **Reflection.** Corrections, skill edits and compaction commit directly. A compaction must reduce the stored text
+  and fit the index. The daemon integration test exercises all three changes on a fake harness.
 - **M9, handoff.** The orchestrator's run: 633 tests, 0 failed, 15 ignored, clippy and fmt clean.
   `x100d/tests/handoff*.rs`, daemon as a child process, the fake harness posing as two providers, fake clock. A
   driver killed mid-task is taken over by the other provider's, which finishes: the worktree keeps the first
@@ -4638,11 +4629,6 @@ One line each, kept because each changed something.
   documentation is the most complete. Jev has the lowest list price, but its access is unclear and a paper reports
   it following an option's name over its description. The threshold stays 0.7 by default as a daemon setting.
   Built: valid from 50 to 95, in Settings under Decision model.
-- **2026-11-12. Trials are a toggle, off by default.** After Anthropic's post on agent memory, reflection commits
-  its changes directly unless the project's "trial before commit" setting is on. Corrections of notes against the
-  log are never put on trial. This changed the decided line in ARCHITECTURE's "Evals, trials and the lab",
-  PRODUCT's reflection features and M14's check. Built in M13 and M14. The memory design also gained log search,
-  notes that cite events, a bounded index and recorded reads, all proposed.
 - **2026-11-12. Push to the remote** after each accepted milestone. Allowed.
 - **2026-11-12. Local subscriptions.** x100 must run the builder's local agents on their own subscriptions, as
   Orca, herdr and T3 Code do, each in a dedicated terminal reachable from the Team tab by drilldown. This replaced

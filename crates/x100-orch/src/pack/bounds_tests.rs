@@ -187,7 +187,7 @@ fn the_transcript_tail_stays_within_its_cap_on_a_million_token_window() {
     assert_eq!(
         last,
         format!(
-            "[earlier entries: read them with `read_transcript`, before = {}]",
+            "[earlier entries: read them with `thread`, before = {}]",
             oldest + 1
         )
     );
@@ -249,10 +249,6 @@ fn a_transcript_of_a_start_pack_alone_has_no_tail() {
         !split.initial.contains("YOUR TRANSCRIPT"),
         "{}",
         split.initial
-    );
-    assert_eq!(
-        read_transcript(&store, f.backend, None, READ_ENTRIES).unwrap(),
-        "[this is the start of your transcript]"
     );
 }
 
@@ -338,88 +334,4 @@ fn a_turns_input_has_an_absolute_cap() {
     assert_eq!(turn_budget(200_000, None), 60_000);
     assert_eq!(turn_budget(50_000, None), 50_000);
     assert_eq!(turn_budget(1_000_000, Some(30_000)), 30_000);
-}
-
-/// `read_transcript` reads the caller's own transcript alone, pages back by position, and says
-/// where the next page starts until it reaches the first entry.
-#[test]
-fn read_transcript_reads_only_the_callers_entries_and_pages_back() {
-    let f = fernleaf();
-    let (_store_dir, store) = store_of(&f);
-    for i in 0..120 {
-        store
-            .transcripts
-            .append(f.backend, said(&f, format!("backend entry {i:03}")))
-            .unwrap();
-        if i % 10 == 0 {
-            let theirs = Entry {
-                driver: f.takeover_driver,
-                ..said(&f, format!("frontend entry {i:03}"))
-            };
-            store.transcripts.append(f.frontend, theirs).unwrap();
-        }
-    }
-    let read = |before: Option<u64>, limit: usize| {
-        let plan = crate::tools::MemoryPlan::ReadTranscript { before, limit };
-        crate::recall::run(
-            &store,
-            Path::new("/nonexistent"),
-            f.backend,
-            &plan,
-            f.log.last().unwrap().at,
-        )
-        .expect("it reads")
-        .reply
-    };
-
-    let latest = read(None, 50);
-    assert!(!latest.contains("frontend"), "{latest}");
-    let lines: Vec<&str> = latest.lines().collect();
-    assert_eq!(lines.len(), 51, "{latest}");
-    // Entry `i` is at position `i + 1`: the latest page is positions 71 to 120.
-    assert_eq!(lines[0], "#71 backend entry 070");
-    assert_eq!(lines[49], "#120 backend entry 119");
-    assert_eq!(
-        lines[50],
-        "[earlier entries: read them with `read_transcript`, before = 71]"
-    );
-
-    let back = read(Some(71), 50);
-    assert_eq!(back.lines().next(), Some("#21 backend entry 020"));
-    assert!(back.contains("#70 backend entry 069\n"));
-    assert!(!back.contains("entry 070"), "{back}");
-    assert!(back.ends_with("before = 21]"), "{back}");
-
-    let first = read(Some(21), 50);
-    assert_eq!(first.lines().next(), Some("#1 backend entry 000"));
-    assert_eq!(first.lines().count(), 21);
-    assert!(first.ends_with("[this is the start of your transcript]"));
-    assert_eq!(
-        read(Some(1), 50),
-        "Nothing in your transcript comes before its first entry."
-    );
-}
-
-/// A page of long entries stops at its character bound, keeping the newest, and names where the
-/// next one starts.
-#[test]
-fn a_transcript_page_stays_within_its_bound() {
-    let f = fernleaf();
-    let (_store_dir, store) = store_of(&f);
-    for i in 0..200 {
-        let text = format!("long entry {i:03} {}", "w".repeat(1_000));
-        store.transcripts.append(f.backend, said(&f, text)).unwrap();
-    }
-    let page = read_transcript(&store, f.backend, None, READ_ENTRIES_MAX).unwrap();
-    assert!(page.len() <= TAIL_CHARS, "{}", page.len());
-    assert!(page.contains("#200 long entry 199 "));
-    let first: u64 = page
-        .lines()
-        .next()
-        .and_then(|l| l.strip_prefix('#'))
-        .and_then(|l| l.split(' ').next())
-        .and_then(|n| n.parse().ok())
-        .unwrap();
-    assert!(first > 150, "{first}");
-    assert!(page.ends_with(&format!("before = {first}]")), "{page}");
 }

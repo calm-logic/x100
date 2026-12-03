@@ -138,15 +138,7 @@ builds only with its `webkit` feature.
 - `x100-core` is at the bottom. `x100-store` and `x100-proto` sit on it.
 - `x100-drivers`, `x100-jobs`, `x100-router`, `x100-sandbox`, `x100-vault`, `x100-gate`, `x100-memory` and
   `x100-recorder` sit on `x100-core`, use `x100-store` where they persist anything, and do not depend on each other.
-- `x100-orch` sits on all of those, `x100-lab` on `x100-orch`, and `x100d` on everything. The daemon routes the
-  reflection tools to `x100-lab`, so `x100-orch` never depends on it.
-- `x100-client` depends on `x100-core` and `x100-proto` only. The two interfaces and `x100-mcp` depend on
-  `x100-client`.
-- `x100-preview` depends on no other crate of the workspace. `x100-app` depends on it.
-- `x100-bench` is a client of the daemon: it depends on `x100-client`, `x100-proto` and `x100-core`, and on
-  `x100-drivers`, `x100-sandbox`, `x100-vault` and `x100-gate` only for the solo arm, which runs one harness
-  outside x100 as the daemon would run it, its key in a vault and its requests out through the proxy and the
-  gate's rules. No crate depends on it.
+- `x100-orch` uses those crates. The daemon calls the orchestrator to carry out reflection.
 
 ## Domain model
 
@@ -399,10 +391,6 @@ from Proposed to Carried out or Failed through the same steps (see [Gate](#gate)
 **Round** (of a project's objective). Open → Ended → Scored, or Open → Dropped when the builder clears the
 objective. Ended and the score are each recorded once, so a round is scored at most once.
 
-**Trial.** Proposed → Running → Scored → Committed or Discarded. Running → Stopped when the lab's cap would be
-passed or the daemon stops. A supported change that can no longer be merged is Discarded. Discarded and Stopped
-carry the reason.
-
 ### Invariants worth proving
 
 - Every delegated task ends in a report to its delegator, even when the assignee's drivers fail.
@@ -416,17 +404,13 @@ carry the reason.
   read the builder's home, write outside its scratch space or reach the network unless the builder allows it.
 - An agent has exactly one parent and the tree has one root.
 - At most one driver acts for an agent at any time, and a driver acts for one agent only, for its whole life.
-  A lab driver is not counted, since nothing it does reaches the project.
 - Every driver is compatible when it starts: inside its agent's effort range, at or above its task's effort, on
   a harness the builder allows, on a model that harness offers.
 - Nothing delivered to an agent is lost. Every inbox item is handled by a turn that completed.
 - No agent waits forever, nor sleeps through its inbox. Every wait has a deadline, and anything that reaches the
   waiter's inbox ends its wait.
 - A cancelled job never fires, and a one-off job fires at most once.
-- Every change from reflection to an agent's skills or memories is a commit and an event. With the project's
-  "trial before commit" setting on, none but a correction reaches them without a Committed trial behind it.
-- Nothing a lab driver does reaches the project: no merge, no file, no outbound write, no charge outside the
-  lab's cap.
+- Every change from reflection to an agent's skills or memories is a commit and an event.
 
 **decided (owner, 2026-11-11)** Verification is exhaustive model checking of the Rust state machines with
 Stateright, plus property tests.
@@ -677,12 +661,7 @@ project's loop has said that a new lead joined. Then the manager waits for a dri
 warm worker's driver is retired for it (`SlotNeeded`, below). A worker held back by a login never retires a
 manager's warm driver, since the login would keep that slot for the manager.
 
-**proposed** Three parts of the daemon need a model's answer without an agent: the gate's classifier, the lab's
-judge, and the rating of the builder's requests (see [The chief's model and
-effort](#the-chiefs-model-and-effort)). None runs in a harness. Each is a **one-off call** to a decision model
-(see [Gate](#gate)), made by the daemon. It is not a driver and belongs to no agent. It is an event and a
-charge: the classifier's to the acting agent's lead or the project, the judge's to the lab line, the rating's
-to the project. The judge asks a score question. M14 builds it.
+The gate classifier and the rating of the builder’s requests each use a one-off decision model call.
 
 **As built (R5).** The classifier and the rating share one calling path in `x100-orch/src/oneoff.rs`: the
 payer's budget is checked, the request goes through the vault's proxy, and the call, its charge and each use of
@@ -883,10 +862,9 @@ project, so a run can be held to one model.
   retires nothing: the warm driver on the picked model keeps the chief's turns until its warm period ends, and
   only the chief's next new driver is the router's.
 - **Subagents fixed to the pick.** The pick's `fix_subagents` (serde default off, so a pick stored before it
-  reads as off; dropped by `ChatPick::normalized` when the pick has no model) holds every other agent, and every
-  lab driver, to the pick's model. `x100_router::pick_for(project, agent, purpose)` is the one place that says
+  reads as off; dropped by `ChatPick::normalized` when the pick has no model) holds every other agent to the pick's model. `x100_router::pick_for(project, agent, purpose)` is the one place that says
   what the pick holds a turn to: the whole pick for the chief's work, the model alone (`Pick::fixed`) for anyone
-  else while the flag is on, nothing otherwise. The orchestrator's turns, lab runs, the warm-driver checks
+  else while the flag is on, nothing otherwise. The orchestrator's turns, the warm-driver checks
   (`upkeep`, `hand_off`) and triage all ask it. A fixed turn skips the task's list and its tier, as the chief's
   pick does, and is recorded as `Chosen::Fixed`. Each agent keeps its own effort, since its range and its task's
   effort are what its delegator set for the work, and the decision model's advice holds where the model offers
@@ -1134,7 +1112,6 @@ queued agents first, in rank order:
 3. What the delegator marked with `delegate`'s `priority`: urgent, normal (the default), later. It is recorded as
    `TaskEvent::PrioritySet`, and a `delegate` call recorded before priorities existed reads as normal. A task's
    size (see "Task size") orders nothing here.
-4. The project's work before the lab's.
 5. The longest waiting first.
 
 A turn is decided one at a time and each start takes its room, so a reset starts queued work in that order up to
@@ -2398,7 +2375,7 @@ a fact of the log, never by a mark the builder sets:
 | Merge to review | A held action whose request is a merge, held as the project's review setting says (R7). | It is approved or sent back. | Review, Approve, Send back |
 | Check could not run | A merge into main whose check command could not run or ran past its limit (R7). | The check runs again, the merge is sent back, or it is made again on a main that moved. | Review, Check again, Send back |
 | Question | The chief's message to the builder that asks a written question and calls for a reply, or a message with an explicit structured question when question cards are available. Each is its own item, however many are open. | The builder answers it with a message in reply to it. Clients select the newest open question for an ordinary send; a new thread answers none. | Answer |
-| Budget reached | The project's, a lead's or the lab's line stops turns. | It is raised past what was spent: by the builder, or a lead's by the chief, within the project's total. | Raise the budget |
+| Budget reached | The project's or a lead's line stops turns. | It is raised past what was spent: by the builder, or a lead's by the chief, within the project's total. | Raise the budget |
 | Stuck: no driver | An agent waits for a driver and only a setting clears the wait: nothing it may run on is allowed, or nothing runs in its effort range (`DriverWait::Setting`). | A driver is found, or the wait's reasons come to something that clears by itself or is an item of its own. | Look at the agent |
 | Stuck: waited too long | An agent that still waits for a driver after its wait's deadline fired, or after the watchdog told its manager of the wait. Nothing is given up: its tasks stay in progress with it (the owner's rule of 2026-12-01, infrastructure never fails a task). Not listed while it is listed as "no driver". | A driver is found and its wait ends. | Look at the agent |
 | Stuck: drivers failed | An agent whose drivers failed three times running, so the daemon holds it, with what reached it still unread and nothing new since (word of its own turn failing is not new). It names the count, the task the last driver was on, the last failure in the daemon's own words, and when the daemon tries it again. Its task stays with it. Not listed while a driver of its tries again. | A turn of its ends, or anything new reaches it, which has it try again. | Look at the agent |
@@ -2411,7 +2388,7 @@ a fact of the log, never by a mark the builder sets:
 A lead's budget is the chief's to set as well as the builder's (decided, 2026-11-11), so the chief, which is
 told when a lead's line stops it, may raise it within the project's total itself; that is intended, and the item
 then leaves without the builder. The item says what was spent against what line, and its act opens the Budget
-tab; it does not say only the builder can raise it. The project's and the lab's lines are the builder's alone.
+tab; it does not say only the builder can raise it. The project's line is the builder's alone.
 
 Three things are kept by the fold for the list and derived from stored events: which of the builder's messages
 the chief was reminded of, and two times: since when each budget has stopped
@@ -2550,7 +2527,7 @@ was last open. The terminal interface shows the count and a mark in its title li
 
 **Pause.** `ProjectEvent::Paused` and `Resumed`, the builder's alone. While a project is paused:
 
-- No turn starts and no driver is started: the turn loop starts none, a lab trial waits between its runs, and a
+- No turn starts and no driver is started: the turn loop starts none, and a
   warm driver is not given a turn.
 - A turn already running is left to end. Interrupting it would lose what its driver held in its context and its
   items would go to a new driver; the builder who wants it ended now stops it instead.
@@ -2780,7 +2757,7 @@ by something no agent can reach.
   stops it, and with it everything in the sandbox.
   When a project is attached, a round that ended and has no score is scored again from the start.
 - **What the builder sees.** A section of the Budget tab, not a tab of its own: the curve's axis is money, and
-  a round's budget is a line beside the leads' and the lab's. Settings has the objective's fields, Set and
+  a round's budget is a line beside the leads’. Settings has the objective's fields, Set and
   Clear, and the hidden directory's path.
 
 **Events.** `ObjectiveSet { objective, hidden }`, `ObjectiveCleared`, `RoundOpened(Round)` and
@@ -2919,9 +2896,8 @@ Sandboxes end with the daemon.
 **As built (2026-11-28).** No sandbox shows the daemon's socket or its data directory, so nothing run inside can
 speak the daemon's protocol: the builder's own tools are kept from agents by the tool catalogue, and this is the
 other half. A sandbox's own directory is under the data directory's `sb`, and the proxy's public certificate
-(`vault/authority.pem`) is shown to a sandbox that has the proxy; a lab run's checkout is under the data
-directory too. Nothing else of it is shown. `x100d --test daemon_socket` runs one probe from inside an agent's,
-a preview's, a check's and a lab driver's sandbox, through a real daemon: the socket is not at its path,
+(`vault/authority.pem`) is shown to a sandbox that has the proxy. Nothing else of it is shown. `x100d --test daemon_socket` runs one probe from inside an agent's,
+a preview’s and a check’s sandbox, through a real daemon: the socket is not at its path,
 connecting there fails, no socket anywhere the sandbox shows has the daemon socket's device and inode, and no
 file of the data directory is listed outside `sb`, the sandbox's working directory and the certificate. The same
 probe run on the host finds the live socket and connects. With the data directory added to any one kind's
@@ -2946,7 +2922,7 @@ a sandbox shows those and nothing else of any login (`login_view` in `x100-orch/
 - **One login, the driver's own.** A sandbox shows the login of the harness its agent's driver runs on, and
   none of another harness's or another account's. A sandbox made for one login is made again when the agent's
   next driver runs on another login, or on none, and the processes in it end with it, as when the project's
-  shown paths change. A lab run's sandbox shows the login of its own driver.
+  shown paths change.
 - **The token file alone, in a directory of the agent's own.** For Claude Code `.credentials.json`, for Codex
   `auth.json`, for Antigravity `antigravity-oauth-token`. The sandbox's own directory holds, beside its home and
   out of the agent's reach but through the bind below, a directory of the agent's own for the login,
@@ -3206,7 +3182,7 @@ inside every kind of sandbox. `~/.rustup` is shown whole; on this machine it hol
 `tmp`, `update-hashes` and a `settings.toml` naming only the default toolchain, the profile and its version.
 A daemon on real harnesses shows
 `~/.cargo/bin`, `registry`, `git` and `~/.rustup` read-only in every sandbox (`x100d::contain::programs`), and
-tells cargo and rustup where they are: every agent's, lab driver's, check's and preview's sandbox, and every
+tells cargo and rustup where they are: every agent's, check's and preview's sandbox, and every
 process an agent starts, gets `CARGO_HOME` naming the `.cargo` and `RUSTUP_HOME` naming the `.rustup` it shows
 (`sandbox::toolchain_env`), given before the project's own variables, which win. Each driver has a home of its
 own, so before this every new driver fetched the registry and installed the toolchain again into it: about 5 GB
@@ -3221,7 +3197,7 @@ the builder, which would be a request out on the host driven by what an agent wr
 that tested a page spent its first minutes installing a browser: a sandbox's `node` was the first on the
 daemon's `PATH`, an `nvm` default of v14 on the builder's machine, too old for a current Playwright, so one agent
 installed Playwright 1.20.2 and an old Chromium, its evaluator installed Chromium again, and on Haiku Playwright's
-installer failed outright. Every sandbox (an agent's, a lab driver's, a check's, a preview's and the
+installer failed outright. Every sandbox (an agent's, a check's, a preview's and the
 objective's) now shows read-only, and is given first on `PATH` (`Sandboxes::build_env`):
 
 - **A Node, found on the machine.** The newest of an even major, the long-term-support line, else the newest,
@@ -3308,8 +3284,7 @@ on the daemon's `PATH` (`x100d::contain::build_shim`), and its own slots beside 
 that cargo, such as a wrapper of the builder's earlier on the daemon's `PATH`, gets the one in `$CARGO_HOME/bin`,
 the toolchain its setup names, else the next `cargo` on its `PATH` that is not the shim; with none the shim says
 to show the toolchain and exits 127, as a missing command does. Before a sandbox is made, the daemon makes any of
-`slot0` to `slot<n-1>` missing in the folder (`ensure_slots`), leaving the others as they are. Every agent's, lab
-driver's, check's and preview's sandbox, and every process an agent starts, shows both folders read-only, with
+`slot0` to `slot<n-1>` missing in the folder (`ensure_slots`), leaving the others as they are. Every agent's, check's and preview's sandbox, and every process an agent starts, shows both folders read-only, with
 the shim's `bin` first on its `PATH` and the slots, their number and the floor in `X100_BUILD_SLOTS`,
 `X100_BUILD_SLOT_COUNT` and `X100_BUILD_MEMORY_FLOOR`, and the agent's lock in `X100_BUILD_LOCK`
 (`Sandboxes::build_env`). For a command that compiles
@@ -3325,7 +3300,7 @@ all of it. A sandbox made before `build_slots_dir` changed shows x100's own fold
 until it is made again; the daemon's restart makes every sandbox again.
 
 **No incremental data in sandbox builds (ADD-29, 2026-11-30).** `Sandboxes::build_env` also sets
-`CARGO_INCREMENTAL=0` for every sandboxed process: an agent's, a lab driver's, a check's and a preview's. The
+`CARGO_INCREMENTAL=0` for every sandboxed process: an agent's, a check's and a preview's. The
 builder's disk alert of 2026-11-30 found the team's build output near 340 GB. Measured on one build of
 `x100-orch` from a clean target: with incremental data the target was 2.07 GB, 0.71 GB of it `incremental/`, and
 2.53 GB (1.17 GB) after one rebuild with `x100-core` touched; without it, 1.39 GB both times. A project that wants
@@ -3498,8 +3473,7 @@ names the path again, with `@` or plainly, or the builder grants it.
 **Inside the sandbox.** `access::mounts` is what every sandbox of the project shows besides its worktree: the
 builder's setup read-only, then each grant at its own path, read-only or read-write as granted, so a grant of a path
 the setup also shows is writable when it says so. Every agent's sandbox has it, the check command's and the
-objective's too. A lab run's sandbox has the setup only: a trial runs on a throwaway copy and needs none of the
-builder's files. Neither backend can add a mount to a sandbox once it is made (bubblewrap's namespace and a
+objective's too. Neither backend can add a mount to a sandbox once it is made (bubblewrap's namespace and a
 container's mounts are fixed at start), so a sandbox is made again when what it should show changes:
 
 - After a grant, an agent's next turn is on a new driver in a new sandbox. Before a turn, a warm driver whose
@@ -3694,7 +3668,7 @@ requester is answered. The fold puts the event through the action machine's step
 events make, so a log written before the event existed, which holds such requests step by step, folds as before,
 and one log may hold both forms. It covers the requests the gate rules on, a driver's traffic to its own
 provider, and hosts the proxy refuses. A request that uses an approval, one the decision model judged, one rated
-Medium or High, a held one and a lab driver's are recorded step by step. With no decision model connected, a
+Medium or High, and a held one are recorded step by step. With no decision model connected, a
 request no row covers is settled by the rules at once, as asking would have settled it, so an unruled read is one
 event too. At "Ask me about" Nothing the rules rate whatever no row covers Low without asking, so such a request
 is one event as well.
@@ -3845,7 +3819,7 @@ change is a held action, which the builder approves or denies.
   stronger models worse in that study. Cheaper models are told to read their memory before they act.
 - **Reflection checks before it rewrites.** It tests each note against the log, corrects what is wrong, merges
   duplicates, prunes what is unused, and quotes decisions and terms word for word instead of summarising them.
-  Its own instructions are a skill, so trials can improve them.
+  Its own instructions are a skill, so reflection can improve them.
 
 **decided (owner, 2026-11-11)** Markdown, git and folders are the base engine and stay supported. In V2 there
 will also be a custom storage engine: a special-purpose database, fast in the way DuckDB or SQLite is, that
@@ -3860,20 +3834,14 @@ machine.
 
 - The project's skills are one git repository at `.x100/skills/`. Each agent has its own at
   `.x100/agents/<agent-id>/`, holding `memory/INDEX.md`, `memory/<note>.md` and `skills/<name>/SKILL.md`.
-- Agents load from `main`. A change on trial sits on a `trial/...` branch, written with git plumbing so the
-  checkout never shows it. Reads come from commits, never from the checkout, so a hand edit reaches agents only
-  once it is committed.
-- Tools: `remember` with the events a note cites, which must be in the log; `read_note`, `search_notes`,
-  `search_log` and `read_transcript`, one low-risk gate row; `load_skill`. Each note read is a `NoteRead` event
-  and each skill load a `SkillLoaded` event. `search_log` covers messages, tasks, reports, progress notes and
-  specs, not transcripts. `read_transcript { before?, limit? }` pages back through the caller's own transcript:
-  the entries before position `before`, or the latest, at most `limit` (50 by default, 200 at most) and 20,000
-  characters, oldest first with their positions, ending with the `before` of the page before. It appends
-  nothing and reads no other agent's transcript.
+- Agents load from committed revisions on `main`.
+- `remember` cites event positions. `read_note` and `search_notes` use the agent's own notes.
+  `load_skill` records the skill revision read. `thread` searches the authorized passages in agent, task,
+  chief and specification threads. The same scope applies to rankings and reads around a returned reference.
+  Raw terminal output stays in the terminal view. Quoted text cannot authorize an action.
 - A start pack carries the note index, at most 4 KiB with the newest first, and the skills list, at most 6 KiB
   with only the always-loaded skills in full. Note bodies are never in a pack.
-- A skill or memory change committed without a trial has `trial: None` in its event. `skills.write` is the
-  builder's way to write a skill to main.
+- `skills.write` lets the builder commit a skill to main.
 - Memory needs the project's code directory. Before the project is set up, the tools refuse.
 
 **As built (ADD-34, PRD-112): the scratchpad.** Memory has two tiers. The notes above are the long-term tier,
@@ -3994,7 +3962,7 @@ in `docs/BENCHMARK.md`, and what Track C, learning across tasks, measures.
   reflection. The mark depends only on `ReflectionStarted` events, which every log that has reflections
   already holds.
 - **Cost per task.** A turn's cost is charged to the task its agent held as current when the turn started
-  (`DriverRecord::task`), and a task's `spent` sums them, lab runs aside. The effort weighed is the one stated
+  (`DriverRecord::task`), and a task's `spent` sums them. The effort weighed is the one stated
   when it was delegated (`TaskRecord::stated`). x100 records no kind of task, so position and effort stand in
   for one.
 - **A reflection is its own task.** `ProjectEvent::ReflectionStarted(Reflection { task, trigger })` follows the
@@ -4041,7 +4009,7 @@ in `docs/BENCHMARK.md`, and what Track C, learning across tasks, measures.
   cap per reflection. Within those, one reflection runs at a time, none starts without a new signal, and a
   flat score alone is not new more often than every second round. The schedule's shortest interval
   is six hours; a reflection's turns are charged like any other, to the project's budget and, under an objective,
-  to the open round's, whose rule stops turns; trials stay under the lab's cap; and the daemon's turns-without-
+  to the open round's, whose rule stops turns, and the daemon's turns-without-
   progress rule ends one that stalls. There is no cap of its own per reflection: cost is metered per turn, not
   per task, and the chief may be doing round work in the same turn. Under capacity (R9) a reflection's turns are
   the chief's: they rank as the chief's, at the priority of the chief's current task, which for a reflection
@@ -4209,8 +4177,7 @@ then:
   - *Stuck agents.* A retired agent is never listed as stuck. Its drivers' failures end with its retirement, as
     its wait for a driver does, so one a revert brings back is not listed for what came before; what reached it
     then waits unread for its next driver.
-- **Skills and memory.** Unchanged by this setting: with "trial before commit" on, a skill change or a
-  compaction still goes on trial.
+
 
 ## Store
 
@@ -4238,7 +4205,7 @@ fixtures and task review record.
 **As built.** The saved logs are fixtures in `crates/x100-store/tests/stored_logs/<build>/<scenario>/`: each
 table's rows as JSON lines, the stored text unparsed, with the paths of the machine that made them replaced by
 neutral ones, and `facts.json`, what the writing build folded from them (each project's name, agents, drivers,
-tasks and their reports, messages, actions, specs, jobs, trials, and every transcript read whole). The
+tasks and their reports, messages, actions, specs, jobs and every transcript read whole). The
 `stored_logs` test puts each fixture into a new data directory as it was stored, opens it as the daemon does,
 and requires that every row read into today's types without losing a field, and that the fold give the writing
 build's facts. `scripts/save-stored-log.sh` makes a build's fixtures by playing fifteen of x100d's tests on the
@@ -4403,7 +4370,6 @@ written as paths here. The first four belong to the daemon, the rest to one proj
 | `/ledger/` | Every charge: driver, agent, lead, tokens, cost. With the budgets on projects and leads, it makes the Budget tab. |
 | `/memories/` | Each agent's notes. Read-only in the agent's view. |
 | `/skills/` | Shared and per-agent skills, with versions. Read-only in the agent's view. |
-| `/trials/` | Reflection's tests: the proposed change, the eval set, both arms' runs and scores, the verdict and the decision. |
 
 Agents reach the same resources through their tools, as the table in
 [Delegation](#delegation-the-inbox-and-waiting) shows. Every tool call is also an entry in `/actions/`.
@@ -4569,7 +4535,7 @@ Neither interface holds logic of its own beyond drawing and input.
   wheel always moves the stream, and it builds and paints only the lines inside what the window shows. A live
   terminal program is asked to draw at the size of the list's visible area. Older sessions are spliced in at index
   0 when a scroll reaches the top item; the list keeps its anchor on the item that was on view, so nothing moves.
-  The memories, skills and trials under it are folded to a row each until opened, held by the view of that agent,
+  The memories and skills under it are folded to a row each until opened, held by the view of that agent,
   so they survive refreshes and reset when another agent is opened.
 - The words for log events and an agent's output log live in `x100-client`, so both clients say the same thing.
   The mapping from state to rows is still written once per client.
@@ -4584,7 +4550,7 @@ Neither interface holds logic of its own beyond drawing and input.
   `-f` it folds within each read, since a printed line cannot change. `x100 log --raw` prints every event, one
   line each, none folded or hidden, for audit.
 - Tabs: Chat, Held, Team, Specs, Tasks, Budget, Log, Preview, Settings (plus Infra when linked). An agent opens to any depth, with
-  its agents, output, waits and jobs, memory (long-term notes and scratchpad, apart), skills and trials. A terminal driver's screen is drawn through
+  its agents, output, waits and jobs, memory (long-term notes and scratchpad, apart), skills. A terminal driver's screen is drawn through
   `vt100`, without its program's input box. A secret is typed masked and never drawn.
 - The last project and tab are kept in `x100-tui.state` beside the daemon's socket, and on Windows in
   `%LOCALAPPDATA%\x100`.
@@ -4728,9 +4694,6 @@ None of these blocks work. Each is built as written unless the owner says otherw
    reported failed for it (the owner overruled the earlier default on 2026-12-01, after T-214).
 8. A compatible driver only has to meet the task's effort, so a takeover may run at a lower effort level than the
    driver it replaces when the task needs no more.
-9. Trial before commit is off for a new project. A trial runs each arm three times, and a change needs to be no
-   worse on every check and at least a tenth better on one measure to be committed.
-11. Team changes are not put on trial in v1.
 12. Accepting a task merges the assignee's branch into its delegator's, and the chief's report merges its branch
     into the project's main branch.
 13. After the first team, every change to the team is held for the builder in v1.

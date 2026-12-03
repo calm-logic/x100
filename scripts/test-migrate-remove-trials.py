@@ -11,6 +11,16 @@ spec.loader.exec_module(migration)
 
 
 class MigrationTest(unittest.TestCase):
+    def test_old_calls_stay_scoped_to_the_original_driver(self):
+        def action(call):
+            return {"action_proposed": {"agent": "a", "request": {"tool": {"driver": "d", "call": call}}}}
+        old = action({"read_transcript": {"before": 40, "limit": 2}})
+        self.assertEqual(migration.rewrite(old), action({"thread": {
+            "thread_kind": "agent", "thread": "a/d", "before": 40, "limit": 2}}))
+        change = {"change": {"skill": "example"}, "signals": [1]}
+        old = action({"propose_change": {"trial": {**change, "eval": {}}}})
+        self.assertEqual(migration.rewrite(old), action({"propose_change": {"memory": change}}))
+
     def test_rewrite_keeps_positions_and_unrelated_text_and_can_run_twice(self):
         events = [
             {"created": {"settings": {"lab_share": 5, "trial_before_commit": False, "budget": 42}}},

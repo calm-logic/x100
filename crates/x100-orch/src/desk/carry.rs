@@ -42,6 +42,7 @@ pub(super) enum Done {
 
 /// What carrying out a call may use besides the project.
 pub(super) struct Using {
+    pub redactor: x100_vault::Redactor,
     pub sandboxes: Option<Arc<Sandboxes>>,
     pub integrations: Option<Arc<Integrations>>,
     pub settings: DaemonSettings,
@@ -356,6 +357,21 @@ pub(super) fn execute(
                 carried_events = carried.events;
             }
             Err(e) => return fail(head, e),
+        }
+    }
+    if let Some(query) = &plan.thread {
+        let task = w.read(|s| s.driver(driver).and_then(|d| d.task.or(d.driver.task)));
+        let reader = x100_store::thread_search::Reader::Run {
+            agent,
+            driver,
+            task,
+        };
+        match ctx
+            .store
+            .search_threads(reader, query, |s| using.redactor.redact_str(s))
+        {
+            Ok(rows) => reply_override = Some(serde_json::json!(rows).to_string()),
+            Err(e) => return fail(head, e.to_string()),
         }
     }
     if let Some(memory) = &plan.memory {

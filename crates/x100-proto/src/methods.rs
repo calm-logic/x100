@@ -138,6 +138,7 @@ methods! {
     /// and one in the project's log, which is where the gate's rulings and landings are, so a page
     /// may end between two project events. The rows come in time order, the transcript before the
     /// log where the milliseconds are equal. `more` says whether the thread held more than the page.
+    SearchThreads, "threads.search", SearchThreads => ThreadMatches, [NotFound];
     ReadThread, "threads.read", ReadThread => ThreadPage, [NotFound];
 
     /// Follows a thread: the rows after `after` are notified first, then new ones as the

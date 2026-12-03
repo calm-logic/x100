@@ -1,0 +1,406 @@
+//! Search a projection scoped to the authenticated run before SQLite sees any words.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use rusqlite::{Connection, params};
+use x100_core::comment::Target;
+use x100_core::event::ProjectEvent;
+use x100_core::fold::ProjectState;
+use x100_core::id::{AgentId, DriverId, TaskId};
+use x100_core::message::Route;
+use x100_core::party::Party;
+use x100_core::task_search::TaskStatus;
+use x100_core::thread::{Capture, ThreadKey};
+use x100_core::thread_search::{BlockKind, Passage, Query, Reference, ThreadKind};
+use x100_core::transcript::{Item, SubEnd, SubEvent};
+
+use crate::{ProjectStore, Result};
+
+#[derive(Clone, Copy)]
+pub enum Reader {
+    Builder,
+    Run {
+        agent: AgentId,
+        driver: DriverId,
+        task: Option<TaskId>,
+    },
+}
+
+impl Reader {
+    fn task(self, state: &ProjectState, task: TaskId) -> bool {
+        match self {
+            Self::Builder => true,
+            Self::Run {
+                agent,
+                task: current,
+                ..
+            } => {
+                current == Some(task)
+                    || state.task(task).is_some_and(|t| {
+                        t.task.raised_by == Party::Agent(agent)
+                            || t.state.assignment().is_some_and(|a| {
+                                a.assignee == agent || a.delegated_by(Party::Agent(agent))
+                            })
+                    })
+            }
+        }
+    }
+}
+
+fn passage(reference: Reference, kind: BlockKind, quote: String) -> Passage {
+    Passage {
+        reference,
+        kind,
+        quote,
+        child: None,
+        model: None,
+        outcome: None,
+        capture: None,
+        context_tokens: None,
+        child_state: None,
+        last_active: None,
+        landed: None,
+        task_state: None,
+    }
+}
+
+fn agent_of(by: Party) -> Option<AgentId> {
+    match by {
+        Party::Agent(agent) => Some(agent),
+        Party::Builder => None,
+    }
+}
+
+fn visible(q: &Query, p: &Passage, state: &ProjectState) -> bool {
+    let r = &p.reference;
+    let task_child = q.kind == Some(BlockKind::Subagent) && p.child.is_some()
+        && r.task.is_some_and(|t| q.thread.as_ref().is_some_and(|id| id == &t.to_string()));
+    q.thread_kind.is_none_or(|v| v == r.thread_kind || (task_child && v == ThreadKind::Task))
+        && q.kind.is_none_or(|v| v == p.kind)
+        && q.thread.as_ref().is_none_or(|v| v == &r.thread || task_child)
+        && q.agent.is_none_or(|v| Some(v) == r.agent)
+        && q.role.as_ref().is_none_or(|v| {
+            r.agent
+                .and_then(|a| state.agent(a))
+                .is_some_and(|a| &a.role == v)
+        })
+        && q.task.is_none_or(|v| Some(v) == r.task)
+        && q.task_state.is_none_or(|v| Some(v) == p.task_state)
+        && q.landed.is_none_or(|v| Some(v) == p.landed)
+        && q.author.as_ref().is_none_or(|v| v == &r.author)
+        && q.since.is_none_or(|v| v <= r.time)
+        && q.until.is_none_or(|v| r.time <= v)
+        && q.after.is_none_or(|v| r.position > v)
+        && q.before.is_none_or(|v| r.position < v)
+        && q.around
+            .as_ref()
+            .is_none_or(|a| a.thread == r.thread && a.thread_kind == r.thread_kind)
+}
+
+impl ProjectStore {
+    pub fn search_threads(
+        &self,
+        reader: Reader,
+        q: &Query,
+        redact: impl Fn(&str) -> String,
+    ) -> Result<Vec<Passage>> {
+        let state = self.log.state();
+        let chief = state.project().map(|p| p.ceo);
+        let mut rows = Vec::new();
+        let mut hidden = BTreeSet::new();
+        let mut cursor = None;
+        loop {
+            let events = self.log.read_after(cursor, 256)?;
+            if events.is_empty() {
+                break;
+            }
+            for event in events {
+                cursor = Some(event.seq);
+                let (thread_kind, thread, agent, task, author, text) = match event.event {
+                    ProjectEvent::ObjectiveSet { objective, .. } => {
+                        hidden.insert(objective.command);
+                        continue;
+                    }
+                    ProjectEvent::Commented(c) => {
+                        let (kind, task) = match &c.on {
+                            Target::Task(id) if reader.task(&state, *id) => {
+                                (ThreadKind::Task, Some(*id))
+                            }
+                            Target::Spec(id)
+                                if matches!(reader, Reader::Builder)
+                                    || state.tasks().any(|r| {
+                                        reader.task(&state, r.task.id)
+                                            && r.task.spec_ids.contains(id)
+                                    }) =>
+                            {
+                                (ThreadKind::Spec, None)
+                            }
+                            Target::SpecItem { spec, item }
+                                if matches!(reader, Reader::Builder)
+                                    || state.tasks().any(|r| {
+                                        reader.task(&state, r.task.id)
+                                            && r.task.spec_links().iter().any(|s| {
+                                                s.spec == *spec
+                                                    && (s.item.as_ref() == Some(item)
+                                                        || s.section.as_ref() == Some(item))
+                                            })
+                                    }) =>
+                            {
+                                (ThreadKind::Spec, None)
+                            }
+                            _ => continue,
+                        };
+                        let agent = agent_of(c.by);
+                        (
+                            kind,
+                            c.on.to_string(),
+                            agent,
+                            task,
+                            agent.map_or_else(|| "builder".into(), |a| a.to_string()),
+                            c.body,
+                        )
+                    }
+                    ProjectEvent::MessageSent(m)
+                        if matches!(reader, Reader::Builder)
+                            || matches!(reader,Reader::Run{agent,task,..} if Some(agent)==chief && task.is_none_or(|id| state.task(id).is_some_and(|t| t.task.raised_by == Party::Builder && t.state.assignment().is_some_and(|a| a.assignee == agent)))) =>
+                    {
+                        let author = match m.route {
+                            Route::BuilderToCeo => "builder".into(),
+                            Route::CeoToBuilder => chief.map(|c| c.to_string()).unwrap_or_default(),
+                            Route::DaemonToBuilder => "daemon".into(),
+                            Route::Between { .. } => continue,
+                        };
+                        (
+                            ThreadKind::Chief,
+                            "chief".into(),
+                            chief,
+                            None,
+                            author,
+                            m.body,
+                        )
+                    }
+                    _ => continue,
+                };
+                rows.push(passage(
+                    Reference {
+                        thread_kind,
+                        thread,
+                        agent,
+                        task,
+                        run: None,
+                        turn: None,
+                        position: event.seq.0,
+                        author,
+                        time: event.at,
+                    },
+                    BlockKind::Message,
+                    text,
+                ));
+            }
+        }
+        for agent in state.agents() {
+            if matches!(reader, Reader::Run {agent: caller,..} if caller != agent.id) {
+                continue;
+            }
+            let mut cursor = None;
+            let mut children = BTreeMap::<ThreadKey, Passage>::new();
+            let mut child_rows = Vec::new();
+            loop {
+                let entries = self.transcripts.read(agent.id, cursor, 256)?;
+                if entries.is_empty() {
+                    break;
+                }
+                for (pos, entry) in entries {
+                    cursor = Some(pos);
+                    if matches!(reader,Reader::Run{driver,task,..} if driver != entry.driver || entry.task != task)
+                    {
+                        continue;
+                    }
+                    let parent = ThreadKey::driver(agent.id, entry.driver);
+                    let key = entry
+                        .parent
+                        .as_ref()
+                        .map_or_else(|| parent.clone(), |c| parent.child(c));
+                    if key.is_unattributed() {
+                        continue;
+                    }
+                    let r = Reference {
+                        thread_kind: ThreadKind::Agent,
+                        thread: key.to_string(),
+                        agent: Some(agent.id),
+                        task: entry.task,
+                        run: Some(entry.driver),
+                        turn: entry.turn,
+                        position: pos.0,
+                        author: agent.id.to_string(),
+                        time: entry.at,
+                    };
+                    let (kind, text) = match entry.item {
+                        Item::Text { text } => (BlockKind::Message, text),
+                        Item::Input { text, .. } => {
+                            let mut r = r;
+                            r.author = "inbox".into();
+                            child_rows.push((key, passage(r, BlockKind::Message, text)));
+                            continue;
+                        }
+                        Item::Thinking { text } => (BlockKind::Thinking, text),
+                        Item::ToolCall { name, input, .. } => {
+                            (BlockKind::Tool, format!("{name} {input}"))
+                        }
+                        Item::Subagent { call, event } if !key.is_child() => {
+                            let child = parent.child(call);
+                            if child.is_unattributed() {
+                                continue;
+                            }
+                            match event {
+                                SubEvent::Started {
+                                    description, model, ..
+                                } => {
+                                    let mut row = passage(
+                                        r,
+                                        BlockKind::Subagent,
+                                        description.unwrap_or_default(),
+                                    );
+                                    row.model = model;
+                                    row.child = Some(child.to_string());
+                                    row.capture = Some(Capture::Whole);
+                                    row.child_state=Some(x100_core::thread::ThreadState::Running);
+                                    row.last_active=Some(row.reference.time);
+                                    row.model = row.model.or_else(||state.driver(entry.driver).map(|r|r.driver.model.0.clone()));
+                                    children.insert(child, row);
+                                }
+                                SubEvent::Ended { how } => {
+                                    if let Some(row) = children.get_mut(&child) {
+                                        row.last_active=Some(row.last_active.unwrap_or(r.time).max(r.time));
+                                        row.child_state=Some(match &how {SubEnd::Completed{..}=>x100_core::thread::ThreadState::Ended,SubEnd::Failed{..}=>x100_core::thread::ThreadState::Failed});
+                                        row.outcome = Some(match how {
+                                            SubEnd::Completed { summary } => {
+                                                summary.unwrap_or_else(|| "completed".into())
+                                            }
+                                            SubEnd::Failed { detail } => detail,
+                                        });
+                                    }
+                                }
+                                SubEvent::Partial { why } => {
+                                    if let Some(row) = children.get_mut(&child) {
+                                        row.last_active=Some(row.last_active.unwrap_or(r.time).max(r.time));
+                                        match &mut row.capture {
+                                            Some(Capture::Partial { why: reasons }) => {
+                                                reasons.push(why)
+                                            }
+                                            other => {
+                                                *other = Some(Capture::Partial { why: vec![why] })
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            continue;
+                        }
+                        Item::Usage { usage } if key.is_child() => {
+                            if let Some(row) = children.get_mut(&key) {
+                                row.context_tokens = Some(usage.all_input());
+                                row.last_active=Some(row.last_active.unwrap_or(r.time).max(r.time));
+                            }
+                            continue;
+                        }
+                        _ => continue,
+                    };
+                    child_rows.push((key, passage(r, kind, text)));
+                }
+            }
+            for (key, row) in child_rows {
+                if key.is_child() {
+                    let Some(link) = children.get_mut(&key) else {
+                        continue;
+                    };
+                    link.last_active=Some(link.last_active.unwrap_or(row.reference.time).max(row.reference.time));
+                }
+                rows.push(row);
+            }
+            rows.extend(children.into_values());
+        }
+        let clean = |source: &str| {
+            let mut text = source.to_owned();
+            for command in &hidden {
+                if !command.is_empty() {
+                    text = text.replace(command, "[redacted]");
+                }
+            }
+            redact(&text)
+        };
+        for p in &mut rows {
+            p.quote = clean(&p.quote);
+            p.outcome = p.outcome.as_deref().map(|s|clean(s).chars().take(800).collect());
+            if let Some(Capture::Partial{why}) = &mut p.capture {
+                for partial in why {
+                    if let x100_core::transcript::Partial::Gap{detail} = partial { *detail=clean(detail).chars().take(400).collect(); }
+                }
+            }
+            p.model = p.model.as_deref().map(&clean);
+            if let Some(t) = p.reference.task.and_then(|id| state.task(id)) {
+                p.task_state = Some(TaskStatus::of(&state, t));
+                p.landed = Some(t.merged.is_some());
+            }
+        }
+        rows.retain(|p| visible(q, p, &state));
+        if let Some(anchor) = &q.around
+            && !rows.iter().any(|p| &p.reference == anchor)
+        {
+            return Ok(Vec::new());
+        }
+        let limit = q.limit.unwrap_or(20).min(100) as usize;
+        if let Some(query) = q.query.as_deref().filter(|q| !q.trim().is_empty()) {
+            let mut db = Connection::open_in_memory()?;
+            db.execute_batch("CREATE VIRTUAL TABLE passages USING fts5(quote)")?;
+            let tx = db.transaction()?;
+            {
+                let mut insert = tx.prepare("INSERT INTO passages(rowid,quote) VALUES(?1,?2)")?;
+                for (i, p) in rows.iter().enumerate() {
+                    insert.execute(params![i as i64 + 1, p.quote])?;
+                }
+            }
+            tx.commit()?;
+            let expression = query
+                .split_whitespace()
+                .take(32)
+                .map(|word| format!("\"{}\"", word.replace('"', "\"\"")))
+                .collect::<Vec<_>>()
+                .join(" AND ");
+            let mut search=db.prepare("SELECT rowid,snippet(passages,0,'','',' … ',40) FROM passages WHERE passages MATCH ?1 ORDER BY rank,rowid LIMIT ?2")?;
+            let hits = search.query_map(params![expression, limit as i64], |r| {
+                Ok((r.get::<_, usize>(0)?, r.get::<_, String>(1)?))
+            })?;
+            let mut out = Vec::new();
+            for hit in hits {
+                let (i, s) = hit?;
+                let mut p = rows[i - 1].clone();
+                p.quote = s.chars().take(800).collect();
+                out.push(p);
+            }
+            return Ok(out);
+        }
+        if let Some(anchor) = &q.around {
+            rows.sort_by_key(|p| {
+                (
+                    p.reference.position.abs_diff(anchor.position),
+                    p.reference.position,
+                )
+            });
+            rows.truncate(limit);
+            rows.sort_by_key(|p| p.reference.position);
+        } else if q.kind == Some(BlockKind::Subagent) || q.thread.is_none() {
+            rows.sort_by_key(|p| std::cmp::Reverse((p.last_active.unwrap_or(p.reference.time), p.reference.position)));
+        } else {
+            rows.sort_by_key(|p| p.reference.position);
+            if q.before.is_some() {
+                rows.reverse()
+            }
+        }
+        rows.truncate(limit);
+        for p in &mut rows {
+            p.quote = p.quote.chars().take(2000).collect();
+        }
+        Ok(rows)
+    }
+}

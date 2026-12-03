@@ -32,7 +32,6 @@ use x100_core::id::*;
 use x100_core::inbox::InboxItem;
 use x100_core::job::{DaemonJob, Interval, Job, JobEvent, ProjectJob, Schedule};
 use x100_core::ledger::{BudgetReached, Charge, ChargeSource, CostBasis, Payer};
-use x100_core::memory::MemoryChange;
 use x100_core::memory::{NoteName, SkillName, SkillRef, SkillScope, SkillVersion};
 use x100_core::message::{Message, Route};
 use x100_core::money::{LongContext, Money, Percent, Price, Rates, Usage};

@@ -20,6 +20,7 @@
 //! there are, and the skills in a pack to [`SKILLS_LIMIT`], so what memory adds to a pack has a
 //! ceiling.
 
+mod compaction;
 mod error;
 mod format;
 mod git;
@@ -27,19 +28,18 @@ mod notes;
 mod repo;
 mod scratchpad;
 mod skills;
-mod compaction;
 
 use std::path::{Path, PathBuf};
 
 use x100_core::id::AgentId;
 use x100_core::memory::{NoteName, SkillScope};
 
+pub use compaction::Size;
 pub use error::{Error, Result};
 pub use notes::{Note, NoteChange, NoteHit};
 pub use repo::Target;
 pub use scratchpad::{EXCERPT_CHARS, excerpt, render as render_scratchpad};
 pub use skills::{EXECUTIVE_SUMMARY, Seeded, Skill, builtin_section};
-pub use compaction::Size;
 
 use repo::Repo;
 

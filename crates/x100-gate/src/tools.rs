@@ -93,7 +93,7 @@ pub fn rule(
         | T::ReadNote { .. }
         | T::SearchNotes { .. }
         | T::SearchLog { .. }
-        | T::ReadTranscript { .. }
+        | T::Thread { .. }
         | T::ListSecrets {}
         | T::ListSpecDocs {}
         | T::SearchTasks { .. }

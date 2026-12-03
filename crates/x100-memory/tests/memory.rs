@@ -231,7 +231,9 @@ fn a_change_on_a_trial_branch_is_not_on_main_until_it_is_merged() {
             .contains("then check")
     );
 
-    let merged = mem.merge(SkillScope::Shared, "reflection/deploy-edit").unwrap();
+    let merged = mem
+        .merge(SkillScope::Shared, "reflection/deploy-edit")
+        .unwrap();
     let now = mem.skill(&shared("deploy"), &Target::Main).unwrap();
     assert_eq!(now.version.0, 2);
     assert!(now.text.contains("then check"));

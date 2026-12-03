@@ -58,6 +58,7 @@ pub mod terminal;
 #[cfg(feature = "testing")]
 pub mod testing;
 pub mod thread;
+pub mod thread_search;
 pub mod time;
 pub mod tool;
 pub mod transcript;

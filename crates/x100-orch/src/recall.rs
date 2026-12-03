@@ -213,10 +213,6 @@ pub(crate) fn run(
             })
         }
         MemoryPlan::ReadLog { from, to } => crate::reflect::read_log(store, *from, *to),
-        MemoryPlan::ReadTranscript { before, limit } => Ok(Done {
-            events: Vec::new(),
-            reply: crate::pack::read_transcript(store, agent, *before, *limit)?,
-        }),
         MemoryPlan::Correct {
             agent: whose,
             note,
@@ -281,6 +277,15 @@ fn search_log(store: &ProjectStore, query: &str, limit: usize) -> Result<Vec<Hit
         let more = page.len() == PAGE;
         before = Some(last);
         for e in page {
+            if !matches!(
+                &e.event,
+                ProjectEvent::SetUp(_)
+                    | ProjectEvent::Renamed(_)
+                    | ProjectEvent::ObjectiveSet { .. }
+                    | ProjectEvent::Round { .. }
+            ) {
+                continue;
+            }
             let Some((kind, text)) = readable(&e.event) else {
                 continue;
             };

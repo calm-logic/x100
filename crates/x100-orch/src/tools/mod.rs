@@ -105,6 +105,7 @@ pub(crate) struct Plan {
     /// Notes, skills or the log to read or write before the events are appended; their events
     /// follow this plan's own.
     pub memory: Option<MemoryPlan>,
+    pub thread: Option<Box<x100_core::thread_search::Query>>,
     /// What the driver reads, when it is not made from the events.
     pub reply: Option<String>,
     /// A deploy, which the daemon does after the call returns, since it takes minutes; its result
@@ -570,7 +571,10 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
         ToolCall::ReadNote { note } => memory::read_note(&at, note),
         ToolCall::SearchNotes { query } => memory::search_notes(&at, query),
         ToolCall::SearchLog { query, limit } => memory::search_log(&at, query, *limit),
-        ToolCall::ReadTranscript { before, limit } => Ok(memory::read_transcript(*before, *limit)),
+        ToolCall::Thread { filter } => Ok(Plan {
+            thread: Some(filter.clone()),
+            ..Plan::default()
+        }),
         ToolCall::LoadSkill { skill } => memory::load_skill(&at, skill),
         ToolCall::ReadMemories { agent } => memory::read_memories(&at, *agent),
         ToolCall::ReadLog { from, to } => reflect::read_log(&at, *from, *to),

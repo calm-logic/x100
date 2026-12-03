@@ -1,6 +1,5 @@
 //! Helpers for the daemon tools a scenario calls that need no flow of their own.
 
-
 use crate::event::ProjectEvent;
 use crate::file::{ContentHash, FileRef};
 use crate::id::{DriverId, FileId, JobId};

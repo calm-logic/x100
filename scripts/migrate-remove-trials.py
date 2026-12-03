@@ -22,6 +22,23 @@ def rewrite(event):
         for field in fields:
             settings.pop(field, None)
         return event
+    action = event.get("action_proposed", {})
+    request = action.get("request", {})
+    tool = request.get("tool", {}) if isinstance(request, dict) else {}
+    call = tool.get("call")
+    if isinstance(call, dict) and "read_transcript" in call:
+        page = call["read_transcript"]
+        tool["call"] = {"thread": {
+            "thread_kind": "agent", "thread": f"{action['agent']}/{tool['driver']}",
+            **{k: page[k] for k in ("limit", "before") if page.get(k) is not None},
+        }}
+        return event
+    proposal = call.get("propose_change", {}) if isinstance(call, dict) else {}
+    if isinstance(proposal, dict) and "trial" in proposal:
+        change = proposal.pop("trial")
+        change.pop("eval", None)
+        proposal["memory"] = change
+        return event
     change = event.get("setting_changed")
     if any(key in event for key in ("trial", "trial_proposed")) or (
         isinstance(change, dict) and any(field in change for field in fields)

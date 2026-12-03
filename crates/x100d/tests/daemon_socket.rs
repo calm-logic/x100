@@ -19,7 +19,6 @@
 
 mod common;
 
-use std::collections::BTreeSet;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -32,8 +31,7 @@ use x100_core::id::{AgentId, ProjectId};
 use x100_core::project::SettingChange;
 use x100_core::review::{CheckCommand, CheckGates, MergeReview};
 use x100_core::settings::DaemonSetting;
-use x100_core::transcript::Item;
-use x100_proto::{ReadFile, ReadTranscript, SetDaemonSetting, StartPreview};
+use x100_proto::{ReadFile, SetDaemonSetting, StartPreview};
 
 /// A shell command that says what it finds of the daemon from where it runs: whether its socket
 /// is at its path, what connecting there gives, every socket under `root` with its device and

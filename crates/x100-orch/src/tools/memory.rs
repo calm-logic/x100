@@ -61,11 +61,6 @@ pub(crate) enum MemoryPlan {
         query: String,
         limit: usize,
     },
-    /// The calling agent's own transcript, read back before `before`.
-    ReadTranscript {
-        before: Option<u64>,
-        limit: usize,
-    },
     /// The CEO reads the log from `from` to `to`, both in it.
     ReadLog {
         from: Seq,
@@ -373,14 +368,6 @@ pub(crate) fn promote(
         note,
         prune,
     }))
-}
-
-/// Reads only the caller's own transcript, which the desk names, so it has nothing to refuse.
-pub(crate) fn read_transcript(before: Option<u64>, limit: Option<u32>) -> Plan {
-    let limit = limit
-        .map_or(crate::pack::READ_ENTRIES, |l| l as usize)
-        .clamp(1, crate::pack::READ_ENTRIES_MAX);
-    plan(MemoryPlan::ReadTranscript { before, limit })
 }
 
 pub(crate) fn search_log(_at: &At, text: &str, limit: Option<u32>) -> Result<Plan, Refusal> {

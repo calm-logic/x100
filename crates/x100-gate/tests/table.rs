@@ -255,9 +255,8 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
             "tool.recall",
         ),
         (
-            ToolCall::ReadTranscript {
-                before: None,
-                limit: None,
+            ToolCall::Thread {
+                filter: Default::default(),
             },
             "tool.recall",
         ),
@@ -615,7 +614,7 @@ fn variant_index(call: &ToolCall) -> usize {
         ToolCall::ScratchPrune { .. } => 61,
         ToolCall::Promote { .. } => 62,
         ToolCall::SetTaskSize { .. } => 63,
-        ToolCall::ReadTranscript { .. } => 64,
+        ToolCall::Thread { .. } => 64,
         ToolCall::ReassignTask { .. } => 65,
         ToolCall::ReadMergeRequest { .. } => 66,
     }

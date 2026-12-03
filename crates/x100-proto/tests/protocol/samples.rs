@@ -261,6 +261,13 @@ pub fn samples() -> Vec<Sample> {
             },
         ),
         s(
+            SearchThreads {
+                project: prj,
+                filter: Default::default(),
+            },
+            ThreadMatches { passages: vec![] },
+        ),
+        s(
             ReadThread {
                 project: prj,
                 thread: ThreadKey::driver(agt, drv),
