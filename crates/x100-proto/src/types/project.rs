@@ -27,9 +27,9 @@ pub struct ListProjects {}
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectSummary {
     pub project: ProjectId,
-    /// `None` until the chief sets the project up.
+    /// The name recorded in the project log.
     pub name: Option<String>,
-    /// The code directory, once it has one.
+    /// The code directory recorded in the project log.
     pub dir: Option<String>,
     /// An agent is at work.
     pub live: bool,

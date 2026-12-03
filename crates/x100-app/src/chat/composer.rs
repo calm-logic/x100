@@ -1,6 +1,5 @@
 //! The box the builder writes in, for every message to the CEO. It carries attachments, and
-//! answers the CEO's open question unless told not to. For a new project it also creates the
-//! project as the first message is sent: files chosen before then are uploaded once it exists.
+//! answers the CEO's open question unless the builder selects another reply.
 
 use std::cell::Cell;
 use std::path::PathBuf;
