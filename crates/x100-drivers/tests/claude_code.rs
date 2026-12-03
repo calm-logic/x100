@@ -165,6 +165,13 @@ async fn claude_edits_a_file_reports_usage_and_keeps_context_on_a_second_turn() 
     assert_eq!(turn_spent[0].cost, listed.cost(&usage));
 
     let requests = s.provider.requests();
+    assert!(
+        requests[0].body["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["name"] == "Agent")
+    );
     assert_eq!(requests[0].header("x-api-key"), Some(KEY));
     assert!(
         requests[0].body["system"]

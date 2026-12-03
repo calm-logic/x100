@@ -411,14 +411,16 @@ it, as seen on Claude Code 2.1.333 against the fake provider (no model was calle
   call) and `agent_id`; `system/task_started` has `tool_use_id`, `task_id` (the same as `agent_id`), `subagent_type`,
   `description` and `prompt`; `system/task_notification` has `status` and a `summary`; `task_progress` and `task_updated` say
   more. A turn's `result` totals the subagents' usage, and the parent starts further turns of its own, each with a `result`,
-  when subagents report. x100's own driver passes `--bare`, with which the program offers `Bash`, `Edit` and `Read` only:
-  its `Agent` call is answered "No such tool", so it starts no subagent today.
+  when subagents report. The headless driver keeps `--bare`. For runs with a tool endpoint it explicitly names
+  the Agent tool and supplies an x100 helper definition. Its MCP configuration names the parent driver's endpoint.
 - **Thinking, per adapter: what counts as shown to the user.** Claude Code (both ways): a `thinking` block's `thinking` text;
   never a `redacted_thinking` block (whose `data` is encrypted) or a block's `signature`. Codex: a `reasoning` item's
   `summary` strings; never its `content`, the raw reasoning some configurations expose. Antigravity: `agent_thought_chunk`
   text, which ACP defines as the reasoning the agent shows its client, joined into one entry per run of chunks. What is
   dropped never reaches the log, and what is kept is redacted of credential values as tool output is.
-- **Codex.** x100's config sets `[agents] enabled=false`, so no sub-agent starts. The schema names the call
+- **Codex.** x100 disables native agents. The RPC adapter handles `turn/completed` without checking the thread id.
+  A child's completion could clear the parent's active turn and release its spend. Safe native support needs
+  per-thread accounting and cancellation. Use an x100 delegated run meanwhile. The schema names the call
   (`collabAgentToolCall`, with `tool`, `prompt`, `receiverThreadIds`) and the thread of the sub-agent it starts, whose items
   would arrive tagged with their own thread id; x100 records the call and its answer only (`summary_only`) and does not read
   the child's items. Seen in the schema, not in a run.
