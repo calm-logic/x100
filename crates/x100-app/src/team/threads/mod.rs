@@ -327,9 +327,17 @@ impl ThreadPane {
                         {
                             return;
                         }
-                        while let Some((cursor, row)) = stream.next().await {
-                            after = cursor;
-                            if this.update(cx, |t, cx| t.row(&followed, row, cx)).is_err() {
+                        let mut batch = Vec::new();
+                        while stream.next_batch(&mut batch).await > 0 {
+                            if let Some((cursor, _)) = batch.last() {
+                                after = *cursor;
+                            }
+                            if this
+                                .update(cx, |t, cx| {
+                                    t.rows(&followed, batch.drain(..).map(|(_, row)| row), cx)
+                                })
+                                .is_err()
+                            {
                                 return;
                             }
                         }
@@ -384,7 +392,7 @@ impl ThreadPane {
             .is_some_and(|open| open.contains(key))
     }
 
-    fn row(&mut self, key: &ThreadKey, row: Row, cx: &mut Context<Self>) {
+    fn rows(&mut self, key: &ThreadKey, rows: impl Iterator<Item = Row>, cx: &mut Context<Self>) {
         let Some(loaded) = self
             .loaded
             .as_mut()
@@ -394,13 +402,16 @@ impl ThreadPane {
             return;
         };
         // What changes how a thread stands is told to the list of threads.
-        let stands = matches!(
-            &row.item,
-            RowItem::Entry {
-                item: Entry::Subagent { .. } | Entry::TurnEnded { .. } | Entry::TurnStarted
-            }
-        );
-        loaded.view.push(row);
+        let mut stands = false;
+        for row in rows {
+            stands |= matches!(
+                &row.item,
+                RowItem::Entry {
+                    item: Entry::Subagent { .. } | Entry::TurnEnded { .. } | Entry::TurnStarted
+                }
+            );
+            loaded.view.push(row);
+        }
         self.dirty = true;
         if stands {
             self.relist(cx);
