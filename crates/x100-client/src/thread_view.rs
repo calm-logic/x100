@@ -436,7 +436,13 @@ pub fn with_posts(
                     posts.push(Shown {
                         key: format!("report:{}", entry.seq.0),
                         item: Item::Posted(Posted {
-                            author: format!("Chief · {}", card.words()),
+                            author: format!(
+                                "Chief report on {} · {}",
+                                project
+                                    .task(*task)
+                                    .map_or("a task", |t| t.task.title.as_str()),
+                                card.words()
+                            ),
                             at: entry.at,
                             text: report.summary.clone(),
                             files: vec![],

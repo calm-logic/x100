@@ -309,6 +309,9 @@ impl ThreadPane {
                         div()
                             .text_size(px(theme::TINY))
                             .text_color(theme::dim())
+                            .when(key.starts_with("report:"), |d| {
+                                d.debug_selector(|| "report-card".into())
+                            })
                             .child(post.author),
                     )
                     .child(md)
