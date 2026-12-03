@@ -30,6 +30,7 @@ pub mod loglines;
 pub mod memory;
 /// The objective's rounds, its curve and its form, as both interfaces show them.
 pub mod objective;
+/// The words for an agent's drivers: what each was, why it started and why it ended.
 pub mod output_log;
 pub mod paths;
 /// The Tasks tab as a living roadmap, and the thread a task or a file opens to.

@@ -34,8 +34,8 @@ use crate::select;
 use crate::session::{Session, SessionEvent};
 use crate::{face, theme, widgets};
 
-/// Default share of the split body height given to the expanded terminal section.
-const DEFAULT_THREAD_SHARE: f32 = 0.45;
+/// Default share of the split body height given to the expanded thread section.
+const DEFAULT_THREAD_SHARE: f32 = 0.62;
 /// Minimum heights for the top team pane and bottom terminal pane while resizing, in pixels.
 const MIN_TEAM_HEIGHT: f32 = 160.;
 const MIN_THREAD_HEIGHT: f32 = 96.;

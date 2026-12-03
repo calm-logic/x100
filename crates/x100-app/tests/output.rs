@@ -344,13 +344,17 @@ fn a_tasks_discussion_lists_its_runs_and_one_opens_that_runs_thread_on_its_agent
     // The link opens the Team tab on that agent, on that run's thread.
     click(&mut vcx, "task-run-0");
     let team = team(window, &vcx, project);
-    pump_until(&mut vcx, "the run's thread is shown on its agent's page", |vcx| {
-        vcx.read(|cx| {
-            team.read(cx)
-                .threads()
-                .is_some_and(|p| p.read(cx).agent() == migrations)
-        }) && bounds(vcx, "thread-bar").is_some()
-    });
+    pump_until(
+        &mut vcx,
+        "the run's thread is shown on its agent's page",
+        |vcx| {
+            vcx.read(|cx| {
+                team.read(cx)
+                    .threads()
+                    .is_some_and(|p| p.read(cx).agent() == migrations)
+            }) && bounds(vcx, "thread-bar").is_some()
+        },
+    );
     let pane = pane(&vcx, &team);
     pump_until(&mut vcx, "its thread is shown", |vcx| {
         vcx.read(|cx| pane.read(cx).shown_key(cx)) == Some(key.clone())

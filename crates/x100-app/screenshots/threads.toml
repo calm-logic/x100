@@ -15,7 +15,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { input_contains = "Compare the two lookups" }
+when = { start_pack_contains = "PROJECT: not set up yet", input_contains = "Compare the two lookups" }
 steps = [
   { call = { set_up_project = { name = "Lookups", intent = "Compare an index scan with a hash lookup.", brief = "Compare the two lookups." } }, save = "setup" },
   { thinking = "I'm checking how the two lookups differ before I start: an index scan reads in order, a hash lookup goes straight to the row." },
@@ -28,5 +28,10 @@ steps = [
   { write = "notes/comparison.md", content = "# Lookups\n\nAn index scan on id is fast; email needs an index first.\n" },
   { text = "The subagent found that only `id` is indexed, so a lookup by email scans every row. I wrote the comparison to `notes/comparison.md`." },
   { call = { message = { to = "builder", body = "The comparison is written: only id is indexed.", attachments = [] } } },
-  { call = { wait = { task = "{{setup.task}}", progress = { note = "Comparison written.", done = 80 } } } },
+  { call = { report = { task = "{{setup.task}}", outcome = "completed", summary = "Compared: only id is indexed." } } },
 ]
+
+# Whatever else the daemon asks of the chief, such as reflecting on the finished task, it takes quietly.
+[[turn]]
+repeat = true
+steps = [{ text = "Noted." }]

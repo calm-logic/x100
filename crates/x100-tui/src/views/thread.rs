@@ -52,6 +52,10 @@ pub fn header(c: &Ctx, t: &ThreadUi) -> Vec<Line<'static>> {
         ));
     }
     out.push(spans(parts));
+    if let Some(info) = root.as_ref().and_then(|r| t.info(r)) {
+        let h = tv::header(c.p, c.d, info);
+        out.push(spans(vec![span(clip(&h.meta, c.width), DIM)]));
+    }
     if !t.path.is_empty() {
         let mut trail = vec![span("Thread ", DIM)];
         let all: Vec<ThreadKey> = root.into_iter().chain(t.path.iter().cloned()).collect();

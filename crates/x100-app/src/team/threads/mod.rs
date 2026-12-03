@@ -300,6 +300,8 @@ impl ThreadPane {
 
     /// Shows another run of the agent, picked by the builder.
     pub fn pick_run(&mut self, key: ThreadKey, cx: &mut Context<Self>) {
+        // The list of earlier runs was opened to choose one: it has done its work.
+        self.earlier_open = false;
         self.run = Some(key);
         self.path.clear();
         self.sync(cx);

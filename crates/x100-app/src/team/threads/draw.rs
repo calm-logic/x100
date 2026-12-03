@@ -26,6 +26,48 @@ impl ThreadPane {
         Timestamp::from_millis(ms)
     }
 
+    /// The thread's title, and under it the project, the machine, the branch and what it ran on.
+    fn title(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let key = self.shown_key(cx)?;
+        let info = self.info(&key)?;
+        let header = self
+            .session
+            .read(cx)
+            .project(self.project, |p, d| tv::header(p, d, info))?;
+        Some(
+            div()
+                .debug_selector(|| "thread-header".into())
+                .flex_none()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(px(1.))
+                .px(px(16.))
+                .pt(px(10.))
+                .pb(px(4.))
+                .child(
+                    div()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .text_size(px(theme::TEXT))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme::text())
+                        .child(select::label(header.title)),
+                )
+                .child(
+                    div()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .text_size(px(theme::TINY))
+                        .text_color(theme::muted())
+                        .child(select::label(header.meta)),
+                )
+                .into_any_element(),
+        )
+    }
+
     fn bar(&self, cx: &mut Context<Self>) -> AnyElement {
         let runs = self.runs(cx);
         let root = self.root(cx);
@@ -788,6 +830,7 @@ impl Render for ThreadPane {
             .flex_col()
             .bg(theme::bg())
             .overflow_hidden()
+            .children(self.title(cx))
             .child(self.bar(cx))
             .children(self.earlier(cx))
             .children(self.crumbs(cx))

@@ -4555,7 +4555,7 @@ secondary actions) use `widgets::clickable` / `widgets::clickable_active`, resti
 between it and the chat panel, shows each project's agent count as a number beside an agent icon, and opens
 Settings for every project from a gear icon in its bottom-left corner. The Team tab keeps only the Agents view
 (no Drivers/History or team/output switchers) and splits an agent's view into a resizable top/bottom layout: the
-agent's team on top and its terminal and reflection on the bottom, collapsed by default to a bottom strip showing
+agent's team on top and its thread and reflection on the bottom, collapsed by default to a bottom strip showing
 the agent's most recent thought. GPUI has no radial gradient, blur or rounded clip, so the glass's inside
 (its highlight, drifting light, pointer glow and ripples) is worked out pixel by pixel as the mock's CSS would
 draw it and painted as one image clipped to the pill, again only when what it shows changes; the rim and glows

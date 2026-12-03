@@ -13,8 +13,8 @@
 use std::time::Duration;
 
 use serde_json::Value;
-use x100_core::driver::Purpose;
-use x100_core::fold::ProjectState;
+use x100_core::driver::{Purpose, StartReason};
+use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::thread::{
     ActionBlock, Block, Capture, Stamp, Step, Subagent, ThreadInfo, ThreadKey, ThreadState, Tool,
     View,
@@ -596,9 +596,67 @@ pub fn run_title(p: &ProjectState, info: &ThreadInfo) -> String {
     if let Some(task) = info.task.and_then(|t| p.task(t)) {
         return one_line(&task.task.title, 80);
     }
-    match p.driver(info.key.driver) {
-        Some(d) => crate::output_log::started_for(p, &d.driver.why),
-        None => "an earlier run".into(),
+    match p.driver(info.key.driver).map(|d| &d.driver.why) {
+        // A driver started for a task is that task's, even where its turns named none.
+        Some(StartReason::NewTask { task }) => p.task(*task).map_or_else(
+            || "A new task".into(),
+            |t| one_line(&t.task.title, 80),
+        ),
+        Some(StartReason::Wake) => "Woken by its inbox".into(),
+        Some(StartReason::Handoff(_)) => "Carrying on the work".into(),
+        Some(StartReason::Resumed { .. }) => "Resuming its session".into(),
+        None => "An earlier run".into(),
+    }
+}
+
+/// A thread's header: what it was for, and below it where it ran and on what.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Header {
+    pub title: String,
+    /// "Fernleaf · Local · x100/agt_… · Claude Code · sonnet · medium": the project, the machine
+    /// it ran on, the branch of its task, and the harness, model and effort.
+    pub meta: String,
+}
+
+/// The header of the thread `info`. A subagent's is its description, under its kind.
+pub fn header(p: &ProjectState, d: &DaemonState, info: &ThreadInfo) -> Header {
+    if info.key.is_child() {
+        return Header {
+            title: info
+                .description
+                .as_deref()
+                .map(|t| one_line(t, 120))
+                .or_else(|| info.kind.clone())
+                .unwrap_or_else(|| "Subagent".into()),
+            meta: [
+                Some(words::project_name(Some(p))),
+                info.kind.clone(),
+                info.model.clone(),
+            ]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" \u{b7} "),
+        };
+    }
+    let mut parts = vec![words::project_name(Some(p))];
+    if let Some(record) = p.driver(info.key.driver) {
+        parts.push(words::machine(d, record.driver.machine));
+    }
+    let branch = info.task.and_then(|task| {
+        p.task_branches(task)
+            .find(|b| b.worker == info.key.agent)
+            .map(|b| b.name.clone())
+    });
+    parts.extend(branch);
+    let harness = info.harness.map(|h| words::harness(d, h));
+    let ran = model_line(info, harness);
+    if !ran.is_empty() {
+        parts.push(ran);
+    }
+    Header {
+        title: run_title(p, info),
+        meta: parts.join(" \u{b7} "),
     }
 }
 
