@@ -47,6 +47,20 @@ pub(super) fn reason(
     text
 }
 
+/// What a driver that resumes the conversation of its agent's driver on another task is told
+/// before its first turn's items. Its sandbox and working directory are the new task's, and the
+/// conversation names the old ones' paths.
+pub(crate) fn moved_on(from: Option<TaskId>, to: Option<TaskId>) -> String {
+    let from = from.map_or_else(|| "your last work".to_owned(), |t| format!("task {t}"));
+    let to = to.map_or_else(|| "what reached you".to_owned(), |t| format!("task {t}"));
+    format!(
+        "YOU MOVED ON: this conversation goes on from {from} to {to}, in a new driver. Your \
+         sandbox and working directory are now that task's own copy of the project, on a branch \
+         of its own: work in your current working directory, not in paths named earlier in this \
+         conversation, which are not there. The earlier task's work stays as you left it.\n"
+    )
+}
+
 /// The input of a planned handoff's last turn. Labelled, as every turn's input is, so a model
 /// finds the task's id.
 pub(crate) fn last_turn(reason: PlannedReason, task: Option<TaskId>) -> String {

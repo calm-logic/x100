@@ -174,6 +174,7 @@ fn given(delegator: Party, assignee: AgentId) -> Opening {
         models: vec![],
         parent_tier: None,
         handed_from: None,
+        fresh: false,
     })
 }
 
@@ -466,6 +467,7 @@ fn assignment(delegator: Party, assignee: AgentId) -> Assignment {
         models: vec![],
         parent_tier: None,
         handed_from: None,
+        fresh: false,
     }
 }
 

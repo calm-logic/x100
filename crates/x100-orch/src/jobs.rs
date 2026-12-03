@@ -76,6 +76,7 @@ pub(crate) fn fired(
                     models: vec![],
                     parent_tier: *parent_tier,
                     handed_from: None,
+                    fresh: false,
                 };
                 // Pending, as any assignment: the scheduler starts the worker on it.
                 out.push((

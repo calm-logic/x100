@@ -466,8 +466,28 @@ worker's. A lead's or a worker's driver is also started for one task, and works 
 holds has its own `Slot = (AgentId, Some(TaskId))`, its own driver (`Driver.task = Some(task)`), its own
 `(Worker, Task)` sandbox over its own worktree, and its own git branch (`x100/<agent>-<task>`, as below), while
 the worker's memories and skills are shared and serialized. By default (`max_concurrency == 1`) a worker runs
-one such driver at a time: before a driver for another task starts, its idle driver gives up its slot
-(`RetireReason::SlotNeeded`). It takes its tasks in priority order (urgent, normal, later), then oldest first.
+one such driver at a time: before a driver for another task starts, its idle driver gives up its slot. A
+driver cannot move into another task's worktree and sandbox, which are fixed when it starts, so the agent's
+conversation moves instead (2026-12-02): the router judges the idle driver for the new task as it would the
+agent's own warm driver there (`Need.warm`), and it is:
+
+- kept, the idle driver ends (`RetireReason::NextTask(NextTask::Carried)`) and hands its room to a driver on the
+  new task, on the same harness, model, effort and machine, which resumes its provider session
+  (`StartReason::Resumed`), carrying every task it carried, so `retire_after_tasks` still counts them. The
+  session's files are copied from the old sandbox's session folder into the new one (`spec::carry_session`),
+  and its first turn opens with a note that its working directory is now the new task's;
+- compacted first when its context is past `retire_at_context`, or has reached `compact_at_context` (moving to
+  another task counts as an accepted one does), and then judged again;
+- ended for the router's own reason when it no longer fits (another model or effort, the task's list,
+  `retire_after_tasks`, `retire_after_age`, a context compacting cannot bring under), and the task starts
+  clean;
+- ended with `NextTask::Fresh` when the delegator set `fresh` on the delegation (`Assignment.fresh`), or
+  `NextTask::NoSession` when its harness resumes no session, it reported none or its prompt cache expired, and
+  the task starts clean.
+
+`RetireReason::SlotNeeded` is for another agent's need alone; an agent's own idle driver given up for the room
+its other task's driver needs, when it runs several at once, ends with `NextTask::Kept`, its session resumable on
+its own task. A worker takes its tasks in priority order (urgent, normal, later), then oldest first.
 An item about another task (a report on a task it delegated, a comment in another task's thread) goes with its
 own task above that one, or with that task itself when it handed it on whole and its branch for it is still
 active, since the task comes back to it once the work lands. Items on no task of its own (a message, a
@@ -737,8 +757,10 @@ a crash all start a driver the same way. They differ only in what the records ho
 
 **proposed** A failure takeover always rebuilds from the start pack, even when the new driver uses the same
 harness, so a broken provider session is never replayed. Healthy warm drivers stopped for capacity
-(`SlotNeeded`) or sandbox mount changes (`SandboxChanged`) may resume their provider session before the prompt
-cache expires (`StartReason::Resumed`), falling back to a fresh start pack if resume fails.
+(`SlotNeeded`, `NextTask::Kept`), sandbox mount changes (`SandboxChanged`) or a delegation asked `fresh` may
+resume their provider session on their own task before the prompt cache expires (`StartReason::Resumed`), and
+one kept for its agent's next task resumes there (above), falling back to a fresh start pack if the session's
+files cannot be copied or the resume fails.
 
 ## Finding a driver
 

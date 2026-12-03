@@ -126,7 +126,9 @@ These are the product's behaviour, not suggestions. Other documents cite them by
 7. Non-chief managers are encouraged to delegate and reuse a durable team of workers, though x100 does not hard
    block them from editing code themselves. Non-manager workers (`manager: false`) cannot create workers, raise
    tasks, delegate, or review reports in x100 (their driving coding agent may still use internal subagents inside
-   its sandbox).
+   its sandbox). A worker given its next task while it sits warm on its last carries that conversation on, with
+   its prompt cache, unless the delegator sets `fresh`, the task runs on another model or effort, or the
+   conversation has grown too old or too long; a long one is compacted first.
 8. Work reports up: worker to its manager, manager to chief, chief to builder. A manager reports a task done only
    once the work it delegated under it is in: while a task under it is queued, in progress or waits for its
    review, a completed report is refused, naming each such task and what to do. A failed report always goes, so an agent

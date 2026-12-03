@@ -282,6 +282,7 @@ fn a_proposal_cites_signals_and_one_made_in_a_reflection_given_signals_must() {
             models: vec![],
             parent_tier: None,
             handed_from: None,
+            fresh: false,
         }),
     };
     let started = ProjectEvent::ReflectionStarted(x100_core::signal::Reflection {
@@ -332,6 +333,7 @@ fn no_work_is_delegated_under_a_reflection() {
             models: vec![],
             parent_tier: None,
             handed_from: None,
+            fresh: false,
         }),
     };
     let started = ProjectEvent::ReflectionStarted(x100_core::signal::Reflection {
@@ -373,6 +375,7 @@ fn no_work_is_delegated_under_a_reflection() {
         priority: Default::default(),
         models: vec![],
         size: None,
+        fresh: false,
     };
     let refused = |s: &Scene, parent| {
         let said = s.refused(s.f.ceo, &give(parent));

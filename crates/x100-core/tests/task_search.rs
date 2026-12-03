@@ -184,6 +184,7 @@ fn sample() -> Log {
             models: vec![],
             parent_tier: None,
             handed_from: None,
+            fresh: false,
         }),
     );
     log.open(

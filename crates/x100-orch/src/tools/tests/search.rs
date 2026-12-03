@@ -208,6 +208,7 @@ fn search_tasks_shows_each_status_with_its_review_state() {
         priority: Default::default(),
         models: vec![],
         size: None,
+        fresh: false,
     };
     s.state = s.folds(s.f.tech, &polish);
     let footer = s

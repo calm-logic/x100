@@ -337,8 +337,17 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
                 StartReason::NewTask { task } => format!(" to work on {}", n.task(*task)),
                 StartReason::Wake => " to wake it".into(),
                 StartReason::Handoff(h) => format!(", {}", handoff(n, h)),
+                // A session carried on from the agent's driver on another task names the task.
                 StartReason::Resumed { from } => {
-                    format!(", resuming {}'s session", n.driver(*from))
+                    let before = n.project.driver(*from).and_then(|r| r.driver.task);
+                    match d.task.filter(|t| before != Some(*t)) {
+                        Some(task) => format!(
+                            ", resuming {}'s session to work on {}",
+                            n.driver(*from),
+                            n.task(task)
+                        ),
+                        None => format!(", resuming {}'s session", n.driver(*from)),
+                    }
                 }
             };
             let chosen = match d.chosen {

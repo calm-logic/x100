@@ -229,6 +229,7 @@ impl LogBuilder {
             models,
             parent_tier: None,
             handed_from: None,
+            fresh: false,
         });
         self.push(from.into(), ProjectEvent::TaskOpened { task, opening });
         // Work the builder gives starts at once; anything else is Pending until x100 starts its
@@ -426,5 +427,6 @@ fn delegate_call(to: Delegatee, title: &str, ask: &str, effort: Effort) -> ToolC
         priority: Default::default(),
         models: vec![],
         size: None,
+        fresh: false,
     }
 }

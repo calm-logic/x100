@@ -262,9 +262,28 @@ async fn two_tasks_in_turn(
     (w, coder, merges)
 }
 
+/// Whether `path` is gone within the usual wait. The sweep that removes a done task's worktree
+/// runs in the project's loop once the merge that finished the task is in the log, and logs
+/// nothing itself, so a test that reads the folder as the merge lands waits for it.
+async fn removed(path: &Path) -> bool {
+    let since = std::time::Instant::now();
+    while path.exists() {
+        if since.elapsed() > WAIT {
+            return false;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    true
+}
+
 /// Coder works on its tasks in `order`, one driver after the other, and Tech's merges land in
 /// the other order.
-fn worked_and_merged(w: &World, coder: AgentId, merges: &[(TaskId, CommitId)], order: [&str; 2]) {
+async fn worked_and_merged(
+    w: &World,
+    coder: AgentId,
+    merges: &[(TaskId, CommitId)],
+    order: [&str; 2],
+) {
     let s = w.state();
     let worked: Vec<TaskId> = order.iter().map(|t| task_titled(&s, t).unwrap()).collect();
     let drivers = drivers_of(&s, coder);
@@ -283,7 +302,7 @@ fn worked_and_merged(w: &World, coder: AgentId, merges: &[(TaskId, CommitId)], o
     // gone; its branch stays.
     let git = x100_store::Git::new(w.project_dir());
     assert!(
-        !git.task_worktree_path(coder, worked[0]).exists(),
+        removed(&git.task_worktree_path(coder, worked[0])).await,
         "the first task's worktree is removed"
     );
     assert!(
@@ -295,7 +314,7 @@ fn worked_and_merged(w: &World, coder: AgentId, merges: &[(TaskId, CommitId)], o
 #[tokio::test(flavor = "multi_thread")]
 async fn a_one_slot_worker_does_two_tasks_in_turn_and_each_accept_merges_only_its_own() {
     let (w, coder, merges) = two_tasks_in_turn("normal", "B").await;
-    worked_and_merged(&w, coder, &merges, ["Feature A", "Feature B"]);
+    worked_and_merged(&w, coder, &merges, ["Feature A", "Feature B"]).await;
     w.finish().await;
 }
 
@@ -305,7 +324,7 @@ async fn a_one_slot_worker_does_two_tasks_in_turn_and_each_accept_merges_only_it
 async fn an_urgent_task_waits_for_a_busy_one_slot_worker_and_each_accept_still_merges_only_its_own()
 {
     let (w, coder, merges) = two_tasks_in_turn("urgent", "B").await;
-    worked_and_merged(&w, coder, &merges, ["Feature A", "Feature B"]);
+    worked_and_merged(&w, coder, &merges, ["Feature A", "Feature B"]).await;
     let b = task_titled(&w.state(), "Feature B").unwrap();
     assert!(
         w.log().iter().any(|e| matches!(

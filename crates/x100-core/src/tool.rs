@@ -53,6 +53,10 @@ pub enum ToolCall {
         /// delegator wants used. Empty leaves the choice to the router.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         models: Vec<ModelChoice>,
+        /// Start the assignee in a fresh conversation rather than carry on the one from its last
+        /// task.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        fresh: bool,
     },
     /// Accept a report on a task the agent delegated, or send the task back.
     Review {

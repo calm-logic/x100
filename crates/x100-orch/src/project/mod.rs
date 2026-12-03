@@ -35,8 +35,8 @@ use x100_core::agent::{AgentEvent, AgentState, Position, Waiting};
 use x100_core::capacity::Priority;
 use x100_core::codebase::BranchStatus;
 use x100_core::driver::{
-    DriverEvent, Handoff, HandoffCause, InFlight, Incompatible, OverShare, PlannedReason, Purpose,
-    RetireReason,
+    DriverEvent, Handoff, HandoffCause, InFlight, Incompatible, NextTask, OverShare, PlannedReason,
+    Purpose, RetireReason,
 };
 use x100_core::event::ProjectEvent;
 use x100_core::harness::HarnessModel;
@@ -53,7 +53,8 @@ use x100_router::{Compact, Need, Upkeep, Warm};
 
 use crate::Shared;
 use crate::ctx::ProjectCtx;
-use crate::driver::{self, Cmd, Exit, How, Start};
+use crate::driver::{self, Cmd, Exit, How, Resume, Start};
+use crate::ids::new_id;
 use crate::route::{self, Planned};
 use crate::store::blocking;
 use crate::{jobs, settle};
@@ -118,6 +119,8 @@ pub(crate) enum Msg {
         driver: DriverId,
         task: Option<TaskId>,
         session: String,
+        /// Where its harness keeps the session's files.
+        dir: Option<std::path::PathBuf>,
     },
     TurnEnded {
         agent: AgentId,
@@ -159,6 +162,8 @@ struct Live {
     compacted: bool,
     /// Provider session or thread id reported on start, if the harness supports resume.
     session: Option<String>,
+    /// Where its harness keeps the session's files, as its start reported.
+    session_dir: Option<std::path::PathBuf>,
     /// When this driver last went warm, for LRU slot eviction.
     warm_since: Option<Timestamp>,
     /// When this driver's prompt cache is expected to expire.
@@ -179,6 +184,10 @@ struct Resumable {
     driver: DriverId,
     choice: x100_router::Choice,
     session: String,
+    /// Where its harness kept the session's files.
+    dir: Option<std::path::PathBuf>,
+    /// The task of the slot the session ran in.
+    task: Option<TaskId>,
     expires_at: Timestamp,
     carried: BTreeSet<TaskId>,
     accepted: bool,
@@ -192,6 +201,30 @@ impl Live {
             accepted: self.accepted,
             compacted: self.compacted,
         }
+    }
+
+    /// As [`Live::warm`], judged for its agent's next task. A task ending is where a driver
+    /// compacts once its context reaches `compact_at_context`, as after an accepted task, unless
+    /// it has just compacted.
+    fn moving_on(&self) -> Warm {
+        let mut warm = self.warm();
+        warm.accepted |= !self.compacted;
+        warm
+    }
+
+    /// Its session as a later driver resumes it, if it has one whose prompt cache is still warm.
+    fn resumable(&self, task: Option<TaskId>, now: Timestamp) -> Option<Resumable> {
+        let (session, expires_at) = (self.session.clone()?, self.warm_until?);
+        (now < expires_at).then(|| Resumable {
+            driver: self.driver,
+            choice: self.choice.clone(),
+            session,
+            dir: self.session_dir.clone(),
+            task,
+            expires_at,
+            carried: self.carried.clone(),
+            accepted: self.accepted,
+        })
     }
 
     fn stop(&mut self, how: How) -> Option<oneshot::Receiver<()>> {
@@ -534,9 +567,10 @@ impl Loop {
                 }
                 Ok(()) = self.changes.changed() => self.no_driver.clear(),
                 Some(msg) = msgs.recv() => match msg {
-                    Msg::Session { agent, driver, task, session } => {
+                    Msg::Session { agent, driver, task, session, dir } => {
                         if let Some(l) = self.live.get_mut(&(agent, task)).filter(|l| l.driver == driver) {
                             l.session = Some(session);
+                            l.session_dir = dir;
                         }
                     }
                     Msg::TurnEnded { agent, driver, task, after } => {
@@ -891,9 +925,11 @@ impl Loop {
     }
 
     /// Ends `slot`'s warm driver and waits until its end is recorded and its process is gone.
-    /// When the driver is healthy and only stepped aside for a slot or sandbox change, remember
-    /// its provider session so the next turn before cache expiry can resume it, unless its
-    /// context is past the daemon's share: a resumed session would start a turn past it.
+    /// When the driver is healthy and only stepped aside for a slot or sandbox change, or for
+    /// its agent's other task, remember its provider session so the next turn on its own task
+    /// before cache expiry can resume it, unless its context is past the daemon's share: a
+    /// resumed session would start a turn past it. A session carried to the agent's next task
+    /// is the caller's to place.
     async fn end(&mut self, slot: Slot, why: RetireReason, over: Option<OverShare>) {
         let Some(live) = self.live.remove(&slot) else {
             return;
@@ -904,25 +940,22 @@ impl Loop {
                 .and_then(|d| d.context)
                 .is_some_and(|fill| fill.past(share))
         });
-        let keep_session =
-            !past && matches!(why, RetireReason::SlotNeeded | RetireReason::SandboxChanged);
-        if keep_session
-            && let (Some(session), Some(expires_at)) = (live.session, live.warm_until)
-            && self.ctx.clock.now() < expires_at
+        let keep_session = !past
+            && match why {
+                RetireReason::SlotNeeded | RetireReason::SandboxChanged => true,
+                RetireReason::NextTask(next) => next != NextTask::Carried,
+                _ => false,
+            };
+        match live
+            .resumable(slot.1, self.ctx.clock.now())
+            .filter(|_| keep_session)
         {
-            self.resumable.insert(
-                slot,
-                Resumable {
-                    driver: live.driver,
-                    choice: live.choice,
-                    session,
-                    expires_at,
-                    carried: live.carried,
-                    accepted: live.accepted,
-                },
-            );
-        } else {
-            self.resumable.remove(&slot);
+            Some(r) => {
+                self.resumable.insert(slot, r);
+            }
+            None => {
+                self.resumable.remove(&slot);
+            }
         }
         let (ack, done) = oneshot::channel();
         if live.cmds.send(Cmd::End(why, over, ack)).is_ok() {
@@ -937,7 +970,7 @@ impl Loop {
     /// so the chief session keeps higher permanence while project work is active. A worker held
     /// back by a login never retires a chief's or a lead's driver: the login would keep the slot
     /// that frees for that manager, so the worker would still wait.
-    fn lru_warm_victim(&self, exclude: Slot, login_blocked: bool) -> Option<Slot> {
+    fn lru_warm_victim(&self, exclude: &[Slot], login_blocked: bool) -> Option<Slot> {
         let (ceo, managers) = self.ctx.store.log.with_state(|s| {
             let managers: HashSet<AgentId> = s
                 .project()
@@ -953,10 +986,10 @@ impl Loop {
                 .unwrap_or_default();
             (s.project().map(|p| p.ceo), managers)
         });
-        let spare_managers = login_blocked && !managers.contains(&exclude.0);
+        let spare_managers = login_blocked && exclude.iter().all(|s| !managers.contains(&s.0));
         self.live
             .iter()
-            .filter(|(s, l)| **s != exclude && l.state == LiveState::Warm)
+            .filter(|(s, l)| !exclude.contains(s) && l.state == LiveState::Warm)
             .filter(|(s, _)| !(spare_managers && managers.contains(&s.0)))
             .min_by_key(|(s, l)| {
                 let is_ceo = ceo == Some(s.0);
@@ -1163,10 +1196,12 @@ impl Loop {
             {
                 continue;
             }
+            let mut moving_from = None;
             if !self.live.contains_key(&slot) {
                 let active = self.live.keys().filter(|(a, _)| *a == slot.0).count();
                 if active >= max_c as usize {
-                    // Evict an idle warm slot of this same worker if one is free, otherwise wait.
+                    // The agent runs no more drivers at once: it moves on from the task its
+                    // longest idle driver sits warm on, if one does, and otherwise waits.
                     let idle_same = self
                         .live
                         .iter()
@@ -1176,20 +1211,27 @@ impl Loop {
                         })
                         .map(|(s, _)| *s);
                     match idle_same {
-                        Some(victim) => self.end(victim, RetireReason::SlotNeeded, None).await,
+                        Some(from) => moving_from = Some(from),
                         None => continue,
                     }
                 }
             }
-            if self.turn(slot, items, now).await && serial {
+            if self.turn(slot, moving_from, items, now).await && serial {
                 return;
             }
         }
     }
 
     /// Puts `slot`'s next turn to the router and acts on the answer. `true` if a turn or a
-    /// compaction began.
-    async fn turn(&mut self, slot: Slot, items: Vec<InboxItemId>, now: Timestamp) -> bool {
+    /// compaction began. `moving_from` is the agent's idle driver on another of its tasks, which
+    /// gives way for this one since the agent runs no more drivers at once.
+    async fn turn(
+        &mut self,
+        slot: Slot,
+        moving_from: Option<Slot>,
+        items: Vec<InboxItemId>,
+        now: Timestamp,
+    ) -> bool {
         let (agent, slot_task) = slot;
         let rated = crate::rate::before_turn(&self.shared, &self.ctx, agent).await;
         if rated {
@@ -1211,12 +1253,22 @@ impl Loop {
         if self.live.contains_key(&slot) && !self.sandbox_current(slot).await {
             self.end(slot, RetireReason::SandboxChanged, None).await;
         }
+        // The router judges the driver the agent moves on from as it would the agent's own warm
+        // driver on this task: kept, its conversation goes on in this task's driver; compacted
+        // first; or ended for its own reason, and the task starts clean.
+        let moving_from = match moving_from {
+            Some(from) => self.moving_on(from, slot_task).await,
+            None => None,
+        };
         let advisory_effort = if !rated && !self.live.contains_key(&slot) {
             crate::triage::route_turn(&self.shared, &self.ctx, agent, slot_task, &items).await
         } else {
             None
         };
-        let warm = self.live.get(&slot).map(Live::warm);
+        let warm = match moving_from {
+            Some(from) => self.live.get(&from).map(Live::moving_on),
+            None => self.live.get(&slot).map(Live::warm),
+        };
         let failed_on = self.failed_on.get(&agent).cloned();
         let too_long = self.too_long.get(&agent).copied();
         let in_flight = self.handoffs.contains_key(&slot);
@@ -1254,8 +1306,16 @@ impl Loop {
                     Incompatible::LoginFull { .. } | Incompatible::LoginKeptForManagers { .. }
                 )
             });
-            if slot_blocked && let Some(victim) = self.lru_warm_victim(slot, login_blocked) {
-                self.end(victim, RetireReason::SlotNeeded, None).await;
+            let mine = [Some(slot), moving_from];
+            let mine: Vec<Slot> = mine.into_iter().flatten().collect();
+            if slot_blocked && let Some(victim) = self.lru_warm_victim(&mine, login_blocked) {
+                // The wording tells another agent's need from the agent's own.
+                let why = if victim.0 == agent {
+                    RetireReason::NextTask(NextTask::Kept)
+                } else {
+                    RetireReason::SlotNeeded
+                };
+                self.end(victim, why, None).await;
                 continue;
             }
             break (planned, task);
@@ -1269,7 +1329,7 @@ impl Loop {
                 if !self.begin_turn(agent) {
                     return false;
                 }
-                if let Some(live) = self.live.get_mut(&slot) {
+                if let Some(live) = self.live.get_mut(&moving_from.unwrap_or(slot)) {
                     live.state = LiveState::Busy;
                     live.warm_since = None;
                     let over = match compact {
@@ -1284,6 +1344,9 @@ impl Loop {
             Ok(Planned::Reuse { compact: None }) => {
                 if !self.begin_turn(agent) {
                     return false;
+                }
+                if let Some(from) = moving_from {
+                    return self.carry(from, slot, items, task).await;
                 }
                 if let Some(live) = self.live.get_mut(&slot) {
                     live.state = LiveState::Busy;
@@ -1303,7 +1366,23 @@ impl Loop {
                 if !self.begin_turn(agent) {
                     return false;
                 }
-                if let Some(e) = ending {
+                if let Some(from) = moving_from {
+                    // Not kept for this task: it ends for the router's reason. One about this
+                    // task alone, such as its model or effort, leaves its conversation
+                    // resumable on its own task, as a slot given up for another agent does.
+                    let (why, over) = ending
+                        .filter(|e| self.live.get(&from).is_some_and(|l| l.driver == e.driver))
+                        .map_or((RetireReason::NextTask(NextTask::Kept), None), |e| {
+                            (e.why, e.over)
+                        });
+                    let session = self
+                        .live
+                        .get(&from)
+                        .and_then(|l| l.resumable(from.1, now))
+                        .filter(|_| matches!(why, RetireReason::Unfit(_)));
+                    self.end(from, why, over).await;
+                    self.resumable.extend(session.map(|r| (from, r)));
+                } else if let Some(e) = ending {
                     // A driver past the daemon's share whose agent is mid-task gives its work to
                     // the new one as a planned handoff with no last turn, which would run past
                     // the share: the new driver starts from the progress note and the transcript.
@@ -1346,6 +1425,63 @@ impl Loop {
         }
     }
 
+    /// Whether the conversation of `from`'s warm driver can go on in its agent's driver on
+    /// `task`. When it cannot, since the task was delegated to start fresh or there is no session
+    /// to resume, the driver ends now, saying so, and the task starts clean.
+    async fn moving_on(&mut self, from: Slot, task: Option<TaskId>) -> Option<Slot> {
+        let live = self.live.get(&from)?;
+        let fresh = task.is_some_and(|t| {
+            self.ctx.store.log.with_state(|s| {
+                s.task(t)
+                    .and_then(|r| r.state.assignment())
+                    .is_some_and(|a| a.fresh)
+            })
+        });
+        let resumes = self.shared.daemon.with_state(|d| {
+            d.harness(live.choice.harness)
+                .is_some_and(|h| h.support.session_resume)
+        });
+        let why = if fresh {
+            NextTask::Fresh
+        } else if !resumes || live.resumable(from.1, self.ctx.clock.now()).is_none() {
+            NextTask::NoSession
+        } else {
+            return Some(from);
+        };
+        self.end(from, RetireReason::NextTask(why), None).await;
+        None
+    }
+
+    /// The router keeps `from`'s warm driver for the agent's task of `to`. A driver works in its
+    /// task's worktree and sandbox, which are fixed when it starts, so it cannot move there: a new
+    /// driver on `to` resumes its provider session, on the same harness, model, effort and
+    /// machine, in the room it held, carrying every task it carried.
+    async fn carry(
+        &mut self,
+        from: Slot,
+        to: Slot,
+        items: Vec<InboxItemId>,
+        task: Option<TaskId>,
+    ) -> bool {
+        let Some(live) = self.live.get(&from) else {
+            return false;
+        };
+        let (old, choice) = (live.driver, live.choice.clone());
+        let session = live.resumable(from.1, self.ctx.clock.now());
+        let driver = new_id(&*self.shared.clock, DriverId::new);
+        // Its room passes to the new driver first, so no other start takes it as it ends.
+        if session.is_none() || !self.shared.fleet.hand_over(old, driver) {
+            self.end(from, RetireReason::NextTask(NextTask::NoSession), None)
+                .await;
+            return false;
+        }
+        self.end(from, RetireReason::NextTask(NextTask::Carried), None)
+            .await;
+        self.resumable.extend(session.map(|r| (to, r)));
+        self.start(to, driver, choice, items, task);
+        true
+    }
+
     fn start(
         &mut self,
         slot: Slot,
@@ -1381,7 +1517,16 @@ impl Loop {
             None
         };
         let (resume, mut carried, accepted) = match resumed {
-            Some(r) => (Some((r.driver, r.session)), r.carried, r.accepted),
+            Some(r) => (
+                Some(Resume {
+                    from: r.driver,
+                    session: r.session,
+                    dir: r.dir,
+                    task: r.task,
+                }),
+                r.carried,
+                r.accepted,
+            ),
             None => (None, BTreeSet::new(), false),
         };
         carried.extend(task);
@@ -1396,7 +1541,8 @@ impl Loop {
                 carried: carried.clone(),
                 accepted,
                 compacted: false,
-                session: resume.as_ref().map(|(_, s)| s.clone()),
+                session: resume.as_ref().map(|r| r.session.clone()),
+                session_dir: None,
                 warm_since: None,
                 warm_until: None,
             },

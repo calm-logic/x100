@@ -371,6 +371,7 @@ fn task_transitions() {
         models: vec![],
         parent_tier: None,
         handed_from: None,
+        fresh: false,
     };
     let higher = Assignment {
         effort: Effort::High,

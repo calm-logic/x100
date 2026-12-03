@@ -139,6 +139,7 @@ fn delegate_and_update_take_a_spec_by_its_code() {
         priority: Default::default(),
         models: vec![],
         size: None,
+        fresh: false,
     };
     s.state = s.folds(s.f.ceo, &delegate);
     let task = opened(&s.state, "Log in Tech");
@@ -202,6 +203,7 @@ fn a_manager_relinks_a_task_it_handed_on_whole_and_the_holder_keeps_its_progress
             priority: Default::default(),
             models: vec![],
             size: None,
+            fresh: false,
         },
     );
     let task = opened(&s.state, "Hand me this");
@@ -214,6 +216,7 @@ fn a_manager_relinks_a_task_it_handed_on_whole_and_the_holder_keeps_its_progress
             priority: Default::default(),
             models: vec![],
             size: None,
+            fresh: false,
         },
     );
     // The holder notes its progress.

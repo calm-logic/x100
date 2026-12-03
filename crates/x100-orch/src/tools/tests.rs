@@ -318,6 +318,7 @@ fn delegate(to: Delegatee, effort: Effort) -> ToolCall {
         priority: Default::default(),
         models: vec![],
         size: None,
+        fresh: false,
     }
 }
 
@@ -653,6 +654,7 @@ fn a_raised_task_is_delegated_only_while_nobody_holds_it() {
         priority: Default::default(),
         models: vec![],
         size: None,
+        fresh: false,
     };
     let after = s.folds(s.f.tech, &raised(s.f.bug));
     assert!(matches!(
@@ -1337,6 +1339,7 @@ fn delegate_takes_an_ordered_list_of_models_checked_against_what_is_allowed() {
         priority: Default::default(),
         models,
         size: None,
+        fresh: false,
     };
     let list = vec![on(opus(), Effort::High), on(gpt(), Effort::Medium)];
     let plan = call_with_daemon(s.f.tech, &with(list.clone())).expect("an allowed list");
@@ -1842,6 +1845,7 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
         priority: Default::default(),
         models: vec![],
         size: None,
+        fresh: false,
     };
     s.state = s.settles(ceo, &story);
     let story = s
@@ -1867,6 +1871,7 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
         priority: Default::default(),
         models: vec![],
         size: None,
+        fresh: false,
     };
     let hire = |role: &str, manager| Delegatee::NewWorker {
         role: role.into(),
@@ -1992,6 +1997,7 @@ fn a_task_delegated_is_pending_and_its_delegator_told_its_place() {
         priority,
         models: vec![],
         size: None,
+        fresh: false,
     };
     let plan = s
         .call(tech, &give("Paginate", Priority::Normal))
@@ -2070,6 +2076,7 @@ fn a_hand_on_that_names_the_size_the_task_has_is_accepted_and_another_is_refused
             priority: Default::default(),
             models: vec![],
             size: Some(two),
+            fresh: false,
         },
     );
     let story = s
@@ -2093,6 +2100,7 @@ fn a_hand_on_that_names_the_size_the_task_has_is_accepted_and_another_is_refused
         priority: Default::default(),
         models: vec![],
         size: Some(size),
+        fresh: false,
     };
     let refused = s.refused(tech, &hand_on(Size::new(3).unwrap()));
     assert!(

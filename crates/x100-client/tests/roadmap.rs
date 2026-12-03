@@ -160,6 +160,7 @@ impl Log {
                     models: vec![],
                     parent_tier: None,
                     handed_from: None,
+                    fresh: false,
                 }),
                 None => Opening::Raised,
             },
@@ -514,6 +515,7 @@ fn a_finished_branch_folds_once_everything_under_it_is_done_and_comes_back_with_
             models: vec![],
             parent_tier: None,
             handed_from: None,
+            fresh: false,
         }),
     );
     log.finish(FOLLOW_UP);
@@ -602,6 +604,7 @@ fn tasks_from_a_log_before_the_tree_sit_at_the_top() {
                 models: vec![],
                 parent_tier: None,
                 handed_from: None,
+                fresh: false,
             }),
         });
     }
@@ -835,6 +838,7 @@ fn tasks_expose_multi_spec_line_item_links_and_specs_list_linked_tasks() {
             models: vec![],
             parent_tier: None,
             handed_from: None,
+            fresh: false,
         }),
     });
 
@@ -1178,6 +1182,7 @@ fn queued(log: &mut Log) {
                 models: vec![],
                 parent_tier: None,
                 handed_from: None,
+                fresh: false,
             }),
         });
     }

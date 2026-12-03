@@ -5,6 +5,52 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A worker keeps its conversation from one task to the next (2026-12-02, branch `feat/worker-keeps-context`
+  from 3f5826d8).** In benchmark project prj_01M8WGNBE1XXNET8GJ7V3HAMYC each follow-up round Tech gave the
+  Implementer, and each re-check it gave the Evaluator, retired the agent's warm driver in the same second
+  ("another agent needed its driver slot") and started a cold one, which rebuilt 95K to 170K tokens of cache.
+  - Cause: a lead's or a worker's driver is started for one task (`Slot = (agent, Some(task))`), in that task's
+    worktree and `(agent, task)` sandbox, whose mounts and working directory are fixed when it starts. A new
+    task is a new slot; at `max_concurrency` the loop ended the agent's idle driver with `SlotNeeded` and put the
+    new task to the router with no warm driver at all, so nothing judged whether the old one could go on. The
+    driver cannot move into the new worktree, so its conversation moves instead.
+  - Now the loop gives the router that idle driver as the new task's warm one. Kept, it ends with
+    `RetireReason::NextTask(NextTask::Carried)` and hands its room (`Fleet::hand_over`) to a driver on the new
+    task, same harness, model, effort and machine, which resumes its provider session
+    (`StartReason::Resumed`) and carries every task it carried. The session's files are copied from the old
+    sandbox's session folder into the new one (`spec::carry_session`, files named with the session id, no link
+    followed), and the first turn opens with a "YOU MOVED ON" note: work in the current directory, not in
+    paths named earlier. Past `retire_at_context`, or at `compact_at_context` (moving on counts as an accepted
+    task does), it compacts first and is judged again. It ends for the router's own reason when it no longer
+    fits (another model or effort, the task's list, `retire_after_tasks`, `retire_after_age`, a context
+    compacting cannot bring under), with `NextTask::Fresh` when the delegator set `fresh` on `delegate`
+    (`Assignment.fresh`), or `NextTask::NoSession` when there is no session to resume; then the task starts
+    clean. `SlotNeeded` is for another agent alone; an agent's own idle driver given up for another of its
+    tasks' room ends `NextTask::Kept`. The Log says which, and names the new task on the resumed start.
+  - Claude Code 2.1.333 resumes a session by id from another working directory when the file is in its config
+    directory: checked against a local capture server, no provider (HARNESSES.md).
+  - Stored shape: `RetireReason::NextTask`, `Assignment.fresh` and `ToolCall::Delegate.fresh` are new; the new
+    fields are left out when false, so older logs read unchanged and need no migration.
+  - Tests (fake harness, fake clock), each failing on 3f5826d8: x100-orch `worker_context` (a follow-up resumes
+    the last task's conversation, is told it moved and reads from the cache; `fresh` starts clean; another
+    model starts clean; a full context compacts first, then carries); `spec::carry_tests` (what is copied, no
+    link followed either way); x100-client `a_driver_given_up_for_its_own_agents_next_task_says_so`. Four
+    x100-orch `router` tests that held the old rule now assert the new one (carried, `EffortChanged`,
+    compacted then carried, `PreferredModel`). Another agent needing the slot still ends `SlotNeeded`:
+    `prompt_cache` `warm_driver_is_evicted_on_slot_pressure…`, unchanged.
+  - `one_slot_tasks` read the first task's worktree before the sweep that removes it had run (1 failure in 12
+    runs on 3f5826d8, 3 in 12 here); it now waits for the removal, and passed 20 runs in 20.
+  - Checked on Linux/WSL2: `cargo build --workspace`, `clippy -D warnings` and `fmt --check` clean; `cargo test
+    --workspace --no-fail-fast` (no `X100_SKIP`, none SKIPPED) 1,805 passed, 3 failed, 19 ignored. x100-bench
+    `endings` `a_run_past_its_wall_clock_limit_ends_there` and x100d `terminal`
+    `a_brief_runs_on_codexs_terminal…` and `a_codex_terminal_driver_left_by_a_killed_daemon…` failed under the
+    full run and passed alone, in their whole files. Copies of the builder's four live projects, migrated with
+    `scripts/migrate-issue-statuses.py` as this landing branch has it, fold under this build exactly as under
+    3f5826d8 (`x100-fold-check --tasks`, every task's status the same).
+  - Not checked: real harnesses (no provider calls), so the copy and resume of real Claude Code, Codex and
+    Antigravity session files in a real sandbox; the in-process tests run without a sandbox, where every
+    driver shares one session folder. Not verified on macOS.
+
 - **The issue-statuses migration reads every live log (2026-12-02, branch `feat/issue-statuses-migration`
   from c09156e7).** Its first run on the builder's data left ML Tutor unreadable (event 16365, `Done does not
   accept ProgressNoted`); x100 (event 7290) and File Converter (event 709) were refused too. A task handed on

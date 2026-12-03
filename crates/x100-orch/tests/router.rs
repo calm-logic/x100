@@ -12,7 +12,9 @@ use std::time::Duration;
 
 use common::*;
 use x100_core::agent::{AgentEvent, AgentState, Waiting};
-use x100_core::driver::{DriverState, EndReason, Incompatible, RetireReason};
+use x100_core::driver::{
+    DriverEvent, DriverState, EndReason, Incompatible, NextTask, RetireReason, StartReason, Unfit,
+};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::{DriverRecord, ProjectState};
@@ -210,9 +212,9 @@ fn waiting_for_driver(s: &ProjectState, agent: AgentId) -> Option<Vec<Incompatib
     }
 }
 
-/// A lead's driver works on one task, in that task's worktree, so its next task does not reuse it:
-/// Dev runs one task at a time, and its warm driver gives up its slot to the next task's, which
-/// the router puts on the cheapest model again.
+/// A lead's driver works on one task, in that task's worktree, so its next task has a driver of
+/// its own: Dev runs one task at a time, and its warm driver gives up its slot to the next task's,
+/// which the router keeps on the same model and which resumes the first's conversation.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_task_arriving_while_a_drivers_warm_on_another_gets_a_driver_of_its_own() {
     let w = world(None, Money::from_dollars(50)).await;
@@ -233,7 +235,15 @@ async fn a_task_arriving_while_a_drivers_warm_on_another_gets_a_driver_of_its_ow
     assert_eq!(ds[1].driver.task, task("mid-second"));
     assert_eq!(
         ds[0].state,
-        DriverState::Ended(EndReason::Retired(RetireReason::SlotNeeded))
+        DriverState::Ended(EndReason::Retired(RetireReason::NextTask(
+            NextTask::Carried
+        )))
+    );
+    assert_eq!(
+        ds[1].driver.why,
+        StartReason::Resumed {
+            from: ds[0].driver.id
+        }
     );
     for d in &ds {
         assert_eq!(of(d), (on(&w, 0, "cheap"), Effort::Low), "the cheapest");
@@ -280,10 +290,13 @@ async fn one_needing_more_effort_than_the_warm_driver_has_gets_a_new_driver() {
     let s = w.state();
     let ds = drivers(&s, agent(&s, "Dev"));
     assert_eq!(ds.len(), 2);
-    // The second task has a driver of its own, which the first gives its slot up for.
+    // The second task has a driver of its own, which the first gives its slot up for, as it
+    // runs below the effort the task needs.
     assert_eq!(
         ds[0].state,
-        DriverState::Ended(EndReason::Retired(RetireReason::SlotNeeded))
+        DriverState::Ended(EndReason::Retired(RetireReason::Unfit(
+            Unfit::EffortChanged
+        )))
     );
     // Only the dear provider runs at Max.
     assert_eq!(of(ds[1]), (on(&w, 1, "dear"), Effort::Max));
@@ -292,7 +305,8 @@ async fn one_needing_more_effort_than_the_warm_driver_has_gets_a_new_driver() {
 
 /// A driver past the daemon's share of its window when its task ends is not retired with that
 /// turn: whether it compacts or ends is decided with its agent's next turn. Here the next task
-/// has a driver of its own, which the full one gives its slot up for.
+/// has a driver of its own, which the full one compacts for and then gives its slot and its
+/// conversation to.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_driver_past_the_share_when_its_task_ends_stays_warm_and_its_successor_has_what_it_needed()
  {
@@ -309,10 +323,22 @@ async fn a_driver_past_the_share_when_its_task_ends_stays_warm_and_its_successor
     let s = w.state();
     let ds = drivers(&s, dev);
     assert_eq!(ds.len(), 2);
+    let first = ds[0].driver.id;
+    assert!(
+        w.log().iter().any(|e| matches!(
+            &e.event,
+            ProjectEvent::Driver { driver, event: DriverEvent::Compacted } if *driver == first
+        )),
+        "the full driver compacted before its conversation went on"
+    );
     assert_eq!(
         ds[0].state,
-        DriverState::Ended(EndReason::Retired(RetireReason::SlotNeeded))
+        DriverState::Ended(EndReason::Retired(RetireReason::NextTask(
+            NextTask::Carried
+        )))
     );
+    assert_eq!(ds[1].driver.why, StartReason::Resumed { from: first });
+    // The start pack recorded for the builder still says what it needed.
     let pack = w
         .orch
         .start_pack(w.project, ds[1].driver.id)
@@ -887,11 +913,17 @@ steps = [
     let s = w.state();
     let drivers = drivers(&s, role_id(&s, "Leaf"));
     assert_eq!(drivers[0].driver.model.0, "small");
-    // The follow-up has a driver of its own, which the first gives its slot up for.
+    // The follow-up has a driver of its own on the model its tier prefers, so it starts clean.
     assert_eq!(
         drivers[0].state,
-        DriverState::Ended(EndReason::Retired(RetireReason::SlotNeeded))
+        DriverState::Ended(EndReason::Retired(RetireReason::Unfit(
+            Unfit::PreferredModel
+        )))
     );
+    assert!(!matches!(
+        drivers[1].driver.why,
+        StartReason::Resumed { .. }
+    ));
     assert_eq!(drivers[1].driver.model.0, "mid-cheap");
     w.finish().await;
 }
