@@ -130,6 +130,16 @@ impl Fleet {
         }
     }
 
+    /// `driver`, if it was a try, ended without a completed turn, though it may still hold room.
+    pub fn try_ended(&self, driver: DriverId) {
+        let now = self.clock.now();
+        self.room
+            .lock()
+            .expect("fleet lock")
+            .retries
+            .ended(driver, now);
+    }
+
     pub fn release(&self, driver: DriverId) {
         let now = self.clock.now();
         let freed = {

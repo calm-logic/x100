@@ -183,3 +183,86 @@ fn the_list_spans_projects_and_the_desktop_hears_of_each_new_item_once() {
         })
     });
 }
+
+/// The provider refuses its key on the builder's first message, every time.
+const REFUSED: &str = r#"
+[harness]
+name = "fake-anthropic"
+
+[[model]]
+model = "fake-small"
+context_window = 200000
+efforts = ["low", "medium", "high", "max"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { input_contains = "A message from the builder." }
+repeat = true
+steps = [{ fail = "key_refused" }]
+"#;
+
+/// A refused key reaches the window only once it outlasted the daemon's tries: then it is listed
+/// and the desktop hears of it, and its row has no button, since the daemon tries it by itself.
+#[test]
+fn a_refused_key_that_lasts_is_listed_and_notified_with_nothing_to_press() {
+    let mut run = Run::scripted(REFUSED);
+    let client = run.client();
+    let id = project(&run, &client);
+    let sent: Arc<Mutex<Vec<(String, String)>>> = Arc::default();
+    let noted = Arc::clone(&sent);
+    let (window, mut vcx) = run.open_noting(
+        client.clone(),
+        Arc::new(move |t, b| noted.lock().unwrap().push((t, b))),
+    );
+    vcx.deactivate_window();
+    pump(&mut vcx);
+    run.rt
+        .block_on(client.send_chat(id, "Hello.", vec![], None))
+        .unwrap();
+    let since = run
+        .rt
+        .block_on(client.wait_for(WAIT, |s| s.daemon.blocked().next().map(|(_, b)| b.since)))
+        .expect("the harness is blocked");
+    pump(&mut vcx);
+    let listed = |vcx: &mut gpui::VisualTestContext| {
+        vcx.read(|cx| {
+            window
+                .read(cx)
+                .unwrap()
+                .session()
+                .read(cx)
+                .needs()
+                .iter()
+                .any(|i| matches!(i.waiting.kind, WaitingKind::Harness { .. }))
+        })
+    };
+    assert!(!listed(&mut vcx), "not while the daemon tries it");
+    assert!(sent.lock().unwrap().is_empty());
+
+    run.rt
+        .block_on(client.request(x100_proto::SetClock {
+            at: since + x100_core::harness::KEY_REFUSED_LIMIT,
+        }))
+        .unwrap();
+    pump_until(&mut vcx, "the harness is listed", |vcx| listed(vcx));
+    {
+        let sent = sent.lock().unwrap();
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        assert!(sent[0].1.contains("still refuses its key"), "{sent:?}");
+    }
+    click(&mut vcx, "needs-you");
+    pump(&mut vcx);
+    let rows = vcx.read(|cx| {
+        let shell = window.read(cx).unwrap();
+        shell.needs().expect("the list is open").read(cx).rows(cx)
+    });
+    let at = rows
+        .iter()
+        .position(|r| matches!(r.item.waiting.kind, WaitingKind::Harness { .. }))
+        .expect("the harness's row");
+    let row: &'static str = Box::leak(format!("need-{at}").into_boxed_str());
+    assert!(bounds(&mut vcx, row).is_some(), "the row is shown");
+    let button: &'static str = Box::leak(format!("need-{at}-try-it-again").into_boxed_str());
+    assert!(bounds(&mut vcx, button).is_none(), "no Try again button");
+    assert!(rows[at].item.waiting.acts().is_empty(), "no button at all");
+}

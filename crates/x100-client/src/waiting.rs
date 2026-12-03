@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use x100_core::control::StopTarget;
 use x100_core::event::Seq;
 use x100_core::fold::{Act, DaemonState, Key, ProjectState, Stuck, Waiting, WaitingKind};
-use x100_core::harness::Blocked;
+use x100_core::harness::{Blocked, HarnessKind};
 use x100_core::id::ProjectId;
 use x100_core::ledger::BudgetReached;
 use x100_core::task::TaskFailure;
@@ -269,22 +269,31 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
         WaitingKind::Paused => "You paused this project".to_owned(),
         WaitingKind::Harness { harness, why } => {
             let name = words::harness(daemon, *harness);
-            let on_login = daemon.harness(*harness).is_some_and(|h| h.login.is_some());
+            let h = daemon.harness(*harness);
+            let on_login = h.is_some_and(|h| h.login.is_some());
+            let sign_in = match h.map(|h| &h.kind) {
+                Some(HarnessKind::ClaudeCode | HarnessKind::ClaudeCodeTerminal) => {
+                    "sign in again with `/login` in Claude Code"
+                }
+                _ => "sign in again with its program",
+            };
             let what = match (why, on_login) {
                 (Blocked::KeyRefused, false) => {
-                    "the provider refused its key: replace the key in Credentials"
+                    "the provider still refuses its key after the daemon's tries: replace the \
+                     key in Credentials"
+                        .to_owned()
                 }
-                (Blocked::KeyRefused, true) => {
-                    "the provider refused its login: log in with its program again"
-                }
-                (Blocked::LoginNeeded, _) => "it has no login to run on: log in with its program",
+                (Blocked::KeyRefused, true) => format!(
+                    "the provider still refuses its login after the daemon's tries: {sign_in}"
+                ),
+                (Blocked::LoginNeeded, _) => format!("it has no login to run on: {sign_in}"),
                 (Blocked::ProgramMissing, _) => {
-                    "its program could not be started: put it back where it was found"
+                    "its program could not be started: put it back where it was found".to_owned()
                 }
             };
             format!(
-                "{name} cannot be used: {what}, then try it again, or stop allowing it in the \
-                 projects that do"
+                "{name} cannot be used: {what}. The daemon keeps trying it and clears this once \
+                 a try works, or stop allowing it in the projects that do"
             )
         }
         WaitingKind::AfterMerge { commit, outcome } => format!(

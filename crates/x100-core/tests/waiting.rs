@@ -924,6 +924,9 @@ fn an_agent_whose_drivers_failed_three_times_waits_until_a_turn_of_its_ends() {
     assert!(!has(b.state(), failed), "{:?}", keys(b.state()));
 }
 
+/// A harness with no program or no login is listed at once; a refused key only once the builder
+/// is told it outlasted the daemon's tries, and a refusal for another reason after that is
+/// listed again at once.
 #[test]
 fn a_blocked_harness_is_the_daemons_item_while_a_project_allows_it() {
     use x100_core::event::DaemonEvent;
@@ -944,20 +947,46 @@ fn a_blocked_harness_is_the_daemons_item_while_a_project_allows_it() {
         });
         DaemonState::fold(&daemon).unwrap()
     };
-    let d = push(DaemonEvent::HarnessBlocked {
-        harness,
-        why: Blocked::KeyRefused,
-    });
     let keys = |d: &DaemonState, p: &ProjectState| -> Vec<Key> {
         d.waiting([p]).iter().map(|w| w.key()).collect()
     };
+    let d = push(DaemonEvent::HarnessBlocked {
+        harness,
+        why: Blocked::ProgramMissing,
+    });
     assert_eq!(keys(&d, &project), vec![Key::Harness(harness)]);
     assert!(
         keys(&d, &ProjectState::default()).is_empty(),
         "no project allows it"
     );
     let d = push(DaemonEvent::HarnessUnblocked { harness });
-    assert!(keys(&d, &project).is_empty(), "the builder tries it again");
+    assert!(keys(&d, &project).is_empty(), "a try worked");
+
+    let d = push(DaemonEvent::HarnessBlocked {
+        harness,
+        why: Blocked::KeyRefused,
+    });
+    assert!(keys(&d, &project).is_empty(), "the daemon tries it first");
+    let d = push(DaemonEvent::HarnessBlocked {
+        harness,
+        why: Blocked::KeyRefused,
+    });
+    assert!(!d.is_blocked(harness).unwrap().told);
+    let d = push(DaemonEvent::HarnessStillBlocked { harness });
+    assert_eq!(keys(&d, &project), vec![Key::Harness(harness)]);
+    let d = push(DaemonEvent::HarnessBlocked {
+        harness,
+        why: Blocked::KeyRefused,
+    });
+    assert!(d.is_blocked(harness).unwrap().told, "the same reason again");
+    let d = push(DaemonEvent::HarnessBlocked {
+        harness,
+        why: Blocked::LoginNeeded,
+    });
+    assert!(!d.is_blocked(harness).unwrap().told, "a new reason");
+    assert_eq!(keys(&d, &project), vec![Key::Harness(harness)]);
+    let d = push(DaemonEvent::HarnessUnblocked { harness });
+    assert!(keys(&d, &project).is_empty(), "a try worked");
 }
 
 #[test]

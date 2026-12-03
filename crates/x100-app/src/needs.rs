@@ -11,9 +11,7 @@ use x100_core::control::StopTarget;
 use x100_core::fold::{Act, Key, WaitingKind};
 use x100_core::id::ProjectId;
 use x100_core::settings::DaemonSetting;
-use x100_proto::{
-    ResumeProject, SetDaemonSetting, StartWorkAgain, StopEverything,
-};
+use x100_proto::{ResumeProject, SetDaemonSetting, StartWorkAgain, StopEverything};
 
 use crate::notice::{self, Outcome};
 use crate::select;

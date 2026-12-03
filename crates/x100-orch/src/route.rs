@@ -512,7 +512,9 @@ fn unblock(shared: &Shared, harness: HarnessId) {
         .append(Actor::Daemon, DaemonEvent::HarnessUnblocked { harness })
     {
         Ok(_) => {
-            eprintln!("x100: harness {harness}, blocked as {why:?}, works again: a turn on it completed");
+            eprintln!(
+                "x100: harness {harness}, blocked as {why:?}, works again: a turn on it completed"
+            );
             shared.fleet.changed();
         }
         Err(e) => eprintln!("x100: the end of a harness's block could not be recorded: {e}"),
@@ -582,11 +584,13 @@ pub(crate) fn cool_off(shared: &Shared, of: HarnessModel, why: ProviderFailure) 
     }
 }
 
-/// A driver of `harness` failed in a way every driver of it would: it is kept out of every
-/// project but the daemon's tries ([`crate::retry`]). Recorded only when the harness was not
-/// blocked already for the same reason, so a try that fails the same way adds nothing to the log.
-/// Blocks.
-pub(crate) fn block(shared: &Shared, harness: HarnessId, why: Blocked) {
+/// `driver` of `harness` failed in a way every driver of it would: the harness is kept out of
+/// every project but the daemon's tries ([`crate::retry`]), and if the driver was a try, the next
+/// waits longer, counted from now rather than from when its room is given back. Recorded only
+/// when the harness was not blocked already for the same reason, so a try that fails the same way
+/// adds nothing to the log. Blocks.
+pub(crate) fn block(shared: &Shared, harness: HarnessId, why: Blocked, driver: DriverId) {
+    shared.fleet.try_ended(driver);
     let _held = shared.blocks.lock().expect("blocks lock");
     if shared
         .daemon
@@ -639,8 +643,7 @@ fn reasons(state: &ProjectState, daemon: &DaemonState, why: &[Incompatible]) -> 
                 model.0
             ),
             Incompatible::HarnessBlocked(h) => format!(
-                "{} cannot be used until the builder acts on it, as the list of what needs the \
-                 builder says",
+                "{} is blocked, and the daemon tries it again by itself until a try works",
                 harness(*h)
             ),
             Incompatible::CoolingOff(of) => format!(

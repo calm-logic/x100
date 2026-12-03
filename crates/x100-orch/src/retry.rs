@@ -172,7 +172,10 @@ mod tests {
         let mut s = Schedule::default();
         assert!(!s.tick(vec![block(h, at(0))], at(0)));
         assert_eq!(s.due(at(9)).count(), 0, "not before the first wait");
-        assert!(s.tick(vec![block(h, at(0))], at(10)), "the loops are woken once");
+        assert!(
+            s.tick(vec![block(h, at(0))], at(10)),
+            "the loops are woken once"
+        );
         assert!(!s.tick(vec![block(h, at(0))], at(11)), "and not again");
         assert_eq!(s.due(at(10)).collect::<Vec<_>>(), [h]);
 
@@ -205,7 +208,11 @@ mod tests {
         assert_eq!(s.due(at(509)).count(), 0);
         assert_eq!(s.due(at(510)).collect::<Vec<_>>(), [h], "ten seconds after");
         s.started(h, DriverId::from_u128(2), at(505));
-        assert_eq!(s.due(at(510)).count(), 1, "a start before it was due is no try");
+        assert_eq!(
+            s.due(at(510)).count(),
+            1,
+            "a start before it was due is no try"
+        );
     }
 
     /// Signing in again changes the login files, and the next try is now rather than after the
@@ -237,7 +244,10 @@ mod tests {
         let new = dir.path().join("new");
         std::fs::write(&new, "new").unwrap();
         std::fs::rename(&new, &file).unwrap();
-        assert!(with_login(&mut s, at(14)), "due now, and the loops are woken");
+        assert!(
+            with_login(&mut s, at(14)),
+            "due now, and the loops are woken"
+        );
         assert_eq!(s.due(at(14)).collect::<Vec<_>>(), [h]);
     }
 }

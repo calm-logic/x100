@@ -1548,7 +1548,10 @@ mod login_tests {
         write(&claude.join("new"), "refreshed elsewhere");
         std::fs::rename(claude.join("new"), claude.join(".credentials.json")).unwrap();
         assert!(shown.replaced(), "renamed over");
-        assert!(!super::ShownLogin::now(login).replaced(), "a new driver's is current");
+        assert!(
+            !super::ShownLogin::now(login).replaced(),
+            "a new driver's is current"
+        );
     }
 
     #[test]

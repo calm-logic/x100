@@ -24,7 +24,7 @@ pub fn incompatible(n: &Names, why: &Incompatible) -> String {
             model.0
         ),
         Incompatible::HarnessBlocked(h) => format!(
-            "{} cannot be used until you act on it",
+            "{} is blocked until a try of it works",
             words::harness(n.daemon, *h)
         ),
         Incompatible::CoolingOff(what) => format!(
@@ -130,7 +130,7 @@ pub(crate) fn unfit(u: Unfit) -> &'static str {
     match u {
         Unfit::Disallowed => "the builder stopped allowing it",
         Unfit::CoolingOff => "its model is cooling off",
-        Unfit::HarnessBlocked => "its harness cannot be used until the builder acts on it",
+        Unfit::HarnessBlocked => "its harness is blocked until a try of it works",
         Unfit::Allowance => "its login has used what this work may use of a usage window",
         Unfit::RangeNarrowed => "the effort range was narrowed",
         Unfit::EffortChanged => "the task needs more effort than it runs at",

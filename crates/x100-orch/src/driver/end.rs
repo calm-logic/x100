@@ -93,8 +93,8 @@ impl Actor_ {
                     self.driver
                 );
             } else {
-                let (shared, harness) = (Arc::clone(&self.shared), r.harness);
-                blocking(move || route::block(&shared, harness, why)).await;
+                let (shared, harness, driver) = (Arc::clone(&self.shared), r.harness, self.driver);
+                blocking(move || route::block(&shared, harness, why, driver)).await;
             }
         } else if let (
             Failure::Error {

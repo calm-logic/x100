@@ -552,7 +552,9 @@ fn driver_wait(state: &ProjectState, agent: AgentId) -> &'static str {
                 "it is queued for capacity: a usage window, the machine's room or a cap"
             }
             DriverWait::RoundEnd => "the objective's round is over",
-            DriverWait::Harness => "a harness it needs is blocked until the builder acts",
+            DriverWait::Harness => {
+                "a harness it needs is blocked until the daemon's next try of it works"
+            }
             DriverWait::Setting => "nothing it may run on is allowed, or in its effort range",
         },
         _ => "it no longer waits",

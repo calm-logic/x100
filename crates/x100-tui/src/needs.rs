@@ -13,9 +13,7 @@ use x100_core::action::Decision;
 use x100_core::control::StopTarget;
 use x100_core::fold::{Act, Stuck, WaitingKind};
 use x100_core::id::ProjectId;
-use x100_proto::{
-    PauseProject, ResumeProject, StartWorkAgain, StopEverything, StopWork,
-};
+use x100_proto::{PauseProject, ResumeProject, StartWorkAgain, StopEverything, StopWork};
 
 use crate::app::{App, Tab, Where};
 use crate::page::{BAD, BOLD, DIM, WARN, clip};
