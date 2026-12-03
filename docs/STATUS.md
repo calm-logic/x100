@@ -5,6 +5,31 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **The issue-statuses migration reads every live log (2026-12-02, branch `feat/issue-statuses-migration`
+  from c09156e7).** Its first run on the builder's data left ML Tutor unreadable (event 16365, `Done does not
+  accept ProgressNoted`); x100 (event 7290) and File Converter (event 709) were refused too. A task handed on
+  whole is Done at its first merge now, but older logs go on after it: the lead reports up, the chief accepts,
+  merges follow at each level, and some tasks were sent back, handed on again and merged once more.
+  `scripts/migrate-issue-statuses.py` now rewrites each row about a task once the new fold has it Done: what an
+  agent said (reports, send-back notes, discard reasons) is its comment on the task; everything else is
+  `removed`, with the row kept whole in its text. ARCHITECTURE.md "The migration" says which is which.
+  - `x100-fold-check` (x100-store) opens a data directory as the daemon does and folds every project. The script
+    takes it as its second argument and runs it after rewriting; if any project does not fold, it puts back the
+    logs it rewrote and says NOT DONE.
+  - Proved on read-only copies of the builder's four projects (ML Tutor, x100, File Converter, and the benchmark's
+    File Converter): all fold after the migration. Old against new: 14 x100 tasks differ from a plain rename.
+    T-069, T-135, T-142, T-221 and T-252 go from In progress to In review: each was last sent back or its
+    merge failed. T-084, T-107, T-110, T-116, T-124, T-133, T-202, T-203 and T-239 go to Done: each was handed
+    on and merged, then held by Tech. Before landing on main, that merge was into Tech's branch, so T-084 and
+    T-239, which Tech re-queued today to land on main, and T-133 and T-202, also re-queued, are Done in the new
+    build though their work may not be on main. The script names the five re-handed with nothing merged since
+    (T-084, T-107, T-133, T-202, T-239).
+  - Checked on Linux/WSL2: `cargo build`, `clippy -D warnings` and `fmt --check` clean; `cargo test --workspace
+    --no-fail-fast` 1,788 passed, 3 failed, 19 ignored, nothing skipped. x100-app `an_agent_three_levels_down…`
+    is on the known-flaky list. x100-mcp `the_builder_runs_a_project_over_mcp` and x100-orch
+    `a_checks_whole_output_is_kept…` failed under the full run and passed alone and in their whole files. The
+    two new migration tests fail with the branch's earlier script. Not verified on macOS.
+
 - **"Fix subagents" holds every agent to the chat pick's model, and a turn queued on room starts once room frees
   (2026-12-02, owner's requests, branch `feat/fix-subagents`).**
   - The model picker's bottom left has a "Fix subagents" checkbox (off and disabled on Auto). With it on, every
