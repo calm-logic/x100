@@ -258,48 +258,39 @@ pub fn programs(names: &[&str], extra: &[PathBuf]) -> Vec<PathBuf> {
     compact
 }
 
-/// Where x100 keeps the Playwright it installs for sandboxes: in its data directory, beside `sb`
-/// rather than in it, since `sb` is cleared at every start and the install takes a fetch.
-pub fn shared_toolchain_dir(config: &Config) -> PathBuf {
-    config.data_dir.join("toolchain")
-}
-
 /// The shared toolchain as it is on this machine now: the Node [`x100_sandbox::toolchain::find_node`]
-/// chooses from the daemon's `PATH` and `nvm`'s installs, and x100's Playwright if it is ready,
-/// its browsers in the builder's Playwright cache. With a Node and no Playwright ready, also what
-/// [`prepare_shared_toolchain`] needs to make one.
-pub fn shared_toolchain(config: &Config) -> (Toolchain, Option<(Node, PathBuf)>) {
+/// chooses from the daemon's `PATH` and `nvm`'s installs, and x100's Playwright in the builder's
+/// cache folder if it is ready, its browsers in the builder's Playwright cache. With a Node and no
+/// Playwright ready, also what [`prepare_shared_toolchain`] needs to make one: the Node, x100's
+/// folder in the cache and the browsers' folder.
+pub fn shared_toolchain() -> (Toolchain, Option<(Node, PathBuf, PathBuf)>) {
     use x100_sandbox::toolchain::{
-        browsers_dir, find_node, nvm_dir, playwright_at, playwright_prefix,
+        browsers_dir, find_node, nvm_dir, playwright_at, playwright_prefix, toolchain_dir,
     };
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let node = find_node(
         std::env::var_os("PATH").as_deref(),
         nvm_dir(home.as_deref()).as_deref(),
     );
-    let browsers = browsers_dir(home.as_deref());
-    let playwright = browsers
-        .as_deref()
-        .and_then(|b| playwright_at(&playwright_prefix(&shared_toolchain_dir(config)), b));
-    let missing = match (&node, &playwright, browsers) {
-        (Some(node), None, Some(browsers)) => Some((node.clone(), browsers)),
+    let places = toolchain_dir(home.as_deref()).zip(browsers_dir(home.as_deref()));
+    let playwright = places
+        .as_ref()
+        .and_then(|(dir, browsers)| playwright_at(&playwright_prefix(dir), browsers));
+    let missing = match (&node, &playwright, places) {
+        (Some(node), None, Some((dir, browsers))) => Some((node.clone(), dir, browsers)),
         _ => None,
     };
     (Toolchain { node, playwright }, missing)
 }
 
-/// Installs x100's Playwright with `node`'s npm and its Chromium into `browsers`, as the builder,
-/// and returns the toolchain with it. Blocks for as long as the downloads take.
+/// Installs x100's Playwright in `dir` with `node`'s npm, and its Chromium into `browsers`, as
+/// the builder, and returns the toolchain with it. Blocks for as long as the downloads take.
 pub fn prepare_shared_toolchain(
-    config: &Config,
     node: Node,
+    dir: &Path,
     browsers: &Path,
 ) -> Result<Toolchain, String> {
-    let playwright = x100_sandbox::toolchain::prepare_playwright(
-        &shared_toolchain_dir(config),
-        &node,
-        browsers,
-    )?;
+    let playwright = x100_sandbox::toolchain::prepare_playwright(dir, &node, browsers)?;
     Ok(Toolchain {
         node: Some(node),
         playwright: Some(playwright),

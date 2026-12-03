@@ -11,8 +11,8 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   was an `nvm` v14), the Evaluator about three installing Chromium again, and the daemon's commit of the
   Implementer's worktree after a failed driver took 6,536 files of `node_modules` (75 MB) into commit 181d039.
   Now every sandbox shows the newest long-term Node on the machine (or one listed in `sandbox_programs`) and
-  Playwright 1.64.1, which the daemon installs once into `<data>/toolchain` with its Chromium in the builder's
-  Playwright cache, first on `PATH` with `NODE_PATH`, `npm_config_prefix` and `PLAYWRIGHT_BROWSERS_PATH`; the
+  Playwright 1.64.1, which the daemon installs once per machine into `~/.cache/x100/toolchain` with its Chromium
+  in the builder's Playwright cache, first on `PATH` with `NODE_PATH`, `npm_config_prefix` and `PLAYWRIGHT_BROWSERS_PATH`; the
   start pack names both (`x100_sandbox::toolchain`, `Sandboxes::build_env`, `toolchain_in`). The daemon's
   commits exclude `x100_store::git::LEFT_OUT` (`node_modules`, `target`, `.venv`, `dist` and the like) by
   pathspec, so an agent's own `git add` is unchanged. Tests: `x100-sandbox --test toolchain` (real Node and

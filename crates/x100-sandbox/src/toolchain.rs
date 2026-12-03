@@ -8,9 +8,10 @@
 //!
 //! The Node is found on the machine: the newest of the long-term-support line among those on the
 //! daemon's `PATH` and `nvm`'s installs ([`find_node`]). The Playwright is x100's own, of the
-//! version [`PLAYWRIGHT`] names, installed by the daemon with that Node's npm into a folder of
-//! its data directory laid out as an npm global prefix, its browsers in the builder's own
-//! Playwright cache, where the builder's own Playwright keeps them ([`prepare_playwright`]). A
+//! version [`PLAYWRIGHT`] names, installed by the daemon with that Node's npm into the builder's
+//! cache folder ([`toolchain_dir`]) laid out as an npm global prefix, its browsers in the
+//! builder's own Playwright cache, where the builder's own Playwright keeps them
+//! ([`prepare_playwright`]). A
 //! package and a browser build come together or not at all: a Chromium alone left agents
 //! installing a package of another version, which then looked for a browser that was not there.
 
@@ -213,8 +214,20 @@ pub fn nvm_dir(home: Option<&Path>) -> Option<PathBuf> {
         .or_else(|| home.map(|h| h.join(".nvm")))
 }
 
+/// The builder's cache folder: `~/Library/Caches` on macOS, else `$XDG_CACHE_HOME` when it is an
+/// absolute path, else `~/.cache`.
+fn cache_dir(home: &Path) -> PathBuf {
+    if cfg!(target_os = "macos") {
+        return home.join("Library/Caches");
+    }
+    std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| home.join(".cache"))
+}
+
 /// Where the builder's Playwright keeps its browsers: `PLAYWRIGHT_BROWSERS_PATH` when it names a
-/// folder, else Playwright's own default for this system.
+/// folder, else Playwright's own default for this system, `ms-playwright` in the cache folder.
 pub fn browsers_dir(home: Option<&Path>) -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("PLAYWRIGHT_BROWSERS_PATH")
         && !p.is_empty()
@@ -222,15 +235,14 @@ pub fn browsers_dir(home: Option<&Path>) -> Option<PathBuf> {
     {
         return Some(PathBuf::from(p));
     }
-    let home = home?;
-    if cfg!(target_os = "macos") {
-        return Some(home.join("Library/Caches/ms-playwright"));
-    }
-    let cache = std::env::var_os("XDG_CACHE_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .unwrap_or_else(|| home.join(".cache"));
-    Some(cache.join("ms-playwright"))
+    Some(cache_dir(home?).join("ms-playwright"))
+}
+
+/// Where x100 keeps the Playwright it installs: `x100/toolchain` in the builder's cache folder,
+/// beside the browsers, so every daemon on the machine, a benchmark run's among them, installs it
+/// once, and nothing of a daemon's data directory is shown to its sandboxes for it.
+pub fn toolchain_dir(home: Option<&Path>) -> Option<PathBuf> {
+    Some(cache_dir(home?).join("x100/toolchain"))
 }
 
 /// x100's Playwright at `prefix`, if it is there, of the pinned version, and every browser build
@@ -290,9 +302,10 @@ pub fn playwright_prefix(dir: &Path) -> PathBuf {
 /// Makes x100's Playwright ready in `dir` ([`playwright_prefix`]) with `node`'s npm, its
 /// browsers in `browsers`, and returns it. What is there already is kept: a ready one is
 /// returned at once, and a package already installed only has its browsers installed, which
-/// Playwright skips where they are complete. The package goes into a folder beside it first and
-/// is renamed into place, so a daemon stopped halfway leaves nothing taken for ready. Prefixes
-/// of other versions in `dir` are removed once this one is ready. Fetches from npm's registry and
+/// Playwright skips where they are complete. The package goes into a folder of this process's
+/// beside it first and is renamed into place, so a daemon stopped halfway leaves nothing taken
+/// for ready, and two daemons installing at once each finish with the one that landed first.
+/// Prefixes of other versions are left: another x100 build on the machine may use one. Fetches from npm's registry and
 /// Playwright's download site, as the builder: run on a thread of its own.
 pub fn prepare_playwright(dir: &Path, node: &Node, browsers: &Path) -> Result<Playwright, String> {
     let prefix = playwright_prefix(dir);
@@ -327,12 +340,16 @@ pub fn prepare_playwright(dir: &Path, node: &Node, browsers: &Path) -> Result<Pl
         ))
     };
     let cli = prefix.join("lib/node_modules/playwright/cli.js");
-    if !cli.is_file()
-        || package_version(&prefix.join("lib/node_modules/playwright")).as_deref()
-            != Some(PLAYWRIGHT)
-    {
+    let installed = || {
+        cli.is_file()
+            && package_version(&prefix.join("lib/node_modules/@playwright/test")).as_deref()
+                == Some(PLAYWRIGHT)
+            && package_version(&prefix.join("lib/node_modules/playwright")).as_deref()
+                == Some(PLAYWRIGHT)
+    };
+    if !installed() {
         std::fs::create_dir_all(dir).map_err(|e| format!("making {}: {e}", dir.display()))?;
-        let part = dir.join(format!("playwright-{PLAYWRIGHT}.part"));
+        let part = dir.join(format!(".part-{PLAYWRIGHT}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&part);
         run(
             "installing Playwright with npm",
@@ -348,9 +365,17 @@ pub fn prepare_playwright(dir: &Path, node: &Node, browsers: &Path) -> Result<Pl
                 .arg(format!("playwright@{PLAYWRIGHT}"))
                 .arg(format!("@playwright/test@{PLAYWRIGHT}")),
         )?;
-        let _ = std::fs::remove_dir_all(&prefix);
-        std::fs::rename(&part, &prefix)
-            .map_err(|e| format!("moving {} into place: {e}", part.display()))?;
+        if installed() {
+            // Another daemon's landed meanwhile.
+            let _ = std::fs::remove_dir_all(&part);
+        } else {
+            let _ = std::fs::remove_dir_all(&prefix);
+            let moved = std::fs::rename(&part, &prefix);
+            let _ = std::fs::remove_dir_all(&part);
+            if !installed() {
+                moved.map_err(|e| format!("moving {} into place: {e}", part.display()))?;
+            }
+        }
     }
     std::fs::create_dir_all(browsers).map_err(|e| format!("making {}: {e}", browsers.display()))?;
     run(
@@ -359,23 +384,13 @@ pub fn prepare_playwright(dir: &Path, node: &Node, browsers: &Path) -> Result<Pl
             .arg(&cli)
             .args(["install", "chromium"]),
     )?;
-    let ready = playwright_at(&prefix, browsers).ok_or_else(|| {
+    playwright_at(&prefix, browsers).ok_or_else(|| {
         format!(
             "Playwright {PLAYWRIGHT} was installed in {} but its Chromium is not complete in {}",
             prefix.display(),
             browsers.display()
         )
-    })?;
-    if let Ok(entries) = std::fs::read_dir(dir) {
-        for e in entries.flatten() {
-            let name = e.file_name();
-            let name = name.to_string_lossy();
-            if name.starts_with("playwright-") && e.path() != prefix {
-                let _ = std::fs::remove_dir_all(e.path());
-            }
-        }
-    }
-    Ok(ready)
+    })
 }
 
 #[cfg(test)]

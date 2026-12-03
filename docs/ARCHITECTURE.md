@@ -2818,8 +2818,7 @@ Sandboxes end with the daemon.
 speak the daemon's protocol: the builder's own tools are kept from agents by the tool catalogue, and this is the
 other half. A sandbox's own directory is under the data directory's `sb`, and the proxy's public certificate
 (`vault/authority.pem`) is shown to a sandbox that has the proxy; a lab run's checkout is under the data
-directory too. So is `toolchain`, read-only, which holds only the Playwright x100 installs for sandboxes (see The
-shared Node and Playwright). Nothing else of it is shown. `x100d --test daemon_socket` runs one probe from inside an agent's,
+directory too. Nothing else of it is shown. `x100d --test daemon_socket` runs one probe from inside an agent's,
 a preview's, a check's and a lab driver's sandbox, through a real daemon: the socket is not at its path,
 connecting there fails, no socket anywhere the sandbox shows has the daemon socket's device and inode, and no
 file of the data directory is listed outside `sb`, the sandbox's working directory and the certificate. The same
@@ -3132,21 +3131,24 @@ objective's) now shows read-only, and is given first on `PATH` (`Sandboxes::buil
   sandbox") is the Node instead, the first there is, read at each sandbox's making.
 - **x100's Playwright, installed by the daemon.** `playwright` and `@playwright/test` at the version pinned in
   `x100_sandbox::toolchain::PLAYWRIGHT` (1.64.1), installed with the found Node's npm into
-  `<data>/toolchain/playwright-<version>` laid out as an npm global prefix (`bin/playwright`,
-  `lib/node_modules`), with `--ignore-scripts`, then `playwright install chromium` with its browsers in the
+  `x100/toolchain/playwright-<version>` in the builder's cache folder (`$XDG_CACHE_HOME`, else `~/.cache`;
+  `~/Library/Caches` on macOS) laid out as an npm global prefix (`bin/playwright`, `lib/node_modules`), with
+  `--ignore-scripts`, then `playwright install chromium` with its browsers in the
   builder's own Playwright cache (`PLAYWRIGHT_BROWSERS_PATH` if the daemon has one, else `~/.cache/ms-playwright`,
   `~/Library/Caches/ms-playwright` on macOS), where the builder's own Playwright keeps them, so a build already
   there is not fetched again. A package and its browser come together or not at all: a browser alone leaves
   agents installing a package of another version, which looks for a browser build that is not there. A daemon on
-  real harnesses with a Node and no ready Playwright installs it on a thread of its own at start, once
-  (`x100d::contain::prepare_shared_toolchain`); one on the fake harness fetches nothing. The package goes into a
-  folder beside its place and is renamed in, so a daemon stopped halfway leaves nothing taken for ready, and
-  ready means both packages at the pinned version and the `chromium` and `chromium-headless-shell` builds its
-  `browsers.json` names complete (`INSTALLATION_COMPLETE`). Prefixes of other versions go once a new one is
-  ready. The version is pinned in x100's source, so what the daemon fetches as the builder is never chosen by an
+  real harnesses with a Node and no ready Playwright installs it on a thread of its own at start
+  (`x100d::contain::prepare_shared_toolchain`); one on the fake harness fetches nothing. In the cache rather than
+  the data directory, so every daemon on the machine, each benchmark run's fresh one among them, installs it once,
+  and nothing of a data directory is shown for it. The package goes into a folder of the installing process's
+  beside its place and is renamed in, so a daemon stopped halfway leaves nothing taken for ready, and two
+  installing at once each end with the one that landed first. Ready means both packages at the pinned version and
+  the `chromium` and `chromium-headless-shell` builds its `browsers.json` names complete
+  (`INSTALLATION_COMPLETE`). Prefixes of other versions are left, since another x100 build on the machine may
+  use one. The version is pinned in x100's source, so what the daemon fetches as the builder is never chosen by an
   agent; this is not the fetch for agents the Rust paragraph above declines. Sandboxes made before it is ready
   keep what they show and are not told of it (`Sandboxes::toolchain_in` gives a sandbox only the parts it shows).
-  It is the one part of x100's data directory shown to a sandbox besides `sb` and the proxy's certificate.
 - **The variables.** `NODE_PATH` (its `lib/node_modules`, so `require('playwright')` and a test file's
   `@playwright/test` resolve from any folder), `npm_config_prefix` (the prefix, so `npx playwright` finds the
   installed one before it fetches, and `npm i -g` fails at once on the read-only prefix as it already did on a
@@ -3166,7 +3168,8 @@ own preparation on this machine, then in a bubblewrap sandbox with no network an
 found Node, requires the package, launches its Chromium, reads a page's title, and has `npx --offline playwright
 --version` name the pinned version; without bubblewrap, a Node or a Playwright it fails naming them unless
 `X100_SKIP` names `bubblewrap`, `node` or `browser`. `x100d --test toolchain` starts a daemon on the fake harness
-with stand-in `nvm` installs (v14, v40, v41) and a stand-in ready Playwright: the chief's sandbox runs v40 first
+with stand-in `nvm` installs (v14, v40, v41) and a stand-in ready Playwright in a stand-in builder's cache: the
+chief's sandbox runs v40 first
 on its `PATH`, is given the variables, sees the browsers, and its start pack names both.
 
 **Disk.** Two rules:

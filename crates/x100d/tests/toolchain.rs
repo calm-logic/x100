@@ -1,6 +1,7 @@
 //! The shared toolchain through the daemon as a child process on the fake harness, with a real
 //! sandbox: the daemon finds the newest long-term Node among `nvm`'s installs and x100's
-//! Playwright ready in its data directory with its Chromium in the builder's Playwright cache,
+//! Playwright ready in the builder's cache folder with its Chromium in the builder's Playwright
+//! cache,
 //! and the chief's sandbox runs that Node first on its `PATH`, is pointed at that Playwright and
 //! sees its browsers, and its start pack says both are there. Stand-ins for each, so nothing is
 //! fetched: `x100-sandbox`'s `toolchain` test runs the real ones.
@@ -70,10 +71,10 @@ fn nvm(home: &Path) -> PathBuf {
     versions.join("v40.0.0")
 }
 
-/// x100's Playwright as the daemon leaves it once installed, and the builder's Playwright cache
-/// with its Chromium builds complete.
-fn playwright(data: &Path, browsers: &Path) -> PathBuf {
-    let prefix = x100_sandbox::toolchain::playwright_prefix(&data.join("toolchain"));
+/// x100's Playwright as the daemon leaves it once installed in the cache folder `cache`, and the
+/// builder's Playwright cache with its Chromium builds complete.
+fn playwright(cache: &Path, browsers: &Path) -> PathBuf {
+    let prefix = x100_sandbox::toolchain::playwright_prefix(&cache.join("x100/toolchain"));
     let modules = prefix.join("lib/node_modules");
     for package in ["playwright", "@playwright/test"] {
         std::fs::create_dir_all(modules.join(package)).unwrap();
@@ -106,13 +107,16 @@ async fn the_chiefs_sandbox_runs_the_shared_node_sees_the_shared_playwright_and_
     std::fs::write(env.scripts.join("fake.toml"), script()).unwrap();
     let home = env.dir.path().join("builder");
     let node = nvm(&home);
-    let browsers = env.dir.path().join("ms-playwright");
-    let prefix = playwright(&env.data, &browsers);
+    let cache = home.join(".cache");
+    let browsers = cache.join("ms-playwright");
+    let prefix = playwright(&cache, &browsers);
     let mut daemon = DaemonProc::spawn_adding(
         env.daemon_args(Path::new(env!("CARGO_BIN_EXE_x100d-fake-harness"))),
         &[
             ("HOME", home.display().to_string()),
             ("NVM_DIR", home.join(".nvm").display().to_string()),
+            ("XDG_CACHE_HOME", cache.display().to_string()),
+            // Named, so one the test's own environment holds is not the daemon's.
             ("PLAYWRIGHT_BROWSERS_PATH", browsers.display().to_string()),
         ],
     );

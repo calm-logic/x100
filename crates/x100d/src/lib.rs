@@ -181,7 +181,7 @@ impl Daemon {
         // Made before the first sandbox, so a build the builder's own wrapper starts finds x100's
         // own slots there from the start.
         let builds = contain::build_shim(&config, settings().build_slots);
-        let (toolchain, unprepared) = contain::shared_toolchain(&config);
+        let (toolchain, unprepared) = contain::shared_toolchain();
         let orch = Orchestrator::new(x100_orch::Config {
             clock: Arc::clone(&clock),
             dice: Arc::clone(&config.dice),
@@ -217,14 +217,14 @@ impl Daemon {
         opened.proxy.admit_with(orch.admission());
         // A daemon on the fake harness fetches nothing; one on real harnesses installs its
         // Playwright once, and sandboxes made after are given it.
-        if let Some((node, browsers)) = unprepared.filter(|_| config.scripts_dir.is_none()) {
-            let (config, orch) = (config.clone(), orch.clone());
+        if let Some((node, dir, browsers)) = unprepared.filter(|_| config.scripts_dir.is_none()) {
+            let orch = orch.clone();
             tokio::task::spawn_blocking(move || {
                 eprintln!(
                     "x100d: installing Playwright {} and its Chromium for sandboxes",
                     x100_sandbox::toolchain::PLAYWRIGHT
                 );
-                match contain::prepare_shared_toolchain(&config, node, &browsers) {
+                match contain::prepare_shared_toolchain(node, &dir, &browsers) {
                     Ok(toolchain) => orch.set_toolchain(toolchain),
                     Err(e) => eprintln!(
                         "x100d: sandboxes have no Playwright, since installing it failed: {e}"
