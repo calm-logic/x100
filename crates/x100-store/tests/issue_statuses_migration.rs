@@ -130,6 +130,16 @@ fn every_log_of_the_last_build_reads_after_the_migration_with_each_task_at_its_n
         let data = dir.path().join("x100");
         std::fs::create_dir_all(&data).unwrap();
         fixture::restore(&scenario, &data);
+        // These fixtures also predate removal of lab sessions. Apply that independent rewrite
+        // before measuring the changes made by the issue-status migration.
+        let cleanup = Command::new(&python)
+            .args(["-I", "-B", "-c", "import pathlib, runpy, sys
+migrate = runpy.run_path(sys.argv[1])['migrate']
+for db in pathlib.Path(sys.argv[2]).glob('projects/*/store.sqlite'): migrate(db)"])
+            .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../../scripts/migrate-remove-trials.py"))
+            .arg(&data)
+            .output().unwrap();
+        assert!(cleanup.status.success(), "{name}: {}", said(&cleanup));
         if fixture::facts(&data).is_err() {
             refused_before += 1;
         }

@@ -536,7 +536,8 @@ impl ProjectStore {
                 };
                 let authorized = rows.iter().map(location).collect();
                 let matches = self.log.matching_passages(&expression, &authorized)?;
-                rows.retain(|p| matches.contains(&location(p)));
+                // A child summary also quotes the linked task or later lifecycle entries.
+                rows.retain(|p| p.kind == BlockKind::Subagent || matches.contains(&location(p)));
             }
             let mut db = Connection::open_in_memory()?;
             db.execute_batch("CREATE VIRTUAL TABLE passages USING fts5(quote)")?;
