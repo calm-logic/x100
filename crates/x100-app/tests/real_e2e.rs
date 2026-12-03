@@ -575,7 +575,17 @@ fn watch(
     let mut settled_since: Option<Instant> = None;
     loop {
         pump(vcx);
-        observe(vcx, &team, &mut seen);
+        let pane = vcx.read(|cx| {
+            window
+                .read(cx)
+                .unwrap()
+                .project(project)
+                .unwrap()
+                .chat
+                .read(cx)
+                .thread()
+        });
+        observe(vcx, &team, pane, &mut seen);
         let log = std::fs::read_to_string(daemon_log).unwrap_or_default();
         for sign in [
             "usage window is",
@@ -620,14 +630,19 @@ fn watch(
 
 /// Keeps the CEO's pill while it works, and opens its thread when it runs agents, with its raw
 /// terminal on.
-fn observe(vcx: &mut VisualTestContext, team: &Entity<TeamView>, seen: &mut Seen) {
+fn observe(
+    vcx: &mut VisualTestContext,
+    team: &Entity<TeamView>,
+    pane: Option<Entity<x100_app::team::ThreadPane>>,
+    seen: &mut Seen,
+) {
     let header = vcx.read(|cx| team.read(cx).header());
     if let Some(label) = header.and_then(|h| vcx.read(|cx| h.read(cx).shown()?.driver.clone()))
         && seen.ceo_working_on.is_none()
     {
         seen.ceo_working_on = Some(label);
     }
-    if let Some(pane) = vcx.read(|cx| team.read(cx).threads()) {
+    if let Some(pane) = pane {
         // The terminal is behind the thread's toggle: the CEO's is drawn once it is switched on.
         if !vcx.read(|cx| pane.read(cx).raw_on()) {
             pane.update(vcx, |p, cx| p.set_raw(true, cx));

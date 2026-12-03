@@ -717,42 +717,18 @@ fn a_new_project_is_named_when_its_ceo_sets_it_up_and_another_waits_for_its_mess
     });
     assert!(!state(&client, project).project().unwrap().is_set_up());
 
-    // A CEO with no leads opens straight to the unified chief detail view with output expanded.
+    // Before the chief forms a team its table and controls are already available.
     pump_until(&mut vcx, "the main panel opens", |vcx| {
         bounds(vcx, "tab-Team").is_some()
     });
     let team = team(window, &vcx, project);
-    let ceo = state(&client, project).project().unwrap().ceo;
-    pump_until(&mut vcx, "the CEO's view is drawn", |vcx| {
-        bounds(vcx, "head").is_some() && bounds(vcx, "drill-thread").is_some()
+    pump_until(&mut vcx, "the chief table is drawn", |vcx| {
+        bounds(vcx, "team-table").is_some()
     });
-    let (focus, drilled, output) = vcx.read(|cx| {
-        let t = team.read(cx);
-        (
-            t.focus(),
-            t.drilled(),
-            t.threads().map(|o| o.read(cx).agent()),
-        )
-    });
-    assert_eq!((focus, drilled, output), (None, false, Some(ceo)));
+    assert_eq!(vcx.read(|cx| team.read(cx).focus()), None);
     assert_eq!(corner_name(&vcx, &team), "Chief");
-    assert!(
-        bounds(&mut vcx, "crumb-0").is_none(),
-        "nothing above the CEO"
-    );
-    let head = bounds(&mut vcx, "head").expect("centered agent head");
-    let name = bounds(&mut vcx, "drill-name").expect("agent name under head");
-    let out = bounds(&mut vcx, "drill-thread").expect("expanded output pane");
-    assert!(bounds(&mut vcx, "stop-agent").is_none(), "no stop button");
-    assert!(
-        name.top() >= head.bottom() - gpui::px(2.),
-        "{name:?} {head:?}"
-    );
-    assert!(
-        name.bottom() <= out.top() + gpui::px(4.),
-        "{name:?} {out:?}"
-    );
-    assert!(out.size.height > gpui::px(180.), "{out:?}");
+    assert!(bounds(&mut vcx, "crumb-0").is_none());
+    assert!(bounds(&mut vcx, "stop-agent").is_none());
 
     // The brief: the CEO sets the project up, and the name follows everywhere.
     send(

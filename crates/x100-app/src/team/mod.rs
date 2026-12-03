@@ -210,19 +210,14 @@ impl TeamView {
                 self.rows.insert(*child, row);
             }
         }
-        // Keep the focused agent's terminal and reflection live so the collapsed strip always
-        // reflects its latest thought and expanding it is instant.
-        if self
-            .threads
-            .as_ref()
-            .is_none_or(|o| o.read(cx).agent() != agent)
-        {
-            let reflection = session.clone();
+        if self.reflection.is_none() {
+            self.reflection =
+                Some(cx.new(|cx| Reflection::new(session.clone(), project, agent, cx)));
+        }
+        if focus.is_some() && self.threads.is_none() {
             let threads = cx.new(|cx| ThreadPane::new(session, project, agent, cx));
-            let observer = cx.observe(&threads, |_, _, cx| cx.notify());
+            self._threads_observer = Some(cx.observe(&threads, |_, _, cx| cx.notify()));
             self.threads = Some(threads);
-            self._threads_observer = Some(observer);
-            self.reflection = Some(cx.new(|cx| Reflection::new(reflection, project, agent, cx)));
         }
         let changed = children != self.listed;
         self.listed = children;
