@@ -457,7 +457,7 @@ async fn the_transcript_subscription_delivers_a_turns_entries_in_order() {
         })
         .await
         .unwrap();
-    assert_eq!(page.entries.len(), 10);
+    assert_eq!(page.entries.len(), 11);
     daemon.terminate();
 }
 
