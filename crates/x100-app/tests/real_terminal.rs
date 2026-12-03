@@ -264,17 +264,22 @@ fn the_ceos_view_shows_its_terminal_drivers_screen_as_recorded() {
             cx.new(|cx| Session::with_notifier(session_client, std::sync::Arc::new(|_, _| {}), cx));
         TeamView::new(session, project, cx)
     });
-    let vcx = vcx.clone();
+    let mut vcx = vcx.clone();
     let until = Instant::now() + PATIENCE;
     let (shown, want) = loop {
         vcx.run_until_parked();
         std::thread::sleep(Duration::from_millis(5));
-        let output = vcx.read(|cx| team.read(cx).output());
-        let shown = output.map(|o| vcx.read(|cx| o.read(cx).shown(cx)));
+        let pane = vcx.read(|cx| team.read(cx).threads());
+        if let Some(pane) = &pane
+            && !vcx.read(|cx| pane.read(cx).raw_on())
+        {
+            pane.update(&mut vcx, |p, cx| p.set_raw(true, cx));
+        }
+        let shown = pane.and_then(|p| vcx.read(|cx| p.read(cx).raw_shown(cx)));
         let chunks = rt.block_on(read_all(&client, project, driver));
         let want = bare_replay(&chunks);
-        // The scratch driver's screen first, then the worktree driver's.
-        if let Some(shown) = shown.filter(|s| s.len() == 2 && s[1].screen == want) {
+        // The worktree driver's screen, the newest run's.
+        if let Some(shown) = shown.filter(|s| s.driver == driver && s.screen == want) {
             break (shown, want);
         }
         assert!(
@@ -282,10 +287,10 @@ fn the_ceos_view_shows_its_terminal_drivers_screen_as_recorded() {
             "the CEO's view never showed its driver's screen"
         );
     };
-    assert_eq!(shown[1].terminal_of, Some(driver));
+    assert_eq!(shown.driver, driver);
     assert!(want.iter().any(|line| !line.trim().is_empty()), "{want:#?}");
     // Its pane draws the screen down to the program's input box and no further.
-    let painted = &shown[1].painted;
+    let painted = &shown.painted;
     assert!(painted.len() < want.len(), "{painted:#?}");
     assert_eq!(painted[..], want[..painted.len()]);
     assert!(

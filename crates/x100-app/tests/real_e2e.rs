@@ -618,8 +618,8 @@ fn watch(
     }
 }
 
-/// Keeps the CEO's pill while it works, and opens its output when it runs agents, since that is
-/// where its terminal is.
+/// Keeps the CEO's pill while it works, and opens its thread when it runs agents, with its raw
+/// terminal on.
 fn observe(vcx: &mut VisualTestContext, team: &Entity<TeamView>, seen: &mut Seen) {
     let header = vcx.read(|cx| team.read(cx).header());
     if let Some(label) = header.and_then(|h| vcx.read(|cx| h.read(cx).shown()?.driver.clone()))
@@ -627,14 +627,17 @@ fn observe(vcx: &mut VisualTestContext, team: &Entity<TeamView>, seen: &mut Seen
     {
         seen.ceo_working_on = Some(label);
     }
-    if !vcx.read(|cx| team.read(cx).terminal_open()) && bounds(vcx, "terminal-strip").is_some() {
-        team.update(vcx, |t, cx| t.set_terminal_open(true, cx));
+    if !vcx.read(|cx| team.read(cx).thread_open()) && bounds(vcx, "thread-strip").is_some() {
+        team.update(vcx, |t, cx| t.set_thread_open(true, cx));
     }
-    if let Some(output) = vcx.read(|cx| team.read(cx).output()) {
+    if let Some(pane) = vcx.read(|cx| team.read(cx).threads()) {
+        // The terminal is behind the thread's toggle: the CEO's is drawn once it is switched on.
+        if !vcx.read(|cx| pane.read(cx).raw_on()) {
+            pane.update(vcx, |p, cx| p.set_raw(true, cx));
+        }
         let drawn = vcx
-            .read(|cx| output.read(cx).shown(cx))
-            .iter()
-            .any(|s| s.terminal_of.is_some() && s.screen.iter().any(|l| !l.trim().is_empty()));
+            .read(|cx| pane.read(cx).raw_shown(cx))
+            .is_some_and(|s| s.screen.iter().any(|l| !l.trim().is_empty()));
         seen.ceo_terminal_drawn |= drawn;
     }
 }

@@ -449,13 +449,13 @@ fn the_first_message_creates_the_project_and_the_team_tab_follows_the_organisati
     assert!(crumb.bottom() <= head.top() + gpui::px(4.));
     // An agent with a team starts with its terminal collapsed to the bottom strip; clicking
     // expands the split (team on top, terminal on bottom) and dragging resizes the split.
-    assert!(!vcx.read(|cx| team.read(cx).terminal_open()));
-    assert!(bounds(&mut vcx, "terminal-strip").is_some());
-    assert!(bounds(&mut vcx, "drill-output").is_none());
-    click(&mut vcx, "terminal-strip");
-    assert!(vcx.read(|cx| team.read(cx).terminal_open()));
+    assert!(!vcx.read(|cx| team.read(cx).thread_open()));
+    assert!(bounds(&mut vcx, "thread-strip").is_some());
+    assert!(bounds(&mut vcx, "drill-thread").is_none());
+    click(&mut vcx, "thread-strip");
+    assert!(vcx.read(|cx| team.read(cx).thread_open()));
     let top_pane = bounds(&mut vcx, "agent-detail-pane").expect("team pane above terminal");
-    let bottom_pane = bounds(&mut vcx, "drill-output").expect("expanded terminal pane");
+    let bottom_pane = bounds(&mut vcx, "drill-thread").expect("expanded terminal pane");
     assert!(top_pane.bottom() <= bottom_pane.top() + gpui::px(1.));
     let share_before = vcx.read(|cx| team.read(cx).terminal_share());
     let divider = bounds(&mut vcx, "terminal-resize-handle").expect("terminal resize handle");
@@ -479,8 +479,8 @@ fn the_first_message_creates_the_project_and_the_team_tab_follows_the_organisati
         vcx.read(|cx| team.read(cx).terminal_share()) > share_before,
         "dragging the split divider upward grows the terminal section"
     );
-    click(&mut vcx, "terminal-strip");
-    assert!(!vcx.read(|cx| team.read(cx).terminal_open()));
+    click(&mut vcx, "thread-strip");
+    assert!(!vcx.read(|cx| team.read(cx).thread_open()));
     click(&mut vcx, "agent-Backend");
     assert_eq!(
         names(&rows(&vcx, &team)),
@@ -494,7 +494,7 @@ fn the_first_message_creates_the_project_and_the_team_tab_follows_the_organisati
     click(&mut vcx, "agent-Migrations");
     let (rows_now, output) = vcx.read(|cx| {
         let t = team.read(cx);
-        (t.rows().len(), t.output().map(|o| o.read(cx).agent()))
+        (t.rows().len(), t.threads().map(|o| o.read(cx).agent()))
     });
     assert_eq!((rows_now, output), (0, Some(role(&p, "Migrations"))));
     assert_eq!(corner_name(&vcx, &team), "Migrations");
@@ -526,7 +526,7 @@ fn assert_drilldown_fills_the_view(vcx: &mut VisualTestContext) {
     let crumb = bounds(vcx, "crumb-0").expect("breadcrumbs at top");
     let head = bounds(vcx, "head").expect("centered agent head");
     let name = bounds(vcx, "drill-name").expect("agent name under head");
-    let output = bounds(vcx, "drill-output").expect("expanded output pane");
+    let output = bounds(vcx, "drill-thread").expect("expanded output pane");
     assert!(bounds(vcx, "stop-agent").is_none(), "no stop button");
     assert!(
         crumb.bottom() <= head.top() + gpui::px(4.),
@@ -753,14 +753,14 @@ fn a_new_project_is_named_when_its_ceo_sets_it_up_and_another_waits_for_its_mess
     let team = team(window, &vcx, project);
     let ceo = state(&client, project).project().unwrap().ceo;
     pump_until(&mut vcx, "the CEO's view is drawn", |vcx| {
-        bounds(vcx, "head").is_some() && bounds(vcx, "drill-output").is_some()
+        bounds(vcx, "head").is_some() && bounds(vcx, "drill-thread").is_some()
     });
     let (focus, drilled, output) = vcx.read(|cx| {
         let t = team.read(cx);
         (
             t.focus(),
             t.drilled(),
-            t.output().map(|o| o.read(cx).agent()),
+            t.threads().map(|o| o.read(cx).agent()),
         )
     });
     assert_eq!((focus, drilled, output), (None, false, Some(ceo)));
@@ -771,7 +771,7 @@ fn a_new_project_is_named_when_its_ceo_sets_it_up_and_another_waits_for_its_mess
     );
     let head = bounds(&mut vcx, "head").expect("centered agent head");
     let name = bounds(&mut vcx, "drill-name").expect("agent name under head");
-    let out = bounds(&mut vcx, "drill-output").expect("expanded output pane");
+    let out = bounds(&mut vcx, "drill-thread").expect("expanded output pane");
     assert!(bounds(&mut vcx, "stop-agent").is_none(), "no stop button");
     assert!(
         name.top() >= head.bottom() - gpui::px(2.),
@@ -801,15 +801,14 @@ fn a_new_project_is_named_when_its_ceo_sets_it_up_and_another_waits_for_its_mess
         &mut vcx,
         "the CEO's terminal strip is shown under its leads",
         |vcx| {
-            bounds(vcx, "terminal-strip").is_some()
-                && vcx.read(|cx| !team.read(cx).rows().is_empty())
+            bounds(vcx, "thread-strip").is_some() && vcx.read(|cx| !team.read(cx).rows().is_empty())
         },
     );
-    if !vcx.read(|cx| team.read(cx).terminal_open()) {
-        click(&mut vcx, "terminal-strip");
+    if !vcx.read(|cx| team.read(cx).thread_open()) {
+        click(&mut vcx, "thread-strip");
     }
     pump_until(&mut vcx, "the CEO's terminal is open", |vcx| {
-        vcx.read(|cx| team.read(cx).terminal_open())
+        vcx.read(|cx| team.read(cx).thread_open())
     });
     pump_until(&mut vcx, "the CEO's skills are listed", |vcx| {
         vcx.read(|cx| {
@@ -825,9 +824,9 @@ fn a_new_project_is_named_when_its_ceo_sets_it_up_and_another_waits_for_its_mess
     // They are folded to five rows until opened, and the output has the room.
     assert!(bounds(&mut vcx, "drill-reflection").unwrap().size.height < px(190.));
     click(&mut vcx, "section-skills");
-    let own = bounds(&mut vcx, "drill-own-output").expect("the output");
+    let own = bounds(&mut vcx, "drill-own-thread").expect("the output");
     let skills = bounds(&mut vcx, "drill-reflection").expect("the skills");
-    let column = bounds(&mut vcx, "drill-output").expect("the column");
+    let column = bounds(&mut vcx, "drill-thread").expect("the column");
     assert!(own.bottom() <= skills.top(), "{own:?} {skills:?}");
     assert!(
         own.size.height * 2.5 >= column.size.height,

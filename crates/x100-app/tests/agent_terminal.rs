@@ -1,21 +1,27 @@
-//! An agent's view of terminal drivers, against a scripted daemon on a socket. The state is core's
-//! Fernleaf with Research's drivers made terminal drivers. Driver 1's terminal is a real `claude`
-//! recording; for driver 2 the daemon says it has no terminal. `real_terminal.rs` runs the same
-//! view against the real daemon.
+//! An agent's thread pane against a scripted daemon on a socket, with its drivers' terminals.
+//! The state is core's Fernleaf with Research's drivers made terminal drivers. Run 1's terminal is
+//! a real `claude` recording, which holds a screen no row of the thread does; for run 2 the daemon
+//! says it has no terminal. `real_terminal.rs` runs the same view against the real daemon.
+//!
+//! **Decided by the owner, 2026-12-03:** an agent's work is read as a thread, and the raw terminal
+//! is behind a toggle. Here that is checked as the builder meets it: a subagent's thread opens
+//! from its card and the way back is the thread it came from, an agent in two runs at once
+//! switches between them, and a prompt that only the terminal shows is reached through it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use alacritty_terminal::event::VoidListener;
 use alacritty_terminal::term::{Config, Term};
 use alacritty_terminal::vte::ansi::Processor;
-use gpui::{Bounds, Pixels, TestAppContext, VisualTestContext, prelude::*};
+use gpui::{Bounds, Entity, Pixels, TestAppContext, VisualTestContext, prelude::*};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixListener;
 use tokio::sync::mpsc;
 use x100_app::session::Session;
-use x100_app::team::AgentOutput;
+use x100_app::team::{RawState, ThreadPane};
 use x100_app::term::{FONT, SETTLE, Size, screen_text};
 use x100_client::{Client, Options};
 use x100_core::driver::{Purpose, View};
@@ -25,11 +31,14 @@ use x100_core::harness::HarnessKind;
 use x100_core::id::{AgentId, DriverId};
 use x100_core::terminal::{Chunk, ChunkKind, TermPos};
 use x100_core::testing::{FERNLEAF, START, daemon_log, fernleaf};
+use x100_core::thread::{
+    Capture, Cursor, Origin, Row, RowItem, ThreadInfo, ThreadKey, ThreadState,
+};
 use x100_core::time::Timestamp;
-use x100_core::transcript::{Entry, Item, Pos};
+use x100_core::transcript::{Item, Pos, SubEnd, SubEvent};
 use x100_proto::{
     Bytes, Call, ErrorCode, Id, Message, Notice, Response, RpcError, Snapshot, SubscriptionId,
-    TerminalNotice, TranscriptNotice,
+    TerminalNotice, ThreadList, ThreadNotice, ThreadSubscribed,
 };
 
 const CLAUDE: &[u8] = include_bytes!("data/claude.raw");
@@ -45,10 +54,121 @@ struct World {
     live: (AgentId, DriverId),
     /// What the terminals of driver 1 and the live driver hold.
     recording: Vec<Chunk>,
+    /// The threads each agent is listed with, and the rows of each thread.
+    infos: Vec<ThreadInfo>,
+    rows: HashMap<ThreadKey, Vec<Row>>,
 }
 
 fn bounds(vcx: &mut VisualTestContext, selector: &'static str) -> Option<Bounds<Pixels>> {
     vcx.debug_bounds(selector)
+}
+
+fn click(vcx: &mut VisualTestContext, selector: &'static str) {
+    let at = bounds(vcx, selector)
+        .unwrap_or_else(|| panic!("{selector} is not drawn"))
+        .center();
+    vcx.simulate_click(at, gpui::Modifiers::none());
+    vcx.run_until_parked();
+}
+
+/// A selector built at run time, for the drawn items numbered by place.
+fn leak(s: String) -> &'static str {
+    Box::leak(s.into_boxed_str())
+}
+
+fn at(ms: u64) -> Timestamp {
+    Timestamp::from_millis(START.as_millis() + ms)
+}
+
+fn row(pos: u64, ms: u64, item: Item) -> Row {
+    Row {
+        at: at(ms),
+        origin: Origin::Transcript { pos: Pos(pos) },
+        after: None,
+        turn: Some(1),
+        item: RowItem::Entry { item },
+    }
+}
+
+fn info(
+    key: ThreadKey,
+    ms: u64,
+    state: ThreadState,
+    terminal: bool,
+    w: &ProjectState,
+) -> ThreadInfo {
+    let record = w.driver(key.driver);
+    ThreadInfo {
+        task: None,
+        harness: record.map(|d| d.driver.harness),
+        model: Some("fake-brief".into()),
+        effort: None,
+        started: Some(at(ms)),
+        ended: (state == ThreadState::Ended).then(|| at(ms + 500)),
+        state,
+        how: None,
+        entries: 4,
+        capture: Capture::Whole,
+        kind: None,
+        description: None,
+        historical: false,
+        terminal,
+        key,
+    }
+}
+
+/// The calls of the second run's thread: it asks a subagent to look, which ends with its summary.
+fn second_run(call: &str) -> Vec<Row> {
+    vec![
+        row(
+            1,
+            10,
+            Item::Text {
+                text: "Two of three price per seat.".into(),
+            },
+        ),
+        row(
+            2,
+            20,
+            Item::ToolCall {
+                call: call.into(),
+                name: "Agent".into(),
+                input: serde_json::json!({"description": "look around"}),
+            },
+        ),
+        row(
+            3,
+            21,
+            Item::Subagent {
+                call: call.into(),
+                event: SubEvent::Started {
+                    kind: Some("Explore".into()),
+                    description: Some("look around".into()),
+                    model: Some("fake-brief".into()),
+                    agent: Some("a1".into()),
+                },
+            },
+        ),
+        row(
+            4,
+            30,
+            Item::Subagent {
+                call: call.into(),
+                event: SubEvent::Ended {
+                    how: SubEnd::Completed {
+                        summary: Some("Found it.".into()),
+                    },
+                },
+            },
+        ),
+        row(
+            5,
+            40,
+            Item::Text {
+                text: "Back with the prices.".into(),
+            },
+        ),
+    ]
 }
 
 fn world() -> World {
@@ -74,15 +194,144 @@ fn world() -> World {
         had.iter()
             .all(|d| !project.driver(*d).unwrap().state.is_live())
     );
+    let drivers = [had[0], had[1]];
+    let hour = 3_600_000;
+    let (run1, run2) = (
+        ThreadKey::driver(f.research, drivers[0]),
+        ThreadKey::driver(f.research, drivers[1]),
+    );
+    let child = run2.child("toolu_a");
+    let child_b = run1.child("toolu_b");
+    let mut infos = vec![
+        // Run 1 ran in a terminal, and so did run 2, but the daemon will not show run 2's.
+        info(run1.clone(), 0, ThreadState::Ended, true, &project),
+        info(run2.clone(), hour, ThreadState::Ended, true, &project),
+        info(
+            child.clone(),
+            hour + 21,
+            ThreadState::Ended,
+            false,
+            &project,
+        ),
+        info(child_b.clone(), 3, ThreadState::Running, false, &project),
+        info(
+            ThreadKey::driver(live.0, live.1),
+            0,
+            ThreadState::Running,
+            true,
+            &project,
+        ),
+    ];
+    infos[2].kind = Some("Explore".into());
+    infos[2].description = Some("look around".into());
+    infos[3].kind = Some("Plan".into());
+    infos[3].description = Some("list the shops".into());
+    let rows = HashMap::from([
+        (
+            run1,
+            vec![
+                row(
+                    1,
+                    0,
+                    Item::Input {
+                        text: "Research the shops".into(),
+                        inbox: vec![],
+                    },
+                ),
+                row(
+                    2,
+                    1,
+                    Item::Text {
+                        text: "Shown in the thread, not on the screen.".into(),
+                    },
+                ),
+                row(
+                    3,
+                    2,
+                    Item::ToolCall {
+                        call: "toolu_b".into(),
+                        name: "Agent".into(),
+                        input: serde_json::json!({"description": "list the shops"}),
+                    },
+                ),
+                row(
+                    4,
+                    3,
+                    Item::Subagent {
+                        call: "toolu_b".into(),
+                        event: SubEvent::Started {
+                            kind: Some("Plan".into()),
+                            description: Some("list the shops".into()),
+                            model: None,
+                            agent: Some("a2".into()),
+                        },
+                    },
+                ),
+            ],
+        ),
+        (run2, second_run("toolu_a")),
+        (
+            child,
+            vec![
+                row(
+                    1,
+                    22,
+                    Item::Text {
+                        text: "The prices are in prices.csv.".into(),
+                    },
+                ),
+                row(
+                    2,
+                    23,
+                    Item::ToolCall {
+                        call: "c1".into(),
+                        name: "Bash".into(),
+                        input: serde_json::json!({"command": "cat prices.csv"}),
+                    },
+                ),
+                row(
+                    3,
+                    24,
+                    Item::ToolResult {
+                        call: "c1".into(),
+                        output: "shop,price".into(),
+                        is_error: false,
+                    },
+                ),
+            ],
+        ),
+        (
+            child_b,
+            vec![row(
+                1,
+                4,
+                Item::Text {
+                    text: "Three shops are listed.".into(),
+                },
+            )],
+        ),
+        (
+            ThreadKey::driver(live.0, live.1),
+            vec![row(
+                1,
+                0,
+                Item::Text {
+                    text: "Working on the live screen.".into(),
+                },
+            )],
+        ),
+    ]);
     World {
         snapshot: Snapshot {
             daemon,
             projects: BTreeMap::from([(FERNLEAF, project)]),
         },
         research: f.research,
-        drivers: [had[0], had[1]],
+        drivers,
         live,
         recording: chunks(),
+        infos,
+        rows,
     }
 }
 
@@ -96,40 +345,6 @@ fn ok(id: Id, result: serde_json::Value) -> String {
 
 fn err(id: Id, code: ErrorCode, message: &str) -> String {
     Message::Response(Response::err(Some(id), RpcError::new(code, message))).to_line()
-}
-
-fn entry(driver: DriverId, item: Item) -> Entry {
-    Entry::new(Timestamp::from_millis(START.as_millis() + 1), driver, item)
-}
-
-/// What the agent's transcript holds: each driver's start and one line of text.
-fn transcript(d: [DriverId; 2]) -> Vec<Entry> {
-    let pack = |d| {
-        entry(
-            d,
-            Item::StartPack {
-                text: "ROLE: Research\n".into(),
-            },
-        )
-    };
-    vec![
-        pack(d[0]),
-        entry(d[0], Item::DriverChanged { from: None }),
-        entry(
-            d[0],
-            Item::Text {
-                text: "Shown on the screen, not in a log.".into(),
-            },
-        ),
-        pack(d[1]),
-        entry(d[1], Item::DriverChanged { from: Some(d[0]) }),
-        entry(
-            d[1],
-            Item::Text {
-                text: "Two of three price per seat.".into(),
-            },
-        ),
-    ]
 }
 
 /// The recording as the daemon would store it: its size, then each read the program made.
@@ -157,18 +372,6 @@ fn chunks() -> Vec<Chunk> {
     out
 }
 
-/// Entries the test hands the daemon to send later, on the transcript subscription.
-type More = Arc<Mutex<Option<mpsc::UnboundedReceiver<Entry>>>>;
-
-fn transcript_notice(position: u64, entry: Entry) -> String {
-    Message::Notice(Notice::TranscriptEntry(TranscriptNotice {
-        subscription: SubscriptionId(5),
-        position: Pos(position),
-        entry,
-    }))
-    .to_line()
-}
-
 /// Every method the view asked for, and each terminal size with its driver.
 #[derive(Clone, Default)]
 struct Asked {
@@ -187,7 +390,8 @@ impl Asked {
 }
 
 /// The daemon's side. Every method asked for is recorded.
-async fn serve(listener: UnixListener, w: Arc<World>, asked: Asked, more: More) {
+async fn serve(listener: UnixListener, w: Arc<World>, asked: Asked) {
+    let next = AtomicU64::new(10);
     loop {
         let Ok((stream, _)) = listener.accept().await else {
             return;
@@ -221,39 +425,42 @@ async fn serve(listener: UnixListener, w: Arc<World>, asked: Asked, more: More) 
                     id,
                     serde_json::json!({"subscription": 1, "snapshot": w.snapshot}),
                 )),
-                Call::SubscribeTranscript(s) if s.agent == w.research => {
-                    send(ok(id, serde_json::json!({"subscription": 5})));
-                    let entries = transcript(w.drivers);
-                    let mut position = entries.len() as u64;
-                    for (i, entry) in entries.into_iter().enumerate() {
-                        send(transcript_notice(i as u64 + 1, entry));
-                    }
-                    if let Some(mut later) = more.lock().unwrap().take() {
-                        let out = out.clone();
-                        tokio::spawn(async move {
-                            while let Some(entry) = later.recv().await {
-                                position += 1;
-                                let _ = out.send(transcript_notice(position, entry));
-                            }
-                        });
-                    }
+                Call::ListThreads(l) => {
+                    let threads: Vec<ThreadInfo> = w
+                        .infos
+                        .iter()
+                        .filter(|i| l.agent.is_none_or(|a| i.key.agent == a))
+                        .cloned()
+                        .collect();
+                    send(ok(
+                        id,
+                        serde_json::to_value(ThreadList { threads }).unwrap(),
+                    ));
                 }
-                Call::SubscribeTranscript(s) if s.agent == w.live.0 => {
-                    send(ok(id, serde_json::json!({"subscription": 6})));
-                    let started = [
-                        Item::StartPack {
-                            text: "ROLE: Live\n".into(),
-                        },
-                        Item::DriverChanged { from: None },
-                    ];
-                    for (i, item) in started.into_iter().enumerate() {
-                        let notice = TranscriptNotice {
-                            subscription: SubscriptionId(6),
-                            position: Pos(i as u64 + 1),
-                            entry: entry(w.live.1, item),
-                        };
-                        send(Message::Notice(Notice::TranscriptEntry(notice)).to_line());
-                    }
+                Call::SubscribeThread(s) => {
+                    let info = w.infos.iter().find(|i| i.key == s.thread).cloned();
+                    let Some(info) = info else {
+                        send(err(id, ErrorCode::NotFound, "no such thread"));
+                        continue;
+                    };
+                    let subscription = SubscriptionId(next.fetch_add(1, Ordering::Relaxed));
+                    send(ok(
+                        id,
+                        serde_json::to_value(ThreadSubscribed { subscription, info }).unwrap(),
+                    ));
+                    let rows = w.rows.get(&s.thread).cloned().unwrap_or_default();
+                    let n = rows.len() as u64;
+                    send(
+                        Message::Notice(Notice::ThreadRows(ThreadNotice {
+                            subscription,
+                            rows,
+                            cursor: Cursor {
+                                transcript: Some(Pos(n)),
+                                events: None,
+                            },
+                        }))
+                        .to_line(),
+                    );
                 }
                 Call::ResizeTerminal(r) => {
                     asked
@@ -293,238 +500,70 @@ fn connect(
     dir: &tempfile::TempDir,
     w: &Arc<World>,
     asked: &Asked,
-    more: More,
 ) -> Client {
     let socket = dir.path().join("x100d.sock");
     rt.block_on(async {
         let listener = UnixListener::bind(&socket).unwrap();
-        tokio::spawn(serve(listener, Arc::clone(w), asked.clone(), more));
+        tokio::spawn(serve(listener, Arc::clone(w), asked.clone()));
         Client::connect(Options::new(&socket, "test"))
             .await
             .unwrap()
     })
 }
 
-#[test]
-fn terminal_drivers_replay_and_a_refused_one_says_so() {
-    // As the window tests: a plain test, since the client wakes GPUI's tasks from Tokio's threads.
-    let mut cx = TestAppContext::single();
-    let rt = tokio::runtime::Runtime::new().unwrap();
-    let w = Arc::new(world());
-    let asked = Asked::default();
-    let (later, rx) = mpsc::unbounded_channel();
-    let more: More = Arc::new(Mutex::new(Some(rx)));
-    let dir = tempfile::tempdir().unwrap();
-    let client = connect(&rt, &dir, &w, &asked, more);
-    let research = w.research;
-    let (output, vcx) = cx.add_window_view(move |_, cx| {
-        let session =
-            cx.new(|cx| Session::with_notifier(client, std::sync::Arc::new(|_, _| {}), cx));
-        AgentOutput::new(session, FERNLEAF, research, cx)
-    });
-    let mut vcx = vcx.clone();
-
-    // The recording, replayed into a bare emulator: what driver 1's screen must show.
-    let mut want = Term::new(
-        Config::default(),
-        &Size {
-            cols: 120,
-            rows: 40,
-        },
-        VoidListener,
-    );
-    let mut parser: Processor = Processor::new();
-    parser.advance(&mut want, CLAUDE);
-    let want = screen_text(&want);
-
-    let until = Instant::now() + WAIT;
-    let shown = loop {
-        vcx.run_until_parked();
-        std::thread::sleep(Duration::from_millis(5));
-        let shown = vcx.read(|cx| output.read(cx).shown(cx));
-        if shown.len() == 2
-            && shown[0].screen == want
-            && shown[1].text.contains("Two of three price per seat.")
-        {
-            break shown;
-        }
-        assert!(
-            Instant::now() < until,
-            "the view did not settle: {shown:#?}"
-        );
-    };
-
-    // Driver 1: its own screen, replayed at its recorded size, its transcript not repeated.
-    assert_eq!(shown[0].terminal_of, Some(w.drivers[0]));
-    let first = shown[0].marker.as_deref().unwrap();
-    assert!(first.starts_with("New Driver: "), "{first}");
-    assert!(!shown[0].text.contains("Shown on the screen"));
-    // Driver 2: stitched inline right below Driver 1 with its New Driver indicator and transcript.
-    let second = shown[1].marker.as_deref().unwrap();
-    assert!(second.starts_with("New Driver: "), "{second}");
-    assert!(second.contains("woken by inbox"), "{second}");
-    assert!(
-        shown[1]
-            .text
-            .contains("This driver has no terminal to show. Its transcript follows.")
-    );
-    assert!(!shown[1].text.contains("Shown on the screen"));
-
-    let views = vcx.read(|cx| output.read(cx).terminals());
-    // Both loaded sessions render stitched inline (no collapsed "earlier-0" fold headers).
-    assert!(bounds(&mut vcx, "earlier-0").is_none());
-    assert!(bounds(&mut vcx, "driver-marker-0").is_some());
-    assert!(bounds(&mut vcx, "driver-marker-1").is_some());
-    assert!(bounds(&mut vcx, "segment-0").is_some());
-    assert!(bounds(&mut vcx, "segment-1").is_some());
-    assert_eq!(
-        vcx.read(|cx| output.read(cx).shown(cx))[0].screen,
-        want,
-        "driver 1's screen is drawn inline"
-    );
-
-    // Nothing blinks: a tool's output arriving in driver 2's log builds that log's lines again,
-    // and none of driver 1's screen. The stream follows the log as it grows, so the screen above
-    // it moves up and is laid out again where it now is, from the lines it already built.
-    let counts = |vcx: &VisualTestContext| {
-        vcx.read(|cx| {
-            let o = output.read(cx);
-            (
-                o.renders(),
-                views[0].read(cx).stats().rows_built,
-                views[1].read(cx).stats().rows_built,
-            )
-        })
-    };
-    let before = counts(&vcx);
-    for i in 0..20 {
-        later
-            .send(entry(
-                w.drivers[1],
-                Item::ToolOutput {
-                    call: "c9".into(),
-                    chunk: format!("checked shop {i}\n"),
-                },
-            ))
-            .unwrap();
-    }
-    let until = Instant::now() + WAIT;
-    while !vcx.read(|cx| {
-        output.read(cx).shown(cx)[1]
-            .text
-            .contains("checked shop 19")
-    }) {
-        vcx.run_until_parked();
-        std::thread::sleep(Duration::from_millis(5));
-        assert!(Instant::now() < until, "the tool's output did not arrive");
-    }
-    let after = counts(&vcx);
-    assert_eq!(after.1, before.1, "{before:?} {after:?}");
-    assert!(after.2 > before.2, "{before:?} {after:?}");
-
-    // Watching only: both drivers have ended, so however long their panes have held a size,
-    // the view asked to follow things and asked for nothing else.
-    vcx.executor().advance_clock(SETTLE * 4);
-    vcx.run_until_parked();
-    std::thread::sleep(Duration::from_millis(50));
-    vcx.run_until_parked();
-    assert!(
-        vcx.read(|cx| views[0].read(cx).pane()).is_some(),
-        "its pane was measured while it was open"
-    );
-    assert_eq!(asked.resized(), []);
-    let asked = asked.methods();
-    for method in &asked {
-        assert!(
-            [
-                "hello",
-                "events.subscribe",
-                "transcript.subscribe",
-                "terminal.subscribe"
-            ]
-            .contains(&method.as_str()),
-            "{asked:?}"
-        );
-    }
-    assert_eq!(
-        asked.iter().filter(|m| *m == "terminal.subscribe").count(),
-        2
-    );
-    drop(rt);
+/// A thread pane for `agent` in a window of its own, against the scripted daemon.
+struct Pane {
+    pane: Entity<ThreadPane>,
+    vcx: VisualTestContext,
+    asked: Asked,
+    _rt: tokio::runtime::Runtime,
+    _dir: tempfile::TempDir,
 }
 
-#[test]
-fn a_live_drivers_terminal_is_asked_to_take_the_panes_size_once_and_again_when_it_changes() {
-    let mut cx = TestAppContext::single();
+fn open(cx: &mut TestAppContext, w: &Arc<World>, agent: AgentId) -> Pane {
     let rt = tokio::runtime::Runtime::new().unwrap();
-    let w = Arc::new(world());
     let asked = Asked::default();
-    let more: More = Arc::new(Mutex::new(None));
     let dir = tempfile::tempdir().unwrap();
-    let client = connect(&rt, &dir, &w, &asked, more);
-    let (agent, driver) = w.live;
-    let (output, vcx) = cx.add_window_view(move |_, cx| {
+    let client = connect(&rt, &dir, w, &asked);
+    let (pane, vcx) = cx.add_window_view(move |_, cx| {
         let session =
             cx.new(|cx| Session::with_notifier(client, std::sync::Arc::new(|_, _| {}), cx));
-        AgentOutput::new(session, FERNLEAF, agent, cx)
+        ThreadPane::new(session, FERNLEAF, agent, cx)
     });
-    let mut vcx = vcx.clone();
+    let vcx = vcx.clone();
     vcx.simulate_resize(gpui::size(gpui::px(900.), gpui::px(700.)));
+    Pane {
+        pane,
+        vcx,
+        asked,
+        _rt: rt,
+        _dir: dir,
+    }
+}
 
-    // Until its screen is drawn and its pane has held a size, nothing is asked.
-    let until = Instant::now() + WAIT;
-    let screen = loop {
-        vcx.run_until_parked();
-        std::thread::sleep(Duration::from_millis(5));
-        let shown = vcx.read(|cx| output.read(cx).shown(cx));
-        if shown.len() == 1 && shown[0].screen.iter().any(|l| !l.trim().is_empty()) {
-            break vcx.read(|cx| output.read(cx).terminals()[0].clone());
-        }
-        assert!(
-            Instant::now() < until,
-            "the screen was never drawn: {shown:#?}"
-        );
-    };
-    assert_eq!(vcx.read(|cx| screen.read(cx).font_size()), Some(FONT));
-    assert_eq!(asked.resized(), []);
-
-    // Once the pane's size holds, the daemon is asked once for it.
-    let resized = |vcx: &mut VisualTestContext, n: usize| {
+impl Pane {
+    fn until(&mut self, what: &str, mut done: impl FnMut(&mut Pane) -> bool) {
         let until = Instant::now() + WAIT;
         loop {
-            vcx.executor().advance_clock(SETTLE);
-            vcx.run_until_parked();
+            self.vcx.run_until_parked();
             std::thread::sleep(Duration::from_millis(5));
-            let got = asked.resized();
-            if got.len() >= n {
-                return got;
+            if done(self) {
+                return;
             }
-            assert!(Instant::now() < until, "asked {got:?}");
+            assert!(Instant::now() < until, "{what}: {:#?}", self.texts());
         }
-    };
-    let first = resized(&mut vcx, 1);
-    let pane = vcx.read(|cx| screen.read(cx).pane()).unwrap();
-    assert_eq!(first, [(driver, pane.cols, pane.rows)]);
-    // More frames and time ask nothing more.
-    for _ in 0..3 {
-        vcx.update(|window, _| window.refresh());
-        vcx.executor().advance_clock(SETTLE * 2);
-        vcx.run_until_parked();
-        std::thread::sleep(Duration::from_millis(20));
     }
-    assert_eq!(asked.resized().len(), 1);
 
-    // A smaller window: asked again, once, for the new size.
-    vcx.simulate_resize(gpui::size(gpui::px(700.), gpui::px(500.)));
-    let second = resized(&mut vcx, 2);
-    let smaller = vcx.read(|cx| screen.read(cx).pane()).unwrap();
-    assert_eq!(second[1], (driver, smaller.cols, smaller.rows));
-    assert!(smaller.cols < pane.cols && smaller.rows < pane.rows);
-    vcx.executor().advance_clock(SETTLE * 4);
-    vcx.run_until_parked();
-    std::thread::sleep(Duration::from_millis(20));
-    assert_eq!(asked.resized().len(), 2);
-    drop(rt);
+    fn texts(&self) -> Vec<(String, String)> {
+        let pane = self.pane.clone();
+        self.vcx.read(|cx| {
+            pane.read(cx)
+                .items_shown(cx)
+                .into_iter()
+                .map(|i| (i.kind.to_owned(), i.text))
+                .collect()
+        })
+    }
 }
 
 /// The live driver's harness made `kind`, and its terminal a real program's as the daemon
@@ -558,6 +597,375 @@ fn live_on(kind: &HarnessKind, program: &str) -> World {
     w
 }
 
+fn key(w: &World, driver: usize) -> ThreadKey {
+    ThreadKey::driver(w.research, w.drivers[driver])
+}
+
+impl Pane {
+    fn shown_key(&self) -> Option<ThreadKey> {
+        let pane = self.pane.clone();
+        self.vcx.read(|cx| pane.read(cx).shown_key(cx))
+    }
+
+    fn trail(&self) -> Vec<ThreadKey> {
+        let pane = self.pane.clone();
+        self.vcx.read(|cx| pane.read(cx).trail(cx))
+    }
+
+    fn has(&self, kind: &str, text: &str) -> bool {
+        self.texts()
+            .iter()
+            .any(|(k, t)| k == kind && t.contains(text))
+    }
+
+    /// The place among the drawn items of the first one of `kind` that says `text`.
+    fn place(&self, kind: &str, text: &str) -> usize {
+        self.texts()
+            .iter()
+            .position(|(k, t)| k == kind && t.contains(text))
+            .unwrap_or_else(|| panic!("no {kind} says {text:?}: {:#?}", self.texts()))
+    }
+
+    fn raw(&self) -> Option<x100_app::team::RawShown> {
+        let pane = self.pane.clone();
+        self.vcx.read(|cx| pane.read(cx).raw_shown(cx))
+    }
+
+    fn set_raw(&mut self, on: bool) {
+        self.pane.update(&mut self.vcx, |t, cx| t.set_raw(on, cx));
+    }
+
+    /// Picks an earlier run by its row in the list the bar opens: 0 is the newest.
+    fn pick_earlier(&mut self, n: usize) {
+        if bounds(&mut self.vcx, "earlier-list").is_none() {
+            click(&mut self.vcx, "earlier-runs");
+        }
+        click(&mut self.vcx, leak(format!("earlier-{n}")));
+    }
+
+    /// Opens the subagent card that says `text`, by clicking it.
+    fn open_card(&mut self, text: &str) {
+        let i = self.place("subagent", text);
+        self.until("the card is drawn", |p| {
+            bounds(&mut p.vcx, leak(format!("subagent-{i}"))).is_some()
+        });
+        click(&mut self.vcx, leak(format!("subagent-{i}")));
+    }
+}
+
+#[test]
+fn a_runs_raw_terminal_replays_and_one_the_daemon_will_not_show_says_so() {
+    // As the window tests: a plain test, since the client wakes GPUI's tasks from Tokio's threads.
+    let mut cx = TestAppContext::single();
+    let w = Arc::new(world());
+    let mut p = open(&mut cx, &w, w.research);
+
+    // The recording, replayed into a bare emulator: what run 1's screen must show.
+    let mut want = Term::new(
+        Config::default(),
+        &Size {
+            cols: 120,
+            rows: 40,
+        },
+        VoidListener,
+    );
+    let mut parser: Processor = Processor::new();
+    parser.advance(&mut want, CLAUDE);
+    let want = screen_text(&want);
+
+    // The newest run opens first, as a thread: no terminal is followed unless asked for.
+    p.until("run 2's thread is shown", |p| {
+        p.has("message", "Two of three price per seat.")
+    });
+    assert_eq!(p.shown_key(), Some(key(&w, 1)));
+    assert!(p.raw().is_none());
+    assert!(!p.asked.methods().contains(&"terminal.subscribe".to_owned()));
+
+    // Run 1, whose thread is what its rows hold and whose screen is what its program drew.
+    p.pick_earlier(1);
+    p.until("run 1's thread is shown", |p| {
+        p.has("message", "Shown in the thread, not on the screen.")
+    });
+    p.set_raw(true);
+    p.until("run 1's screen is replayed", |p| {
+        p.raw().is_some_and(|r| r.screen == want)
+    });
+    let raw = p.raw().unwrap();
+    assert_eq!(raw.driver, w.drivers[0]);
+    assert!(!raw.text.contains("Shown in the thread"));
+
+    // Run 2: the daemon has no terminal to show for it, and the pane says so.
+    p.pick_earlier(0);
+    p.until("run 2's refusal is shown", |p| {
+        p.raw().is_some_and(
+            |r| matches!(&r.state, RawState::Refused(why) if why.contains("no terminal")),
+        )
+    });
+
+    // Watching only: both runs have ended, so however long the pane has held a size, the view
+    // asked to follow things and asked for nothing else.
+    p.vcx.executor().advance_clock(SETTLE * 4);
+    p.vcx.run_until_parked();
+    std::thread::sleep(Duration::from_millis(50));
+    p.vcx.run_until_parked();
+    assert_eq!(p.asked.resized(), []);
+    let asked = p.asked.methods();
+    for method in &asked {
+        assert!(
+            [
+                "hello",
+                "events.subscribe",
+                "threads.list",
+                "threads.subscribe",
+                "terminal.subscribe",
+                "unsubscribe",
+            ]
+            .contains(&method.as_str()),
+            "{asked:?}"
+        );
+    }
+    assert_eq!(
+        asked.iter().filter(|m| *m == "terminal.subscribe").count(),
+        2
+    );
+}
+
+#[test]
+fn a_subagents_thread_opens_from_its_card_and_the_way_back_is_the_run_it_came_from() {
+    let mut cx = TestAppContext::single();
+    let w = Arc::new(world());
+    let mut p = open(&mut cx, &w, w.research);
+    let (run1, run2) = (key(&w, 0), key(&w, 1));
+
+    // Run 2 is the newest; its subagent is a card with its state, and the call that started it
+    // is not a row of its own.
+    p.until("run 2's card is shown", |p| {
+        p.has("subagent", "look around · Done")
+    });
+    assert_eq!(p.trail(), [run2.clone()]);
+    assert!(
+        p.texts().iter().all(|(k, _)| k != "work"),
+        "{:#?}",
+        p.texts()
+    );
+
+    // The card opens the subagent's thread, one level under run 2, with the way back drawn.
+    p.open_card("look around");
+    p.until("the subagent's thread is shown", |p| {
+        p.has("message", "The prices are in prices.csv.")
+    });
+    assert_eq!(p.trail(), [run2.clone(), run2.child("toolu_a")]);
+    assert!(bounds(&mut p.vcx, "thread-back").is_some());
+    assert!(!p.has("message", "Two of three price per seat."));
+    // Its call folds into a summary row, as the parent's would.
+    assert!(p.has("work", "Ran 1 command"), "{:#?}", p.texts());
+    // And back is run 2's thread again, with nothing of the subagent's in it.
+    click(&mut p.vcx, "thread-back");
+    p.until("run 2's thread is back", |p| {
+        p.has("message", "Back with the prices.")
+    });
+    assert_eq!(p.trail(), [run2.clone()]);
+    assert!(!p.has("message", "The prices are in prices.csv."));
+
+    // Another run's subagent: open run 1, then its card. Back is run 1, not the newest run,
+    // which the pane would be on if it had followed "the current run" instead of the one opened.
+    p.pick_earlier(1);
+    p.until("run 1's thread is shown", |p| {
+        p.has("message", "Shown in the thread, not on the screen.")
+    });
+    // Run 1 has ended and its subagent never did: it is unfinished, not working.
+    assert!(
+        p.has("subagent", "list the shops · Unfinished"),
+        "{:#?}",
+        p.texts()
+    );
+    p.open_card("list the shops");
+    p.until("run 1's subagent is shown", |p| {
+        p.has("message", "Three shops are listed.")
+    });
+    assert_eq!(p.trail(), [run1.clone(), run1.child("toolu_b")]);
+    click(&mut p.vcx, "thread-back");
+    p.until("run 1 is back", |p| {
+        p.has("message", "Shown in the thread, not on the screen.")
+    });
+    assert_eq!(p.shown_key(), Some(run1.clone()));
+
+    // The breadcrumb goes back to any thread above: opened again, it says where it is, and
+    // clicking the run's name returns to the run.
+    p.open_card("list the shops");
+    p.until("the subagent is open again", |p| {
+        bounds(&mut p.vcx, "thread-crumb-0").is_some()
+    });
+    click(&mut p.vcx, "thread-crumb-0");
+    assert_eq!(p.trail(), [run1]);
+}
+
+#[test]
+fn an_agent_in_two_runs_at_once_switches_between_them() {
+    let mut cx = TestAppContext::single();
+    let mut w = world();
+    // Both of Research's runs are going: it serves two tasks at once, each in a driver of its own.
+    for i in &mut w.infos {
+        if i.key.agent == w.research && !i.key.is_child() {
+            i.state = ThreadState::Running;
+            i.ended = None;
+        }
+    }
+    let w = Arc::new(w);
+    let mut p = open(&mut cx, &w, w.research);
+    let (run1, run2) = (key(&w, 0), key(&w, 1));
+
+    // Both are in the bar, going, and the newest to start is shown.
+    p.until("both runs are in the bar", |p| {
+        bounds(&mut p.vcx, "run-0").is_some() && bounds(&mut p.vcx, "run-1").is_some()
+    });
+    assert_eq!(
+        p.pane.read_with(&p.vcx, |t, cx| t.run_keys(cx)),
+        [(run1.clone(), true), (run2.clone(), true)]
+    );
+    p.until("run 2's thread is shown", |p| {
+        p.has("message", "Two of three price per seat.")
+    });
+    assert_eq!(p.shown_key(), Some(run2.clone()));
+    let foot = p.pane.read_with(&p.vcx, |t, cx| t.foot(cx)).unwrap();
+    assert_eq!(foot.count(), "1/2", "{foot:?}");
+
+    // Opening run 2's subagent and then switching to run 1 leaves the subagent: the pane shows
+    // run 1's own thread, with nothing of run 2's in it.
+    p.open_card("look around");
+    p.until("the subagent is open", |p| {
+        p.has("message", "The prices are in prices.csv.")
+    });
+    click(&mut p.vcx, "run-0");
+    p.until("run 1's thread is shown", |p| {
+        p.has("message", "Shown in the thread, not on the screen.")
+    });
+    assert_eq!(p.trail(), [run1.clone()]);
+    assert!(!p.has("message", "The prices are in prices.csv."));
+    // It is running, and its subagent has not ended: the foot says what it waits on.
+    p.until("the foot says what it waits on", |p| {
+        p.pane
+            .read_with(&p.vcx, |t, cx| t.foot(cx))
+            .is_some_and(|f| f.waiting.as_deref() == Some("Waiting on a subagent"))
+    });
+    let foot = p.pane.read_with(&p.vcx, |t, cx| t.foot(cx)).unwrap();
+    assert_eq!(foot.count(), "2/2");
+
+    // And back to run 2, each as it was.
+    click(&mut p.vcx, "run-1");
+    p.until("run 2's thread is shown again", |p| {
+        p.has("message", "Back with the prices.")
+    });
+    assert_eq!(p.shown_key(), Some(run2));
+    // A switch is a request to follow another thread, nothing more.
+    for method in p.asked.methods() {
+        assert!(
+            [
+                "hello",
+                "events.subscribe",
+                "threads.list",
+                "threads.subscribe",
+                "unsubscribe"
+            ]
+            .contains(&method.as_str()),
+            "{method}"
+        );
+    }
+}
+
+#[test]
+fn a_prompt_only_the_terminal_shows_is_reached_through_the_raw_terminal() {
+    let mut cx = TestAppContext::single();
+    let w = Arc::new(world());
+    let mut p = open(&mut cx, &w, w.research);
+    p.until("the runs are known", |p| {
+        bounds(&mut p.vcx, "raw-terminal").is_some() && p.shown_key().is_some()
+    });
+    p.pick_earlier(1);
+    p.until("run 1's thread is shown", |p| {
+        p.has("message", "Shown in the thread, not on the screen.")
+    });
+
+    // What the program drew last, and the way to resume it, is on the screen and in no row of
+    // the thread, so nothing in the thread can show it.
+    let prompt = "Resume this session with:";
+    for (kind, text) in p.texts() {
+        assert!(!text.contains(prompt), "{kind}: {text}");
+    }
+
+    // The toggle is where it is: one click, and the screen the program drew is there.
+    click(&mut p.vcx, "raw-terminal");
+    p.until("the screen shows the prompt", |p| {
+        p.raw()
+            .is_some_and(|r| r.screen.iter().any(|l| l.contains(prompt)))
+    });
+    assert!(bounds(&mut p.vcx, "raw-screen").is_some());
+    assert!(bounds(&mut p.vcx, "thread-list").is_none());
+    // And one click back is the thread.
+    click(&mut p.vcx, "raw-terminal");
+    assert!(bounds(&mut p.vcx, "thread-list").is_some());
+    assert!(bounds(&mut p.vcx, "raw-screen").is_none());
+}
+
+#[test]
+fn a_live_drivers_terminal_is_asked_to_take_the_panes_size_once_and_again_when_it_changes() {
+    let mut cx = TestAppContext::single();
+    let w = Arc::new(world());
+    let (agent, driver) = w.live;
+    let mut p = open(&mut cx, &w, agent);
+    p.until("the live run's thread is shown", |p| {
+        p.has("message", "Working on the live screen.")
+    });
+    p.set_raw(true);
+
+    // Until its screen is drawn and its pane has held a size, nothing is asked.
+    p.until("the screen is drawn", |p| {
+        p.raw()
+            .is_some_and(|r| r.screen.iter().any(|l| !l.trim().is_empty()))
+    });
+    let screen = p.pane.read_with(&p.vcx, |t, _| t.raw_terminal()).unwrap();
+    assert_eq!(p.vcx.read(|cx| screen.read(cx).font_size()), Some(FONT));
+    assert_eq!(p.asked.resized(), []);
+
+    // Once the pane's size holds, the daemon is asked once for it.
+    let resized = |p: &mut Pane, n: usize| {
+        let until = Instant::now() + WAIT;
+        loop {
+            p.vcx.executor().advance_clock(SETTLE);
+            p.vcx.run_until_parked();
+            std::thread::sleep(Duration::from_millis(5));
+            let got = p.asked.resized();
+            if got.len() >= n {
+                return got;
+            }
+            assert!(Instant::now() < until, "asked {got:?}");
+        }
+    };
+    let first = resized(&mut p, 1);
+    let pane = p.vcx.read(|cx| screen.read(cx).pane()).unwrap();
+    assert_eq!(first, [(driver, pane.cols, pane.rows)]);
+    // More frames and time ask nothing more.
+    for _ in 0..3 {
+        p.vcx.update(|window, _| window.refresh());
+        p.vcx.executor().advance_clock(SETTLE * 2);
+        p.vcx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(p.asked.resized().len(), 1);
+
+    // A smaller window: asked again, once, for the new size.
+    p.vcx
+        .simulate_resize(gpui::size(gpui::px(700.), gpui::px(500.)));
+    let second = resized(&mut p, 2);
+    let smaller = p.vcx.read(|cx| screen.read(cx).pane()).unwrap();
+    assert_eq!(second[1], (driver, smaller.cols, smaller.rows));
+    assert!(smaller.cols < pane.cols && smaller.rows < pane.rows);
+    p.vcx.executor().advance_clock(SETTLE * 4);
+    p.vcx.run_until_parked();
+    std::thread::sleep(Duration::from_millis(20));
+    assert_eq!(p.asked.resized().len(), 2);
+}
+
 #[test]
 fn a_terminal_drivers_pane_leaves_out_its_programs_input_box() {
     let unknown = HarnessKind::Custom {
@@ -575,30 +983,18 @@ fn a_terminal_drivers_pane_leaves_out_its_programs_input_box() {
         (unknown, "claude", "paste again to expand", 0),
     ] {
         let mut cx = TestAppContext::single();
-        let rt = tokio::runtime::Runtime::new().unwrap();
         let w = Arc::new(live_on(&kind, program));
-        let asked = Asked::default();
-        let more: More = Arc::new(Mutex::new(None));
-        let dir = tempfile::tempdir().unwrap();
-        let client = connect(&rt, &dir, &w, &asked, more);
         let (agent, driver) = w.live;
-        let (output, vcx) = cx.add_window_view(move |_, cx| {
-            let session =
-                cx.new(|cx| Session::with_notifier(client, std::sync::Arc::new(|_, _| {}), cx));
-            AgentOutput::new(session, FERNLEAF, agent, cx)
+        let mut p = open(&mut cx, &w, agent);
+        p.until("the live run's thread is shown", |p| {
+            p.has("message", "Working on the live screen.")
         });
-        let vcx = vcx.clone();
-        vcx.simulate_resize(gpui::size(gpui::px(900.), gpui::px(700.)));
-        let until = Instant::now() + WAIT;
-        let shown = loop {
-            vcx.run_until_parked();
-            std::thread::sleep(Duration::from_millis(5));
-            let shown = vcx.read(|cx| output.read(cx).shown(cx));
-            if shown.len() == 1 && shown[0].screen.iter().any(|r| r.contains(hint)) {
-                break shown.into_iter().next().unwrap();
-            }
-            assert!(Instant::now() < until, "{kind:?}: {shown:#?}");
-        };
+        p.set_raw(true);
+        p.until("the screen is drawn", |p| {
+            p.raw()
+                .is_some_and(|r| r.screen.iter().any(|row| row.contains(hint)))
+        });
+        let shown = p.raw().unwrap();
         assert_eq!(shown.screen.len(), 20, "{kind:?}");
         assert_eq!(
             shown.painted,
@@ -609,24 +1005,23 @@ fn a_terminal_drivers_pane_leaves_out_its_programs_input_box() {
         assert_eq!(painted_hint, hidden == 0, "{kind:?}");
 
         // The program is asked to draw its box's rows on top of what the pane holds.
-        let view = vcx.read(|cx| output.read(cx).terminals()[0].clone());
+        let view = p.pane.read_with(&p.vcx, |t, _| t.raw_terminal()).unwrap();
         let until = Instant::now() + WAIT;
         let resized = loop {
-            vcx.executor().advance_clock(SETTLE);
-            vcx.run_until_parked();
+            p.vcx.executor().advance_clock(SETTLE);
+            p.vcx.run_until_parked();
             std::thread::sleep(Duration::from_millis(5));
-            if let Some(r) = asked.resized().first().copied() {
+            if let Some(r) = p.asked.resized().first().copied() {
                 break r;
             }
             assert!(Instant::now() < until, "{kind:?}: never asked");
         };
-        let pane = vcx.read(|cx| view.read(cx).pane()).unwrap();
+        let pane = p.vcx.read(|cx| view.read(cx).pane()).unwrap();
         assert_eq!(resized, (driver, pane.cols, pane.rows), "{kind:?}");
         assert_eq!(
-            vcx.read(|cx| view.read(cx).chrome_rows()),
+            p.vcx.read(|cx| view.read(cx).chrome_rows()),
             hidden,
             "{kind:?}"
         );
-        drop(rt);
     }
 }

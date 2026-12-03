@@ -26,8 +26,8 @@ use x100_core::id::{AgentId, ProjectId};
 
 pub use look::{LookPicker, LookTab};
 pub use raw::{RawShown, RawState};
-pub use threads::{ItemShown, ThreadPane};
 pub use row::{AgentHeader, AgentModel, AgentRow, RowEvent};
+pub use threads::{ItemShown, ThreadPane};
 
 use crate::reflection::Reflection;
 use crate::select;

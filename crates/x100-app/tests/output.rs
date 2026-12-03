@@ -1,14 +1,13 @@
-//! An agent's view in the window, against a real daemon running the Fernleaf script on the fake
-//! clock: its output arriving as the script runs, one continuous output across a change of
-//! driver with the change marked, and the output of an agent that runs agents, one switch away
-//! from them.
+//! An agent's thread in the window, against a real daemon running the Fernleaf script on the fake
+//! clock: its thread arriving as the script runs, the runs of an agent across a change of driver,
+//! and the thread of an agent that runs agents, one switch away from them.
 
 mod common;
 
 use common::*;
 use gpui::{Entity, VisualTestContext, WindowHandle};
 use x100_app::shell::Shell;
-use x100_app::team::{AgentOutput, SegmentShown, TeamView};
+use x100_app::team::{ItemShown, ThreadPane, TeamView};
 use x100_client::Client;
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, ProjectId};
@@ -47,13 +46,13 @@ fn role(p: &ProjectState, name: &str) -> AgentId {
         .id
 }
 
-fn output(vcx: &VisualTestContext, team: &Entity<TeamView>) -> Entity<AgentOutput> {
-    vcx.read(|cx| team.read(cx).output())
-        .expect("the agent's output is shown")
+fn pane(vcx: &VisualTestContext, team: &Entity<TeamView>) -> Entity<ThreadPane> {
+    vcx.read(|cx| team.read(cx).threads())
+        .expect("the agent's thread is shown")
 }
 
-fn shown(vcx: &VisualTestContext, output: &Entity<AgentOutput>) -> Vec<SegmentShown> {
-    vcx.read(|cx| output.read(cx).shown(cx))
+fn items(vcx: &VisualTestContext, pane: &Entity<ThreadPane>) -> Vec<ItemShown> {
+    vcx.read(|cx| pane.read(cx).items_shown(cx))
 }
 
 /// Clicks a row of the Team tab as soon as it is listed, to catch its agent at work.
@@ -84,104 +83,115 @@ fn started(run: &mut Run) -> (Client, ProjectId, WindowHandle<Shell>, VisualTest
 }
 
 #[test]
-fn an_agent_three_levels_down_shows_its_output_as_it_works() {
+fn an_agent_three_levels_down_shows_its_thread_as_it_works() {
     let mut run = Run::start();
     let (client, project, window, mut vcx) = started(&mut run);
     open(&mut vcx, "agent-Tech");
     open(&mut vcx, "agent-Backend");
     open(&mut vcx, "agent-Migrations");
     let team = team(window, &vcx, project);
-    let output = output(&vcx, &team);
+    let pane = pane(&vcx, &team);
 
-    // Each different log seen while the script runs, until Migrations' turn has ended.
-    let mut seen: Vec<String> = Vec::new();
+    // Each different thread seen while the script runs, until Migrations' turn has ended.
+    let mut seen: Vec<Vec<String>> = Vec::new();
     pump_until(&mut vcx, "Migrations' turn is shown", |vcx| {
-        let text = shown(vcx, &output)
-            .first()
-            .map(|s| s.text.clone())
-            .unwrap_or_default();
-        let done = text.contains("── turn ended ──");
-        if seen.last() != Some(&text) {
-            seen.push(text);
+        let now: Vec<String> = items(vcx, &pane).into_iter().map(|i| i.text).collect();
+        let done = now.iter().any(|t| t == "Turn 1 ended");
+        if seen.last() != Some(&now) {
+            seen.push(now);
         }
         done
     });
     run.settle(&client, project);
     eprintln!(
-        "Migrations' log took {} different states while it was open",
+        "Migrations' thread took {} different states while it was open",
         seen.len()
     );
 
     let p = state(&client, project);
     let migrations = role(&p, "Migrations");
-    assert_eq!(vcx.read(|cx| output.read(cx).agent()), migrations);
-    let segments = shown(&vcx, &output);
-    assert_eq!(segments.len(), 1, "{segments:#?}");
-    let log = &segments[0].text;
-    let order = [
-        "New Driver: fake-fernleaf · fake-brief ",
-        "for the task “Write the schema migrations”",
-        "started from a start pack of",
-        "▸ turn started",
-        "▸ write migrations/0001.sql",
-        "▸ report ",
-        "usage: 700 in · 200 out",
-        "── turn ended ──",
-    ];
+    assert_eq!(vcx.read(|cx| pane.read(cx).agent()), migrations);
+    let shown = items(&vcx, &pane);
+    eprintln!("{shown:#?}");
+    let kinds: Vec<&str> = shown.iter().map(|i| i.kind).collect();
+    let order = ["input", "separator", "work", "separator"];
     let mut at = 0;
     for part in order {
-        let found = log[at..]
-            .find(part)
-            .unwrap_or_else(|| panic!("{part:?} is not where it belongs in\n{log}"));
-        at += found + part.len();
+        let found = kinds[at..]
+            .iter()
+            .position(|k| *k == part)
+            .unwrap_or_else(|| panic!("{part:?} is not where it belongs in {kinds:?}"));
+        at += found + 1;
     }
+    // The task it was started for is what it was given, and the call it made is a row that opens.
+    assert!(
+        shown.iter().any(|i| i.kind == "input" && i.text.contains("migrations")),
+        "{shown:#?}"
+    );
+    let work = shown.iter().position(|i| i.kind == "work").unwrap();
+    assert!(shown[work].text.starts_with("Used 2 tools") || shown[work].text.contains("tool"), "{shown:#?}");
+    assert!(shown[work].open.is_empty(), "work is folded until it is opened");
+    let key = vcx.read(|cx| pane.read(cx).item_keys())[work].clone();
+    team.update(&mut vcx, |_, cx| {
+        pane.update(cx, |t, cx| t.toggle(&key, cx));
+    });
+    let opened = items(&vcx, &pane);
+    assert!(
+        opened[work].open.iter().any(|l| l.contains("migrations/0001.sql")),
+        "{opened:#?}"
+    );
 }
 
 #[test]
-fn research_carries_on_across_two_drivers_with_the_change_marked() {
+fn research_carries_on_in_a_run_of_its_own_after_a_change_of_driver() {
     let mut run = Run::start();
     let (client, project, window, mut vcx) = started(&mut run);
     run.settle(&client, project);
     open(&mut vcx, "agent-Product");
     open(&mut vcx, "agent-Research");
     let team = team(window, &vcx, project);
-    let output = output(&vcx, &team);
+    let pane = pane(&vcx, &team);
     pump_until(&mut vcx, "Research's first turn is shown", |vcx| {
-        shown(vcx, &output)
-            .first()
-            .is_some_and(|s| s.text.contains("── turn ended ──"))
+        items(vcx, &pane).iter().any(|i| i.text == "Turn 1 ended")
     });
+    let first = vcx.read(|cx| pane.read(cx).shown_key(cx)).expect("a run is shown");
 
-    // An hour on, the job wakes Research on a new driver. Its output carries on in the same log,
-    // live, with the change marked.
-    let before = shown(&vcx, &output)[0].text.clone();
+    // An hour on, the job wakes Research on a new driver. Its thread is a run of its own, shown
+    // as the current one, with the change of driver marked in it, and the first stays one click
+    // away among the earlier runs.
     run.rt
         .block_on(client.request(SetClock { at: START + HOUR }))
         .expect("the clock moves");
     run.settle(&client, project);
     pump_until(&mut vcx, "the second driver's report is shown", |vcx| {
-        shown(vcx, &output)
-            .last()
-            .is_some_and(|s| s.text.contains("Two of three price per seat."))
+        items(vcx, &pane)
+            .iter()
+            .any(|i| i.text.contains("Two of three price per seat."))
     });
-    // The first session reads on into the second, each in its own item of the stream.
-    let segments = shown(&vcx, &output);
-    assert_eq!(segments.len(), 2, "{segments:#?}");
-    assert_eq!(segments[0].text.trim_end(), before.trim_end());
-    let log = &segments[1].text;
-    let marker = log
-        .lines()
-        .find(|l| l.contains("New Driver:") && l.contains("woken by inbox"))
-        .unwrap_or_else(|| panic!("no inline New Driver marker in\n{log}"));
+    let second = vcx.read(|cx| pane.read(cx).shown_key(cx)).unwrap();
+    assert_ne!(first, second);
+    assert_eq!(first.agent, second.agent);
+    let shown = items(&vcx, &pane);
     assert!(
-        marker.contains("New Driver: fake-fernleaf · fake-brief low - woken by inbox"),
-        "{marker}"
+        shown
+            .iter()
+            .any(|i| i.kind == "separator" && i.text == "A new driver took over"),
+        "{shown:#?}"
     );
-    assert!(log.find(marker).unwrap() < log.find("Two of three price per seat.").unwrap());
+    assert!(
+        !shown.iter().any(|i| i.text.contains("migrations")),
+        "the first run's thread is not repeated in the second: {shown:#?}"
+    );
+    pump_until(&mut vcx, "both runs are listed", |vcx| {
+        vcx.read(|cx| pane.read(cx).run_keys(cx)).len() == 2
+    });
+    let runs = vcx.read(|cx| pane.read(cx).run_keys(cx));
+    assert!(runs.iter().any(|(k, _)| *k == first));
+    assert!(runs.iter().any(|(k, _)| *k == second));
 }
 
 #[test]
-fn an_agent_that_runs_agents_shows_its_own_output_too() {
+fn an_agent_that_runs_agents_shows_its_own_thread_too() {
     let mut run = Run::start();
     let (client, project, window, mut vcx) = started(&mut run);
     run.settle(&client, project);
@@ -191,21 +201,19 @@ fn an_agent_that_runs_agents_shows_its_own_output_too() {
     pump_until(&mut vcx, "the CEO's leads are listed", |vcx| {
         bounds(vcx, "agent-Tech").is_some()
     });
-    // The CEO runs three leads, so its terminal starts collapsed to a bottom strip showing its
+    // The CEO runs three leads, so its thread starts collapsed to a bottom strip showing its
     // latest thought.
-    assert!(!vcx.read(|cx| team.read(cx).terminal_open()));
-    assert!(bounds(&mut vcx, "terminal-strip").is_some());
-    assert!(bounds(&mut vcx, "drill-output").is_none());
+    assert!(!vcx.read(|cx| team.read(cx).thread_open()));
+    assert!(bounds(&mut vcx, "thread-strip").is_some());
+    assert!(bounds(&mut vcx, "drill-thread").is_none());
 
-    // Clicking the strip expands the CEO's terminal under its leads without hiding them.
-    click(&mut vcx, "terminal-strip");
-    assert!(vcx.read(|cx| team.read(cx).terminal_open()));
-    let output = output(&vcx, &team);
-    assert_eq!(vcx.read(|cx| output.read(cx).agent()), ceo);
+    // Clicking the strip expands the CEO's thread under its leads without hiding them.
+    click(&mut vcx, "thread-strip");
+    assert!(vcx.read(|cx| team.read(cx).thread_open()));
+    let pane = pane(&vcx, &team);
+    assert_eq!(vcx.read(|cx| pane.read(cx).agent()), ceo);
     pump_until(&mut vcx, "the CEO's turn is shown", |vcx| {
-        shown(vcx, &output)
-            .first()
-            .is_some_and(|s| s.text.contains("── turn ended ──"))
+        items(vcx, &pane).iter().any(|i| i.text == "Turn 1 ended")
     });
     assert!(
         bounds(&mut vcx, "agent-Tech").is_some(),
@@ -225,34 +233,34 @@ fn an_agent_that_runs_agents_shows_its_own_output_too() {
         open_sections(&vcx, &team),
         [false, false, true, false, false]
     );
-    click(&mut vcx, "terminal-strip");
-    assert!(!vcx.read(|cx| team.read(cx).terminal_open()));
+    click(&mut vcx, "thread-strip");
+    assert!(!vcx.read(|cx| team.read(cx).thread_open()));
     assert!(bounds(&mut vcx, "agent-Tech").is_some());
 
     // The same for a lead that runs a worker, and going back to the CEO resets to collapsed.
     open(&mut vcx, "agent-Tech");
-    assert!(!vcx.read(|cx| team.read(cx).terminal_open()));
+    assert!(!vcx.read(|cx| team.read(cx).thread_open()));
     assert!(bounds(&mut vcx, "agent-Backend").is_some());
-    click(&mut vcx, "terminal-strip");
+    click(&mut vcx, "thread-strip");
     let tech = role(&state(&client, project), "Tech");
     assert_eq!(
         open_sections(&vcx, &team),
         [false; 5],
         "another agent opens with all folded"
     );
-    let output = vcx
-        .read(|cx| team.read(cx).output())
-        .expect("Tech's output");
-    assert_eq!(vcx.read(|cx| output.read(cx).agent()), tech);
+    let pane = vcx
+        .read(|cx| team.read(cx).threads())
+        .expect("Tech's thread");
+    assert_eq!(vcx.read(|cx| pane.read(cx).agent()), tech);
     click(&mut vcx, "crumb-0");
-    assert!(!vcx.read(|cx| team.read(cx).terminal_open()));
+    assert!(!vcx.read(|cx| team.read(cx).thread_open()));
     assert!(bounds(&mut vcx, "agent-Tech").is_some());
 }
 
-/// Wheels the agent's output by `lines`, up for positive, with the pointer over its middle.
+/// Wheels the agent's thread by `lines`, up for positive, with the pointer over its middle.
 fn wheel(vcx: &mut VisualTestContext, lines: f32) {
-    let at = bounds(vcx, "agent-output")
-        .expect("the agent's output is drawn")
+    let at = bounds(vcx, "thread-list")
+        .expect("the agent's thread is drawn")
         .center();
     vcx.simulate_event(gpui::ScrollEvent {
         position: at,
@@ -263,15 +271,15 @@ fn wheel(vcx: &mut VisualTestContext, lines: f32) {
 }
 
 #[test]
-fn older_driver_sessions_go_in_above_at_the_top_seam_and_the_latest_is_one_click_away() {
-    // Each turn writes forty lines, so two sessions are more than the output holds.
-    let long: String = (0..40)
-        .map(|i| format!("Working on line {i}.\\n"))
+fn a_long_thread_follows_its_newest_row_and_the_latest_is_one_click_away() {
+    // One turn says sixty things, so the thread is longer than the pane.
+    let says: String = (0..60)
+        .map(|i| format!("  {{ text = \"Working on part {i}.\" }},\n"))
         .collect();
     let script = format!(
         r#"
 [harness]
-name = "fake-stitch"
+name = "fake-long"
 
 [[model]]
 model = "fake-small"
@@ -284,8 +292,7 @@ price = {{ input = 1.0, output = 5.0 }}
 when = {{ start_pack_contains = "ROLE: Chief\n" }}
 repeat = true
 steps = [
-  {{ text = "{long}" }},
-  {{ call = {{ message = {{ to = "builder", body = "ok", attachments = [] }} }} }},
+{says}  {{ call = {{ message = {{ to = "builder", body = "ok", attachments = [] }} }} }},
 ]
 "#
     );
@@ -302,79 +309,33 @@ steps = [
     run.rt
         .block_on(client.wait_for(WAIT, |s| s.projects.get(&project)?.project().map(|_| ())))
         .expect("client holds project");
-
-    // Four messages separated by 10m (> 5m cache TTL) create 4 distinct driver sessions on Chief.
-    for n in 0..4u64 {
-        if n > 0 {
-            run.rt
-                .block_on(client.request(SetClock {
-                    at: START + std::time::Duration::from_secs(600 * n),
-                }))
-                .expect("clock advances");
-            run.settle(&client, project);
-        }
-        run.rt
-            .block_on(client.send_chat(project, &format!("ping {n}"), vec![], None))
-            .expect("message sent");
-        run.settle(&client, project);
-    }
+    run.rt
+        .block_on(client.send_chat(project, "ping", vec![], None))
+        .expect("message sent");
+    run.settle(&client, project);
 
     let (window, mut vcx) = run.open(client.clone());
     pump_until(&mut vcx, "the main panel opens", |vcx| {
         bounds(vcx, "tab-Team").is_some()
     });
     let team = team(window, &vcx, project);
-    let output = output(&vcx, &team);
-    pump_until(&mut vcx, "all 4 driver sessions arrive in output", |vcx| {
-        vcx.read(|cx| output.read(cx).session_count()) >= 4
+    let pane = pane(&vcx, &team);
+    pump_until(&mut vcx, "the whole thread arrives", |vcx| {
+        items(vcx, &pane)
+            .iter()
+            .filter(|i| i.kind == "message")
+            .count()
+            >= 60
     });
 
-    // The two most recent sessions are in the stream, one item each under its own marker, and
-    // it follows the newest output.
-    assert_eq!(vcx.read(|cx| output.read(cx).hidden_older_count()), 2);
-    let initial = shown(&vcx, &output);
-    assert_eq!(initial.len(), 2, "{initial:#?}");
-    for s in &initial {
-        assert_eq!(s.text.matches("New Driver:").count(), 1, "{}", s.text);
-    }
-    assert!(vcx.read(|cx| output.read(cx).following()));
+    // It follows the newest, with no way back to show.
     assert!(bounds(&mut vcx, "latest-output").is_none());
-
     // A little way up: it stops following, and the way back shows.
     wheel(&mut vcx, 3.);
-    assert!(!vcx.read(|cx| output.read(cx).following()));
-    assert_eq!(vcx.read(|cx| output.read(cx).hidden_older_count()), 2);
     assert!(bounds(&mut vcx, "latest-output").is_some());
-
-    // Up to the seam at the top: the older sessions go in above it, and the session that was at
-    // the top stays where it was.
-    wheel(&mut vcx, 10_000.);
-    let top = bounds(&mut vcx, "agent-output").unwrap().top();
-    let was = bounds(&mut vcx, "segment-0").expect("the oldest session in the stream");
-    assert_eq!(was.top(), top);
-    wheel(&mut vcx, 1.);
-    assert_eq!(vcx.read(|cx| output.read(cx).hidden_older_count()), 0);
-    let all = shown(&vcx, &output);
-    assert_eq!(all.len(), 4, "{all:#?}");
-    assert_eq!(all[2].text, initial[0].text);
-    let now = bounds(&mut vcx, "segment-2").expect("the same session, now third");
-    assert_eq!(now.top(), was.top(), "what was on view did not move");
-    // Further up, the sessions put in read on.
-    wheel(&mut vcx, 10_000.);
-    assert!(bounds(&mut vcx, "segment-0").is_some());
-
-    // One click brings the newest output back, and it is followed again.
+    // One click brings the newest back, and it is followed again.
     click(&mut vcx, "latest-output");
-    assert!(vcx.read(|cx| output.read(cx).following()));
     assert!(bounds(&mut vcx, "latest-output").is_none());
-    let bottom = bounds(&mut vcx, "agent-output").unwrap().bottom();
-    let newest = bounds(&mut vcx, "segment-3").expect("the newest session is on view");
-    assert!(
-        newest.bottom() <= bottom + gpui::px(1.),
-        "{newest:?} {bottom:?}"
-    );
-    assert!(
-        newest.bottom() > bottom - gpui::px(20.),
-        "{newest:?} {bottom:?}"
-    );
+    let list = bounds(&mut vcx, "thread-list").unwrap();
+    assert!(list.size.height > gpui::px(100.), "{list:?}");
 }

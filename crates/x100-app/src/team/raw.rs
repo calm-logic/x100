@@ -40,6 +40,8 @@ pub struct RawShown {
     pub state: RawState,
     /// Every line the terminal holds, scrollback included.
     pub text: String,
+    /// The screen's rows, the program's box included.
+    pub screen: Vec<String>,
     /// The rows the pane draws: the screen without its program's box.
     pub painted: Vec<String>,
 }
@@ -51,6 +53,7 @@ impl Raw {
             driver: self.driver,
             state: self.state.clone(),
             text: view.grid().all_text(),
+            screen: view.grid().screen_text(),
             painted: view.shown_text(),
         }
     }

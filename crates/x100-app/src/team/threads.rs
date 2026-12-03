@@ -20,11 +20,11 @@ use gpui::{
     AnyElement, Context, Entity, FollowMode, FontWeight, ListAlignment, ListState, SharedString,
     StyleRefinement, Subscription, Task, Window, div, list, prelude::*, px,
 };
+use x100_client::Change;
 use x100_client::chrome::Chrome;
 use x100_client::thread_view::{
     self as tv, Item, Separator, Shown, SubState, call_input, call_line, call_output, first_line,
 };
-use x100_client::Change;
 use x100_core::fold::ProjectPart;
 use x100_core::id::{AgentId, ProjectId};
 use x100_core::thread::{Cursor, Row, RowItem, ThreadInfo, ThreadKey, View};
@@ -182,7 +182,7 @@ impl ThreadPane {
     }
 
     /// The agent's work threads, as runs.
-    fn runs(&self, cx: &Context<Self>) -> tv::Runs {
+    fn runs(&self, cx: &gpui::App) -> tv::Runs {
         let keep: Vec<ThreadInfo> = self
             .session
             .read(cx)
@@ -198,14 +198,14 @@ impl ThreadPane {
     }
 
     /// The run the pane is on: the one picked, else the current one.
-    fn root(&self, cx: &Context<Self>) -> Option<ThreadKey> {
+    fn root(&self, cx: &gpui::App) -> Option<ThreadKey> {
         self.run
             .clone()
             .or_else(|| self.runs(cx).current().map(|t| t.key.clone()))
     }
 
     /// The thread shown: the last subagent opened, else the run.
-    pub fn shown_key(&self, cx: &Context<Self>) -> Option<ThreadKey> {
+    pub fn shown_key(&self, cx: &gpui::App) -> Option<ThreadKey> {
         self.path.last().cloned().or_else(|| self.root(cx))
     }
 
@@ -258,10 +258,7 @@ impl ThreadPane {
                 Err(_) => return,
             };
             while let Some((_, row)) = stream.next().await {
-                if this
-                    .update(cx, |t, cx| t.row(&followed, row, cx))
-                    .is_err()
-                {
+                if this.update(cx, |t, cx| t.row(&followed, row, cx)).is_err() {
                     return;
                 }
             }
@@ -365,7 +362,7 @@ impl ThreadPane {
     }
 
     /// Whether the run the pane is on has a terminal to show.
-    pub fn has_terminal(&self, cx: &Context<Self>) -> bool {
+    pub fn has_terminal(&self, cx: &gpui::App) -> bool {
         self.root(cx)
             .and_then(|k| self.info(&k))
             .is_some_and(|i| i.terminal)
@@ -388,9 +385,9 @@ impl ThreadPane {
             .info(&root)
             .and_then(|i| i.harness)
             .and_then(|h| {
-                self.session
-                    .read(cx)
-                    .project(self.project, |_, d| d.harness(h).and_then(|h| Chrome::of(&h.kind)))
+                self.session.read(cx).project(self.project, |_, d| {
+                    d.harness(h).and_then(|h| Chrome::of(&h.kind))
+                })
             })
             .flatten();
         let (cols, rows) = raw::DEFAULT_SIZE;
@@ -442,7 +439,10 @@ impl ThreadPane {
                 x100_proto::ResizeTerminal::MIN,
                 x100_proto::ResizeTerminal::MAX,
             );
-            let (cols, rows) = (cells.cols.clamp(min.0, max.0), cells.rows.clamp(min.1, max.1));
+            let (cols, rows) = (
+                cells.cols.clamp(min.0, max.0),
+                cells.rows.clamp(min.1, max.1),
+            );
             let client = this.session.read(cx).client().clone();
             cx.background_spawn(async move {
                 let _ = client.resize_terminal(project, driver, cols, rows).await;
@@ -522,13 +522,11 @@ impl ThreadPane {
     // ---- what tests read
 
     /// The items of the thread shown, as text.
-    pub fn items_shown(&self, cx: &Context<Self>) -> Vec<ItemShown> {
+    pub fn items_shown(&self, cx: &gpui::App) -> Vec<ItemShown> {
         let Some(loaded) = &self.loaded else {
             return Vec::new();
         };
-        let live = self
-            .info(&loaded.key)
-            .is_some_and(tv::live);
+        let live = self.info(&loaded.key).is_some_and(tv::live);
         let _ = cx;
         tv::items(&loaded.view)
             .iter()
@@ -628,7 +626,7 @@ impl ThreadPane {
     }
 
     /// The path of threads shown, the run first.
-    pub fn trail(&self, cx: &Context<Self>) -> Vec<ThreadKey> {
+    pub fn trail(&self, cx: &gpui::App) -> Vec<ThreadKey> {
         self.root(cx)
             .into_iter()
             .chain(self.path.iter().cloned())
@@ -636,7 +634,7 @@ impl ThreadPane {
     }
 
     /// The runs the selector offers: going ones, then earlier ones, with whether each is going.
-    pub fn run_keys(&self, cx: &Context<Self>) -> Vec<(ThreadKey, bool)> {
+    pub fn run_keys(&self, cx: &gpui::App) -> Vec<(ThreadKey, bool)> {
         let runs = self.runs(cx);
         runs.active
             .iter()
@@ -650,11 +648,16 @@ impl ThreadPane {
     }
 
     /// The foot's words and count, for the thread shown.
-    pub fn foot(&self, cx: &Context<Self>) -> Option<tv::Foot> {
+    pub fn foot(&self, cx: &gpui::App) -> Option<tv::Foot> {
         let loaded = self.loaded.as_ref()?;
         let info = self.info(&loaded.key)?;
         let _ = cx;
         Some(tv::foot(info, &loaded.view))
+    }
+
+    /// The raw terminal's view, while there is one: its pane, size and program's box.
+    pub fn raw_terminal(&self) -> Option<Entity<TerminalView>> {
+        self.raw.as_ref().map(|r| r.view.clone())
     }
 
     pub fn raw_shown(&self, cx: &gpui::App) -> Option<RawShown> {
@@ -711,31 +714,39 @@ impl ThreadPane {
             .border_b_1()
             .border_color(theme::line())
             .text_size(px(theme::TINY))
-            .children(labels.iter().take(active).enumerate().map(|(i, (key, label, _))| {
-                let on = root.as_ref() == Some(key);
-                let key = key.clone();
-                widgets::clickable_active(("run", i), on)
-                    .debug_selector(move || format!("run-{i}"))
-                    .flex_none()
-                    .max_w(px(320.))
-                    .px(px(9.))
-                    .py(px(4.))
-                    .rounded_full()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .when(on, |d| d.bg(theme::selected()))
-                    .on_click(cx.listener(move |this, _, _, cx| this.pick_run(key.clone(), cx)))
-                    .child(widgets::dot(6., theme::live()))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .child(select::label(label.clone())),
-                    )
-            }))
+            .children(
+                labels
+                    .iter()
+                    .take(active)
+                    .enumerate()
+                    .map(|(i, (key, label, _))| {
+                        let on = root.as_ref() == Some(key);
+                        let key = key.clone();
+                        widgets::clickable_active(("run", i), on)
+                            .debug_selector(move || format!("run-{i}"))
+                            .flex_none()
+                            .max_w(px(320.))
+                            .px(px(9.))
+                            .py(px(4.))
+                            .rounded_full()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .when(on, |d| d.bg(theme::selected()))
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.pick_run(key.clone(), cx)),
+                            )
+                            .child(widgets::dot(6., theme::live()))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .child(select::label(label.clone())),
+                            )
+                    }),
+            )
             .when(earlier > 0, |d| {
                 d.child(
                     widgets::clickable_active("earlier-runs", self.earlier_open)
@@ -752,7 +763,11 @@ impl ThreadPane {
                             "{} earlier run{} {}",
                             earlier,
                             if earlier == 1 { "" } else { "s" },
-                            if self.earlier_open { "\u{25be}" } else { "\u{25b8}" }
+                            if self.earlier_open {
+                                "\u{25be}"
+                            } else {
+                                "\u{25b8}"
+                            }
                         )),
                 )
             })
@@ -846,7 +861,10 @@ impl ThreadPane {
                     .map(|k| match self.info(k) {
                         Some(i) if k.is_child() => {
                             let what = tv::one_line(
-                                i.description.as_deref().or(i.kind.as_deref()).unwrap_or("Subagent"),
+                                i.description
+                                    .as_deref()
+                                    .or(i.kind.as_deref())
+                                    .unwrap_or("Subagent"),
                                 60,
                             );
                             format!("Subagent · {what}")
@@ -986,10 +1004,11 @@ impl ThreadPane {
                 .text_color(theme::muted())
         };
         let chevron = |open: bool| {
-            div()
-                .flex_none()
-                .text_size(px(theme::TINY))
-                .child(if open { "\u{25b4}" } else { "\u{25be}" })
+            div().flex_none().text_size(px(theme::TINY)).child(if open {
+                "\u{25b4}"
+            } else {
+                "\u{25be}"
+            })
         };
         let glyph = |g: &'static str| {
             div()
@@ -1080,13 +1099,11 @@ impl ThreadPane {
                                         .on_click(
                                             cx.listener(move |this, _, _, cx| this.toggle(&ck, cx)),
                                         )
-                                        .child(glyph(
-                                            if tv::kind(&t.name) == tv::Kind::Command {
-                                                "\u{203a}_"
-                                            } else {
-                                                "\u{2022}"
-                                            },
-                                        ))
+                                        .child(glyph(if tv::kind(&t.name) == tv::Kind::Command {
+                                            "\u{203a}_"
+                                        } else {
+                                            "\u{2022}"
+                                        }))
                                         .child(line(call_line(t)))
                                         .when(failed, |d| {
                                             d.child(
@@ -1097,18 +1114,28 @@ impl ThreadPane {
                                             )
                                         })
                                         .when(t.result.is_none(), |d| {
-                                            d.child(div().flex_none().text_color(theme::live()).child("running"))
+                                            d.child(
+                                                div()
+                                                    .flex_none()
+                                                    .text_color(theme::live())
+                                                    .child("running"),
+                                            )
                                         })
                                         .child(chevron(call_open)),
                                 )
                                 .when(call_open, |d| {
-                                    d.child(text_block(&call_input(t), theme::body()))
-                                        .children(call_output(t).map(|(out, error)| {
+                                    d.child(text_block(&call_input(t), theme::body())).children(
+                                        call_output(t).map(|(out, error)| {
                                             text_block(
                                                 &tv::clip_chars(out, OPEN_CHARS),
-                                                if error { theme::error() } else { theme::muted() },
+                                                if error {
+                                                    theme::error()
+                                                } else {
+                                                    theme::muted()
+                                                },
                                             )
-                                        }))
+                                        }),
+                                    )
                                 })
                                 .into_any_element(),
                         );
