@@ -409,6 +409,12 @@ pub fn items(view: &View) -> Vec<Shown> {
                 item: Item::Action(a.clone()),
             }),
             Block::TurnStarted(at) => out.push(separator(at, Separator::TurnStarted, out.len())),
+            Block::TurnEnded(at, TurnEnd::Completed)
+                if matches!(out.last().map(|row| &row.item),
+                    Some(Item::Separator(start, Separator::TurnStarted)) if start.turn == at.turn) =>
+            {
+                out.pop();
+            }
             Block::TurnEnded(at, how) => {
                 out.push(separator(at, Separator::TurnEnded(how.clone()), out.len()));
             }
@@ -1028,5 +1034,32 @@ mod tests {
         let sub = v.subagent_of("a").unwrap();
         assert_eq!(sub_state(sub, true), SubState::Working);
         assert_eq!(sub_state(sub, false), SubState::Unfinished);
+    }
+}
+
+#[cfg(test)]
+mod empty_turn_tests {
+    use super::*;
+
+    #[test]
+    fn empty_completed_turns_disappear_but_failures_stay_visible() {
+        let stamp = Stamp {
+            at: Timestamp::from_millis(1),
+            turn: Some(1),
+        };
+        let view = View {
+            blocks: vec![
+                Block::TurnStarted(stamp.clone()),
+                Block::TurnEnded(stamp.clone(), TurnEnd::Completed),
+                Block::TurnStarted(stamp.clone()),
+                Block::TurnEnded(stamp, TurnEnd::Interrupted),
+            ],
+        };
+        let shown = items(&view);
+        assert_eq!(shown.len(), 2);
+        assert!(matches!(
+            shown[1].item,
+            Item::Separator(_, Separator::TurnEnded(TurnEnd::Interrupted))
+        ));
     }
 }
