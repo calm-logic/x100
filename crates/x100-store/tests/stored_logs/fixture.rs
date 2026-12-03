@@ -448,7 +448,7 @@ fn project_facts(s: &ProjectState) -> Map<String, Value> {
             "error": a.error,
         })))),
         "specs": keyed(s.specs().map(|sp| (name(&sp.spec.kind).to_string(), json!({
-            "author": sp.spec.author.map_or_else(|| "builder".to_owned(), |id| id.to_string()),
+            "author": sp.spec.author.to_string(),
             "revision": sp.spec.revision,
             "status": serde_json::to_value(sp.spec.status).unwrap(),
         })))),

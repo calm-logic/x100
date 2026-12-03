@@ -3,7 +3,7 @@
 mod common;
 use common::*;
 use serde_json::json;
-use x100_core::event::{Envelope, ProjectEvent, Seq};
+use x100_core::event::ProjectEvent;
 use x100_core::inbox::InboxItem;
 use x100_core::party::Actor;
 use x100_core::task::TaskState;
@@ -108,23 +108,16 @@ async fn a_chief_reads_mid_turn_creations_and_delegates_only_the_unassigned_issu
             .is_some_and(|c| c.body.contains("updated requirement"))
     }));
     assert!(w.log().iter().any(|e|matches!(e.event,ProjectEvent::BuilderNotice{agent,what:InboxItem::Comment{on:x100_core::comment::Target::Task(t),..},..} if agent==tech && t==open)));
-    let forged = Envelope {
-        seq: Seq(state.seq().unwrap().0 + 1),
-        at: w.log().last().unwrap().at,
-        by: Actor::Agent(w.ceo),
-        event: ProjectEvent::BuilderTaskEdited {
-            task: person,
-            request_id: None,
-            fields: Default::default(),
-        },
+    let forged = ProjectEvent::BuilderTaskEdited {
+        task: person,
+        request_id: None,
+        fields: Default::default(),
     };
-    assert!(
-        state
-            .clone()
-            .admit(&forged)
-            .unwrap_err()
-            .to_string()
-            .contains("only the builder")
-    );
+    let error = w
+        .store
+        .log
+        .append(Actor::Agent(w.ceo), forged)
+        .expect_err("the store must refuse an agent-authored builder edit");
+    assert!(error.to_string().contains("only the builder"), "{error}");
     w.finish().await;
 }
