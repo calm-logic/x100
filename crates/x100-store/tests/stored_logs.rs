@@ -96,7 +96,32 @@ fn every_stored_log_from_an_earlier_build_folds_to_what_its_build_folded() {
 /// check alone does not show it: the rows must be read through the thread reads.
 #[test]
 fn every_stored_transcript_reads_through_the_thread_reads_as_historical_threads() {
-    let (mut agents, mut historical) = (0, 0);
+    // Include a pre-thread recording after applying the same migration as a builder.
+    let old =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/remove_trials_migration/6d48a983/trial");
+    let migrated = tempfile::tempdir().unwrap();
+    fixture::restore(&old, migrated.path());
+    let migration =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/migrate-remove-trials.py");
+    let output = std::process::Command::new("python3")
+        .arg("-I")
+        .arg(migration)
+        .arg(migrated.path())
+        .arg(env!("CARGO_BIN_EXE_x100-fold-check"))
+        .output()
+        .expect("python3 runs the Trials migration");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let old_threads = fixture::thread_facts(migrated.path()).unwrap();
+    assert!(
+        old_threads
+            .iter()
+            .all(|t| t.sound && t.thread_rows == t.transcript_rows)
+    );
+    let (mut agents, mut historical) = (0, old_threads.iter().map(|t| t.historical).sum::<u64>());
     for f in fixtures() {
         let name = f.strip_prefix(FIXTURES).unwrap().display().to_string();
         let data = tempfile::tempdir().unwrap();
