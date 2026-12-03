@@ -56,6 +56,9 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Optimizer\n", input_contains = "A task for you: Strategy B" }
 steps = [
+  { child = "toolu_b", start = "Explore", detail = "look at the hash" },
+  { child = "toolu_b", say = "The hash is on the email column." },
+  { child = "toolu_b", end = "Found it." },
   { text = "Strategy B is under way." },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "B is running.", done = 30 } } } },
 ]
@@ -236,30 +239,52 @@ fn an_agent_in_two_runs_at_once_switches_between_them() {
 fn a_subagents_thread_opens_from_its_card_and_escape_returns_to_the_run_it_came_from() {
     let mut o = started();
     o.open_down_to(&["Tech", "Optimizer"]);
-    // The run whose thread has the card, which may be either.
-    o.to_run_saying("look at the index");
+    // Which run the view opens on is the newest going. The subagent opened is the other run's, so
+    // that going back to "the current run" and going back to the run it came from differ.
+    let first = o.screen.wait_for("both runs are in the header", |s| {
+        s.contains("● 1 ") && s.contains("● 2 ")
+    });
+    let (run, card, child) = if first.contains("[● 1 ") {
+        (
+            "Strategy B is under way.",
+            "look at the hash",
+            "The hash is on the email column.",
+        )
+    } else {
+        (
+            "Strategy A is under way.",
+            "look at the index",
+            "The index is on the id column.",
+        )
+    };
+    let call = if card.ends_with("hash") {
+        "toolu_b"
+    } else {
+        "toolu_a"
+    };
+    let other = o.to_run_saying(run);
+    assert!(other.contains(card), "{other}");
     assert_eq!(o.path(), 0);
 
-    assert!(o.screen.select(&Target::Subagent("toolu_a".into())));
+    assert!(o.screen.select(&Target::Subagent(call.into())));
     o.screen.press(KeyCode::Enter);
-    let child = o.screen.wait_for("the subagent's thread is shown", |s| {
-        s.contains("The index is on the id column.")
-    });
-    capture("thread-subagent", &child);
+    let shown = o
+        .screen
+        .wait_for("the subagent's thread is shown", |s| s.contains(child));
+    capture("thread-subagent", &shown);
     // Where it is: under its run, with the way back said, and nothing of the run's own thread.
-    assert!(child.contains("Subagent · look at the index"), "{child}");
-    assert!(child.contains("Esc goes back"), "{child}");
-    assert!(!child.contains("Strategy A is under way."), "{child}");
+    assert!(shown.contains(&format!("Subagent · {card}")), "{shown}");
+    assert!(shown.contains("Esc goes back"), "{shown}");
+    assert!(!shown.contains(run), "{shown}");
     assert_eq!(o.path(), 1);
 
-    // Esc is the thread that started it, and that run, not the other one.
+    // Esc is the thread that started it, and that run, not the one the view opened on.
     o.screen.press(KeyCode::Esc);
-    let back = o.screen.wait_for("the run is shown again", |s| {
-        s.contains("Strategy A is under way.")
-    });
+    let back = o
+        .screen
+        .wait_for("the run is shown again", |s| s.contains(run));
     assert_eq!(o.path(), 0);
-    assert!(!back.contains("The index is on the id column."), "{back}");
-    assert!(!back.contains("Strategy B is under way."), "{back}");
+    assert!(!back.contains(child), "{back}");
     // One more Esc is the page of the agent's team, as it was before the thread.
     o.screen.press(KeyCode::Esc);
     assert!(

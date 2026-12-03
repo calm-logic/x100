@@ -26,9 +26,11 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   terminal shows is reached through the toggle; the raw terminal's replay, its size asked once and again when the
   pane changes, its input box left out) and in the terminal interface (`x100-tui` `--test threads`, a real daemon on
   which one worker serves two tasks at once, and `--test thread_terminal`), real-daemon thread tests
-  (`x100-app` `--test output`, `x100-tui` `--test agent`). Screenshots and text captures are in
-  `crates/x100-app/screenshots/` (`capture-threads.sh`) and `crates/x100-tui/captures/`. Not verified on macOS; no
-  real provider was called. **Known limits:** the terminal interface has no pointer, so a subagent's card opens with
+  (`x100-app` `--test output`, `x100-tui` `--test agent`). Screenshots of the real app
+  (`crates/x100-app/screenshots/threads-*.png`, taken by `capture-threads.sh` on a private Xvfb with the fake
+  harness) and text captures of the terminal interface (`crates/x100-tui/screens/thread-*.txt` and
+  `agent-thread.txt`, written by the tests when `X100_SCREENS` names a folder). Not verified on macOS; no real
+  provider was called. **Known limits:** the terminal interface has no pointer, so a subagent's card opens with
   Enter and not a click; a terminal-harness run's raw terminal is read-only, as it was (nobody types there: the daemon
   starts every turn); the app's elapsed time for a running subagent is read from the machine's clock, so it is wrong
   under the tests' fake clock.

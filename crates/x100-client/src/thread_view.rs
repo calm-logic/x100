@@ -598,10 +598,9 @@ pub fn run_title(p: &ProjectState, info: &ThreadInfo) -> String {
     }
     match p.driver(info.key.driver).map(|d| &d.driver.why) {
         // A driver started for a task is that task's, even where its turns named none.
-        Some(StartReason::NewTask { task }) => p.task(*task).map_or_else(
-            || "A new task".into(),
-            |t| one_line(&t.task.title, 80),
-        ),
+        Some(StartReason::NewTask { task }) => p
+            .task(*task)
+            .map_or_else(|| "A new task".into(), |t| one_line(&t.task.title, 80)),
         Some(StartReason::Wake) => "Woken by its inbox".into(),
         Some(StartReason::Handoff(_)) => "Carrying on the work".into(),
         Some(StartReason::Resumed { .. }) => "Resuming its session".into(),
