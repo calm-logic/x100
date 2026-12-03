@@ -261,12 +261,10 @@ methods! {
     /// One project's state as a one-off read.
     GetProject, "projects.get", GetProject => x100_core::fold::ProjectState, [NotFound];
 
-    /// Creates a project, and with it the chief. A new project has no name, no intent and no code
-    /// directory: the chief sets it up once the builder's messages say what it is. With `dir`, it
-    /// starts on that existing folder, which is its code directory from the start, and a git
-    /// repository is started there if there is none. `settings` defaults to the daemon's. A client
-    /// creates one as the builder sends its first message, then sends that message.
-    CreateProject, "projects.create", CreateProject => ProjectCreated, [Rejected, Unavailable];
+    /// Creates a named project with its repository ready for work. The source names a new
+    /// project, an existing folder, or a repository to clone. A provider clone needs an
+    /// authenticated local CLI connected in Settings. The first message starts the chief.
+    CreateProject, "projects.create", CreateProject => ProjectCreated, [Rejected];
 
     /// Renames a project that is set up. Its intent and its code directory stay.
     RenameProject, "projects.rename", RenameProject => Done, [NotFound, WrongState, Rejected];

@@ -60,16 +60,6 @@ pub async fn create(hub: &Hub, p: CreateProject) -> Result<ProjectCreated, RpcEr
     let settings = p
         .settings
         .unwrap_or_else(|| hub.log.with_state(|d| defaults::settings(d, scripted)));
-    if hub
-        .log
-        .with_state(|d| d.machines().all(|m| m.harnesses.is_empty()))
-    {
-        return Err(RpcError::new(
-            ErrorCode::Unavailable,
-            "no harness is available on this machine, so no agent could work",
-        ));
-    }
-
     let owns_directory = !matches!(p.source, x100_proto::ProjectSource::Local { .. });
     let (name, code_dir) = creation::prepare(hub, p.source).await.map_err(rejected)?;
     let clock = Arc::clone(&hub.clock);

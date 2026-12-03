@@ -427,6 +427,12 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             hash,
         } => team::add_file(&at, name, media_type, *size, hash),
         ToolCall::SetPreview { url } => team::set_preview(&at, url),
+        ToolCall::StartProcess {
+            name,
+            command,
+            port,
+        } => process::start(&at, name, command, *port),
+        ToolCall::StopProcess { name } => process::stop(&at, name),
         ToolCall::ListIntegrations {} => integrate::list(&at),
         ToolCall::LinkProject {
             homebox_project,

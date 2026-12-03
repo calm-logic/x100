@@ -1511,7 +1511,7 @@ A disconnected provider returns a setup instruction. Settings default to the dae
 
 Params type `CreateProject`, result type `ProjectCreated`.
 
-Errors: rejected, unavailable
+Errors: rejected
 
 ```json params
 {
