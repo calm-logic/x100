@@ -523,14 +523,21 @@ pub fn found_tasks(p: &ProjectState, found: &task_search::Search<'_>) -> String 
                 let role = p.agent(a.assignee).map_or("unknown", |r| r.role.as_str());
                 format!("  {role} {}", a.assignee)
             })
-            .unwrap_or_default();
+            .unwrap_or_else(|| {
+                if m.task.assigned_to_builder {
+                    "  builder".into()
+                } else {
+                    String::new()
+                }
+            });
         let marks = roadmap::marks(m.task.priority, m.task.size);
         let _ = writeln!(
             out,
-            "{}  {}  {}  {}{}{assignee}",
+            "{}  {}  {}  revision {}  {}{}{assignee}",
             m.code(),
             m.task.task.id,
             TaskStatus::of(p, m.task).name(),
+            m.task.revision,
             m.task.task.title,
             if marks.is_empty() {
                 String::new()
