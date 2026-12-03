@@ -1,0 +1,1195 @@
+{
+  "daemon": {
+    "cool_offs": 0,
+    "credentials": {},
+    "events": 4,
+    "harnesses": {
+      "hns_01M8XJBP30V1X8BFFGMAXX3QJG": {
+        "kind": {
+          "custom": {
+            "name": "fake-anthropic"
+          }
+        },
+        "models": [
+          "fake-small"
+        ],
+        "tiers": [
+          "mid"
+        ]
+      }
+    },
+    "jobs": {},
+    "machines": {
+      "mch_01M8XJBP30AKF9GGXGHDFHF667": {
+        "cap": 16,
+        "harnesses": 1,
+        "name": "local"
+      }
+    },
+    "projects": [
+      "prj_01M8XJBPC9PYPTX7XNZ1Q23J96"
+    ],
+    "settings": {
+      "accounts": [],
+      "build_cleanup_margin": 21474836480,
+      "build_memory_floor": 8589934592,
+      "build_output_cap": 32212254720,
+      "build_slots": 2,
+      "build_slots_dir": null,
+      "chief_and_leads_below": 97,
+      "compact_at_context": 40,
+      "cool_off": {
+        "nanos": 0,
+        "secs": 600
+      },
+      "decision_model": null,
+      "decision_threshold": 70,
+      "default_wait_deadline": {
+        "nanos": 0,
+        "secs": 86400
+      },
+      "desktop_notifications": true,
+      "disk_floor": 53687091200,
+      "github": null,
+      "homebox": null,
+      "last_turn_limit": {
+        "nanos": 0,
+        "secs": 180
+      },
+      "limit_fallback": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "memory_floor": 2147483648,
+      "minimum_repeat": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "new_work_below": 90,
+      "projects_root": null,
+      "retire_after_age": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "retire_after_tasks": 10,
+      "retire_at_context": 50,
+      "run_without_sandbox": false,
+      "sandbox_programs": [],
+      "stall_timeout": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "start_pack_share": 50,
+      "stuck_driver_after": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "stuck_queue_after": {
+        "nanos": 0,
+        "secs": 7200
+      },
+      "stuck_renudge_after": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "stuck_review_after": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "terminal_drivers_per_login": 4,
+      "turns_without_progress": 1,
+      "upgrade_wait": {
+        "nanos": 0,
+        "secs": 1200
+      }
+    }
+  },
+  "projects": {
+    "prj_01M8XJBPC9PYPTX7XNZ1Q23J96": {
+      "actions": {
+        "act_01M8XJBSVDXZFPD1654WW8B38H": {
+          "agent": "agt_01M8XJBPGBES92449998GR4H8T",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJBSVP7CZS1AJ46Q213HX6": {
+          "agent": "agt_01M8XJBPGBES92449998GR4H8T",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJBVYJWMCRXVCY2VACFS8E": {
+          "agent": "agt_01M8XJBPGBES92449998GR4H8T",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJBW1D7B815K6QM0VB42AV": {
+          "agent": "agt_01M8XJBPGBES92449998GR4H8T",
+          "error": null,
+          "request": "merge",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJBW6JZPMMGDB4P8NCGGPH": {
+          "agent": "agt_01M8XJBPGBES92449998GR4H8T",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJBW76NEGD2B14ZEBMVF8Y": {
+          "agent": "agt_01M8XJBPGBES92449998GR4H8T",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJBW8D80SCWF4VKCPMGF49": {
+          "agent": "agt_01M8XJBPGBES92449998GR4H8T",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJBXTZ9S6CC0188AKH9722": {
+          "agent": "agt_01M8XJBW6J7PYX386CJNQD1XK7",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJBXWK85MJN2KQEH27BPEW": {
+          "agent": "agt_01M8XJBW6J7PYX386CJNQD1XK7",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJBZ6G8415VWFVZBZ54CX5": {
+          "agent": "agt_01M8XJBXTZ2EZ8XH7XZM74YBD0",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJBZFVEVH3B3M45QDB02E7": {
+          "agent": "agt_01M8XJBW6J7PYX386CJNQD1XK7",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJBZHK5KVYST2QQ6AR0DBV": {
+          "agent": "agt_01M8XJBW6J7PYX386CJNQD1XK7",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJBZP55JFB8JBZF8W12KA3": {
+          "agent": "agt_01M8XJBXTZ2EZ8XH7XZM74YBD0",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJBZXSTMJCWNDG80ZV5PQB": {
+          "agent": "agt_01M8XJBW6J7PYX386CJNQD1XK7",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJC02KMC12P51NDDQH2FP1": {
+          "agent": "agt_01M8XJBW6J7PYX386CJNQD1XK7",
+          "error": null,
+          "request": "merge",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJC04J1KQ830DPGC5ZSMDM": {
+          "agent": "agt_01M8XJBW6J7PYX386CJNQD1XK7",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJC0CK4W3C9BRGS0X56JCB": {
+          "agent": "agt_01M8XJBPGBES92449998GR4H8T",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJC0F1ZBHSSHEKYPF4YPRG": {
+          "agent": "agt_01M8XJBPGBES92449998GR4H8T",
+          "error": null,
+          "request": "merge",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJC0FQ8MEVE1CTM7Z6ADH5": {
+          "agent": "agt_01M8XJBPGBES92449998GR4H8T",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJC0QFTX5X9Z5Q674ZTGTQ": {
+          "agent": "agt_01M8XJBPGBES92449998GR4H8T",
+          "error": null,
+          "request": "merge",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJC22T4ERVB53DH3SGY86E": {
+          "agent": "agt_01M8XJBPGBES92449998GR4H8T",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJC2465E1KEMCX3E983GFH": {
+          "agent": "agt_01M8XJBPGBES92449998GR4H8T",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJC24DQS1MM59GB5K40JG6": {
+          "agent": "agt_01M8XJBPGBES92449998GR4H8T",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJC45KMK51KJ4WMDHSG1PP": {
+          "agent": "agt_01M8XJBW6J7PYX386CJNQD1XK7",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJC47RNC9A5VPD7RE103VK": {
+          "agent": "agt_01M8XJBW6J7PYX386CJNQD1XK7",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJC5782VK18GEHKQ11HESV": {
+          "agent": "agt_01M8XJC45KZP3C43VMXA87FFSJ",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJC5BFTR9GHXCZ5QXFDGM7": {
+          "agent": "agt_01M8XJBW6J7PYX386CJNQD1XK7",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJC5BVXDX01D4ASA80H6MJ": {
+          "agent": "agt_01M8XJBW6J7PYX386CJNQD1XK7",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJC5G33GAKSBCS1HBHEBFN": {
+          "agent": "agt_01M8XJC45KZP3C43VMXA87FFSJ",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJC5MN825P9BZ45WAB83G1": {
+          "agent": "agt_01M8XJBW6J7PYX386CJNQD1XK7",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJC5PPVK553YGNJNSKE4JB": {
+          "agent": "agt_01M8XJBW6J7PYX386CJNQD1XK7",
+          "error": null,
+          "request": "merge",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJC5RK4GKGARTSMJ6ZEC3H": {
+          "agent": "agt_01M8XJBW6J7PYX386CJNQD1XK7",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJC5XVFTRYSKVVVBCJTVE9": {
+          "agent": "agt_01M8XJBPGBES92449998GR4H8T",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJC5Z3JZ0CYT0WWM77DZHM": {
+          "agent": "agt_01M8XJBPGBES92449998GR4H8T",
+          "error": null,
+          "request": "merge",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJC5ZMPRCFJQWYTYYSF8K2": {
+          "agent": "agt_01M8XJBPGBES92449998GR4H8T",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJC610ET5X93X6XPAR5ADF": {
+          "agent": "agt_01M8XJBPGBES92449998GR4H8T",
+          "error": null,
+          "request": "merge",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJC6ZSZD3RSDWDCBDFYPMR": {
+          "agent": "agt_01M8XJBPGBES92449998GR4H8T",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJC732AM1Y2428HCGGRBBZ": {
+          "agent": "agt_01M8XJBPGBES92449998GR4H8T",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJC75EX5D9VGMWC333XP92": {
+          "agent": "agt_01M8XJBPGBES92449998GR4H8T",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJC98E83JP2PCHW6Z3M4SH": {
+          "agent": "agt_01M8XJBW6J7PYX386CJNQD1XK7",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJC9BZR14FK4TVP54BT1XS": {
+          "agent": "agt_01M8XJBW6J7PYX386CJNQD1XK7",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJCAY4MMDDAPX0NF2MGPQW": {
+          "agent": "agt_01M8XJC98ERTG5CV23ZVV72QRS",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJCB3HGR14EDRHFYC0K8FM": {
+          "agent": "agt_01M8XJBW6J7PYX386CJNQD1XK7",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJCB543YY2E7W01BPVA9CC": {
+          "agent": "agt_01M8XJBW6J7PYX386CJNQD1XK7",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJCB9RHM19Z82Q25BG3GHD": {
+          "agent": "agt_01M8XJC98ERTG5CV23ZVV72QRS",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJCBEWF8M841TWEXWRKETT": {
+          "agent": "agt_01M8XJBW6J7PYX386CJNQD1XK7",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJCBHN53V2231DJMGC6N1R": {
+          "agent": "agt_01M8XJBW6J7PYX386CJNQD1XK7",
+          "error": null,
+          "request": "merge",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJCBJJEBJZWRNVETJZMK7K": {
+          "agent": "agt_01M8XJBW6J7PYX386CJNQD1XK7",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJCBQE7MSPVAQ4TWEDNZP0": {
+          "agent": "agt_01M8XJBPGBES92449998GR4H8T",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJCBT2WN5KXE4CAT0EPWSD": {
+          "agent": "agt_01M8XJBPGBES92449998GR4H8T",
+          "error": null,
+          "request": "merge",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJCBTQRQF4YJ7JEJ26M2YJ": {
+          "agent": "agt_01M8XJBPGBES92449998GR4H8T",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJCBWK6F4654H9RKPJ2TD6": {
+          "agent": "agt_01M8XJBPGBES92449998GR4H8T",
+          "error": null,
+          "request": "merge",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJCCJ9QRRRR938Q918V03Z": {
+          "agent": "agt_01M8XJBPGBES92449998GR4H8T",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8XJCCKS6P3MMCR8H6R0ZD50": {
+          "agent": "agt_01M8XJBPGBES92449998GR4H8T",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        }
+      },
+      "agents": {
+        "agt_01M8XJBPGBES92449998GR4H8T": {
+          "cost": 0,
+          "drivers": 2,
+          "memories": [],
+          "open_tasks": 0,
+          "parent": null,
+          "position": "ceo",
+          "processes": [],
+          "retired": false,
+          "role": null,
+          "scratchpad": [],
+          "skills": 0,
+          "state": "Working",
+          "waits": 0
+        },
+        "agt_01M8XJBW6J7PYX386CJNQD1XK7": {
+          "cost": 0,
+          "drivers": 3,
+          "memories": [],
+          "open_tasks": 0,
+          "parent": "agt_01M8XJBPGBES92449998GR4H8T",
+          "position": "lead",
+          "processes": [],
+          "retired": false,
+          "role": "Tech",
+          "scratchpad": [],
+          "skills": 0,
+          "state": "Idle",
+          "waits": 0
+        },
+        "agt_01M8XJBXTZ2EZ8XH7XZM74YBD0": {
+          "cost": 0,
+          "drivers": 1,
+          "memories": [],
+          "open_tasks": 0,
+          "parent": "agt_01M8XJBW6J7PYX386CJNQD1XK7",
+          "position": "worker",
+          "processes": [],
+          "retired": false,
+          "role": "Writer",
+          "scratchpad": [],
+          "skills": 0,
+          "state": "Idle",
+          "waits": 0
+        },
+        "agt_01M8XJC45KZP3C43VMXA87FFSJ": {
+          "cost": 0,
+          "drivers": 1,
+          "memories": [],
+          "open_tasks": 0,
+          "parent": "agt_01M8XJBW6J7PYX386CJNQD1XK7",
+          "position": "worker",
+          "processes": [],
+          "retired": false,
+          "role": "Writer",
+          "scratchpad": [],
+          "skills": 0,
+          "state": "Idle",
+          "waits": 0
+        },
+        "agt_01M8XJC98ERTG5CV23ZVV72QRS": {
+          "cost": 0,
+          "drivers": 1,
+          "memories": [],
+          "open_tasks": 0,
+          "parent": "agt_01M8XJBW6J7PYX386CJNQD1XK7",
+          "position": "worker",
+          "processes": [],
+          "retired": false,
+          "role": "Writer",
+          "scratchpad": [],
+          "skills": 0,
+          "state": "Idle",
+          "waits": 0
+        }
+      },
+      "chat": [
+        "message",
+        "message",
+        "report",
+        "report",
+        "report",
+        "report",
+        "report"
+      ],
+      "chief": "agt_01M8XJBPGBES92449998GR4H8T",
+      "chief_rating": {
+        "effort": null,
+        "rated": "not_connected",
+        "task": "tsk_01M8XJBW2XD10QKMT0611YQJKH",
+        "tier": "mid"
+      },
+      "code_dir": "/work/test/climb",
+      "drivers": {
+        "drv_01M8XJBPH8N4XDZQ6174RMCWR3": {
+          "agent": "agt_01M8XJBPGBES92449998GR4H8T",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M8XJBP30V1X8BFFGMAXX3QJG",
+          "model": "fake-small",
+          "purpose": "work",
+          "state": "Ended",
+          "turns": 1,
+          "why": "wake"
+        },
+        "drv_01M8XJBSX9PQ1X9BZ75WJ4SYEX": {
+          "agent": "agt_01M8XJBPGBES92449998GR4H8T",
+          "cost": 0,
+          "ended": false,
+          "harness": "hns_01M8XJBP30V1X8BFFGMAXX3QJG",
+          "model": "fake-small",
+          "purpose": "work",
+          "state": "Running",
+          "turns": 8,
+          "why": "new_task"
+        },
+        "drv_01M8XJBW8C4T7KY2WFTWDPTRFA": {
+          "agent": "agt_01M8XJBW6J7PYX386CJNQD1XK7",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M8XJBP30V1X8BFFGMAXX3QJG",
+          "model": "fake-small",
+          "purpose": "work",
+          "state": "Ended",
+          "turns": 3,
+          "why": "new_task"
+        },
+        "drv_01M8XJBXWFQY3DMVQB9F3XXT4M": {
+          "agent": "agt_01M8XJBXTZ2EZ8XH7XZM74YBD0",
+          "cost": 0,
+          "ended": false,
+          "harness": "hns_01M8XJBP30V1X8BFFGMAXX3QJG",
+          "model": "fake-small",
+          "purpose": "work",
+          "state": "Warm",
+          "turns": 2,
+          "why": "new_task"
+        },
+        "drv_01M8XJC24D4CF7BJZCEHX97RB5": {
+          "agent": "agt_01M8XJBW6J7PYX386CJNQD1XK7",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M8XJBP30V1X8BFFGMAXX3QJG",
+          "model": "fake-small",
+          "purpose": "work",
+          "state": "Ended",
+          "turns": 3,
+          "why": "resumed"
+        },
+        "drv_01M8XJC47K2GCSHZ0XZW5XP90B": {
+          "agent": "agt_01M8XJC45KZP3C43VMXA87FFSJ",
+          "cost": 0,
+          "ended": false,
+          "harness": "hns_01M8XJBP30V1X8BFFGMAXX3QJG",
+          "model": "fake-small",
+          "purpose": "work",
+          "state": "Warm",
+          "turns": 2,
+          "why": "new_task"
+        },
+        "drv_01M8XJC758ZC4CFF3N6WWBBCTD": {
+          "agent": "agt_01M8XJBW6J7PYX386CJNQD1XK7",
+          "cost": 0,
+          "ended": false,
+          "harness": "hns_01M8XJBP30V1X8BFFGMAXX3QJG",
+          "model": "fake-small",
+          "purpose": "work",
+          "state": "Warm",
+          "turns": 3,
+          "why": "resumed"
+        },
+        "drv_01M8XJC9BNK50M0SBVGGR77DY7": {
+          "agent": "agt_01M8XJC98ERTG5CV23ZVV72QRS",
+          "cost": 0,
+          "ended": false,
+          "harness": "hns_01M8XJBP30V1X8BFFGMAXX3QJG",
+          "model": "fake-small",
+          "purpose": "work",
+          "state": "Warm",
+          "turns": 2,
+          "why": "new_task"
+        }
+      },
+      "events": 565,
+      "files": {},
+      "grants": [],
+      "homebox": false,
+      "intent": "Raise a number.",
+      "jobs": {
+        "job_01M8XJBSWQ27NDC2JKA6B2TN09": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8XJBW4615DVE40EV00B32MQ": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8XJBW8DFB73NZJE21C046KK": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8XJBW9XWW4SBYNMKVRE6KPV": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8XJBXWKR764VHK2GEWGHMVH": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8XJBXXE6MPB2597QV6EGGJ5": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8XJBZEX4PFZVY9QX965ZXX7": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8XJBZHDZSSNHQ2N5K62D4K8": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8XJBZHK207K18F8XHS18NCA": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8XJBZKNJ102DG31PAX0E7SX": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8XJBZX200747WRB8FRDNXAQ": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8XJC04BRET4AG7VNY6GH9D7": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Scheduled"
+        },
+        "job_01M8XJC0ACTY5ZWQBVMYEZCJ89": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8XJC0BJH97HVJRMEFVKXX9F": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8XJC0TMR01WYDFQ4AD9K6NX": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8XJC24DA60J1W2PK3BGN5R5": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8XJC25J8JN6M0YP9375J3G6": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8XJC47RR14E1V6E9325XTQY": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8XJC49FHJD8H8MPJH7H4JY6": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8XJC5B2XB5Q23NWPZ9BRQ2N": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8XJC5BV1E5F92BEC9DNVM6F": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8XJC5C5JF7C6HJWQNDN6PER": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8XJC5DTHTYQS4DPDGB2H14Z": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8XJC5M7TFGQ39330FGR8PEG": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8XJC5RDYXEH1WEWBA3VAZNE": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Scheduled"
+        },
+        "job_01M8XJC5WMTB0EXRT0DG1V674C": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8XJC5XJ9CSBY066465T5FCS": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8XJC62ER14JQZKNQJS5XG4G": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8XJC75E4YAR7716H8KTF8ZP": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8XJC76RGWMYVBZJ7TAW2VRH": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8XJC9BZAJQJNJZBB2H07C92": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8XJC9DXN0V7KSZJ3A8JVKWB": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8XJCB2V33BB5Q91NSB24WTS": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8XJCB4JGM448JWPTHHH9FJ9": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8XJCB54FTDM9C715R8B85JF": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8XJCB6X49X91J2V3CJ258B7": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8XJCBEER21XB9P4P1T9S4XC": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8XJCBJGNKHK739VQXV7A23S": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Scheduled"
+        },
+        "job_01M8XJCBP5Y7SNJVZ3BXN14AQ3": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8XJCBQ5B8PKJA0FQS7P69H4": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Scheduled"
+        },
+        "job_01M8XJCBXNX5CF2XBS7BSB280V": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        }
+      },
+      "messages": {
+        "msg_01M8XJBPGQYNP8YPQ3WXCJ7SKP": {
+          "attachments": 0,
+          "body": "SETUP",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M8XJBSVPE0CKNGEG7EKXSVTN": {
+          "attachments": 0,
+          "body": "set up",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "ceo_to_builder"
+        }
+      },
+      "name": "Climb",
+      "preview": null,
+      "rating_due": false,
+      "reflections": [
+        {
+          "proposals": 0,
+          "signals": 3,
+          "trigger": "round_end"
+        },
+        {
+          "proposals": 0,
+          "signals": 2,
+          "trigger": "round_end"
+        },
+        {
+          "proposals": 0,
+          "signals": 3,
+          "trigger": "stalled"
+        }
+      ],
+      "repository": null,
+      "settings": {
+        "allowed": [
+          "hns_01M8XJBP30V1X8BFFGMAXX3QJG"
+        ],
+        "ask_me_about": "high_risk_only",
+        "budget": 100000000,
+        "lab_share": 10,
+        "reflection": {
+          "after_accepted": true,
+          "at_round_end": true,
+          "every": "off",
+          "reshape_team": false,
+          "when_stalled": true
+        },
+        "remote_repo": false,
+        "review": {
+          "check": null,
+          "merges": null
+        },
+        "sandbox": {
+          "build_room": null,
+          "env": {},
+          "show": []
+        },
+        "trial_before_commit": false
+      },
+      "signals": {
+        "accepted_first_time": 3,
+        "failed": 1,
+        "score_rose": 1,
+        "score_stalled": 1,
+        "sent_back": 3
+      },
+      "skills": [
+        {
+          "name": "executive-summary",
+          "scope": "shared"
+        }
+      ],
+      "specs": {},
+      "tasks": {
+        "tsk_01M8XJBSVDC2BJGPEVJWPTT3D7": {
+          "ask": "Raise a number.",
+          "assignee": "agt_01M8XJBPGBES92449998GR4H8T",
+          "delegator": "builder",
+          "merged": true,
+          "outcome": "completed",
+          "parent": null,
+          "progress": false,
+          "raised_by": "builder",
+          "serves": "BRD",
+          "state": "Done",
+          "summary": "Set up.",
+          "thread": 1,
+          "title": "SETUP"
+        },
+        "tsk_01M8XJBW2XD10QKMT0611YQJKH": {
+          "ask": "Raise the project's score on its objective: higher is better. At the end of this round x100 runs the builder's eval on the project's main branch and records the score. The round ends when you report this task, and its work is merged into main; when the round has spent its budget of $5.00. Hand the work to your leads, accept what is good, and report before the budget runs out, since only reported work is scored. You will get the score, the best so far and the eval's public summary; the eval's command and its files are hidden from every agent.",
+          "assignee": "agt_01M8XJBPGBES92449998GR4H8T",
+          "delegator": "builder",
+          "merged": true,
+          "outcome": "completed",
+          "parent": null,
+          "progress": true,
+          "raised_by": "builder",
+          "serves": null,
+          "state": "Done",
+          "summary": "Round done.",
+          "thread": 1,
+          "title": "Round 1 of the objective"
+        },
+        "tsk_01M8XJBW76R7KKAN6F909KAH2X": {
+          "ask": "Add a line.",
+          "assignee": "agt_01M8XJBW6J7PYX386CJNQD1XK7",
+          "delegator": {
+            "agent": "agt_01M8XJBPGBES92449998GR4H8T"
+          },
+          "merged": true,
+          "outcome": "completed",
+          "parent": "tsk_01M8XJBW2XD10QKMT0611YQJKH",
+          "progress": true,
+          "raised_by": {
+            "agent": "agt_01M8XJBPGBES92449998GR4H8T"
+          },
+          "serves": null,
+          "state": "Done",
+          "summary": "Raised.",
+          "thread": 1,
+          "title": "Raise the score"
+        },
+        "tsk_01M8XJBXTZPWCWFPEBDHT9Y38Y": {
+          "ask": "Add a line to notes.txt.",
+          "assignee": "agt_01M8XJBXTZ2EZ8XH7XZM74YBD0",
+          "delegator": {
+            "agent": "agt_01M8XJBW6J7PYX386CJNQD1XK7"
+          },
+          "merged": true,
+          "outcome": "completed",
+          "parent": "tsk_01M8XJBW76R7KKAN6F909KAH2X",
+          "progress": false,
+          "raised_by": {
+            "agent": "agt_01M8XJBW6J7PYX386CJNQD1XK7"
+          },
+          "serves": null,
+          "state": "Done",
+          "summary": "Added a line.",
+          "thread": 2,
+          "title": "Add a line"
+        },
+        "tsk_01M8XJC20EJ3A8W0BKWAFAPHGH": {
+          "ask": "Raise the project's score on its objective: higher is better. At the end of this round x100 runs the builder's eval on the project's main branch and records the score. The round ends when you report this task, and its work is merged into main; when the round has spent its budget of $5.00. Hand the work to your leads, accept what is good, and report before the budget runs out, since only reported work is scored. You will get the score, the best so far and the eval's public summary; the eval's command and its files are hidden from every agent.",
+          "assignee": "agt_01M8XJBPGBES92449998GR4H8T",
+          "delegator": "builder",
+          "merged": true,
+          "outcome": "completed",
+          "parent": null,
+          "progress": true,
+          "raised_by": "builder",
+          "serves": null,
+          "state": "Done",
+          "summary": "Round done.",
+          "thread": 1,
+          "title": "Round 2 of the objective"
+        },
+        "tsk_01M8XJC20FSYW7CX77N67SHJN5": {
+          "ask": "Reflect on round 1\n\nWhy now: round 1 of the objective was scored.\n\nSIGNALS SINCE THE LAST REFLECTION: 3 in all, 1 that went badly and 2 that went well, strongest and newest first. x100 records no kind of task, so an agent's role stands for one. Cite a signal by its event number.\n\nBy agent:\n- Chief (agt_01M8XJBPGBES92449998GR4H8T) (agt_01M8XJBPGBES92449998GR4H8T): 0 went badly, 1 went well\n  - #207 score rose (Medium) in round 1: round 1 scored 5; best 5; the round before scored no score\n- Tech (agt_01M8XJBW6J7PYX386CJNQD1XK7) (agt_01M8XJBW6J7PYX386CJNQD1XK7): 0 went badly, 1 went well\n  - #182 accepted first time (Medium) on tsk_01M8XJBW76R7KKAN6F909KAH2X “Raise the score”: Raise the score\n- Writer (agt_01M8XJBXTZ2EZ8XH7XZM74YBD0) (agt_01M8XJBXTZ2EZ8XH7XZM74YBD0): 1 went badly, 0 went well\n  - #114 sent back (Medium) on tsk_01M8XJBXTZPWCWFPEBDHT9Y38Y “Add a line”: Add it with a date.\n\nBy model and effort (events):\n- fake-small at High effort: #207\n- fake-small at Low effort: #114, #182\n\nBy kind: accepted first time 1, score rose 1, sent back 1\n\nRead the log of the work, events 1 to 211, with `read_log`, and what your agents remember, with `read_memories`: it shows each agent's long-term notes and, apart from them, its scratchpad. The log is the ground truth. Then:\n- Check each note against the log. Correct a note the log shows to be wrong with `propose_change` (a correction), citing the events that show it. Corrections are never put on trial.\n- Go through each scratchpad. An entry the log bears out that a later task will need is a discovery worth keeping: `promote` it into a note of its agent (with `prune` to take it out), which records where it came from. An entry the log shows false or done with: `scratch_prune` it. `promote` only adds a note from an entry; every other change to long-term notes is a `propose_change`.\n- Compact a memory that has grown, keeping what is used: `propose_change` (a trial of compact_memory), with probe questions whose answers are in the notes now.\n- Improve a skill that would have helped, or write a new one: `propose_change` (a trial of edit_skill or new_skill), with past tasks that ended accepted and checks to run on them.\n- Propose a change to the team only with the telemetry that shows the need: `propose_change` (team): add a lead, fold one into another, promote a worker, retire one, or rewrite a charter. The builder decides it.\nEach proposal names in `signals` the events of the signals above that prompted it, so the builder can see why. The project's \"trial before commit\" setting is off: each skill change or compaction you propose is committed at once, as a commit the builder can see and revert. Quote decisions and terms word for word rather than summarise them.\nThis reflection runs beside your other work and never comes before the builder: a message or a task from the builder is answered first. You change notes and skills and propose team changes; the project's work stays with your leads. Report this task when you are done, saying what you changed and which signals prompted it.\n\nTasks that ended accepted, newest first, which a trial can replay:\nAccepted: tsk_01M8XJBXTZPWCWFPEBDHT9Y38Y (Add a line)\nAccepted: tsk_01M8XJBW76R7KKAN6F909KAH2X (Raise the score)\nAccepted: tsk_01M8XJBW2XD10QKMT0611YQJKH (Round 1 of the objective)\nAccepted: tsk_01M8XJBSVDC2BJGPEVJWPTT3D7 (SETUP)\n",
+          "assignee": "agt_01M8XJBPGBES92449998GR4H8T",
+          "delegator": "builder",
+          "merged": false,
+          "outcome": "completed",
+          "parent": null,
+          "progress": false,
+          "raised_by": "builder",
+          "serves": null,
+          "state": "Done",
+          "summary": "Read the signals.",
+          "thread": 1,
+          "title": "Reflect on round 1"
+        },
+        "tsk_01M8XJC2468A46T69GBWM68R78": {
+          "ask": "Add a line.",
+          "assignee": "agt_01M8XJBW6J7PYX386CJNQD1XK7",
+          "delegator": {
+            "agent": "agt_01M8XJBPGBES92449998GR4H8T"
+          },
+          "merged": true,
+          "outcome": "completed",
+          "parent": "tsk_01M8XJC20EJ3A8W0BKWAFAPHGH",
+          "progress": true,
+          "raised_by": {
+            "agent": "agt_01M8XJBPGBES92449998GR4H8T"
+          },
+          "serves": null,
+          "state": "Done",
+          "summary": "Raised.",
+          "thread": 1,
+          "title": "Raise the score"
+        },
+        "tsk_01M8XJC45KQAX18DJJRJ33BVWH": {
+          "ask": "Add a line to notes.txt.",
+          "assignee": "agt_01M8XJC45KZP3C43VMXA87FFSJ",
+          "delegator": {
+            "agent": "agt_01M8XJBW6J7PYX386CJNQD1XK7"
+          },
+          "merged": true,
+          "outcome": "completed",
+          "parent": "tsk_01M8XJC2468A46T69GBWM68R78",
+          "progress": false,
+          "raised_by": {
+            "agent": "agt_01M8XJBW6J7PYX386CJNQD1XK7"
+          },
+          "serves": null,
+          "state": "Done",
+          "summary": "Added a line.",
+          "thread": 2,
+          "title": "Add a line"
+        },
+        "tsk_01M8XJC6XG85Q93ZF976N00QQ3": {
+          "ask": "Raise the project's score on its objective: higher is better. At the end of this round x100 runs the builder's eval on the project's main branch and records the score. The round ends when you report this task, and its work is merged into main; when the round has spent its budget of $5.00. Hand the work to your leads, accept what is good, and report before the budget runs out, since only reported work is scored. You will get the score, the best so far and the eval's public summary; the eval's command and its files are hidden from every agent.",
+          "assignee": "agt_01M8XJBPGBES92449998GR4H8T",
+          "delegator": "builder",
+          "merged": true,
+          "outcome": "completed",
+          "parent": null,
+          "progress": true,
+          "raised_by": "builder",
+          "serves": null,
+          "state": "Done",
+          "summary": "Round done.",
+          "thread": 1,
+          "title": "Round 3 of the objective"
+        },
+        "tsk_01M8XJC6XGMR3FMK8VHF9G3964": {
+          "ask": "Reflect on round 2\n\nWhy now: round 2 of the objective was scored.\n\nSIGNALS SINCE THE LAST REFLECTION: 2 in all, 1 that went badly and 1 that went well, strongest and newest first. x100 records no kind of task, so an agent's role stands for one. Cite a signal by its event number.\n\nBy agent:\n- Tech (agt_01M8XJBW6J7PYX386CJNQD1XK7) (agt_01M8XJBW6J7PYX386CJNQD1XK7): 0 went badly, 1 went well\n  - #351 accepted first time (Medium) on tsk_01M8XJC2468A46T69GBWM68R78 “Raise the score”: Raise the score\n- Writer (agt_01M8XJC45KZP3C43VMXA87FFSJ) (agt_01M8XJC45KZP3C43VMXA87FFSJ): 1 went badly, 0 went well\n  - #283 sent back (Medium) on tsk_01M8XJC45KQAX18DJJRJ33BVWH “Add a line”: Add it with a date.\n\nBy model and effort (events):\n- fake-small at Low effort: #283, #351\n\nBy kind: accepted first time 1, sent back 1\n\nRead the log of the work, events 214 to 380, with `read_log`, and what your agents remember, with `read_memories`: it shows each agent's long-term notes and, apart from them, its scratchpad. The log is the ground truth. Then:\n- Check each note against the log. Correct a note the log shows to be wrong with `propose_change` (a correction), citing the events that show it. Corrections are never put on trial.\n- Go through each scratchpad. An entry the log bears out that a later task will need is a discovery worth keeping: `promote` it into a note of its agent (with `prune` to take it out), which records where it came from. An entry the log shows false or done with: `scratch_prune` it. `promote` only adds a note from an entry; every other change to long-term notes is a `propose_change`.\n- Compact a memory that has grown, keeping what is used: `propose_change` (a trial of compact_memory), with probe questions whose answers are in the notes now.\n- Improve a skill that would have helped, or write a new one: `propose_change` (a trial of edit_skill or new_skill), with past tasks that ended accepted and checks to run on them.\n- Propose a change to the team only with the telemetry that shows the need: `propose_change` (team): add a lead, fold one into another, promote a worker, retire one, or rewrite a charter. The builder decides it.\nEach proposal names in `signals` the events of the signals above that prompted it, so the builder can see why. The project's \"trial before commit\" setting is off: each skill change or compaction you propose is committed at once, as a commit the builder can see and revert. Quote decisions and terms word for word rather than summarise them.\nThis reflection runs beside your other work and never comes before the builder: a message or a task from the builder is answered first. You change notes and skills and propose team changes; the project's work stays with your leads. Report this task when you are done, saying what you changed and which signals prompted it.\n\nTasks that ended accepted, newest first, which a trial can replay:\nAccepted: tsk_01M8XJC45KQAX18DJJRJ33BVWH (Add a line)\nAccepted: tsk_01M8XJC2468A46T69GBWM68R78 (Raise the score)\nAccepted: tsk_01M8XJC20EJ3A8W0BKWAFAPHGH (Round 2 of the objective)\nAccepted: tsk_01M8XJBXTZPWCWFPEBDHT9Y38Y (Add a line)\nAccepted: tsk_01M8XJBW76R7KKAN6F909KAH2X (Raise the score)\nAccepted: tsk_01M8XJBW2XD10QKMT0611YQJKH (Round 1 of the objective)\nAccepted: tsk_01M8XJBSVDC2BJGPEVJWPTT3D7 (SETUP)\n",
+          "assignee": "agt_01M8XJBPGBES92449998GR4H8T",
+          "delegator": "builder",
+          "merged": false,
+          "outcome": "completed",
+          "parent": null,
+          "progress": false,
+          "raised_by": "builder",
+          "serves": null,
+          "state": "Done",
+          "summary": "Read the signals.",
+          "thread": 1,
+          "title": "Reflect on round 2"
+        },
+        "tsk_01M8XJC7325X2KY1G8CJBG3F6F": {
+          "ask": "Add a line.",
+          "assignee": "agt_01M8XJBW6J7PYX386CJNQD1XK7",
+          "delegator": {
+            "agent": "agt_01M8XJBPGBES92449998GR4H8T"
+          },
+          "merged": true,
+          "outcome": "completed",
+          "parent": "tsk_01M8XJC6XG85Q93ZF976N00QQ3",
+          "progress": true,
+          "raised_by": {
+            "agent": "agt_01M8XJBPGBES92449998GR4H8T"
+          },
+          "serves": null,
+          "state": "Done",
+          "summary": "Raised.",
+          "thread": 1,
+          "title": "Raise the score"
+        },
+        "tsk_01M8XJC98E73226KQCZDS5R6Q3": {
+          "ask": "Add a line to notes.txt.",
+          "assignee": "agt_01M8XJC98ERTG5CV23ZVV72QRS",
+          "delegator": {
+            "agent": "agt_01M8XJBW6J7PYX386CJNQD1XK7"
+          },
+          "merged": true,
+          "outcome": "completed",
+          "parent": "tsk_01M8XJC7325X2KY1G8CJBG3F6F",
+          "progress": false,
+          "raised_by": {
+            "agent": "agt_01M8XJBW6J7PYX386CJNQD1XK7"
+          },
+          "serves": null,
+          "state": "Done",
+          "summary": "Added a line.",
+          "thread": 2,
+          "title": "Add a line"
+        },
+        "tsk_01M8XJCCH9ESW078EFSZZ4VJ76": {
+          "ask": "Raise the project's score on its objective: higher is better. At the end of this round x100 runs the builder's eval on the project's main branch and records the score. The round ends when you report this task, and its work is merged into main; when the round has spent its budget of $5.00. Hand the work to your leads, accept what is good, and report before the budget runs out, since only reported work is scored. You will get the score, the best so far and the eval's public summary; the eval's command and its files are hidden from every agent.",
+          "assignee": "agt_01M8XJBPGBES92449998GR4H8T",
+          "delegator": "builder",
+          "merged": false,
+          "outcome": "failed",
+          "parent": null,
+          "progress": false,
+          "raised_by": "builder",
+          "serves": null,
+          "state": "InReview",
+          "summary": "Stopping.",
+          "thread": 1,
+          "title": "Round 4 of the objective"
+        },
+        "tsk_01M8XJCCHAPTT5X50PZ9GNAG9D": {
+          "ask": "Reflect: the score stalled at round 3\n\nWhy now: round 3 was scored and the best score has not improved for 2 scored rounds. When a score stalls the fix is usually a different team: a new role, a different split of the work, or a corrected measurement. Propose a team change if the signals show where.\nStall signal: #545\n\nSIGNALS SINCE THE LAST REFLECTION: 3 in all, 2 that went badly and 1 that went well, strongest and newest first. x100 records no kind of task, so an agent's role stands for one. Cite a signal by its event number.\n\nBy agent:\n- Chief (agt_01M8XJBPGBES92449998GR4H8T) (agt_01M8XJBPGBES92449998GR4H8T): 1 went badly, 0 went well\n  - #545 score stalled (Strong) in round 3: round 3 scored 5; best 5, not improved for 2 scored rounds; the round before scored 5\n- Tech (agt_01M8XJBW6J7PYX386CJNQD1XK7) (agt_01M8XJBW6J7PYX386CJNQD1XK7): 0 went badly, 1 went well\n  - #520 accepted first time (Medium) on tsk_01M8XJC7325X2KY1G8CJBG3F6F “Raise the score”: Raise the score\n- Writer (agt_01M8XJC98ERTG5CV23ZVV72QRS) (agt_01M8XJC98ERTG5CV23ZVV72QRS): 1 went badly, 0 went well\n  - #452 sent back (Medium) on tsk_01M8XJC98E73226KQCZDS5R6Q3 “Add a line”: Add it with a date.\n\nBy model and effort (events):\n- fake-small at High effort: #545\n- fake-small at Low effort: #452, #520\n\nBy kind: accepted first time 1, score stalled 1, sent back 1\n\nRead the log of the work, events 383 to 549, with `read_log`, and what your agents remember, with `read_memories`: it shows each agent's long-term notes and, apart from them, its scratchpad. The log is the ground truth. Then:\n- Check each note against the log. Correct a note the log shows to be wrong with `propose_change` (a correction), citing the events that show it. Corrections are never put on trial.\n- Go through each scratchpad. An entry the log bears out that a later task will need is a discovery worth keeping: `promote` it into a note of its agent (with `prune` to take it out), which records where it came from. An entry the log shows false or done with: `scratch_prune` it. `promote` only adds a note from an entry; every other change to long-term notes is a `propose_change`.\n- Compact a memory that has grown, keeping what is used: `propose_change` (a trial of compact_memory), with probe questions whose answers are in the notes now.\n- Improve a skill that would have helped, or write a new one: `propose_change` (a trial of edit_skill or new_skill), with past tasks that ended accepted and checks to run on them.\n- Propose a change to the team only with the telemetry that shows the need: `propose_change` (team): add a lead, fold one into another, promote a worker, retire one, or rewrite a charter. The builder decides it.\nEach proposal names in `signals` the events of the signals above that prompted it, so the builder can see why. The project's \"trial before commit\" setting is off: each skill change or compaction you propose is committed at once, as a commit the builder can see and revert. Quote decisions and terms word for word rather than summarise them.\nThis reflection runs beside your other work and never comes before the builder: a message or a task from the builder is answered first. You change notes and skills and propose team changes; the project's work stays with your leads. Report this task when you are done, saying what you changed and which signals prompted it.\n\nTasks that ended accepted, newest first, which a trial can replay:\nAccepted: tsk_01M8XJC98E73226KQCZDS5R6Q3 (Add a line)\nAccepted: tsk_01M8XJC7325X2KY1G8CJBG3F6F (Raise the score)\nAccepted: tsk_01M8XJC6XG85Q93ZF976N00QQ3 (Round 3 of the objective)\nAccepted: tsk_01M8XJC45KQAX18DJJRJ33BVWH (Add a line)\nAccepted: tsk_01M8XJC2468A46T69GBWM68R78 (Raise the score)\nAccepted: tsk_01M8XJC20EJ3A8W0BKWAFAPHGH (Round 2 of the objective)\nAccepted: tsk_01M8XJBXTZPWCWFPEBDHT9Y38Y (Add a line)\nAccepted: tsk_01M8XJBW76R7KKAN6F909KAH2X (Raise the score)\nAccepted: tsk_01M8XJBW2XD10QKMT0611YQJKH (Round 1 of the objective)\nAccepted: tsk_01M8XJBSVDC2BJGPEVJWPTT3D7 (SETUP)\n",
+          "assignee": "agt_01M8XJBPGBES92449998GR4H8T",
+          "delegator": "builder",
+          "merged": false,
+          "outcome": "completed",
+          "parent": null,
+          "progress": false,
+          "raised_by": "builder",
+          "serves": null,
+          "state": "Done",
+          "summary": "The score is flat.",
+          "thread": 1,
+          "title": "Reflect: the score stalled at round 3"
+        }
+      },
+      "terminals": {},
+      "transcripts": {
+        "agt_01M8XJBPGBES92449998GR4H8T": {
+          "driver_changed": 2,
+          "input": 9,
+          "start_pack": 2,
+          "tool_call": 20,
+          "tool_result": 20,
+          "turn_ended": 9,
+          "turn_started": 9
+        },
+        "agt_01M8XJBW6J7PYX386CJNQD1XK7": {
+          "driver_changed": 3,
+          "input": 9,
+          "start_pack": 3,
+          "tool_call": 18,
+          "tool_result": 18,
+          "turn_ended": 9,
+          "turn_started": 9
+        },
+        "agt_01M8XJBXTZ2EZ8XH7XZM74YBD0": {
+          "driver_changed": 1,
+          "input": 2,
+          "start_pack": 1,
+          "tool_call": 4,
+          "tool_result": 4,
+          "turn_ended": 2,
+          "turn_started": 2
+        },
+        "agt_01M8XJC45KZP3C43VMXA87FFSJ": {
+          "driver_changed": 1,
+          "input": 2,
+          "start_pack": 1,
+          "tool_call": 4,
+          "tool_result": 4,
+          "turn_ended": 2,
+          "turn_started": 2
+        },
+        "agt_01M8XJC98ERTG5CV23ZVV72QRS": {
+          "driver_changed": 1,
+          "input": 2,
+          "start_pack": 1,
+          "tool_call": 4,
+          "tool_result": 4,
+          "turn_ended": 2,
+          "turn_started": 2
+        }
+      },
+      "trials": {}
+    }
+  }
+}
