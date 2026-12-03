@@ -385,6 +385,49 @@ The builder denied a `POST http-intake.logs.us5.datadoghq.com` on 2026-11-28 (ac
 environment and none of these variables, to check a login, seconds before. Anyone who runs a harness by hand in a
 sandbox sets the same variables first.
 
+### What each harness gives a thread (2026-12-03)
+
+**decided (owner, 2026-12-03)** a run is read as a thread (`docs/ARCHITECTURE.md`, "Threads"). What each harness gives
+it, as seen on Claude Code 2.1.333 against the fake provider (no model was called), Codex 0.171.0's generated schema
+(`codex app-server generate-json-schema`) and `agy` 1.5.22's program and ACP traffic. Recorded sessions are in
+`crates/x100-drivers/tests/fixtures/claude-2.1.333-subagents` and `-stream-subagents`, each with the script that cleaned it.
+
+- **Claude Code in a terminal: subagents.** `Agent` (named `Task` before) starts a subagent, in the background by default
+  (`tool_response.status: "async_launched"`, with its `agentId`), so the driver's turn can end while a subagent goes on, and
+  it starts a turn of its own to hear each report back (a `<task-notification>` row, then a `Stop` hook of its own).
+  Under the session file `<dir>/<session>.jsonl`, each subagent has `<session>/subagents/agent-<id>.jsonl`, whose rows all say
+  `isSidechain: true` and `agentId: <id>`, and `agent-<id>.meta.json`: `toolUseId` (the spawning call), `agentType`,
+  `description`, `model`, and `finished` once it has, which turns false again if it is sent another message. Hooks:
+  `SubagentStart` and `SubagentStop` (with `agent_id`, `agent_type`, `agent_transcript_path` and the last message);
+  every other hook a subagent causes carries `agent_id` and `agent_type`, including its `PreToolUse`, `PostToolUse` and
+  `StopFailure`; the spawning call's own `PostToolUse` carries `tool_response.agentId`. Before x100 read `agent_id`, a
+  subagent's tool call was recorded as the driver's own, and a subagent's `StopFailure` failed the driver's turn (seen on the
+  first run of this work). No hook order is promised: `SubagentStart` came both before and after the spawning call's
+  `PostToolUse`. The session file also holds rows that are not messages (system prompt and request blobs under
+  `attachment`, `api-request*`, `file-history-snapshot`); none is read. One request's content blocks are one row each, all
+  with the request's message id, so a row's `uuid` is its identity. x100 adds `SubagentStart` and `SubagentStop` to the hooks
+  it listens to.
+- **Claude Code headless: subagents.** `assistant` and `user` messages of a subagent carry `parent_tool_use_id` (the spawning
+  call) and `agent_id`; `system/task_started` has `tool_use_id`, `task_id` (the same as `agent_id`), `subagent_type`,
+  `description` and `prompt`; `system/task_notification` has `status` and a `summary`; `task_progress` and `task_updated` say
+  more. A turn's `result` totals the subagents' usage, and the parent starts further turns of its own, each with a `result`,
+  when subagents report. x100's own driver passes `--bare`, with which the program offers `Bash`, `Edit` and `Read` only:
+  its `Agent` call is answered "No such tool", so it starts no subagent today.
+- **Thinking, per adapter: what counts as shown to the user.** Claude Code (both ways): a `thinking` block's `thinking` text;
+  never a `redacted_thinking` block (whose `data` is encrypted) or a block's `signature`. Codex: a `reasoning` item's
+  `summary` strings; never its `content`, the raw reasoning some configurations expose. Antigravity: `agent_thought_chunk`
+  text, which ACP defines as the reasoning the agent shows its client, joined into one entry per run of chunks. What is
+  dropped never reaches the log, and what is kept is redacted of credential values as tool output is.
+- **Codex.** x100's config sets `[agents] enabled=false`, so no sub-agent starts. The schema names the call
+  (`collabAgentToolCall`, with `tool`, `prompt`, `receiverThreadIds`) and the thread of the sub-agent it starts, whose items
+  would arrive tagged with their own thread id; x100 records the call and its answer only (`summary_only`) and does not read
+  the child's items. Seen in the schema, not in a run.
+- **Antigravity.** `agy` offers its model an `invoke_subagent` tool, and tools to define and manage subagents, as the
+  strings in its program say. x100's ACP adapter sees no update of a child's: a subagent shows as the call and its result, which is the summary
+  (`summary_only`, told by the tool name). Not run against a model.
+- **Terminal-only interactions.** What a program draws and asks only on its screen (a trust dialog, a menu) is in no session
+  file or hook. It stays in the raw terminal, `terminal.read`, and a thread says its driver has one.
+
 ### Usage windows (R9)
 
 - **Claude Code** gives only its status line the login's windows: `rate_limits.five_hour` and

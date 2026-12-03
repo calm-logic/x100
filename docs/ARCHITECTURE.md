@@ -109,7 +109,7 @@ says it is a link (not "another daemon is running").
 | Crate | Owns |
 |---|---|
 | `x100-core` | Domain types, ids, the events, the functions that fold events into what each tab shows, the state machines, and the `Clock` trait with a fake clock for tests. No I/O. Everything else depends on it. |
-| `x100-store` | The event log and agents' transcripts in SQLite. File storage. Git operations, including worktree checkpoints. |
+| `x100-store` | The event log and agents' transcripts in SQLite, stored once per source and read by thread. File storage. Git operations, including worktree checkpoints. |
 | `x100-proto` | The client protocol: requests, responses, event stream. Shared by daemon and clients. |
 | `x100-drivers` | The harness trait, running a driver and noticing when it fails, a scripted fake harness for tests that can crash or stall on cue, and one harness per supported agent program. |
 | `x100-router` | Finding and allocating drivers: effort ranges, allowed harnesses, cost table, cool-offs, machine caps, warm drivers, the ledger, budget enforcement. |
@@ -708,6 +708,79 @@ rating names the chief and no driver, since the chief has none yet.
 
 The progress note is the driver's own short account of where the task stands: what is done, what is next, what
 was decided. Drivers keep it current with `update_task`, and `wait` cannot be called without one.
+
+### Threads
+
+**decided (owner, 2026-12-03)** "rather than showing TUI for agents and subagents, use 'threads' similar to how they
+work in T3 code (all context is in the thread similar to how it is inside of Claude code, subagents are linked off
+from the thread alongside tool calls, thoughts, actions)". A **thread** is what one driver, and each subagent it
+started, saw and did, built from the transcript and the project's log, not from terminal bytes. Built so far (cut 1a
+of the owner's phase 1): the data, the ingestion, the model, the protocol and the builder's MCP. The app's and the
+terminal's views of it are cut 1b; until then the Team view still shows the stacked sessions.
+
+- **Identity.** A transcript entry is still keyed `(agent, pos)`, and an agent can serve several tasks at once, each
+  in a driver of its own, so a thread is never a stretch of positions. An entry now also says, each optional so an
+  entry written before is still read, as a *historical* thread (the whole of a driver's entries, with no task, turn or
+  subagent), with no migration:
+  - `driver`, which is the execution until runs exist (phase 2);
+  - `task`, the task the driver acted for when the turn began (`DriverRecord::task`), none for the chief's turns on no
+    task;
+  - `turn`, counted from 1 within the driver by the actor, as it records `TurnStarted`; the start pack and the change
+    of driver come before any turn and have none;
+  - `parent`, for an entry of a subagent's own thread, the id of the tool call that spawned it (`agent:<id>` when none
+    could be joined to it);
+  - `source`, the harness's own id for the entry, scoped to the provider session.
+  A **thread key** is `(agent, driver)` for a driver's own thread, and `(agent, driver, call)` for a subagent's.
+  What a turn was given is recorded as `Input`, the redacted text exactly as the driver was given it, with the inbox
+  items it came from. A subagent's start, end and partial capture are `Subagent` entries in the *driver's* thread, at
+  the time they happened, so a child that starts late, or ends after the turn that spawned it, still appears where it
+  belongs; its own words are in entries whose `parent` is its call, and carry the turn that spawned it.
+- **One entry once.** The store admits an entry only if its `source` is not stored for the agent already, checking
+  and inserting in one write transaction, and tells followers only of what was stored. A block's source is its row's
+  `uuid` and its place in the row, under the session's id (`claude:<session>:<uuid>:<n>`, and `<agent id>` inside it
+  for a subagent): a session file's rows share a message id, so the message id is not one. Two blocks of equal text
+  from two rows are two entries; one row read twice, or a session resumed by a later driver of the agent and read from
+  its start, is one. An entry with no id of its own (a live tool call) is stored each time it is told, and the harness
+  tells it once. Indexes on expressions over the stored entry (`transcript_thread`, `transcript_source`,
+  `transcript_kind`) find a thread, a source and a kind of entry without a column, so rows written before are found too.
+- **Where each harness's thread comes from, and who owns what** (`docs/HARNESSES.md` has the wire facts).
+  - Claude Code in a terminal: the driver's own calls and results come from its hooks, and its text and thinking from the
+    session file; a subagent's rows, calls and results come from its own file under the session
+    (`<session>/subagents/agent-<id>.jsonl`), joined to its spawning call by the ids Claude Code writes (below). The hooks a
+    subagent causes say `agent_id`; they are never read as the driver's calls, and its `StopFailure` is its own.
+  - Claude Code headless (stream-json): its messages carry `parent_tool_use_id`, and `task_started` and
+    `task_notification` give a subagent's start and end. x100's own stream driver runs `--bare`, which leaves the
+    program no `Agent` tool, so it starts none today.
+  - Codex: `reasoning` items' summaries; x100 turns Codex's sub-agents off. Antigravity: `agent_thought_chunk`; a subagent
+    shows only as its `invoke_subagent` call and result.
+- **The join, for Claude Code 2.1.333.** Two ids name the call that spawned a subagent: its meta file's `toolUseId`
+  (Claude Code's own record) and the id the spawning call's `PostToolUse` hook returns it by (`tool_response.agentId`,
+  which is the file's `<id>`). Heard from both, they must name the same call. One alone is enough. Neither description
+  nor order is used: two subagents may be given one description and start at once, and hooks do not arrive in a fixed
+  order. A subagent that nothing names after about ten seconds is kept under `agent:<id>` as *unattributed*; two ids
+  that disagree are kept there too, as a *gap*. Its rows wait, bounded, until its call is known.
+- **Keeping a subagent out of the turn.** What a subagent does is never the driver's: it ends no turn (a turn ends at
+  the driver's own `Stop`), fails none, sets none's last words, and bills nothing. Usage is read from the driver's own
+  requests only; the stream's `result` already totals a subagent's. A subagent's own requests are not charged by the
+  terminal driver today (**known limit**: they were not before either).
+- **Thinking.** Only reasoning the harness shows its user is kept, as `Thinking`, and goes through the same redaction as
+  tool output at the storage boundary. Claude Code: a `thinking` block's text, never a `redacted_thinking` block or a
+  signature. Codex: a `reasoning` item's `summary`, never its `content`. Antigravity: `agent_thought_chunk`, joined into
+  one entry per run of chunks.
+- **Reading a thread.** `threads.read` pages a thread by one cursor, a place in each of its two sources: the last
+  transcript position and the last project event read. The rows of a page are the two sources merged by
+  `(time, source, number)`: time first, then the transcript before the project's log where the milliseconds are
+  equal (a call comes before what the gate says of it), then each source's own number. Each source keeps its own order
+  whatever its clocks said. The project's side is the gate's steps for the driver's actions (`ProjectState::action_rows`,
+  a derived index like the gate's, rebuilt by folding): each action's proposal, rating, hold, approval or denial and
+  outcome, with the action's id so a reader folds them into one row, and a merge is shown in the threads of the task it
+  lands. Routine requests out are left out. `threads.subscribe` registers with both sources before it reads, reads to the
+  end from the cursor, then waits to be woken by either, so a ruling or a landing that comes after the thread's last
+  transcript entry still arrives. A subagent's thread has no steps of the gate: its driver answers for what it does.
+- **Honest capture.** A thread whose capture is partial says so: a subagent unattributed, with a gap, or a harness that
+  gives only the summary it returns (`summary_only`, by the call's tool name when no child was captured). Something a
+  harness showed only on its terminal screen, such as a dialog no row of its session holds, is in the raw terminal
+  (`terminal.read`), and a thread says its driver has one.
 
 **proposed** Every fresh driver starts from a **start pack** the daemon builds from those records, split into
 two parts so the provider's prompt cache stays hot across agents and restarts (R17):
@@ -4367,7 +4440,8 @@ written as paths here. The first four belong to the daemon, the rest to one proj
 | `/agents/` | The team: role, parent, charter, effort range, a lead's budget, sandbox, state, current task, current driver. |
 | `/agents/{id}/inbox` | What has been delivered to the agent and not yet handled. |
 | `/agents/{id}/waits` | What the agent is waiting for, each with its deadline. |
-| `/agents/{id}/transcript` | The agent's work across all its drivers, in x100's own format, with each handoff marked. Following it is the live view. |
+| `/agents/{id}/transcript` | The agent's work across all its drivers, in x100's own format, with each handoff marked. Following it is the live view. Subagents' own entries are in it too, each with its spawning call as `parent`. |
+| `/threads/` | The threads of a project, an agent or a task: each driver's own and each subagent's, with task, model, times, state and whether its capture is partial. Reading one pages it by one cursor over the transcript and the project's log; following it is the live view (`threads.list`, `threads.read`, `threads.subscribe`). |
 | `/drivers/{id}/terminal` | A terminal driver's screen: the bytes its program wrote, recorded and followed live. |
 | `/drivers/` | Every driver, live or ended: agent, harness, model, effort, machine, state, context fill, cost, its start pack, the driver it replaced, and why it ended. Stopping one hands its work on. |
 | `/tasks/` | Raised and delegated work, as a tree tied to the specs: what is asked, its parent and the spec sections or line items it serves, delegator, assignee, effort needed, status, progress note, report, and its thread of comments, recordings and reports. |

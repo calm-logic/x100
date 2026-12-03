@@ -317,6 +317,17 @@ Each item is tagged:
   agent's memories, skills and trials are folded to a row each, with a count, until opened. The agent's waits and
   jobs show in the Log. (The owner removed the table of drivers, waits, jobs and inbox from this view on
   2026-11-12.)
+- **v1** **decided (owner, 2026-12-03)** Every driver of an agent, and every subagent it starts, has a **thread**:
+  what it was given, what it thought and said, each tool call with its result, the subagents it started (each a
+  link to a thread of its own, joined to the call that started it), and what x100 did about its actions (the gate's
+  proposals and rulings, held actions, what was carried out, and landings), in the order they happened, like a
+  session of Claude Code or T3 Code. All its context is in the thread: a person need not read terminal bytes to know
+  what a run did. A thread whose capture is partial says so, and says how: a subagent whose call could not be told,
+  a gap, or a harness that gives only a summary. Two drivers of one agent on two tasks are two threads. **Built:**
+  the builder's MCP server reads threads (`thread`, and the threads of a task at the end of `task`) and the protocol
+  carries them (`threads.list`, `threads.read`, `threads.subscribe`). **Not yet built:** the app and the terminal
+  interface still show the stacked sessions above; showing the agent's and the task's threads there, with a
+  "raw terminal" toggle for the terminal of a terminal-harness driver, is the next change and replaces them.
 - **v1** Every agent has a look: an outline and a colour. The chief starts as a plain circle. An agent created by
   the chief or a lead takes its creator's colour and a different outline. The builder changes any look, the chief's
   included, from the agent's page in the Team tab. The chief's face appears only where it says who acted or whose
