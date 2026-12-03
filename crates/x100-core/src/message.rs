@@ -1,4 +1,4 @@
-//! Messages between agents, and between the builder and the CEO, which is the chat.
+//! Project chat, builder steering and messages between agents.
 
 use serde::{Deserialize, Serialize};
 
@@ -99,8 +99,7 @@ pub fn asks_nothing(body: &str) -> bool {
     ASKS_NOTHING.iter().any(|p| flat.contains(p))
 }
 
-/// Who a message goes between. There is one chat per project, with the CEO: the builder messages
-/// only the CEO, and only the CEO messages the builder, apart from the daemon's own notices.
+/// The project chat connects the builder and chief. Steering reaches the named agent’s inbox.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Route {
