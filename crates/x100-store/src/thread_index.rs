@@ -26,7 +26,7 @@ fn event_text(event: ProjectEvent) -> Option<String> {
             ..
         } => Some(report.summary),
         ProjectEvent::Commented(c) => Some(c.body),
-        ProjectEvent::MessageSent(m) if !matches!(m.route, Route::Between { .. }) => Some(m.body),
+        ProjectEvent::MessageSent(m) if matches!(m.route, Route::BuilderToCeo | Route::CeoToBuilder | Route::DaemonToBuilder) => Some(m.body),
         _ => None,
     }
 }

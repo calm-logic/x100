@@ -293,7 +293,7 @@ impl ProjectStore {
                             Route::BuilderToCeo => "builder".into(),
                             Route::CeoToBuilder => chief.map(|c| c.to_string()).unwrap_or_default(),
                             Route::DaemonToBuilder => "daemon".into(),
-                            Route::Between { .. } => continue,
+                            _ => continue,
                         };
                         (
                             ThreadKind::Chief,
