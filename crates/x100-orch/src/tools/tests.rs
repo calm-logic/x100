@@ -451,7 +451,7 @@ fn only_the_ceo_sets_effort_and_budgets_and_budgets_stay_inside_the_total() {
 }
 
 #[test]
-fn only_the_chief_messages_and_only_the_builder_and_no_agent_messages_another() {
+fn agents_message_their_manager_and_descendants_and_the_chief_messages_the_builder() {
     let s = scene();
     let to_builder = ToolCall::Message {
         to: Recipient::Builder,
@@ -462,35 +462,25 @@ fn only_the_chief_messages_and_only_the_builder_and_no_agent_messages_another() 
     };
     assert!(
         s.refused(s.f.tech, &to_builder)
-            .contains("only the chief uses `message`")
+            .contains("only the chief messages the builder")
     );
     assert!(
         s.refused(s.f.research, &to_builder)
             .contains("only the chief")
     );
     s.folds(s.f.ceo, &to_builder);
-    // No agent messages another, the chief included: talk goes on the task's thread.
-    let chief_to_lead = ToolCall::Message {
-        to: Recipient::Agent(s.f.product),
+    let message = |agent| ToolCall::Message {
+        to: Recipient::Agent(agent),
         body: "Which framework?".into(),
         attachments: vec![],
         in_reply_to: None,
         question: None,
     };
+    s.folds(s.f.ceo, &message(s.f.backend));
+    s.folds(s.f.backend, &message(s.f.tech));
     assert!(
-        s.refused(s.f.ceo, &chief_to_lead)
-            .contains("agents never message each other, the chief included")
-    );
-    let lead_to_lead = ToolCall::Message {
-        to: Recipient::Agent(s.f.product),
-        body: "Which framework?".into(),
-        attachments: vec![],
-        in_reply_to: None,
-        question: None,
-    };
-    assert!(
-        s.refused(s.f.tech, &lead_to_lead)
-            .contains("only the chief uses `message`")
+        s.refused(s.f.tech, &message(s.f.product))
+            .contains("immediate manager")
     );
 }
 

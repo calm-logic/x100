@@ -45,13 +45,13 @@ pub(super) fn message(
                     .into(),
             );
         }
-        Recipient::Agent(_) => {
-            return Err(
-                "agents never message each other, the chief included: write on the thread of the \
-                 task or spec it is about with `comment` (an @mention wakes them), hand work down \
-                 with `delegate`, or answer a report with `review`"
-                    .into(),
-            );
+        Recipient::Agent(to) => {
+            at.live_agent(to)?;
+            let team = &at.project.team;
+            if to == me || !(team.parent(me) == Some(to) || team.is_within(to, me)) {
+                return Err("message your immediate manager or an agent below you".into());
+            }
+            Route::Between { from: me, to }
         }
     };
     let id = new_id(at.ctx.clock, MessageId::new);

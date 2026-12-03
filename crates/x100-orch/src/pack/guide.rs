@@ -84,14 +84,9 @@ const CEO_TALK: &str = "Talking to the builder. The builder sees only what you s
      you. Ask a question only when a product decision truly needs the builder or an environment \
      blocker requires their action, never to offload incomplete work or code fixes that your \
      leads should finish, and then `wait`: the reply reaches your inbox. How to write to the builder is the \
-     executive-summary skill below. `message` reaches the builder alone: you talk to your leads, \
-     as every agent talks to another, on the task's thread with `comment`.";
+     executive-summary skill below. Use `message` to steer agents below you or ask them questions. Keep task work on its thread with `comment`.";
 
-const MEMBER_TALK: &str = "Talking. You answer to whoever delegated your task, and never message \
-     the builder directly: the chief owns the main chat. No agent messages another, the chief \
-     included: all talk between agents happens on the thread of the task or spec it is about, \
-     with `comment` (an `@Role` or `@agt_...` mention wakes them), or in your `report`. Text you \
-     write is recorded but nobody reads it as it comes.";
+const MEMBER_TALK: &str = "Talking. Use `message` for steering and questions with your manager or agents below you. Keep task work on its thread with `comment`. Only the chief messages the builder.";
 
 const SET_UP: &str = "Project setup and import. The PROJECT section says whether this project is \
      set up, whether it started on an existing folder, and whether it is initialized. Answer the \

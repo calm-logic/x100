@@ -1037,11 +1037,11 @@ fn every_tool_accepts_a_client_injected_top_level_wrapper_property() {
 }
 
 #[test]
-fn message_names_no_agent_only_the_builder() {
+fn message_accepts_an_agent_or_the_builder() {
     let valid = validator(Tool::Message);
     let to = |to: Value| json!({ "to": to, "body": "Hello.", "attachments": [] });
     assert!(valid.is_valid(&to(json!("builder"))));
-    assert!(!valid.is_valid(&to(json!({ "agent": agent(2).to_string() }))));
+    assert!(valid.is_valid(&to(json!({ "agent": agent(2).to_string() }))));
 }
 
 #[test]

@@ -1291,15 +1291,16 @@ fn progress() -> Value {
     s
 }
 
-/// The builder alone. Agents never message each other, the chief included: what one agent tells
-/// another goes on a task or spec thread, so it stays with the work it is about.
 fn recipient() -> Value {
     one_of(
-        vec![unit(
-            "builder",
-            "The builder, the only one `message` reaches.",
-        )],
-        "Who the message is for: always the builder.",
+        vec![
+            unit("builder", "The builder, reachable by the chief."),
+            variant(
+                "agent",
+                id(AgentId::PREFIX, "Your manager or an agent below you."),
+            ),
+        ],
+        "Who receives the message.",
     )
 }
 

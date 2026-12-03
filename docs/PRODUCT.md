@@ -133,12 +133,7 @@ These are the product's behaviour, not suggestions. Other documents cite them by
    once the work it delegated under it is in: while a task under it is queued, in progress or waits for its
    review, a completed report is refused, naming each such task and what to do. A failed report always goes, so an agent
    can always give up.
-9. No agent messages another, the chief included: `message` is between the builder and the chief in main chat
-   only, and its schema names no other recipient. All communication between agents happens through comments on task or specification threads (alerting
-   assignees, the task's supervisor when the assignee comments, the chief on spec comments, and any `@mentioned`
-   workers) or via the initial prompt of a delegated task. The builder interacts only via main chat or comments on
-   tasks and specifications; standalone file comment threads are not created (evidence files share their task's
-   thread).
+9. An agent may message its immediate manager or any agent below it for steering and questions. The chief may also message the builder. Task and specification work stays on its thread. The owner decided this on 2026-12-03.
 10. No agent is tied to a driver or a provider. A task runs within its assignee's effort range. New leaf workers
     default to Low through High when the chief supplies no range. Manager workers inherit their parent's range
     by default. The router can choose a different harness for each task and switch providers after a failure.
