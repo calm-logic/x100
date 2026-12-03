@@ -333,7 +333,16 @@ async fn claude_code_with_a_reference_for_its_key_reaches_the_provider_with_the_
         "{outputs:#?}"
     );
     assert!(
-        outputs.contains(&DriverOutput::Text("done".into())),
+        outputs.iter().any(|o| match o {
+            DriverOutput::Text(t) => t == "done",
+            // A word read from a session file comes with the file's own id for it.
+            DriverOutput::Placed {
+                parent: None,
+                output,
+                ..
+            } => **output == DriverOutput::Text("done".into()),
+            _ => false,
+        }),
         "{outputs:#?}"
     );
     handle.stop().await;

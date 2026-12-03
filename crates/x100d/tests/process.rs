@@ -402,7 +402,7 @@ async fn the_transcript_subscription_delivers_a_turns_entries_in_order() {
         got.push(next);
     }
     let positions: Vec<u64> = got.iter().map(|(p, _)| p.0).collect();
-    assert_eq!(positions, (1..=10).collect::<Vec<u64>>());
+    assert_eq!(positions, (1..=11).collect::<Vec<u64>>());
     let kinds: Vec<&str> = got
         .iter()
         .map(|(_, e)| match &e.item {
@@ -415,6 +415,10 @@ async fn the_transcript_subscription_delivers_a_turns_entries_in_order() {
             }
             Item::DriverChanged { from: None } => "driver_changed",
             Item::TurnStarted => "turn_started",
+            Item::Input { text, .. } => {
+                assert!(text.contains("ping"), "{text}");
+                "input"
+            }
             Item::Text { .. } => "text",
             Item::ToolCall { .. } => "tool_call",
             Item::ToolResult { .. } => "tool_result",
@@ -433,6 +437,7 @@ async fn the_transcript_subscription_delivers_a_turns_entries_in_order() {
             "start_pack",
             "driver_changed",
             "turn_started",
+            "input",
             "text",
             "tool_call",
             "tool_result",

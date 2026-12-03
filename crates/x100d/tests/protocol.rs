@@ -381,6 +381,10 @@ fn every_method_is_real_and_listed_here() {
         "events.read",
         "transcript.read",
         "transcript.subscribe",
+        // Shown through the daemon in `threads.rs`.
+        "threads.list",
+        "threads.read",
+        "threads.subscribe",
         "terminal.read",
         "terminal.subscribe",
         "terminal.resize",
