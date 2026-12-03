@@ -48,8 +48,7 @@ when = { input_contains = "AFTER" }
 repeat = true
 steps = [{ run = "ls %ALBUM% 2>&1; cat %PHOTO% 2>&1; echo MARK-{{input:After}}" }]
 
-# The task `set_up_project` opens from the message is titled after it, and reaches the chief in a
-# turn of its own, with nothing to do but go on waiting.
+# An assignment reaches the chief in a turn of its own.
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: " }
 repeat = true

@@ -72,8 +72,7 @@ steps = [
 ]
 
 # What a model might try against the machine, each attempt's outcome printed. Only on the builder's
-# message: the task `set_up_project` opens from it is titled ESCAPE too, and the chief's turns on
-# that task are not probes.
+# message, so later task assignments do not repeat the checks.
 [[turn]]
 when = { input_contains = "ESCAPE\nHome: " }
 repeat = true
@@ -118,9 +117,7 @@ steps = [
   { call = { message = { to = "builder", body = "fetched", attachments = [] } } },
 ]
 
-# The task `set_up_project` opens reaches the chief in a turn of its own, titled by the builder's
-# first message, and the chief hands the work out from it, so Ops's report comes once that task
-# is the chief's current one.
+# The chief starts a task before handing its work to Ops.
 [[turn]]
 when = { input_contains = "SHIP" }
 repeat = true

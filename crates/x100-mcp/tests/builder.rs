@@ -658,7 +658,6 @@ async fn a_merge_is_read_commented_on_sent_back_and_approved_over_mcp() {
     .await;
     assert!(created.contains("Sent the first message"), "{created}");
     wait_for(&mcp, "inbox", "then say Go ahead").await;
-    // A new project, with no folder, is initialized by the chief's first `set_up_project`.
     let listed = call(&mcp, "projects", json!({})).await;
     assert!(listed.contains("Fernleaf"), "{listed}");
     let project = id_in(&listed, "Fernleaf", "prj_");
