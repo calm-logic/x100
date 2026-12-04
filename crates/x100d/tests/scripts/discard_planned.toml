@@ -13,17 +13,12 @@ steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nKeep the roadmap current." } } },
   { call = { raise_task = { title = "Prepare the roadmap", ask = "Prepare the roadmap.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Prepare the roadmap" }
-steps = [
-  { call = { raise_task = { title = "Obsolete decision", ask = "Record the owner's decision.", attachments = [], parent = "{{input:Current task}}" } }, save = "obsolete" },
+  { call = { raise_task = { title = "Obsolete decision", ask = "Record the owner's decision.", attachments = [], parent = "{{requested.task}}" } }, save = "obsolete" },
   { call = { raise_task = { title = "Obsolete follow-up", ask = "Confirm the wording.", attachments = [], parent = "{{obsolete.task}}" } } },
-  { call = { raise_task = { title = "Publish the plan", ask = "Write down the plan.", attachments = [], parent = "{{input:Current task}}" } } },
+  { call = { raise_task = { title = "Publish the plan", ask = "Write down the plan.", attachments = [], parent = "{{requested.task}}" } } },
   { call = { search_tasks = { status = ["open"] } }, save = "before" },
   { call = { message = { to = "builder", body = "May I proceed with discarding the planned tasks? {{before}}", attachments = [] } }, save = "question" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "The roadmap is ready for cleanup." } } } },
+  { call = { wait = { task = "{{requested.task}}", progress = { note = "The roadmap is ready for cleanup." } } } },
 ]
 
 [[turn]]

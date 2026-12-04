@@ -102,14 +102,9 @@ steps = [
   { call = { raise_task = { title = "One page", ask = "One page.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { message = { to = "builder", body = "set up", attachments = [] } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Ship it" }
-steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the site.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
-  { call = { wait = { task = "{{input:Task}}", progress = { note = "The site is with Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{requested.task}}", progress = { note = "The site is with Tech.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -551,14 +546,9 @@ steps = [
   { call = { raise_task = { title = "One page", ask = "One page.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { message = { to = "builder", body = "set up", attachments = [] } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Ship it" }
-steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the site.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
-  { call = { wait = { task = "{{input:Task}}", progress = { note = "The site is with Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{requested.task}}", progress = { note = "The site is with Tech.", done = 10 } } } },
 ]
 
 [[turn]]

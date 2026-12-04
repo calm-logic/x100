@@ -39,14 +39,9 @@ steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nLend books." } } },
   { call = { raise_task = { title = "Lend books", ask = "Lend books.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-]
-
-[[turn]]
-when = { input_contains = "A task for you: Shelf" }
-steps = [
   { usage = { input = 1000, output = 100, cost_micros = 250000 } },
   { call = { message = { to = "builder", body = "Should the page be green or blue?", attachments = [] } }, save = "q" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Asked.", done = 10 } } } },
+  { call = { wait = { task = "{{requested.task}}", progress = { note = "Asked.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -138,13 +133,8 @@ steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nLend books." } } },
   { call = { raise_task = { title = "Lend books", ask = "Lend books.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-]
-
-[[turn]]
-when = { input_contains = "A task for you: Shelf" }
-steps = [
   { usage = { input = 1000, output = 100, cost_micros = 250000 } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Done.", no_evidence = "Nothing to show." } } },
+  { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "Done.", no_evidence = "Nothing to show." } } },
 ]
 
 [[turn]]

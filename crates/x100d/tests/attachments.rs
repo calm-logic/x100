@@ -42,14 +42,9 @@ steps = [
   { call = { raise_task = { title = "Read the plan", ask = "Read the plan.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { message = { to = "builder", body = "{{input}}", attachments = [] } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: SHIP" }
-steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Reads plans.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Read the plan", ask = "Read the plan attached.", attachments = ["{{input:Attached}}"] } }, effort = "low" } }, save = "it" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech reads it.", done = 10 } } } },
+  { call = { wait = { task = "{{requested.task}}", progress = { note = "Tech reads it.", done = 10 } } } },
 ]
 
 [[turn]]

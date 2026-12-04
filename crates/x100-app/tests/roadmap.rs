@@ -481,11 +481,6 @@ steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nLarge tree." } } },
   { call = { raise_task = { title = "Build large tree", ask = "Build large tree.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Build large tree" }
-steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Checkout\n- BRD-1: Checkout flow\n" } } },
   { call = { raise_task = { title = "Checkout", ask = "Top.", attachments = [], serves = { spec = "brd", section = "Checkout" } } }, save = "top" },
 "##,
@@ -503,7 +498,7 @@ steps = [
     }
     script.push_str(
         r#"  { call = { schedule = { when = { once = { at = 1795000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Planned.", done = 10 } } } },
+  { call = { wait = { task = "{{requested.task}}", progress = { note = "Planned.", done = 10 } } } },
 ]
 
 [[turn]]

@@ -199,12 +199,7 @@ steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nScore." } } },
   { call = { raise_task = { title = "ROUND: the work", ask = "ROUND: the work.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-]
-
-[[turn]]
-when = { input_contains = "A task for you: SCENARIO ROUND" }
-steps = [
-  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Set up." } } },
+  { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "Set up." } } },
 ]
 
 [[turn]]

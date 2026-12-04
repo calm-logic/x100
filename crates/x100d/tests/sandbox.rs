@@ -125,14 +125,9 @@ steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nA shop." } } },
   { call = { raise_task = { title = "Ship the page", ask = "Ship the page.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: ESCAPE" }
-steps = [
   { call = { form_team = { leads = [{ role = "Ops", charter = "Ships the shop.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Ops}}" }, task = { new = { title = "Ship the file", ask = "One file.", attachments = [] } }, effort = "low" } }, save = "file" },
-  { call = { wait = { task = "{{input:Task}}", progress = { note = "The file is with Ops.", done = 20 } } } },
+  { call = { wait = { task = "{{requested.task}}", progress = { note = "The file is with Ops.", done = 20 } } } },
 ]
 
 [[turn]]

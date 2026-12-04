@@ -44,11 +44,6 @@ steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nA demo for the builder's MCP server." } } },
   { call = { raise_task = { title = "Build the MCP demo", ask = "Build the MCP demo.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Build the MCP demo" }
-steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Demo\n- BRD-1: The builder follows the work over MCP.\n" } } },
   { call = { upsert_spec = { doc = "sdc_00000000000000000000000001", code = "BRD-4", title = "Who approves a release", body = "The builder reviews the release.", category = "Demo", status = "approved" } } },
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Demo\n- **BRD-1** The builder follows the work over MCP.\n- BRD-4: Read the [release guide](https://example.org/guide).\n" } } },
@@ -60,7 +55,7 @@ steps = [
   { call = { promote = { agent = "{{pack:Your id}}", entry = 1, note = "ship-needs-vpn", prune = true } } },
   { call = { scratch_prune = { entries = [3] } } },
   { call = { message = { to = "builder", body = "Blue or green?", attachments = [] } }, save = "question" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting on the colour.", done = 10 } } } },
+  { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on the colour.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -1258,17 +1253,12 @@ steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nThree questions." } } },
   { call = { raise_task = { title = "Ask me three things", ask = "Ask me three things.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Ask me three things" }
-steps = [
   { call = { message = { to = "builder", body = "Which revoke case comes first?", attachments = [] } } },
   { call = { message = { to = "builder", body = "The header is in.", attachments = [] } } },
   { call = { message = { to = "builder", body = "Is the disk alert still on?", attachments = [] } } },
   { call = { message = { to = "builder", body = "Shall I add a footer too? No reply needed: I will unless you say.", attachments = [] } } },
   { call = { message = { to = "builder", body = "Restart on current main?", attachments = [] } }, save = "restart" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Asked three things.", done = 10 } } } },
+  { call = { wait = { task = "{{requested.task}}", progress = { note = "Asked three things.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -2189,11 +2179,6 @@ steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nShow a thread." } } },
   { call = { raise_task = { title = "Show a thread", ask = "Show a thread.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Show a thread" }
-steps = [
   { thinking = "Is a helper worth it here?", source = "t-1" },
   { run = "true" },
   { text = "Asking a helper to look.", source = "t-2" },

@@ -70,13 +70,8 @@ steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nWaits." } } },
   { call = { raise_task = { title = "HOLD: the work", ask = "HOLD: the work.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-]
-
-[[turn]]
-when = { input_contains = "A task for you: HOLD ME" }
-steps = [
   { call = { message = { to = "builder", body = "Which way?", attachments = [] } }, save = "question" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Asked.", done = 10 } } } },
+  { call = { wait = { task = "{{requested.task}}", progress = { note = "Asked.", done = 10 } } } },
 ]
 
 [[turn]]

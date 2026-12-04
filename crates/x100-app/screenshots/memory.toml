@@ -21,15 +21,10 @@ steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nA shop whose workers keep two kinds of memory." } } },
   { call = { raise_task = { title = "Remember the shop", ask = "Remember the shop.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Remember the shop" }
-steps = [
   { usage = { input = 100000, output = 10000 } },
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the shop.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Learn the deploy", ask = "Find out how the shop deploys.", attachments = [] } }, effort = "low" } }, save = "learn" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{requested.task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
 [[turn]]

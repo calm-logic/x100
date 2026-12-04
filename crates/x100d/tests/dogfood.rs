@@ -80,14 +80,9 @@ steps = [
   { call = { write_spec = { spec = "prd", status = "draft", body = "- PRD-1: A change lands on main." } } },
   { call = { write_spec = { spec = "add", status = "draft", body = "- ADD-1: One Cargo workspace." } } },
   { call = { message = { to = "builder", body = "set up", attachments = [] } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Ship it" }
-steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the workspace.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build it", ask = "One change.", attachments = [] } }, effort = "low" } }, save = "it" },
-  { call = { wait = { task = "{{input:Task}}", progress = { note = "The change is with Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{requested.task}}", progress = { note = "The change is with Tech.", done = 10 } } } },
 ]
 
 [[turn]]

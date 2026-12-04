@@ -326,11 +326,6 @@ steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nDeep tree." } } },
   { call = { raise_task = { title = "Build deep tree", ask = "Build deep tree.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Build deep tree" }
-steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Checkout\n- BRD-1: Checkout flow\n" } } },
   { call = { raise_task = { title = "Checkout", ask = "Top.", attachments = [], serves = { spec = "brd", section = "Checkout" } } }, save = "l0" },
   { call = { raise_task = { title = "Level 1: a long title that says a good deal about the work", ask = "Do it.", attachments = [], parent = "{{l0.task}}" } }, save = "l1" },
@@ -339,7 +334,7 @@ steps = [
   { call = { raise_task = { title = "Level 4: a long title that says a good deal about the work", ask = "Do it.", attachments = [], parent = "{{l3.task}}" } }, save = "l4" },
   { call = { raise_task = { title = "Level 5: a long title that says a good deal about the work", ask = "Do it.", attachments = [], parent = "{{l4.task}}" } } },
   { call = { schedule = { when = { once = { at = 1795000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Planned.", done = 10 } } } },
+  { call = { wait = { task = "{{requested.task}}", progress = { note = "Planned.", done = 10 } } } },
 ]
 
 [[turn]]

@@ -29,13 +29,8 @@ steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nA farm's site." } } },
   { call = { raise_task = { title = "Ship the Fernleaf site: one page and its styles", ask = "Ship the Fernleaf site: one page and its styles.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Ship the Fernleaf site" }
-steps = [
   { call = { message = { to = "builder", body = "Fernleaf is set up. Are the merge review and check settings ready? Choose them in Settings, then say Go ahead.", attachments = [] } }, save = "question" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting for go.", done = 5 } } } },
+  { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting for go.", done = 5 } } } },
 ]
 
 [[turn]]

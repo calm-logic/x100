@@ -63,13 +63,8 @@ steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nLend books." } } },
   { call = { raise_task = { title = "Lend books", ask = "Lend books.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-]
-
-[[turn]]
-when = { input_contains = "A task for you: Shelf" }
-steps = [
   { usage = { input = 1000, output = 100, cost_micros = 100000 } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Nothing yet.", no_evidence = "Nothing to show." } } },
+  { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "Nothing yet.", no_evidence = "Nothing to show." } } },
 ]
 
 [[turn]]

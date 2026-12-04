@@ -36,12 +36,6 @@ steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Launch\nA waitlist for Fernleaf." } } },
   { call = { raise_task = { title = "Launch Fernleaf", ask = "Build a waitlist page for Fernleaf.", attachments = [], serves = { spec = "brd", section = "Launch" } } }, save = "launch" },
   { call = { start_task = { task = "{{launch.task}}" } } },
-]
-
-# The CEO answers, writes the BRD and initial PRD, forms the team, delegates to two leads and asks the builder.
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Launch Fernleaf" }
-steps = [
   { text = "Reading the brief: the BRD first, then a team." },
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n- BRD-1: A waitlist page for Fernleaf, a plant shop." } } },
   { call = { write_spec = { spec = "prd", status = "draft", body = "# PRD\n- PRD-1: Waitlist signup form and plant showcase." } } },
@@ -53,7 +47,7 @@ steps = [
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the site", ask = "An Astro site with a waitlist.", attachments = [] } }, effort = "medium", size = 3 } }, save = "site" },
   { call = { delegate = { to = { child = "{{team.Product}}" }, task = { new = { title = "Write the PRD", ask = "From the BRD.", attachments = [] } }, effort = "low" } }, save = "prd" },
   { call = { message = { to = "builder", body = "Forest greens or ocean blues?", attachments = [] } }, save = "question" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "BRD drafted, team formed. Waiting on the palette.", done = 15 } } } },
+  { call = { wait = { task = "{{launch.task}}", progress = { note = "BRD drafted, team formed. Waiting on the palette.", done = 15 } } } },
   { usage = { input = 4200, output = 900, cost_micros = 42000 } },
 ]
 

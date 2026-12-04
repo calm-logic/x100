@@ -16,17 +16,12 @@ steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nThree questions." } } },
   { call = { raise_task = { title = "Ask me three things", ask = "Ask me three things.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Ask me three things" }
-steps = [
   { call = { message = { to = "builder", body = "Which revoke case comes first?", question = { header = "States", options = [ { label = "Ready", description = "Start now", recommended = true }, { label = "Later", description = "Wait for tomorrow" } ] }, attachments = [] } } },
   { call = { message = { to = "builder", body = "The header is in.", attachments = [] } } },
   { call = { message = { to = "builder", body = "Is the disk alert still on?", question = { header = "States", options = [ { label = "Ready", description = "Start now", recommended = true }, { label = "Later", description = "Wait for tomorrow" } ] }, attachments = [] } } },
   { call = { message = { to = "builder", body = "Shall I add a footer too? No reply needed: I will unless you say.", attachments = [] } } },
   { call = { message = { to = "builder", body = "Restart on current main?", question = { header = "States", options = [ { label = "Ready", description = "Start now", recommended = true }, { label = "Later", description = "Wait for tomorrow" } ] }, attachments = [] } }, save = "restart" },
-  { call = { wait = { on = { reply = { message = "{{restart.message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Asked three things.", done = 10 } } } },
+  { call = { wait = { on = { reply = { message = "{{restart.message}}", from = "builder" } }, task = "{{requested.task}}", progress = { note = "Asked three things.", done = 10 } } } },
 ]
 
 [[turn]]
