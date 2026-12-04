@@ -1,4 +1,8 @@
 import importlib.util
+import os
+import subprocess
+import sys
+import textwrap
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -71,6 +75,82 @@ class MigrationTest(unittest.TestCase):
                 self.assertEqual(json.loads(after[seq]["removed"]["what"]), events[seq - 1])
             self.assertEqual(after[4], {"skill_committed": {"skill": "example"}})
             self.assertEqual(after[5], events[4])
+
+
+    def data_directory(self, directory):
+        """A data directory of two projects with a trial each, and the events they hold."""
+        data = Path(directory)
+        data.mkdir()
+        (data / "daemon.sqlite").write_bytes(b"")
+        events = [{"created": {"settings": {"lab_share": 5, "budget": 42}}},
+                  {"trial_proposed": {"id": "old"}}]
+        for name in ("one", "two"):
+            db = data / "projects" / name / "store.sqlite"
+            db.parent.mkdir(parents=True)
+            with sqlite3.connect(db) as conn:
+                conn.execute("CREATE TABLE events(seq INTEGER PRIMARY KEY, event TEXT)")
+                conn.executemany("INSERT INTO events VALUES (?,?)", enumerate(map(json.dumps, events), 1))
+        return data, events
+
+    def check(self, directory, code):
+        path = Path(directory) / "check"
+        path.write_text(f"#!/bin/sh\nexit {code}\n")
+        path.chmod(0o755)
+        return path
+
+    def stored(self, data, name):
+        with sqlite3.connect(data / "projects" / name / "store.sqlite") as conn:
+            return [json.loads(e) for (e,) in conn.execute("SELECT event FROM events ORDER BY seq")]
+
+    def test_a_check_that_does_not_fold_puts_every_project_back(self):
+        with tempfile.TemporaryDirectory() as directory:
+            data, events = self.data_directory(Path(directory) / "x100")
+            before = {name: self.stored(data, name) for name in ("one", "two")}
+            with self.assertRaises(subprocess.CalledProcessError):
+                migration.main(data, self.check(directory, 1))
+            for name in ("one", "two"):
+                self.assertEqual(self.stored(data, name), before[name])
+                self.assertFalse(migration.backup_of(data / "projects" / name / "store.sqlite").exists())
+            # With the check passing, the same run changes both and keeps their copies.
+            migration.main(data, self.check(directory, 0))
+            for name in ("one", "two"):
+                self.assertEqual(self.stored(data, name)[0], {"created": {"settings": {"budget": 42}}})
+                self.assertTrue(migration.backup_of(data / "projects" / name / "store.sqlite").exists())
+            # A second run finds nothing to change, so the copies in place are no obstacle.
+            migration.main(data, self.check(directory, 0))
+
+    def test_a_copy_of_an_earlier_attempt_stops_the_run_before_anything_changes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            data, events = self.data_directory(Path(directory) / "x100")
+            migration.backup_of(data / "projects" / "two" / "store.sqlite").write_bytes(b"earlier")
+            with self.assertRaisesRegex(RuntimeError, "nothing was changed"):
+                migration.main(data, self.check(directory, 0))
+            for name in ("one", "two"):
+                self.assertEqual(self.stored(data, name), events)
+            self.assertFalse(migration.backup_of(data / "projects" / "one" / "store.sqlite").exists())
+            self.assertEqual(migration.backup_of(data / "projects" / "two" / "store.sqlite").read_bytes(), b"earlier")
+
+    def test_a_held_lock_refuses_the_run(self):
+        with tempfile.TemporaryDirectory() as directory:
+            data, events = self.data_directory(Path(directory) / "x100")
+            holder = subprocess.Popen(
+                [sys.executable, "-c", textwrap.dedent("""
+                    import fcntl, sys
+                    f = open(sys.argv[1], "a")
+                    fcntl.lockf(f, fcntl.LOCK_EX)
+                    print("held", flush=True)
+                    sys.stdin.read()
+                """), str(data / "projects" / "two" / "store.lock")],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+            try:
+                self.assertEqual(holder.stdout.readline().strip(), "held")
+                with self.assertRaisesRegex(RuntimeError, "is held"):
+                    migration.main(data, self.check(directory, 0))
+            finally:
+                holder.communicate()
+            for name in ("one", "two"):
+                self.assertEqual(self.stored(data, name), events)
+                self.assertFalse(migration.backup_of(data / "projects" / name / "store.sqlite").exists())
 
 
 if __name__ == "__main__":
