@@ -402,6 +402,7 @@ fn every_method_is_real_and_listed_here() {
         "jobs.cancel",
         "actions.decide",
         "agents.inbox",
+        "agents.steer",
         "agents.waits",
         "drivers.start_pack",
         "drivers.stop",
