@@ -346,7 +346,7 @@ async fn fernleaf_runs_as_an_organisation() {
         assert_eq!((asg.delegator, asg.assignee), (Party::Agent(ceo), tech));
     }
 
-    // The tasks form one tree: the builder's first task at the top, serving the BRD, and every
+    // The tasks form one tree: the chief's launch task at the top, serving the Launch section, and every
     // other task under it. The bug Frontend found sits under the story it belongs to, and reached
     // Tech, which holds that story, to hand out.
     let roots = s.roots();
@@ -356,7 +356,7 @@ async fn fernleaf_runs_as_an_organisation() {
         roots[0].task.serves,
         Some(SpecPart {
             spec: SpecKind::Brd,
-            section: None,
+            section: Some("Launch".into()),
             item: None,
         })
     );
