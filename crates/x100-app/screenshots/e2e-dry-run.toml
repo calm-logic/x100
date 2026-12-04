@@ -21,33 +21,26 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0, cache_read = 0.1 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "todo app" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "\nCreate a todo app" }
 steps = [
   { call = { message = { to = "builder", body = "A todo app with an API. Setting it up now.", attachments = [], in_reply_to = "{{input:Message}}" } } },
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nA todo list with a small API." } } },
   { call = { raise_task = { title = "Create a todo app as a proof of concept, with a small backend API that stores the todos and a UI that uses it. The API is server.js, run with node server.js on Node's built-in modules only: it listens on the port in PORT (3000 if unset), serves index.html, and keeps the todos in todos.json, which .gitignore leaves out. The UI is index.html with inline CSS and JavaScript and no build step. I can add a todo, tick it done, and delete it, and the list survives a reload", ask = "Create a todo app as a proof of concept, with a small backend API that stores the todos and a UI that uses it. The API is server.js, run with node server.js on Node's built-in modules only: it listens on the port in PORT (3000 if unset), serves index.html, and keeps the todos in todos.json, which .gitignore leaves out. The UI is index.html with inline CSS and JavaScript and no build step. I can add a todo, tick it done, and delete it, and the list survives a reload.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
-  { usage = { input = 900, output = 120, cost_micros = 1200 } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n" }
-repeat = true
-steps = [
-  { call = { message = { to = "builder", body = "Hello! What would you like to build?", attachments = [], in_reply_to = "{{input:Message}}" } } },
-  { usage = { input = 600, output = 40, cost_micros = 700 } },
-]
-
-# The chief forms a Tech lead and hands it the brief.
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Create a todo app" }
-steps = [
   { call = { message = { to = "builder", body = "A todo app with an API. A Tech lead runs it: one worker writes the API, then another the UI.", attachments = [] } } },
   { call = { write_spec = { spec = "brd", status = "draft", body = "# Todo\n\nAdd, tick and delete todos, kept by a small API; they survive a reload.\n" } } },
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the todo app: its API and its UI.", effort = { min = "low", max = "medium" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the todo app", ask = "The API, server.js on Node's built-in modules, then the UI, index.html, against it, as the project's brief says.", attachments = [] } }, effort = "low" } }, save = "app" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "The app is with Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{requested.task}}", progress = { note = "The app is with Tech.", done = 10 } } } },
   { usage = { input = 3000, output = 600, cost_micros = 6000 } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "\nhi" }
+repeat = true
+steps = [
+  { call = { message = { to = "builder", body = "Hello! What would you like to build?", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { usage = { input = 600, output = 40, cost_micros = 700 } },
 ]
 
 # Tech splits it: the API first, then the UI against it.
@@ -178,7 +171,7 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The todo app i
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { update_task = { task = "{{input:Current task}}", progress = { note = "The API and the UI are in.", done = 95 } } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The todo app is built: server.js keeps the todos and serves index.html, which uses it. Run node server.js." } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The todo app is built: server.js keeps the todos and serves index.html, which uses it. Run node server.js.", coverage = [{ requirement = "Todo list with a small API", spec = "BRD: Request", met = true, how = "Reviewed the UI and API changes together." }] } } },
   { usage = { input = 2200, output = 300, cost_micros = 4000 } },
 ]
 
@@ -190,7 +183,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "then deploy it with Homebox" }
 steps = [
   { call = { message = { to = "builder", body = "Adding a Clear completed button, then deploying it with Homebox.", attachments = [] } } },
-  { call = { raise_task = { title = "Clear completed, then a deploy", ask = "A Clear completed button that deletes the done todos, deployed with Homebox.", attachments = [], parent = "{{pack:Epic}}" } }, save = "followup" },
+  { call = { raise_task = { title = "Clear completed, then a deploy", ask = "A Clear completed button that deletes the done todos, deployed with Homebox.", attachments = [], parent = "{{requested.task}}" } }, save = "followup" },
   { call = { start_task = { task = "{{followup.task}}" } } },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Add a Clear completed button", ask = "A Clear completed button in index.html that deletes the done todos through the API.", attachments = [], parent = "{{followup.task}}" } }, effort = "low" } }, save = "button" },
   { call = { wait = { task = "{{followup.task}}", progress = { note = "The button is with Tech; then the deploy.", done = 20 } } } },
