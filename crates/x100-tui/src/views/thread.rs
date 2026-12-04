@@ -109,17 +109,20 @@ pub(super) fn timeline(c: &Ctx, t: &ThreadUi, chief_chat: bool) -> Page {
             page.styled(format!("Could not load earlier turns: {reason}"), WARN);
         }
         let mut rows = Vec::new();
+        let mut older_unread = false;
         for run in t.infos() {
             let run_view = if run.key == key {
                 Some(view)
             } else {
                 t.prior_view(&run.key)
             };
+            older_unread |=
+                run_view.is_none() && !run.key.is_child() && tv::is_work(c.p, &run.key);
             if let Some(run_view) = run_view {
                 rows.extend(tv::run_items(c.p, run, run_view));
             }
         }
-        for shown in tv::with_posts(rows, c.p, t.agent, chief_chat) {
+        for shown in tv::with_posts_from(rows, c.p, t.agent, chief_chat, older_unread) {
             item(&mut page, c, t, &shown, live);
         }
     }

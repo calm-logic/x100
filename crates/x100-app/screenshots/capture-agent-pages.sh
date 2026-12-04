@@ -73,7 +73,8 @@ project=$(x100 projects | head -1 | cut -f1)
 sleep "${PAGES_SETTLE:-25}"
 shot team-chief
 # Product holds a task: its page is its header over its thread, with the task linked above it.
-drive move 720 131 sleep 0.4 click 720 131 sleep 2
+# It is given time to read the thread in before the shot, so the shot has the thread in it.
+drive move 720 131 sleep 0.4 click 720 131 sleep "${PAGES_THREAD_SETTLE:-6}"
 shot agent-worker
 # The icon buttons on its header row each open a pane beside the thread, and the same click closes it.
 for pane in "memory 1331" "skills 1359" "events 1387"; do

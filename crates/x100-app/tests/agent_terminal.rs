@@ -670,6 +670,12 @@ fn key(w: &World, driver: usize) -> ThreadKey {
 }
 
 impl Pane {
+    /// The run the pane is held on, if anything holds it.
+    fn pinned(&self) -> Option<ThreadKey> {
+        let pane = self.pane.clone();
+        self.vcx.read(|cx| pane.read(cx).pinned_run())
+    }
+
     fn shown_key(&self) -> Option<ThreadKey> {
         let pane = self.pane.clone();
         self.vcx.read(|cx| pane.read(cx).shown_key(cx))
@@ -875,8 +881,9 @@ fn a_subagents_thread_opens_from_its_card_and_the_way_back_is_the_run_it_came_fr
     assert_eq!(p.trail(), std::slice::from_ref(&run2));
     assert!(!p.has("message", "The prices are in prices.csv."));
 
-    // Another run's subagent: open run 1, then its card. Back is run 1, not the newest run,
-    // which the pane would be on if it had followed "the current run" instead of the one opened.
+    // Another run's subagent: bring run 1 into view, then open its card. The card holds run 1
+    // while it is open; back from it the pane follows the newest run again, so a run that
+    // starts later is not hidden behind the one that was left. Run 1's rows stay in the thread.
     p.pick_earlier(1);
     p.until("run 1's thread is shown", |p| {
         p.has("message", "Shown in the thread, not on the screen.")
@@ -896,7 +903,8 @@ fn a_subagents_thread_opens_from_its_card_and_the_way_back_is_the_run_it_came_fr
     p.until("run 1 is back", |p| {
         p.has("message", "Shown in the thread, not on the screen.")
     });
-    assert_eq!(p.shown_key(), Some(run1.clone()));
+    assert_eq!(p.shown_key(), Some(run2.clone()));
+    assert_eq!(p.pinned(), None, "nothing holds the pane on run 1");
 
     // The breadcrumb goes back to any thread above: opened again, it says where it is, and
     // clicking the run's name returns to the run.
@@ -905,7 +913,8 @@ fn a_subagents_thread_opens_from_its_card_and_the_way_back_is_the_run_it_came_fr
         bounds(&mut p.vcx, "thread-crumb-0").is_some()
     });
     click(&mut p.vcx, "thread-crumb-0");
-    assert_eq!(p.trail(), [run1]);
+    assert_eq!(p.trail(), [run2]);
+    assert_eq!(p.pinned(), None);
 }
 
 #[test]

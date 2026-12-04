@@ -2473,7 +2473,7 @@ Errors: not_found, wrong_state
 
 ### `agents.steer`
 
-Sends a builder message to the named agent through its inbox.
+Sends a builder message to the named agent through its inbox. The chief is spoken to in the project's chat, so a message to it is the same as `chat.send`.
 
 Params type `SteerAgent`, result type `Done`.
 

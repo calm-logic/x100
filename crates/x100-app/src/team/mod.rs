@@ -41,6 +41,8 @@ pub struct TeamView {
     /// Pending request from clicking the focused agent's face to open the look picker on next render.
     want_picker: bool,
     _subscriptions: Vec<Subscription>,
+    /// The header's: one at a time, replaced with the header when another agent is opened.
+    _header_subscription: Option<Subscription>,
 }
 
 impl TeamView {
@@ -71,6 +73,7 @@ impl TeamView {
             picker: None,
             want_picker: false,
             _subscriptions: vec![subscription, submit],
+            _header_subscription: None,
         };
         view.relist(cx);
         view
@@ -89,6 +92,17 @@ impl TeamView {
     /// What is typed in the composer and not yet sent.
     pub fn draft(&self, cx: &gpui::App) -> String {
         self.input.read(cx).text().to_owned()
+    }
+
+    /// The task the composer is pointed at, `None` while it writes to the agent.
+    pub fn task_target(&self) -> Option<x100_core::id::TaskId> {
+        self.task_target
+    }
+
+    /// Points the composer at a task, or back at the agent.
+    pub fn aim_at_task(&mut self, task: Option<x100_core::id::TaskId>, cx: &mut Context<Self>) {
+        self.task_target = task;
+        cx.notify();
     }
 
     /// Whether the view is focused on an agent below the chief (so parent breadcrumbs are shown).
@@ -134,6 +148,16 @@ impl TeamView {
         let ceo = self.state(cx, |s| s.project().map(|p| p.ceo)).flatten();
         // Normalise focusing the chief back to `None` so breadcrumbs never show above the chief.
         let normalized = agent.filter(|a| Some(*a) != ceo);
+        self.focus_on(normalized, cx);
+    }
+
+    /// Opens an agent on its thread, the chief too: the page a link to one of the chief's runs
+    /// lands on. The chief's table is one crumb away.
+    pub fn open_thread(&mut self, agent: AgentId, cx: &mut Context<Self>) {
+        self.focus_on(Some(agent), cx);
+    }
+
+    fn focus_on(&mut self, normalized: Option<AgentId>, cx: &mut Context<Self>) {
         self.picker = None;
         self.want_picker = false;
         self.focus = normalized;
@@ -167,8 +191,8 @@ impl TeamView {
             .is_none_or(|h| h.read(cx).agent() != agent)
         {
             let header = cx.new(|cx| AgentHeader::new(session.clone(), project, agent, cx));
-            self._subscriptions
-                .push(cx.subscribe(&header, |this, _, event, cx| match event {
+            self._header_subscription =
+                Some(cx.subscribe(&header, |this, _, event, cx| match event {
                     RowEvent::PickLook => {
                         this.want_picker = true;
                         cx.notify();
@@ -202,6 +226,14 @@ impl TeamView {
         if let Some(header) = &self.header {
             header.update(cx, |h, cx| h.refresh(cx));
         }
+        if let Some(agent) = self.focus {
+            let current = self
+                .state(cx, |p| p.row(agent)?.task.map(|r| r.task.id))
+                .flatten();
+            if self.task_target.is_some_and(|t| Some(t) != current) {
+                self.task_target = None;
+            }
+        }
         self.relist(cx);
         cx.notify();
     }
@@ -223,7 +255,8 @@ impl TeamView {
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
-        if above.is_empty() {
+        let chief = self.state(cx, |p| p.project().map(|pr| pr.ceo)).flatten() == Some(focus);
+        if above.is_empty() && !chief {
             return None;
         }
         let current_name = self
@@ -243,6 +276,17 @@ impl TeamView {
             .text_size(px(theme::SMALL))
             .text_color(theme::dim());
 
+        if chief {
+            bar = bar.child(
+                widgets::clickable(("crumb", 0usize))
+                    .debug_selector(|| "crumb-0".into())
+                    .px(px(7.))
+                    .py(px(3.))
+                    .rounded(px(6.))
+                    .on_click(cx.listener(|this, _, _, cx| this.open(None, cx)))
+                    .child("Team"),
+            );
+        }
         for (i, (agent, role, look)) in above.into_iter().enumerate() {
             if i > 0 {
                 bar = bar.child("\u{203a}");
@@ -326,6 +370,8 @@ impl TeamView {
                 d.child(
                     widgets::clickable("idle-agents")
                         .debug_selector(|| "idle-agents".into())
+                        .px(px(12.))
+                        .py(px(5.))
                         .child(if self.idle_expanded {
                             "Show fewer"
                         } else {
@@ -348,17 +394,13 @@ impl TeamView {
         }
         let project = self.project;
         let client = self.session.read(cx).client().clone();
-        let target = self.task_target;
-        if target.is_some()
-            && target
-                != self
-                    .state(cx, |p| p.row(agent)?.task.map(|r| r.task.id))
-                    .flatten()
-        {
-            self.task_target = None;
-            cx.notify();
-            return;
-        }
+        // A task the box was pointed at that the agent has moved off is no longer where the
+        // message goes: the box shows "To agent" then, and the message is steering.
+        let current = self
+            .state(cx, |p| p.row(agent)?.task.map(|r| r.task.id))
+            .flatten();
+        let target = self.task_target.filter(|t| Some(*t) == current);
+        self.task_target = target;
         let draft = body.clone();
         self.sending = Some(crate::notice::Outcome::Working);
         crate::notice::run(
@@ -440,6 +482,8 @@ impl TeamView {
             .children(task.map(|(id, title)| {
                 widgets::clickable("current-task")
                     .debug_selector(|| "current-task".into())
+                    .px(px(16.))
+                    .py(px(6.))
                     .child(title)
                     .on_click(cx.listener(move |_, _, _, cx| cx.emit(id)))
             }))
@@ -471,6 +515,8 @@ impl TeamView {
                 d.children(task_id.map(|id| {
                     widgets::clickable("message-target")
                         .debug_selector(|| "message-target".into())
+                        .px(px(16.))
+                        .py(px(4.))
                         .child(if self.task_target == Some(id) {
                             "To current task ▾"
                         } else {

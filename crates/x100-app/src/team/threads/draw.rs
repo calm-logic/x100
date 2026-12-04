@@ -30,10 +30,13 @@ impl ThreadPane {
     fn title(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let key = self.shown_key(cx)?;
         let info = self.info(&key)?;
-        let header = self
-            .session
-            .read(cx)
-            .project(self.project, |p, d| tv::header(p, d, info))?;
+        let (header, current) = self.session.read(cx).project(self.project, |p, d| {
+            let current = p.row(self.agent).and_then(|r| r.task).map(|t| t.task.title.clone());
+            (tv::header(p, d, info), current)
+        })?;
+        // The page of a worker already names its current task in a link above the thread.
+        let title = (self.chat.is_some() || current.as_ref() != Some(&header.title))
+            .then_some(header.title);
         Some(
             div()
                 .debug_selector(|| "thread-header".into())
@@ -45,7 +48,7 @@ impl ThreadPane {
                 .px(px(16.))
                 .pt(px(10.))
                 .pb(px(4.))
-                .child(
+                .children(title.map(|title| {
                     div()
                         .overflow_hidden()
                         .whitespace_nowrap()
@@ -53,8 +56,8 @@ impl ThreadPane {
                         .text_size(px(theme::TEXT))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(theme::text())
-                        .child(select::label(header.title)),
-                )
+                        .child(select::label(title))
+                }))
                 .child(
                     div()
                         .overflow_hidden()
@@ -321,15 +324,20 @@ impl ThreadPane {
                         post.question.zip(self.chat.as_ref()),
                         |d, (id, (composer, _))| {
                             let composer = composer.clone();
+                            // One button to each question: its id is the message's, and it keeps
+                            // its own width rather than the bubble's.
+                            let button: SharedString = format!("answer-{key}").into();
                             d.child(
-                                crate::glass::primary("answer", "Answer")
-                                    .selector("answer")
-                                    .on_click(move |_, window, cx| {
-                                        composer.update(cx, |c, cx| {
-                                            c.answer(id, cx);
-                                            c.focus(window, cx);
-                                        })
-                                    }),
+                                div().self_start().child(
+                                    crate::glass::primary(button, "Answer")
+                                        .selector("answer")
+                                        .on_click(move |_, window, cx| {
+                                            composer.update(cx, |c, cx| {
+                                                c.answer(id, cx);
+                                                c.focus(window, cx);
+                                            })
+                                        }),
+                                ),
                             )
                         },
                     )

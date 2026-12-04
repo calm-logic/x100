@@ -194,6 +194,7 @@ pub fn thread(c: &Ctx, on: On, runs: &[x100_core::thread::ThreadInfo]) -> Page {
             Who::Agent { .. } | Who::Daemon => "  ",
         };
         let author = format!("{} {did} · {}", e.who.name(), e.at);
+        // Who said it, what it answers or is on, then what was said.
         super::thread::message_block(
             &mut page,
             &author,
@@ -202,7 +203,7 @@ pub fn thread(c: &Ctx, on: On, runs: &[x100_core::thread::ThreadInfo]) -> Page {
                 Who::Agent { .. } => ACCENT,
                 Who::Daemon => DIM,
             },
-            body,
+            "",
             "",
             c.width,
         );
@@ -214,6 +215,9 @@ pub fn thread(c: &Ctx, on: On, runs: &[x100_core::thread::ThreadInfo]) -> Page {
         }
         if let What::Comment { line: Some(l), .. } = &e.what {
             page.styled(clip(&format!("{indent}on {l}"), c.width), DIM);
+        }
+        if !body.is_empty() {
+            page.paragraph(body, "  ", c.width);
         }
         if let What::Check {
             passed: false,

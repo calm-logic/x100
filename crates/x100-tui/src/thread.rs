@@ -99,10 +99,12 @@ pub struct ThreadUi {
     pub history: HashMap<ThreadKey, View>,
     reading: Option<JoinHandle<()>>,
     pub history_error: Option<String>,
-    /// The rows opened.
-    /// The rows opened, by thread: a row opened in one is not open in another, and is as it was
-    /// left when its thread is shown again.
-    expanded: HashMap<ThreadKey, HashSet<String>>,
+    /// The rows opened, by thread: a row opened in one subagent's thread is not open in another,
+    /// and is as it was left when its thread is shown again. The agent's own runs are one thread,
+    /// whose row keys already name their run, so what is open stays open when another run starts.
+    expanded: HashMap<Option<ThreadKey>, HashSet<String>>,
+    /// A run the builder asked to see: its rows are read before any other earlier run's.
+    reveal: Option<ThreadKey>,
     pub raw_on: bool,
     pub screen: Option<Screen>,
     screen_follow: Option<JoinHandle<()>>,
@@ -162,6 +164,7 @@ impl ThreadUi {
             reading: None,
             history_error: None,
             expanded: HashMap::new(),
+            reveal: None,
             raw_on: false,
             screen: None,
             screen_follow: None,
@@ -247,6 +250,12 @@ impl ThreadUi {
             .or_else(|| self.runs(p).current().map(|t| t.key.clone()))
     }
 
+    /// The run the view is held on while a subagent of it is open; `None` when it follows the
+    /// newest.
+    pub fn pinned_run(&self) -> Option<&ThreadKey> {
+        self.run.as_ref()
+    }
+
     /// The thread shown: the last subagent opened, else the run.
     pub fn shown_key(&self, p: &ProjectState) -> Option<ThreadKey> {
         self.path.last().cloned().or_else(|| self.root(p))
@@ -288,6 +297,19 @@ impl ThreadUi {
         }
         if self.path.is_empty() {
             let active = self.runs(p).active;
+            // A run that is no longer going keeps its rows, and its follow ends with it.
+            let ended: Vec<ThreadKey> = self
+                .concurrent
+                .keys()
+                .filter(|key| !active.iter().any(|run| &run.key == *key))
+                .cloned()
+                .collect();
+            for key in ended {
+                if let Some(done) = self.concurrent.remove(&key) {
+                    done.follow.abort();
+                    self.history.insert(key, done.view);
+                }
+            }
             for run in active {
                 if !self.loaded.as_ref().is_some_and(|l| l.key == run.key)
                     && !self.concurrent.contains_key(&run.key)
@@ -303,8 +325,12 @@ impl ThreadUi {
     }
 
     fn load(&mut self, key: Option<ThreadKey>) {
+        // The run that was followed keeps its rows where the thread of every run is read from.
         if let Some(old) = self.loaded.take() {
             old.follow.abort();
+            if !old.key.is_child() {
+                self.history.insert(old.key, old.view);
+            }
         }
         let Some(key) = key else { return };
         self.loaded = Some(
@@ -391,11 +417,16 @@ impl ThreadUi {
         self.loaded.as_ref().and_then(|l| l.notice.as_deref())
     }
 
+    /// Where the open rows of a thread are kept: per subagent, and for the agent's runs together.
+    fn fold_bucket(key: &ThreadKey) -> Option<ThreadKey> {
+        key.is_child().then(|| key.clone())
+    }
+
     /// Whether the row `key` of the thread shown is open.
     pub fn is_open(&self, key: &str) -> bool {
         self.loaded
             .as_ref()
-            .and_then(|l| self.expanded.get(&l.key))
+            .and_then(|l| self.expanded.get(&Self::fold_bucket(&l.key)))
             .is_some_and(|open| open.contains(key))
     }
 
@@ -428,11 +459,14 @@ impl ThreadUi {
 
     // ---- what the builder does
 
-    /// Shows a run picked by the builder, such as from a task's runs.
+    /// Brings a run picked by the builder, such as from a task's runs, into the thread: its rows
+    /// are read first, and the view goes on following the current run.
     pub fn pick_run(&mut self, key: ThreadKey, p: &ProjectState, d: &DaemonState) {
-        self.run = Some(key);
+        self.run = None;
         self.path.clear();
+        self.reveal = Some(key);
         self.sync(p, d);
+        self.read_older(p);
     }
 
     pub fn read_older(&mut self, project: &ProjectState) {
@@ -440,17 +474,20 @@ impl ThreadUi {
             return;
         }
         let current = self.root(project);
+        let unread = |i: &&ThreadInfo| {
+            !i.key.is_child()
+                && tv::is_work(project, &i.key)
+                && Some(&i.key) != current.as_ref()
+                && !self.history.contains_key(&i.key)
+                && !self.concurrent.contains_key(&i.key)
+        };
+        // A run the builder asked to see comes before the next older one.
         let key = self
             .infos
             .iter()
-            .rev()
-            .find(|i| {
-                !i.key.is_child()
-                    && tv::is_work(project, &i.key)
-                    && Some(&i.key) != current.as_ref()
-                    && !self.history.contains_key(&i.key)
-                    && !self.concurrent.contains_key(&i.key)
-            })
+            .filter(&unread)
+            .find(|i| self.reveal.as_ref() == Some(&i.key))
+            .or_else(|| self.infos.iter().rev().find(&unread))
             .map(|i| i.key.clone());
         let Some(key) = key else { return };
         let (client, tx, project, token) = (
@@ -506,6 +543,11 @@ impl ThreadUi {
         if self.path.pop().is_none() {
             return false;
         }
+        // Opening a subagent held the run it came from; back on the run, the view follows the
+        // current one again, so a later run is not hidden behind the one that was left.
+        if self.path.is_empty() {
+            self.run = None;
+        }
         self.sync(p, d);
         true
     }
@@ -514,7 +556,7 @@ impl ThreadUi {
         let Some(thread) = self.loaded.as_ref().map(|l| l.key.clone()) else {
             return;
         };
-        let open = self.expanded.entry(thread).or_default();
+        let open = self.expanded.entry(Self::fold_bucket(&thread)).or_default();
         if !open.remove(key) {
             open.insert(key.to_owned());
         }

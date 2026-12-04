@@ -17,6 +17,20 @@ impl Orchestrator {
         attachments: Vec<FileId>,
     ) -> Result<(), Refused> {
         let ctx = self.ctx(project)?;
+        if body.trim().is_empty() && attachments.is_empty() {
+            return Err(Refused::Rejected("The message is empty.".into()));
+        }
+        // The chief is spoken to in the project's chat: it is read there with the history, the
+        // paths given with @ and the question being answered, which a message to it as one agent
+        // among the others would skip.
+        if ctx
+            .store
+            .log
+            .with_state(|state| state.project().is_some_and(|p| p.ceo == agent))
+        {
+            self.send_chat(project, body, attachments, None).await?;
+            return Ok(());
+        }
         blocking(move || {
             ctx.commit(|state, clock| {
                 let Some(recipient) = state.agent(agent) else {

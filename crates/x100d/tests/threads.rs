@@ -692,7 +692,7 @@ async fn a_subagent_known_only_by_its_start_and_its_gap_is_still_a_thread_that_r
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn builder_steering_records_the_recipient_and_queues_the_message_atomically() {
+async fn steering_the_chief_is_a_message_in_the_projects_chat_and_a_bad_target_is_refused() {
     use x100_client::ClientError;
     use x100_core::message::Route;
     use x100_proto::ErrorCode;
@@ -710,30 +710,21 @@ async fn builder_steering_records_the_recipient_and_queues_the_message_atomicall
             .await;
         assert!(matches!(result, Err(ClientError::Rpc(error)) if error.code == expected));
     }
+    // The agent here is the chief, which is spoken to in the chat: the message is the builder's
+    // to the chief and is a line of the chat, as any message sent there is.
     rig.client
         .steer(rig.project, rig.agent, body.into(), vec![])
         .await
         .unwrap();
-    let recorded = rig.store.log.with_state(|s| {
+    rig.store.log.with_state(|s| {
         let message = s.messages().find(|m| m.message.body == body).unwrap();
-        assert_eq!(message.message.route, Route::BuilderToAgent { to: rig.agent });
-        assert_eq!(s.chat().len(), before);
-        let rows = x100_client::thread_view::with_posts(Vec::new(), s, rig.agent, false);
+        assert_eq!(message.message.route, Route::BuilderToCeo);
+        assert_eq!(s.chat().len(), before + 1);
+        let rows = x100_client::thread_view::with_posts(Vec::new(), s, rig.agent, true);
         assert!(rows.iter().any(|row| matches!(
             &row.item,
             x100_client::thread_view::Item::Posted(post) if post.author == "You" && post.text == body
         )));
-        message.message.id
     });
-    let events = rig.store.log.read_after(None, 1000).unwrap();
-    assert!(events.windows(2).any(|pair| matches!(
-        (&pair[0].event, &pair[1].event),
-        (ProjectEvent::MessageSent(m), ProjectEvent::Agent {
-            agent,
-            event: x100_core::agent::AgentEvent::Delivered {
-                what: x100_core::inbox::InboxItem::Message { message }, ..
-            }
-        }) if *agent == rig.agent && *message == recorded && m.id == recorded
-    )));
     rig.finish().await;
 }

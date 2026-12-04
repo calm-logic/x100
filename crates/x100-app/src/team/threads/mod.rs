@@ -86,14 +86,18 @@ pub struct ThreadPane {
     history_error: Option<String>,
     loaded: Option<Loaded>,
     concurrent: HashMap<ThreadKey, Loaded>,
+    /// A run the builder asked to see: the thread scrolls to its first row once it is read.
+    reveal: Option<ThreadKey>,
     dirty: bool,
     chat: Option<(
         Entity<crate::chat::Composer>,
         gpui::WeakEntity<crate::tabs::MainPanel>,
     )>,
-    /// What is open, by thread: a row opened in one is not opened in another, and is where it was
-    /// left when its thread is shown again.
-    expanded: HashMap<ThreadKey, HashSet<String>>,
+    /// What is open, by thread: a row opened in one subagent's thread is not opened in another,
+    /// and is where it was left when its thread is shown again. The agent's own runs are one
+    /// thread, whose row keys already name their run, so what is open in one stays open when
+    /// another run starts.
+    expanded: HashMap<Option<ThreadKey>, HashSet<String>>,
     drawn: Vec<Drawn>,
     /// The parse of each message of the thread shown, by item key, with the text it was made from.
     markdown: HashMap<String, (String, Markdown)>,
@@ -152,6 +156,7 @@ impl ThreadPane {
             history_error: None,
             loaded: None,
             concurrent: HashMap::new(),
+            reveal: None,
             chat: None,
             dirty: true,
             expanded: HashMap::new(),
@@ -242,6 +247,12 @@ impl ThreadPane {
             .or_else(|| self.runs(cx).current().map(|t| t.key.clone()))
     }
 
+    /// The run the pane is held on while a subagent of it is open; `None` when it follows the
+    /// newest.
+    pub fn pinned_run(&self) -> Option<ThreadKey> {
+        self.run.clone()
+    }
+
     /// The thread shown: the last subagent opened, else the run.
     pub fn shown_key(&self, cx: &gpui::App) -> Option<ThreadKey> {
         self.path.last().cloned().or_else(|| self.root(cx))
@@ -274,6 +285,19 @@ impl ThreadPane {
         // The raw terminal is the shown run's: a thread of a subagent has none.
         if self.path.is_empty() {
             let active = self.runs(cx).active;
+            // A run that is no longer going keeps its rows, and its follow ends with it.
+            let ended: Vec<ThreadKey> = self
+                .concurrent
+                .keys()
+                .filter(|key| !active.iter().any(|run| &run.key == *key))
+                .cloned()
+                .collect();
+            for key in ended {
+                if let Some(done) = self.concurrent.remove(&key) {
+                    self.history.insert(key, done.view);
+                    self.dirty = true;
+                }
+            }
             for run in active {
                 if !self.loaded.as_ref().is_some_and(|l| l.key == run.key)
                     && !self.concurrent.contains_key(&run.key)
@@ -290,7 +314,12 @@ impl ThreadPane {
 
     fn load(&mut self, key: Option<ThreadKey>, cx: &mut Context<Self>) {
         self.dirty = true;
-        self.loaded = None;
+        // The run that was followed keeps its rows where the thread of every run is read from.
+        if let Some(old) = self.loaded.take()
+            && !old.key.is_child()
+        {
+            self.history.insert(old.key, old.view);
+        }
         self.drawn.clear();
         // The parses were made of the last thread's messages.
         self.markdown.clear();
@@ -384,11 +413,16 @@ impl ThreadPane {
         self.loaded.as_ref().and_then(|l| l.notice.clone())
     }
 
+    /// Where the open rows of a thread are kept: per subagent, and for the agent's runs together.
+    fn fold_bucket(key: &ThreadKey) -> Option<ThreadKey> {
+        key.is_child().then(|| key.clone())
+    }
+
     /// Whether the row `key` of the thread shown is open.
     fn is_open(&self, key: &str) -> bool {
         self.loaded
             .as_ref()
-            .and_then(|l| self.expanded.get(&l.key))
+            .and_then(|l| self.expanded.get(&Self::fold_bucket(&l.key)))
             .is_some_and(|open| open.contains(key))
     }
 
@@ -421,13 +455,15 @@ impl ThreadPane {
 
     // ---- what the builder does
 
-    /// Shows another run of the agent, picked by the builder.
+    /// Scrolls the thread to a run of the agent, picked by the builder: its rows are read if they
+    /// are not yet, and the pane goes on following the current run.
     pub fn pick_run(&mut self, key: ThreadKey, cx: &mut Context<Self>) {
-        // The list of earlier runs was opened to choose one: it has done its work.
-
-        self.run = Some(key);
+        self.run = None;
         self.path.clear();
+        self.reveal = Some(key);
         self.sync(cx);
+        self.read_older(cx);
+        self.dirty = true;
         cx.notify();
     }
 
@@ -465,6 +501,7 @@ impl ThreadPane {
         if self.path.pop().is_none() {
             return false;
         }
+        self.unpin_at_the_run();
         self.sync(cx);
         cx.notify();
         true
@@ -473,8 +510,17 @@ impl ThreadPane {
     /// Goes back to the `depth`th thread of the path, 0 being the run.
     pub fn go_to(&mut self, depth: usize, cx: &mut Context<Self>) {
         self.path.truncate(depth);
+        self.unpin_at_the_run();
         self.sync(cx);
         cx.notify();
+    }
+
+    /// Opening a subagent held the run it came from; back on the run, the pane follows the
+    /// current one again, so a later run is not hidden behind the one that was left.
+    fn unpin_at_the_run(&mut self) {
+        if self.path.is_empty() {
+            self.run = None;
+        }
     }
 
     pub fn toggle(&mut self, key: &str, cx: &mut Context<Self>) {
@@ -482,7 +528,7 @@ impl ThreadPane {
             return;
         };
         self.dirty = true;
-        let open = self.expanded.entry(thread).or_default();
+        let open = self.expanded.entry(Self::fold_bucket(&thread)).or_default();
         if !open.remove(key) {
             open.insert(key.to_owned());
         }
@@ -504,7 +550,14 @@ impl ThreadPane {
                     && !self.history.contains_key(&info.key)
                     && !self.concurrent.contains_key(&info.key)
             })
-            .max_by_key(|info| (info.started, info.key.driver));
+            // A run the builder asked to see comes before the next older one.
+            .max_by_key(|info| {
+                (
+                    self.reveal.as_ref() == Some(&info.key),
+                    info.started,
+                    info.key.driver,
+                )
+            });
         let Some(info) = next else { return };
         let key = info.key.clone();
         let project = self.project;
@@ -661,6 +714,7 @@ impl ThreadPane {
                 {
                     return tv::items(&loaded.view);
                 }
+                let mut older_unread = false;
                 let items = self
                     .infos
                     .iter()
@@ -671,15 +725,34 @@ impl ThreadPane {
                             .filter(|l| l.key == info.key)
                             .map(|l| &l.view)
                             .or_else(|| self.concurrent.get(&info.key).map(|l| &l.view))
-                            .or_else(|| self.history.get(&info.key))?;
-                        Some(tv::run_items(project, info, view))
+                            .or_else(|| self.history.get(&info.key));
+                        older_unread |=
+                            view.is_none() && !info.key.is_child() && tv::is_work(project, &info.key);
+                        Some(tv::run_items(project, info, view?))
                     })
                     .flatten()
                     .collect();
-                tv::with_posts(items, project, self.agent, self.chat.is_some())
+                tv::with_posts_from(
+                    items,
+                    project,
+                    self.agent,
+                    self.chat.is_some(),
+                    older_unread,
+                )
             })
             .unwrap_or_default();
         self.relayout(rows);
+        if let Some(key) = self.reveal.clone() {
+            let prefix = format!("{key}:");
+            if let Some(ix) = self.drawn.iter().position(|d| d.shown.key.starts_with(&prefix)) {
+                self.list.set_follow_mode(FollowMode::Normal);
+                self.list.scroll_to(gpui::ListOffset {
+                    item_ix: ix,
+                    offset_in_item: gpui::px(0.),
+                });
+                self.reveal = None;
+            }
+        }
     }
 
     fn relayout(&mut self, rows: Vec<Shown>) {

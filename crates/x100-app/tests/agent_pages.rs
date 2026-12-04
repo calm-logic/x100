@@ -280,3 +280,68 @@ fn chat_task_spec_and_agent_threads_are_drawn_by_one_list_of_message_blocks() {
         bounds(vcx, "thread-list-spec").is_some() && bounds(vcx, "thread-input").is_some()
     });
 }
+
+#[test]
+fn a_message_aimed_at_a_task_the_agent_left_is_steering_not_lost() {
+    let mut o = settled();
+    let (agent, task) = product(&o);
+    let other = o
+        .state()
+        .tasks()
+        .map(|t| t.task.id)
+        .find(|t| *t != task)
+        .expect("another task");
+    o.open_agent(agent);
+    let team = o.team();
+    // The box was pointed at a task, and the agent has since moved to another.
+    team.update(&mut o.vcx, |t, cx| t.aim_at_task(Some(other), cx));
+    type_and_send(&mut o, "Is the audience named?");
+    let (client, project) = (o.client.clone(), o.project);
+    pump_until(&mut o.vcx, "the message reached the agent", |_| {
+        client.project(project).unwrap().messages().any(|m| {
+            m.message.body == "Is the audience named?"
+                && m.message.route == Route::BuilderToAgent { to: agent }
+        })
+    });
+    assert_eq!(o.vcx.read(|cx| team.read(cx).task_target()), None);
+    assert_eq!(o.vcx.read(|cx| team.read(cx).draft(cx)), "");
+}
+
+#[test]
+fn a_link_to_a_run_of_the_chief_opens_the_chiefs_thread_and_a_way_back_to_the_table() {
+    let mut o = settled();
+    let p = o.state();
+    let chief = p.project().unwrap().ceo;
+    let task = p.current_task(chief).expect("the chief's task").task.id;
+    let main = o.main();
+    main.update(&mut o.vcx, |m, cx| m.open_task(task, cx));
+    let tasks = o
+        .vcx
+        .read(|cx| main.read(cx).tab_view::<x100_app::tasks::TasksView>(Tab::Tasks))
+        .expect("the Tasks tab");
+    pump_until(&mut o.vcx, "the task's runs are listed", |vcx| {
+        vcx.read(|cx| {
+            tasks
+                .read(cx)
+                .thread()
+                .is_some_and(|t| t.read(cx).runs().iter().any(|(k, _)| k.agent == chief))
+        })
+    });
+    let key = o
+        .vcx
+        .read(|cx| tasks.read(cx).thread().unwrap().read(cx).runs())
+        .into_iter()
+        .map(|(k, _)| k)
+        .find(|k| k.agent == chief)
+        .unwrap();
+    main.update(&mut o.vcx, |m, cx| m.open_run(key, cx));
+    pump_until(&mut o.vcx, "the chief's thread is shown", |vcx| {
+        bounds(vcx, "thread-list-agent").is_some()
+    });
+    assert!(bounds(&mut o.vcx, "team-table").is_none());
+    // The table is one click away.
+    click(&mut o.vcx, "crumb-0");
+    pump_until(&mut o.vcx, "the table is back", |vcx| {
+        bounds(vcx, "team-table").is_some()
+    });
+}

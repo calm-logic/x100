@@ -4562,7 +4562,7 @@ Settings for every project from a gear icon in its bottom-left corner. The chief
 conversations assemble run blocks and project messages with `x100_client::thread_view`. Task and spec
 discussions use the same message block and scrolling list in the app. The worker header opens Memory,
 Skills and Events beside the thread, keeping the reader's place. A task link stays above the scrolling area.
-`agents.steer` records the builder's message and its inbox delivery in one append under the project writer.
+`agents.steer` records the builder's message and its inbox delivery in one append under the project writer. For the chief it is a message in the project's chat, with its history, `@` paths and question tracking.
 The recipient's next turn reads the message and its attachment references through its usual inbox path.
 GPUI has no radial gradient, blur or rounded clip, so the glass's inside
 (its highlight, drifting light, pointer glow and ripples) is worked out pixel by pixel as the mock's CSS would

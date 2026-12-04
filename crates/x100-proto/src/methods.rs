@@ -485,7 +485,8 @@ methods! {
     /// Replaces the driver acting for an agent. The work hands off the way any handoff does.
     ReplaceDriver, "agents.replace_driver", ReplaceDriver => Done, [NotFound, WrongState];
 
-    /// Sends a builder message to the named agent through its inbox.
+    /// Sends a builder message to the named agent through its inbox. The chief is spoken to in the
+    /// project's chat, so a message to it is the same as `chat.send`.
     SteerAgent, "agents.steer", SteerAgent => Done, [NotFound, Rejected];
 
     /// What has been delivered to an agent and not yet handled. Among the items, `turn_failed`

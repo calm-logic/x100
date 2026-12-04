@@ -9,6 +9,11 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   agent. Each worker and lead opens on its conversation. The desktop's Memory, Skills and Events buttons
   open a side pane. The desktop and terminal use the shared thread model for run dividers, folded work and
   builder messages. The builder can steer a worker through its inbox or post on its current task.
+  Repaired after an independent review: a subagent or run link no longer holds the thread on one run, the
+  runs followed together are let go when they end, a message the builder sent comes before the turn it set
+  off at the same millisecond, a composer pointed at a task the agent left sends steering, steering the chief
+  is a message in the project chat, a link to a run of the chief opens its thread with a way back to the table,
+  and what is open in a thread stays open when another run starts.
 
 - **Threads, cut 1b: the views (2026-12-03, branch `feat/threads-1b` from d169f315).** **Decided by the owner,
   2026-12-03:** agents and subagents are shown as threads, not as terminals, in the manner of a T3 Code thread (the

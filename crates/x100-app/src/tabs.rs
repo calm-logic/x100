@@ -247,8 +247,18 @@ impl MainPanel {
     pub fn open_run(&mut self, key: x100_core::thread::ThreadKey, cx: &mut Context<Self>) {
         self.open(Tab::Team, cx);
         let agent = Some(key.agent);
+        let chief = self
+            .session
+            .read(cx)
+            .project(self.project, |p, _| p.project().map(|pr| pr.ceo))
+            .flatten();
         self.team.update(cx, |t, cx| {
-            t.open(agent, cx);
+            // The chief's page is its table; a run of the chief opens its thread instead.
+            if chief == agent {
+                t.open_thread(key.agent, cx);
+            } else {
+                t.open(agent, cx);
+            }
             // Wide enough to see it: the thread is what was asked for.
 
             if let Some(pane) = t.threads() {

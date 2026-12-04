@@ -388,10 +388,23 @@ impl Item {
 
 /// Inserts messages at the point they were posted, including messages waiting for a first turn.
 pub fn with_posts(
+    items: Vec<Shown>,
+    project: &ProjectState,
+    agent: x100_core::id::AgentId,
+    chief_chat: bool,
+) -> Vec<Shown> {
+    with_posts_from(items, project, agent, chief_chat, false)
+}
+
+/// The same, for a thread whose earlier runs may not have been read yet: while some are not,
+/// the messages from before the first row held are left out, so none shows above the runs it
+/// belongs to.
+pub fn with_posts_from(
     mut items: Vec<Shown>,
     project: &ProjectState,
     agent: x100_core::id::AgentId,
     chief_chat: bool,
+    older_unread: bool,
 ) -> Vec<Shown> {
     use x100_core::fold::ChatItem;
     use x100_core::message::Route;
@@ -460,14 +473,21 @@ pub fn with_posts(
             .filter(|m| matches!(m.message.route, Route::BuilderToAgent{to} if to == agent))
             .map(|m| message(m, "You")),
     );
+    if older_unread {
+        let floor = items.iter().filter_map(|row| row.item.timestamp()).min();
+        posts.retain(|post| post.item.timestamp() >= floor);
+    }
     posts.sort_by_key(|row| row.item.timestamp());
     let mut entries = items.drain(..).peekable();
     let mut merged = Vec::new();
     for post in posts {
-        while entries
-            .peek()
-            .is_some_and(|row| row.item.timestamp() <= post.item.timestamp())
-        {
+        // What the builder said comes before what it set off at the same instant; what the chief
+        // said comes after the turn that said it.
+        let builder = matches!(&post.item, Item::Posted(p) if p.author == "You");
+        while entries.peek().is_some_and(|row| {
+            let (at, posted) = (row.item.timestamp(), post.item.timestamp());
+            if builder { at < posted } else { at <= posted }
+        }) {
             merged.push(entries.next().unwrap());
         }
         merged.push(post);
@@ -1246,5 +1266,67 @@ mod empty_turn_tests {
             shown[1].item,
             Item::Separator(_, Separator::TurnEnded(TurnEnd::Interrupted))
         ));
+    }
+}
+
+#[cfg(test)]
+mod post_order_tests {
+    use super::*;
+
+    /// The builder's first message in the Fernleaf fixture, its chief and when it was sent.
+    fn first_message() -> (ProjectState, x100_core::id::AgentId, Timestamp, String) {
+        let project = ProjectState::fold(&x100_core::testing::fernleaf().log).unwrap();
+        let ceo = project.project().unwrap().ceo;
+        let (at, text) = project
+            .messages()
+            .find(|m| m.message.route == x100_core::message::Route::BuilderToCeo)
+            .map(|m| (m.at, crate::questions::display(&m.message)))
+            .expect("the builder wrote to the chief");
+        (project, ceo, at, format!("You: {text}"))
+    }
+
+    fn said(at: Timestamp, text: &str) -> Shown {
+        Shown {
+            key: format!("run:{text}"),
+            item: Item::Message {
+                at,
+                text: text.into(),
+            },
+        }
+    }
+
+    fn order(rows: &[Shown]) -> Vec<String> {
+        rows.iter()
+            .map(|row| match &row.item {
+                Item::Posted(post) => format!("{}: {}", post.author, post.text),
+                Item::Message { text, .. } => text.clone(),
+                _ => String::new(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn what_the_builder_said_is_before_what_it_set_off_in_the_same_millisecond() {
+        let (project, ceo, at, you) = first_message();
+        let rows = with_posts(vec![said(at, "the turn it set off")], &project, ceo, true);
+        let order = order(&rows);
+        let you = order.iter().position(|l| *l == you).unwrap();
+        let turn = order.iter().position(|l| l == "the turn it set off").unwrap();
+        assert!(you < turn, "{order:?}");
+    }
+
+    #[test]
+    fn messages_from_before_the_rows_read_wait_while_earlier_runs_are_unread() {
+        let (project, ceo, at, you) = first_message();
+        let later = Timestamp::from_millis(at.as_millis() + 1_000);
+        let rows = vec![said(later, "a later run")];
+        let held = with_posts_from(rows.clone(), &project, ceo, true, true);
+        assert!(
+            !order(&held).contains(&you),
+            "{:?}",
+            order(&held)
+        );
+        let all = with_posts_from(rows, &project, ceo, true, false);
+        assert!(order(&all).contains(&you));
     }
 }

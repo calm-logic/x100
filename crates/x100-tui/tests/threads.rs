@@ -255,6 +255,20 @@ fn two_runs_share_one_thread_and_an_earlier_card_opens_its_own_child() {
     assert_eq!(o.path(), 1);
     o.screen.press(KeyCode::Esc);
     assert_eq!(o.path(), 0);
+    // Back on the run nothing holds the view there: a later run is not hidden behind it.
+    assert!(
+        o.screen
+            .tui
+            .app
+            .project_ui()
+            .unwrap()
+            .agent
+            .as_ref()
+            .unwrap()
+            .thread
+            .pinned_run()
+            .is_none()
+    );
     for (key, name, marker) in [
         ('m', "agent-memory", "LONG-TERM MEMORY"),
         ('k', "agent-skills", "SHARED SKILLS"),
