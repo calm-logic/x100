@@ -350,7 +350,8 @@ impl Render for Shell {
         }
 
         // A main panel that stops being drawn is told, for the preview's page over it.
-        let drawn = selected.filter(|_| self.started && aside.is_none() && !settings_open);
+        let drawn = selected
+            .filter(|_| self.started && aside.is_none() && !settings_open && !choosing_project);
         if drawn != self.drawn {
             if let Some(views) = self.drawn.and_then(|p| self.projects.get(&p)) {
                 views.main.update(cx, |m, cx| m.hidden(cx));
