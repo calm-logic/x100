@@ -140,11 +140,15 @@ impl StartView {
     }
 
     fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.navigate(e.keystroke.key.as_str(), window, cx);
+    }
+
+    fn navigate(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         if self.picker.busy {
             return;
         }
         self.opening = None;
-        match e.keystroke.key.as_str() {
+        match key {
             "escape" => self.session.update(cx, |s, cx| s.close_project_picker(cx)),
             "backspace" if self.picker.text.is_empty() => {
                 self.picker.back();
@@ -192,6 +196,22 @@ impl Render for StartView {
             .flex_col()
             .gap(px(8.))
             .capture_key_down(cx.listener(Self::key))
+            .capture_action(
+                cx.listener(|this, _: &crate::input::Submit, w, cx| this.navigate("enter", w, cx)),
+            )
+            .capture_action(
+                cx.listener(|this, _: &crate::input::Up, w, cx| this.navigate("up", w, cx)),
+            )
+            .capture_action(
+                cx.listener(|this, _: &crate::input::Down, w, cx| this.navigate("down", w, cx)),
+            )
+            .capture_action(cx.listener(|this, _: &crate::input::Backspace, w, cx| {
+                if this.picker.text.is_empty() {
+                    this.navigate("backspace", w, cx);
+                } else {
+                    cx.propagate();
+                }
+            }))
             .child(
                 div()
                     .flex()

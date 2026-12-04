@@ -100,7 +100,7 @@ fn a_project_can_start_on_an_existing_folder() {
     assert!(screen.text().contains("Absolute folder path"));
     screen.type_text(folder.with_file_name("exis").to_str().unwrap());
     screen.press(KeyCode::Tab);
-    assert!(screen.text().contains("existing/"));
+    assert!(screen.tui.app.picker.text.ends_with("existing/"));
     screen.press(KeyCode::Enter);
     screen.wait_for("the project is open", |s| s.contains("1 Chat"));
     let project = screen.tui.app.project_ui().unwrap().id;
