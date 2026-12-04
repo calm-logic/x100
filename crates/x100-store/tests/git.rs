@@ -801,6 +801,37 @@ fn a_sandboxs_commit_is_taken_into_its_own_branch_and_the_daemons_moves_reach_it
 }
 
 #[test]
+fn recovery_resolves_the_checkpoint_in_the_project_after_private_refs_change() {
+    let (_dir, git) = project_with_history();
+    let agent = AgentId::from_u128(7);
+    let branch = format!("x100/{agent}");
+    let wt = git.create_worktree(agent, &branch, "main").unwrap();
+    let private = git.private_for(&wt, &branch).unwrap();
+    let main = git.resolve("main").unwrap();
+    write(&wt.join("saved.txt"), "checkpoint contents\n");
+    let checkpoint = git.checkpoint(&wt, "saved").unwrap();
+    fs::remove_file(wt.join("saved.txt")).unwrap();
+    let commit = commit_inside(&git, &wt, &private, "other.txt");
+    let name = "refs/x100/checkpoints/saved";
+    write(
+        &private.common.join("packed-refs"),
+        &format!("{commit} refs/heads/{branch}\n{commit} {name}\n"),
+    );
+    fs::remove_file(own_ref(&private)).unwrap();
+    git.sync_in();
+    assert_eq!(git.resolve(&branch).unwrap().0, commit);
+    assert_eq!(git.resolve("main").unwrap(), main);
+    let recovered = git.resolve(name).unwrap();
+    assert_eq!(recovered, checkpoint);
+    git.restore(&wt, &recovered).unwrap();
+    assert_eq!(
+        fs::read_to_string(wt.join("saved.txt")).unwrap(),
+        "checkpoint contents\n"
+    );
+    assert!(!wt.join("other.txt").exists());
+}
+
+#[test]
 fn an_object_whose_content_is_not_its_name_is_never_taken() {
     let (_dir, git) = project_with_history();
     let agent = AgentId::from_u128(7);

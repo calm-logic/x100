@@ -10,7 +10,7 @@ use crate::{Access, Error, Mount, io};
 /// the repository before it reads or moves the branch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitPrivate {
-    /// The git directory the sandbox's git takes for the repository's common one, read-only.
+    /// The git directory the sandbox's git takes for the repository's common one, writable for private config and scratch worktrees.
     pub common: PathBuf,
     /// Its new objects, read-write.
     pub objects: PathBuf,
@@ -101,12 +101,17 @@ pub fn git_paths(worktree: &Path, private: &GitPrivate) -> Result<Vec<Mount>, Er
             .map_err(io(format!("making {}", config.display())))?;
     }
     Ok(vec![
-        Mount::read_only(&private.common),
+        Mount::read_write(&private.common),
         Mount::read_write(&private.objects),
         Mount::read_only(&private.info),
         Mount::read_write(&private.refs),
         // x100's own refs, the checkpoints among them, are the daemon's.
         Mount::read_only(private.refs.join("x100")),
+        Mount::bound(
+            private.common.with_file_name("upstream"),
+            private.refs.join("remotes"),
+            Access::ReadOnly,
+        ),
         Mount::read_write(&private.logs),
         Mount::bound(common.join("objects"), &private.shared, Access::ReadOnly),
         Mount::read_write(&admin),
