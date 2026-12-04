@@ -106,7 +106,7 @@ fn rows_follow_state(
 }
 
 #[test]
-fn the_first_message_creates_the_project_and_the_team_tab_follows_the_organisation() {
+fn the_first_message_starts_work_and_the_team_tab_follows_the_organisation() {
     let mut run = Run::start();
     let client = run.client();
     run.long_waits(&client);
@@ -128,7 +128,7 @@ fn the_first_message_creates_the_project_and_the_team_tab_follows_the_organisati
     assert!(bounds(&mut vcx, "composer-error").is_none(), "no error");
     assert!(bounds(&mut vcx, "attach-path").is_none(), "no path field");
 
-    // Two files chosen there, kept in the dialog's order until the project exists.
+    // Two files chosen there stay in the dialog's order until the message is sent.
     click(&mut vcx, "add-files");
     assert!(
         run.cx.did_prompt_for_paths(),
@@ -611,7 +611,7 @@ fn send(vcx: &mut VisualTestContext, text: &str) {
 }
 
 #[test]
-fn a_new_project_is_named_when_its_ceo_sets_it_up_and_another_waits_for_its_message() {
+fn a_project_keeps_its_chosen_name_and_another_waits_for_its_first_message() {
     let mut run = Run::start();
     let client = run.client();
     run.long_waits(&client);
@@ -769,12 +769,12 @@ fn a_new_project_is_named_when_its_ceo_sets_it_up_and_another_waits_for_its_mess
     );
     assert!(out.size.height > gpui::px(180.), "{out:?}");
 
-    // The brief: the CEO sets the project up, and the name follows everywhere.
+    // The first brief starts work under the name the builder chose.
     send(
         &mut vcx,
         "Launch Fernleaf\nA landing page for Fernleaf, a plant shop, with a waitlist.",
     );
-    pump_until(&mut vcx, "the project takes its name", |vcx| {
+    pump_until(&mut vcx, "the sidebar and window show the chosen name", |vcx| {
         listed(window, vcx) == (vec!["Fernleaf".into()], "x100 \u{b7} Fernleaf".into())
     });
 
