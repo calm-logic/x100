@@ -507,7 +507,7 @@ impl ProjectStore {
                     }
                 }
             }
-            p.model = p.model.as_deref().map(&clean);
+            p.model = p.model.as_deref().map(clean);
             if let Some(t) = p.reference.task.and_then(|id| state.task(id)) {
                 p.task_state = Some(TaskStatus::of(&state, t));
                 p.landed = Some(t.merged.is_some());
