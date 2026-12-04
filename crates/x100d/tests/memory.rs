@@ -5,8 +5,7 @@
 //!
 //! The CEO is the agent. Its driver is stopped between steps so that the next message starts a
 //! driver from a fresh start pack. Where a test needs an agent that has remembered a lot, or a
-//! change on a staging branch, it uses `x100-memory`'s interface on the project's folder, as the
-//! lab will.
+//! change on a staging branch, it uses `x100-memory`'s interface on the project's folder.
 
 mod common;
 

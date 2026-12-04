@@ -25,8 +25,8 @@ pub fn ceo_effort() -> EffortRange {
     EffortRange::new(Effort::Medium, Effort::High).expect("medium is below high")
 }
 
-/// A new project's settings: ask about high risk only, a hundred dollars at list price, a tenth of
-/// it for the lab, and the harnesses above.
+/// A new project's settings: ask about high risk only, a hundred dollars at list price, and the
+/// harnesses above.
 pub fn settings(daemon: &DaemonState, scripted: bool) -> Settings {
     Settings {
         ask_me_about: AskMeAbout::HighRiskOnly,

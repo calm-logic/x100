@@ -1,7 +1,7 @@
 //! What a sandbox shows of the daemon itself, through the daemon as a child process on the fake
 //! harness, with real sandboxes. The builder's own tools are kept from agents by the tool
 //! catalogue; this pins the other half, that nothing run in a sandbox can speak the daemon's
-//! protocol: from inside an agent's, a preview's, a check's and a lab driver's sandbox, the
+//! protocol: from inside an agent's, a preview's, and a check's sandbox, the
 //! daemon's socket is not there, cannot be connected to, is not anywhere else the sandbox shows,
 //! and nothing of the daemon's data directory is shown but the proxy's public certificate.
 //!
@@ -36,8 +36,7 @@ use x100_proto::{ReadFile, SetDaemonSetting, StartPreview};
 /// A shell command that says what it finds of the daemon from where it runs: whether its socket
 /// is at its path, what connecting there gives, every socket under `root` with its device and
 /// inode, and every file of the data directory outside `sb`, where sandboxes' own directories
-/// are, and outside the directory it runs in, which for a lab driver is a checkout of the lab's
-/// own under the data directory. The socket is looked for everywhere regardless. It ends
+/// are, and outside the directory it runs in. The socket is looked for everywhere regardless. It ends
 /// `PROBED`, so a probe cut short is not read as one that found nothing.
 fn probe(data: &Path, root: &str) -> String {
     let d = data.display();

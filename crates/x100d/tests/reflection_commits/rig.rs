@@ -9,11 +9,10 @@ use x100_core::id::{AgentId, ProjectId, TaskId};
 use x100_core::task::TaskState;
 use x100_proto::{LogId, LogPage, Page, ReadLog};
 
-/// Trials run several lab drivers each.
+/// Reflection waits on several turns.
 pub const LONG: Duration = Duration::from_secs(180);
 
-/// What the lab drivers and the CEO do before reflecting. `reflection` is the steps of the CEO's
-/// reflection turn, `lab` any further lab turns, put first.
+/// What the CEO does before reflecting. `reflection` is the steps of the CEO's reflection turn.
 pub fn script(reflection: &str) -> String {
     format!(
         r##"
@@ -30,11 +29,11 @@ price = {{ input = 1.0, output = 5.0 }}
 when = {{ input_contains = "\nBRIEF" }}
 repeat = true
 steps = [
-  {{ call = {{ set_up_project = {{ name = "Lab", intent = "Try the lab.", brief = "Write the greeting." }} }} }},
+  {{ call = {{ set_up_project = {{ name = "Reflect", intent = "Try reflection.", brief = "Write the greeting." }} }} }},
 ]
 
 # The chief hands the greeting to a Greetings lead, which hands it to a worker under the title the
-# lab replays; each reports once it accepts the report from below.
+# reflection replays; each reports once it accepts the report from below.
 [[turn]]
 when = {{ start_pack_contains = "ROLE: Greeter\n", input_contains = "A task for you: Write the greeting" }}
 repeat = true
@@ -156,7 +155,7 @@ impl Rig {
         rig
     }
 
-    /// Waits until the CEO has nothing waiting and no lab driver is live.
+    /// Waits until the CEO has nothing waiting.
     pub async fn idle(&self) {
         self.client
             .wait_for(LONG, |s| {
