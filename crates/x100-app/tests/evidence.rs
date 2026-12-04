@@ -61,7 +61,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Evidence: " }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The todo page is built." } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The todo page is built.", coverage = [{ requirement = "Fulfil the request", spec = "BRD: Request", met = true, how = "The recording shows a todo added to the list." }] } } },
 ]
 
 [[turn]]

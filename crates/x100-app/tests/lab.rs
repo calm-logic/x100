@@ -137,7 +137,7 @@ when = {{ input_contains = "The greeting is in." }}
 repeat = true
 steps = [
   {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
-  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Wrote the greeting." }} }} }},
+  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Wrote the greeting.", coverage = [{{ requirement = "Fulfil the request", spec = "BRD: Request", met = true, how = "The accepted change contains the greeting." }}] }} }} }},
 ]
 
 # A job far beyond the fake clock, which never moves here: the CEO waits on its task for good.
