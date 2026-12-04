@@ -9,12 +9,17 @@ use x100_core::time::{FakeClock, Timestamp};
 use x100_core::transcript::{Entry, Item, Partial, SubEnd, SubEvent};
 use x100_store::{ProjectStore, thread_search::Reader};
 
-fn project() -> (tempfile::TempDir, ProjectStore, Fernleaf) {
+fn project(before_schema_delegation: bool) -> (tempfile::TempDir, ProjectStore, Fernleaf) {
     let dir = tempfile::tempdir().unwrap();
     let f = fernleaf();
     let clock = FakeClock::new(f.log[0].at);
     let store = ProjectStore::open(dir.path(), Arc::new(clock.clone())).unwrap();
     for e in &f.log {
+        if before_schema_delegation
+            && matches!(&e.event, ProjectEvent::TaskOpened { task, .. } if task.id == f.schema)
+        {
+            break;
+        }
         clock.set(e.at).unwrap();
         store.log.append(e.by, e.event.clone()).unwrap();
     }
@@ -23,7 +28,7 @@ fn project() -> (tempfile::TempDir, ProjectStore, Fernleaf) {
 
 #[test]
 fn a_run_lists_three_verified_children_by_latest_activity_and_reads_the_returned_thread() {
-    let (_dir, store, f) = project();
+    let (_dir, store, f) = project(true);
     let caller = Reader::Run {
         agent: f.backend,
         driver: f.backend_driver,
@@ -133,7 +138,7 @@ fn a_run_lists_three_verified_children_by_latest_activity_and_reads_the_returned
 
 #[test]
 fn mixed_hits_windows_and_counts_use_the_authenticated_scope() {
-    let (_dir, store, f) = project();
+    let (_dir, store, f) = project(false);
     let caller = Reader::Run {
         agent: f.backend,
         driver: f.backend_driver,
@@ -311,7 +316,7 @@ fn mixed_hits_windows_and_counts_use_the_authenticated_scope() {
 fn three_delegations_link_to_readable_task_evidence_without_granting_private_driver_access() {
     use x100_core::id::{DriverId, TaskId};
     use x100_core::task::{Assignment, Opening};
-    let (_dir, store, f) = project();
+    let (_dir, store, f) = project(true);
     let parent = f.api;
     let caller = Reader::Run {
         agent: f.backend,
