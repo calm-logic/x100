@@ -288,10 +288,7 @@ fn an_agent_that_runs_agents_shows_its_own_thread_too() {
     };
     assert_eq!(open_sections(&vcx, &team), [false; 4]);
     click(&mut vcx, "section-skills");
-    assert_eq!(
-        open_sections(&vcx, &team),
-        [false, false, true, false]
-    );
+    assert_eq!(open_sections(&vcx, &team), [false, false, true, false]);
     click(&mut vcx, "thread-strip");
     assert!(!vcx.read(|cx| team.read(cx).thread_open()));
     assert!(bounds(&mut vcx, "agent-Tech").is_some());

@@ -106,9 +106,15 @@ async fn antigravity_exposes_the_parent_run_mcp_to_a_native_child() {
     let mut spec = s.spec(1);
     spec.tools = Some(endpoint(&s.provider.mcp_url()));
     let mut handle = s.start(spec).await;
+    // A subagent type has MCP tools only when its definition asks for them, so the model's own
+    // definition decides what a child reaches; x100 cannot grant it through ACP.
+    s.provider.reply(Reply::Tool {
+        name: "define_subagent".into(),
+        input: json!({"Name":"reader","Description":"Reads","SystemPrompt":"Read.","EnableMCPTools":true}),
+    });
     s.provider.reply(Reply::Tool {
         name: "invoke_subagent".into(),
-        input: json!({"TypeName":"generalist","Role":"Test Reader","Prompt":"CHILD-MCP-CHECK"}),
+        input: json!({"TypeName":"reader","Role":"Test Reader","Prompt":"CHILD-MCP-CHECK"}),
     });
     s.provider.reply(Reply::Text("Parent done".into()));
     s.provider.reply_to_first(

@@ -613,18 +613,8 @@ impl Render for Reflection {
         };
         let (long_above, long_below) = tier(&listed.memory.long_term, "long-term");
         let (scratch_above, scratch_below) = tier(&listed.memory.scratchpad, "scratchpad");
-        let mut above = [
-            long_above,
-            scratch_above,
-            Vec::new(),
-            Vec::new(),
-        ];
-        let mut below = [
-            long_below,
-            scratch_below,
-            Vec::new(),
-            Vec::new(),
-        ];
+        let mut above = [long_above, scratch_above, Vec::new(), Vec::new()];
+        let mut below = [long_below, scratch_below, Vec::new(), Vec::new()];
         let notes = [
             self.memories.note(),
             self.memories.note(),

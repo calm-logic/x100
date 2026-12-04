@@ -431,8 +431,11 @@ it, as seen on Claude Code 2.1.333 against the fake provider (no model was calle
 - **Antigravity.** `agy` offers its model an `invoke_subagent` tool, and tools to define and manage subagents, in its
   request to the scripted provider. x100's ACP adapter sees no update of a child's: a subagent shows as the call and its result, which is the summary
   (`summary_only`, inferred from the tool name). ACP supplies the run's x100 endpoint and bearer on both
-  session creation and resume. ACP exposes no child-specific MCP configuration or child tool inventory.
-  Child inheritance on agy 1.5.23 remains unverified. A separately delegated x100 run gets its own endpoint.
+  session creation and resume. ACP exposes no child-specific MCP configuration or child tool inventory. With agy
+  1.5.23 against the scripted provider, a subagent the model defined with `define_subagent` and `EnableMCPTools`
+  set called the parent's x100 MCP server with the parent run's bearer, so it acts as the parent run (a test in
+  `x100-drivers/tests/antigravity.rs`). Whether a type has MCP tools is the model's choice in its definition;
+  x100 cannot set it through ACP. A separately delegated x100 run gets its own endpoint.
 - **Terminal-only interactions.** What a program draws and asks only on its screen (a trust dialog, a menu) is in no session
   file or hook. It stays in the raw terminal, `terminal.read`, and a thread says its driver has one.
 

@@ -388,12 +388,7 @@ fn an_agents_page_lists_its_notes_and_skills_from_the_repositories() {
     ] {
         assert!(vcx.debug_bounds(row).is_some(), "{row}");
     }
-    for card in [
-        "note-0",
-        "scratch-0",
-        "history-scratchpad",
-        "skill-0",
-    ] {
+    for card in ["note-0", "scratch-0", "history-scratchpad", "skill-0"] {
         assert!(
             vcx.debug_bounds(card).is_none(),
             "{card} drawn while folded"
