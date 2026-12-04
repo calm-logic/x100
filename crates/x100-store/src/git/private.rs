@@ -628,8 +628,9 @@ impl Git {
                     "its tip {tip} {how} the branch's {real}, and a branch only moves forward"
                 )));
             }
-            args.push(&real);
         }
+        // An empty old value asks git to create the assigned ref only if it is still absent.
+        args.push(&real);
         run(&self.project, args, &[]).map(drop)
     }
 
