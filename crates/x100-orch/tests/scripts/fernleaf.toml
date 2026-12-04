@@ -182,8 +182,8 @@ steps = [
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Forest greens." }
 steps = [
   { call = { write_spec = { spec = "brd", status = "approved", body = "# BRD\nForest greens." } } },
-  { call = { delegate = { to = { child = "{{team.Marketing}}" }, task = { new = { title = "Write the launch copy", ask = "Short and warm.", attachments = [] } }, effort = "low" } }, save = "copy" },
-  { call = { schedule = { when = { every = { first = 1794394800000, every = { secs = 86400, nanos = 0 } } }, does = { delegate = { to = "{{team.Tech}}", title = "Run the smoke tests", ask = "Every morning.", effort = "low" } } } }, save = "smoke" },
+  { call = { delegate = { to = { child = "{{pack:Lead Marketing}}" }, task = { new = { title = "Write the launch copy", ask = "Short and warm.", attachments = [] } }, effort = "low" } }, save = "copy" },
+  { call = { schedule = { when = { every = { first = 1794394800000, every = { secs = 86400, nanos = 0 } } }, does = { delegate = { to = "{{pack:Lead Tech}}", title = "Run the smoke tests", ask = "Every morning.", effort = "low" } } } }, save = "smoke" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "BRD approved; smoke tests daily.", done = 40 } } } },
   { usage = { input = 2000, output = 400, cost_micros = 20000 } },
 ]
