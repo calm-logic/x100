@@ -611,7 +611,7 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
     )
     .await
     .unwrap();
-    // The project is not set up, so the message opens no task, and the CEO answers it.
+    // The scripted CEO replies to the message with its attachment and opens no task.
     let s = c
         .wait_for(WAIT, |s| {
             let p = &s.projects[&project];

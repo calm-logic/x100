@@ -3,7 +3,7 @@
 use crate::app::{App, Where};
 use crate::page::{ACCENT, BOLD, DIM};
 use ratatui::Frame;
-use ratatui::crossterm::event::{KeyCode, KeyEvent};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::Rect;
 use ratatui::text::Line;
 use ratatui::widgets::{Block, Borders, Paragraph};
@@ -23,6 +23,9 @@ impl App {
         if self.picker.busy {
             return;
         }
+        let shortcut = key
+            .modifiers
+            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
         match key.code {
             KeyCode::Esc => {
                 self.picker = Default::default();
@@ -36,7 +39,7 @@ impl App {
                 self.picker.text.pop();
                 self.picker.selected = 0;
             }
-            KeyCode::Char(c) => {
+            KeyCode::Char(c) if !shortcut => {
                 self.picker.text.push(c);
                 self.picker.selected = 0;
             }

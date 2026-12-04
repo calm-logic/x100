@@ -697,6 +697,7 @@ async fn a_checks_whole_output_is_kept_as_a_file_of_the_project_its_end_alone_in
     );
     assert!(whole.contains("number_599 ... ok"));
     assert!(whole.ends_with("the last line\n"));
+    w.settle().await;
     w.assert_log_folds();
     w.finish().await;
 }

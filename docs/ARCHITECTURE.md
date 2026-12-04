@@ -3742,7 +3742,7 @@ a link to something in an integration. Connections and links are events and fiel
 <data dir>/projects/<project id>/     x100's own state for a project, in the daemon's data directory
   store.sqlite                        the project's event log, transcripts and terminals
   files/                              attachments and generated files, by content hash
-  scratch/                            where the chief works before the project has code
+  scratch/                            temporary worktrees for branch preparation and trials
 
 <code dir>/                           the project's git repository
   .x100/specs/  BRD.md PRD.md ADD.md  written from the event log for people to read

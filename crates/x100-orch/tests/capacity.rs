@@ -359,9 +359,7 @@ steps = [{ text = "Back." }]
 repeat = true
 steps = [{ fail = "run", detail = "broken" }]
 "#;
-    let mut setup = Setup::new(script);
-    setup.start = Start::New;
-    let w = World::new(setup).await;
+    let w = World::new(Setup::new(script)).await;
     w.say("hello").await;
     let ceo = w.ceo;
     let failed = move |s: &ProjectState| {
@@ -785,7 +783,6 @@ steps = [{ text = "Hello." }]
     let providers = [healthy];
     let mut setup = Setup::new(broken);
     setup.providers = &providers;
-    setup.start = Start::New;
     let w = World::new(setup).await;
     let (broken_on, healthy_on) = (w.harnesses[0], w.harnesses[1]);
     w.say("hello").await;

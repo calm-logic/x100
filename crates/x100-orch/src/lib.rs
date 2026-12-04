@@ -436,7 +436,7 @@ impl Orchestrator {
         Ok(())
     }
 
-    /// The builder renames a project that is set up.
+    /// The builder renames a project.
     pub async fn rename(&self, project: ProjectId, name: String) -> Result<(), Refused> {
         let ctx = self.ctx(project)?;
         blocking(move || builder::rename(&ctx, name)).await

@@ -20,6 +20,7 @@ fn the_candidate_folds_the_migrated_name_directory_and_marker() {
     };
     let temp = tempfile::tempdir().unwrap();
     let id = ProjectId::from_u128(1);
+    let unconfigured = ProjectId::from_u128(2);
     let (_, clock) = common::clock();
     let dir = project_dir(temp.path(), id);
     let identity = Identity {
@@ -27,8 +28,10 @@ fn the_candidate_folds_the_migrated_name_directory_and_marker() {
         intent: "Grow herbs".into(),
     };
     let log = open_daemon_log(temp.path(), clock.clone()).unwrap();
-    log.append(Actor::Builder, DaemonEvent::ProjectAdded { project: id })
-        .unwrap();
+    for project in [id, unconfigured] {
+        log.append(Actor::Builder, DaemonEvent::ProjectAdded { project })
+            .unwrap();
+    }
     drop(log);
     {
         let store = ProjectStore::open(&dir, clock.clone()).unwrap();
@@ -70,6 +73,22 @@ fn the_candidate_folds_the_migrated_name_directory_and_marker() {
     )
     .unwrap();
     drop(db);
+    let unconfigured_dir = project_dir(temp.path(), unconfigured);
+    {
+        let store = ProjectStore::open(&unconfigured_dir, clock.clone()).unwrap();
+        store
+            .log
+            .append(Actor::Builder, fernleaf().log[0].event.clone())
+            .unwrap();
+    }
+    Connection::open(database_path(&unconfigured_dir))
+        .unwrap()
+        .execute(
+            "UPDATE events SET event=json_remove(event,'$.created.name') WHERE seq=1",
+            [],
+        )
+        .unwrap();
+
     let run = Command::new(python)
         .arg(concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -84,7 +103,16 @@ fn the_candidate_folds_the_migrated_name_directory_and_marker() {
         "{}",
         String::from_utf8_lossy(&run.stderr)
     );
-    let store = ProjectStore::open(&dir, clock).unwrap();
+    let warnings = String::from_utf8(run.stderr).unwrap();
+    assert!(
+        warnings.contains(&format!(
+            "{} has no CodeDirSet",
+            database_path(&unconfigured_dir).display()
+        )),
+        "{warnings}"
+    );
+    assert!(!warnings.contains(&database_path(&dir).display().to_string()));
+    let store = ProjectStore::open(&dir, clock.clone()).unwrap();
     let state = store.log.state();
     let project = state.project().unwrap();
     assert_eq!(project.identity, identity);
@@ -94,4 +122,7 @@ fn the_candidate_folds_the_migrated_name_directory_and_marker() {
     );
     assert_eq!(state.seq().unwrap().0, 4);
     assert!(dir.join("store.sqlite.pre-project-creation").is_file());
+    let unconfigured = ProjectStore::open(&unconfigured_dir, clock).unwrap();
+    let state = unconfigured.log.state();
+    assert!(state.project().unwrap().code_dir.is_none());
 }

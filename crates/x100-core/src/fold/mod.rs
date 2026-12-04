@@ -16,8 +16,7 @@
 //!
 //! A rule that binds only new events, which a log written before the rule may break, is a rule of
 //! admission instead: [`ProjectState::admit`] judges an event against the state before it, and the
-//! store calls it before `apply` on every append but never on replay. Initialization is one: a log
-//! from before it holds a team and no `ProjectInitialized`, and still folds.
+//! store calls it before `apply` on every append but never on replay.
 
 mod daemon;
 mod project;

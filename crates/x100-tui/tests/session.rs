@@ -3,7 +3,7 @@
 mod common;
 
 use common::*;
-use ratatui::crossterm::event::KeyCode;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use x100_tui::app::{Tab, Where};
 use x100_tui::remember::Remember;
 
@@ -46,6 +46,12 @@ fn creation_opens_a_ready_project_and_the_next_run_reopens_it() {
     first.press(KeyCode::Char('n'));
     first.press(KeyCode::Enter);
     first.type_text("Fernleaf");
+    first.ctrl('u');
+    first
+        .tui
+        .app
+        .key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::ALT));
+    assert_eq!(first.tui.app.picker.text, "Fernleaf");
     first.press(KeyCode::Enter);
     first.wait_for("ready project", |s| s.contains("x100 · Fernleaf"));
     let id = first.tui.app.project_ui().unwrap().id;

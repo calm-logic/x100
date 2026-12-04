@@ -3,15 +3,18 @@
 
 Run python3 scripts/migrate-project-creation.py DATA_DIR CANDIDATE_FOLD_CHECK.
 The migration preserves event sequence numbers and keeps pre-migration databases.
+It reports project stores that lack a code directory.
 """
 import argparse
 import contextlib
 import fcntl
+import filecmp
 import json
 import os
 from pathlib import Path
 import sqlite3
 import subprocess
+import sys
 import tempfile
 
 MIGRATION = "project-creation"
@@ -60,7 +63,11 @@ def backup(db, path):
     with tempfile.NamedTemporaryFile(dir=path.parent) as scratch:
         with contextlib.closing(sqlite3.connect(scratch.name)) as copy:
             db.backup(copy)
-        os.link(scratch.name, path)
+        try:
+            os.link(scratch.name, path)
+        except FileExistsError:
+            if not filecmp.cmp(scratch.name, path, shallow=False):
+                raise RuntimeError(f"Existing backup {path} differs from the current store") from None
 
 
 def migrate(data, check):
@@ -69,6 +76,15 @@ def migrate(data, check):
         try:
             for path in sorted((data / "projects").glob("*/store.sqlite")):
                 with lock(path.with_name("store.lock")), contextlib.closing(sqlite3.connect(path)) as db:
+                    has_code = db.execute(
+                        "SELECT 1 FROM events WHERE json_type(event,'$.code_dir_set')='object' LIMIT 1"
+                    ).fetchone()
+                    if not has_code:
+                        print(
+                            f"Warning: {path} has no CodeDirSet. Its agents cannot start without a code directory.",
+                            file=sys.stderr,
+                            flush=True,
+                        )
                     changes = list(replacements(db, path.parent.name))
                     if not changes:
                         continue

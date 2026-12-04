@@ -28,11 +28,7 @@ const DAY: Duration = Duration::from_secs(24 * 3600);
 /// smoke tests.
 async fn run() -> World {
     // The router puts every agent on the cheaper model, whose warm period an hour outlasts.
-    let w = World::new(Setup {
-        start: Start::New,
-        ..Setup::new(SCRIPT)
-    })
-    .await;
+    let w = World::new(Setup::new(SCRIPT)).await;
     w.say("Launch Fernleaf\nA landing page for Fernleaf, a plant shop, with a waitlist.")
         .await;
     w.settle().await;

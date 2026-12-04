@@ -1501,10 +1501,11 @@ Errors: not_found
 Creates a ready project without starting a chief turn. The source has kind `new` and a name,
 `local` and an absolute path, or `repository` and a provider (github or gitlab), owner and repo.
 A disconnected provider returns a setup instruction. Settings default to the daemon's.
+Creation requires an available harness.
 
 Params type `CreateProject`, result type `ProjectCreated`.
 
-Errors: rejected
+Errors: rejected, unavailable
 
 ```json params
 {
@@ -1546,7 +1547,7 @@ Errors: rejected
 
 ### `projects.rename`
 
-Renames a project that is set up. Its intent and its code directory stay.
+Renames a project. Its intent and code directory stay.
 
 Params type `RenameProject`, result type `Done`.
 

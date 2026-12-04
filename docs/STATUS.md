@@ -9,7 +9,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   a local folder, and a GitHub or GitLab clone. The chief starts with the builder's first message.
   Existing installations run `scripts/migrate-project-creation.py` with the daemon stopped and
   the candidate `x100-fold-check` before starting this build. On read-only SQLite backups, the
-  candidate folded the daemon log and all five project logs after migration.
+  candidate folded the daemon log and all five project logs after migration. The migration
+  translates the driver retirement reason `project_set_up` to `sandbox_changed` and warns
+  about any project store with no `CodeDirSet`. All five pre-migration project backups
+  contained that event.
 
 - **Threads, cut 1b: the views (2026-12-03, branch `feat/threads-1b` from d169f315).** **Decided by the owner,
   2026-12-03:** agents and subagents are shown as threads, not as terminals, in the manner of a T3 Code thread (the
@@ -4395,6 +4398,10 @@ Each failed under heavy load and passed alone.
   traced.
 
 ## Resolved incidents
+
+- `x100-orch/tests/merge_review.rs`, `a_checks_whole_output_is_kept_as_a_file_of_the_project_its_end_alone_in_the_log`:
+  the mid-run fold check compared event sequence 101 against live sequence 104 while the project was
+  still appending events. The test now waits for the project to settle before the comparison.
 
 One line each, kept because each changed something.
 

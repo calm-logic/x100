@@ -49,7 +49,7 @@ fn memory(memory: MemoryPlan) -> Plan {
 fn need_code_dir(at: &At) -> Result<(), Refusal> {
     match at.project.code_dir {
         Some(_) => Ok(()),
-        None => Err("memory and skills start when the project is set up".into()),
+        None => Err("memory and skills require a project code directory".into()),
     }
 }
 
@@ -214,7 +214,6 @@ fn team(
             TeamChange::AddLead(lead) => {
                 // Asked here so the chief hears what is missing now, not when the builder
                 // approves a change the log would refuse.
-
                 if lead.role.trim().is_empty() {
                     return Err("every lead needs a role".into());
                 }

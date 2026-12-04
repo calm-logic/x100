@@ -55,6 +55,15 @@ pub fn get(hub: &Hub, p: GetProject) -> Result<ProjectState, RpcError> {
 /// existing folder, that folder is its code directory from the start.
 pub async fn create(hub: &Hub, p: CreateProject) -> Result<ProjectCreated, RpcError> {
     let _creation = hub.creating_project.lock().await;
+    if hub
+        .log
+        .with_state(|d| d.machines().all(|m| m.harnesses.is_empty()))
+    {
+        return Err(RpcError::new(
+            ErrorCode::Unavailable,
+            "no harness is available on this machine, so no agent could work",
+        ));
+    }
     let rejected = |m: String| RpcError::new(ErrorCode::Rejected, m);
     let scripted = hub.config.scripts_dir.is_some();
     let settings = p

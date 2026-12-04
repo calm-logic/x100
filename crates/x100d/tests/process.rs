@@ -35,7 +35,7 @@ async fn a_message_to_the_ceo_is_answered_as_events() {
         })
         .await
         .expect("the reply arrives");
-    // The project is not set up, so the message opens no task and the CEO only answers it.
+    // The scripted CEO replies without opening a task.
     let tasks = client.with_state(|s| s.projects[&project].tasks().count());
     assert_eq!(tasks, 0);
     assert_eq!(
@@ -506,7 +506,7 @@ async fn a_driver_that_fails_is_recorded_with_its_reason_and_its_message_is_kept
     let project = create_project(&client, &env, "crash").await;
     client.request(say(project, "CRASH")).await.unwrap();
     // A driver that fails is replaced, and after three failures in a row the agent is held.
-    // The project is not set up, so there is no task to report failed.
+    // The scripted turn crashes while answering a chat message with no task.
     let failed = client
         .wait_for(WAIT, |s| {
             let p = &s.projects[&project];

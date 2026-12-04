@@ -77,10 +77,8 @@ pub type Endpoints = Arc<Mutex<HashMap<DriverId, ToolEndpoint>>>;
 /// How the project begins.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Start {
-    /// Already set up as Fernleaf, with its code directory, for tests about what comes after.
-    SetUp,
-    /// New: no name, no intent, no code directory, as the builder's first message finds it.
-    New,
+    /// Fernleaf, with its own code directory and intent.
+    Fernleaf,
     /// New, on the existing folder `existing` in the test's directory, which holds a README.
     Existing,
 }
@@ -123,7 +121,7 @@ impl<'a> Setup<'a> {
             reflection: Default::default(),
             serve: false,
             logins: &[],
-            start: Start::SetUp,
+            start: Start::Fernleaf,
             serial: true,
             redactor: x100_vault::Redactor::for_values(&[]),
         }
@@ -371,22 +369,20 @@ impl World {
         };
         let mut events = vec![(Actor::Builder, created)];
         let code_dir = match setup.start {
-            Start::SetUp | Start::New => Some(dir.path().join("projects").join("fernleaf")),
+            Start::Fernleaf => dir.path().join("projects").join("fernleaf"),
             Start::Existing => {
                 let existing = dir.path().join("existing");
                 std::fs::create_dir_all(&existing).expect("the folder");
                 std::fs::write(existing.join("README.md"), "# Shop\nAn old shop.\n")
                     .expect("its README");
-                Some(existing)
+                existing
             }
         };
-        if let Some(code) = code_dir {
-            x100_store::Git::new(code.clone())
-                .prepare()
-                .expect("a repository");
-            events.push((Actor::Builder, ProjectEvent::CodeDirSet { dir: code }));
-        }
-        if matches!(setup.start, Start::SetUp | Start::New) {
+        x100_store::Git::new(code_dir.clone())
+            .prepare()
+            .expect("a repository");
+        events.push((Actor::Builder, ProjectEvent::CodeDirSet { dir: code_dir }));
+        if setup.start == Start::Fernleaf {
             let identity = x100_core::project::Identity {
                 name: "Fernleaf".into(),
                 intent: "A waitlist page for Fernleaf, a plant shop.".into(),
@@ -548,10 +544,8 @@ impl World {
             .message
     }
 
-    /// A message to a project that is set up, which the chief takes up as new work: the builder's
-    /// task, as `start_task` would make it, then the message, which wakes the chief with that task
-    /// current. A message alone opens no task; this stands in for the chief's decision, for tests
-    /// about what comes after it.
+    /// Opens a task as `start_task` would, then sends a message to wake the chief with that task
+    /// current. This stands in for the chief's decision to start work.
     pub async fn send(&self, body: &str) -> TaskId {
         let task = TaskId::new(x100_core::id::Ulid::from_parts(
             self.clock.now().as_millis(),

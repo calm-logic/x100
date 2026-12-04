@@ -263,10 +263,11 @@ methods! {
 
     /// Creates a named project with its repository ready for work. The source names a new
     /// project, an existing folder, or a repository to clone. A provider clone needs an
-    /// authenticated local CLI connected in Settings. The first message starts the chief.
-    CreateProject, "projects.create", CreateProject => ProjectCreated, [Rejected];
+    /// authenticated local CLI connected in Settings. Creation requires an available harness.
+    /// The first message starts the chief.
+    CreateProject, "projects.create", CreateProject => ProjectCreated, [Rejected, Unavailable];
 
-    /// Renames a project that is set up. Its intent and its code directory stay.
+    /// Renames a project. Its intent and code directory stay.
     RenameProject, "projects.rename", RenameProject => Done, [NotFound, WrongState, Rejected];
 
     /// Archives or unarchives a project in the sidebar.

@@ -379,7 +379,6 @@ fn waits(kind: &WaitingKind) -> Option<Waits> {
             Stuck::DriversFailed { .. } => Waits::DriversFailed,
             Stuck::GaveUp { .. } => Waits::GaveUp,
             Stuck::Unanswered { .. } => Waits::Unanswered,
-            // A benchmark's project is made initialized.
         },
         WaitingKind::Stopped { .. } => Waits::Stopped,
         WaitingKind::Paused => Waits::Paused,

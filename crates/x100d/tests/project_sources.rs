@@ -7,7 +7,7 @@ use std::path::Path;
 use std::process::Command;
 
 use common::*;
-use x100_proto::{GitHubMethod, Integration, ProjectSource, RepositoryProvider};
+use x100_proto::{ErrorCode, GitHubMethod, Integration, ProjectSource, RepositoryProvider};
 
 fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
@@ -15,7 +15,11 @@ fn git(dir: &Path, args: &[&str]) -> String {
         .args(args)
         .output()
         .unwrap();
-    assert!(out.status.success(), "git {args:?} failed");
+    assert!(
+        out.status.success(),
+        "git {args:?} failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8(out.stdout).unwrap().trim().into()
 }
 
@@ -49,8 +53,9 @@ case "$1 $2" in
   "auth status") test ! -e "$LOCAL_BARE/signed-out"; exit $? ;;
   "api user") echo builder ;;
   "repo clone")
-    case "$3" in
-      https://github.com/group/project.git|https://gitlab.com/group/project.git) exec git clone "$LOCAL_BARE" "$4" ;;
+    case "${0##*/}:$3" in
+      gh:https://github.com/group/project.git|glab:https://gitlab.com/group/project.git|glab:https://gitlab.com/group/sub/nested.git)
+        exec git clone "$LOCAL_BARE" "$4" ;;
       *) exit 1 ;;
     esac ;;
   *) exit 1 ;;
@@ -85,7 +90,12 @@ esac
         owner: "group".into(),
         repo: "project".into(),
     };
-    for source in [&github, &gitlab] {
+    let nested_gitlab = ProjectSource::Repository {
+        provider: RepositoryProvider::GitLab,
+        owner: "group/sub".into(),
+        repo: "nested".into(),
+    };
+    for source in [&github, &gitlab, &nested_gitlab] {
         let err = client.create_project(source.clone()).await.unwrap_err();
         assert!(err.to_string().contains("setup required"), "{err}");
     }
@@ -94,39 +104,44 @@ esac
     client.connect_gitlab().await.unwrap();
     assert!(client.list_integrations().await.unwrap().gitlab.connected);
     client.connect_github(GitHubMethod::LocalGh).await.unwrap();
-    for (source, expected) in [
+    for (source, name, expected) in [
         (
             ProjectSource::New {
                 name: "Empty".into(),
             },
+            "Empty",
             env.projects_root().join("empty"),
         ),
         (
             ProjectSource::Local {
                 path: local.display().to_string(),
             },
+            "local",
             local.clone(),
         ),
-        (github, env.projects_root().join("project")),
-        (gitlab.clone(), env.projects_root().join("project-2")),
+        (github, "project", env.projects_root().join("project")),
+        (
+            gitlab.clone(),
+            "project",
+            env.projects_root().join("project-2"),
+        ),
+        (nested_gitlab, "nested", env.projects_root().join("nested")),
     ] {
+        let cloned = matches!(source, ProjectSource::Repository { .. });
         let id = client.create_project(source).await.unwrap();
         let state = client
             .request(x100_proto::GetProject { project: id })
             .await
             .unwrap();
-        assert_eq!(state.project().unwrap().code_dir.as_ref(), Some(&expected));
+        let project = state.project().unwrap();
+        assert_eq!(project.name(), name);
+        assert_eq!(project.code_dir.as_ref(), Some(&expected));
         assert_eq!(state.drivers().count(), 0);
         assert_eq!(state.tasks().count(), 0);
         assert_eq!(git(&expected, &["rev-list", "--count", "HEAD"]), "1");
         if expected == local {
             assert_eq!(git(&expected, &["show", "HEAD:README"]), "source");
-        } else if expected
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .starts_with("project")
-        {
+        } else if cloned {
             assert_eq!(
                 git(&expected, &["rev-parse", "HEAD"]),
                 git(&seed, &["rev-parse", "HEAD"])
@@ -157,5 +172,97 @@ esac
             .to_string()
             .contains("glab auth login")
     );
+    daemon.terminate();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_local_folder_commits_eligible_files_and_keeps_ignored_files_untracked() {
+    let env = Env::new();
+    let mut daemon = env.spawn();
+    let client = env.client().await;
+    let local = env.dir.path().join("local");
+    std::fs::create_dir(&local).unwrap();
+    std::fs::write(local.join(".gitignore"), "ignored.txt\n").unwrap();
+    std::fs::write(local.join("ignored.txt"), "local data").unwrap();
+    std::fs::write(local.join("README"), "eligible").unwrap();
+
+    let id = client
+        .create_project(ProjectSource::Local {
+            path: local.display().to_string(),
+        })
+        .await
+        .unwrap();
+    let state = caught_up(&client, id).await;
+    assert_eq!(state.project().unwrap().code_dir.as_ref(), Some(&local));
+    assert_eq!(git(&local, &["rev-list", "--count", "HEAD"]), "1");
+    assert_eq!(
+        git(&local, &["ls-tree", "--name-only", "-r", "HEAD"]),
+        ".gitignore\nREADME"
+    );
+    assert_eq!(git(&local, &["show", "HEAD:README"]), "eligible");
+    assert_eq!(
+        std::fs::read_to_string(local.join("ignored.txt")).unwrap(),
+        "local data"
+    );
+    daemon.terminate();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_local_repository_keeps_its_branch_and_existing_history() {
+    let env = Env::new();
+    let local = env.dir.path().join("local");
+    std::fs::create_dir(&local).unwrap();
+    git(&local, &["init", "-b", "existing"]);
+    for content in ["first", "second"] {
+        std::fs::write(local.join("README"), content).unwrap();
+        git(&local, &["add", "README"]);
+        git(
+            &local,
+            &[
+                "-c",
+                "user.name=Builder",
+                "-c",
+                "user.email=b@example.invalid",
+                "commit",
+                "-m",
+                content,
+            ],
+        );
+    }
+    let history = git(&local, &["rev-list", "HEAD"]);
+
+    let mut daemon = env.spawn();
+    let client = env.client().await;
+    let id = client
+        .create_project(ProjectSource::Local {
+            path: local.display().to_string(),
+        })
+        .await
+        .unwrap();
+    let state = caught_up(&client, id).await;
+    assert_eq!(state.project().unwrap().code_dir.as_ref(), Some(&local));
+    assert_eq!(git(&local, &["branch", "--show-current"]), "existing");
+    assert_eq!(git(&local, &["rev-list", "HEAD"]), history);
+    daemon.terminate();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn creation_without_a_harness_is_unavailable_before_preparing_the_source() {
+    let env = Env::new();
+    std::fs::remove_file(env.scripts.join("fake.toml")).unwrap();
+    let mut daemon = env.spawn();
+    let client = env.client().await;
+    let err = client
+        .create_project(ProjectSource::New {
+            name: "Empty".into(),
+        })
+        .await
+        .unwrap_err();
+    let x100_client::ClientError::Rpc(err) = err else {
+        panic!("expected a protocol error, got {err}");
+    };
+    assert_eq!(err.code, ErrorCode::Unavailable);
+    assert!(err.message.contains("no harness is available"), "{err}");
+    assert!(!env.projects_root().exists());
     daemon.terminate();
 }

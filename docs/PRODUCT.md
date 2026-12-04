@@ -161,8 +161,8 @@ Each item is tagged:
   by name, open a local folder in place, or clone a repository through GitHub or GitLab. New and
   cloned folders live under the projects root. A local folder without Git gets an initial commit
   of its eligible files so agents have a common starting revision. The daemon returns a ready
-  project. The chief starts when the builder sends a message. The builder can ask the chief to
-  describe an imported codebase in specifications as ordinary work.
+  project when a harness is available. The chief starts when the builder sends a message. The
+  builder can ask the chief to describe an imported codebase in specifications as ordinary work.
   - **decided (owner, 2026-11-17)** x100's own repository can be such a folder: its chief, leads and workers do
     the roadmap's work there under the rules in its `AGENTS.md`.
   - **proposed (R12)** On a repository x100 did not create, x100 adds one line, `.x100/`, to `.git/info/exclude`,
