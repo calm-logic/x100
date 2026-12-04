@@ -27,7 +27,7 @@ use x100_core::thread::{
 };
 use x100_core::time::{FakeClock, Timestamp};
 use x100_core::transcript::{Entry, Item, Partial, Pos, SubEnd, SubEvent};
-use x100_proto::{ListThreads, ReadTerminal, ReadThread, ThreadPage};
+use x100_proto::{ListThreads, ReadTerminal, ReadThread, SearchThreads, ThreadMatches, ThreadPage};
 use x100_store::ProjectStore;
 
 const T0: u64 = 1_794_387_600_000;
@@ -237,6 +237,62 @@ async fn two_drivers_of_one_agent_on_two_tasks_are_two_threads_and_a_task_lists_
     assert!(
         matches!(missing, x100_client::ClientError::Rpc(e) if e.code == x100_proto::ErrorCode::NotFound)
     );
+    r.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_builder_searches_threads_through_the_daemon_and_reads_a_window_around_a_hit() {
+    let r = Rig::start().await;
+    let d = DriverId::from_u128(31);
+    for (ms, text) in [
+        (10, "tomato soup"),
+        (20, "zucchini bread"),
+        (30, "pepper stew"),
+    ] {
+        r.text(d, ms, text);
+    }
+    let search = |filter| {
+        let client = r.client.clone();
+        let project = r.project;
+        async move {
+            client
+                .request(SearchThreads { project, filter })
+                .await
+                .unwrap()
+        }
+    };
+    let ThreadMatches { passages } = search(x100_core::thread_search::Query {
+        query: Some("zucchini".into()),
+        ..Default::default()
+    })
+    .await;
+    assert_eq!(passages.len(), 1, "{passages:#?}");
+    let hit = &passages[0];
+    assert_eq!(hit.quote, "zucchini bread");
+    assert_eq!(hit.reference.agent, Some(r.agent));
+    assert_eq!(hit.reference.run, Some(d));
+    // The reference leads into its thread: a window around it holds the hit and what is near.
+    let ThreadMatches { passages } = search(x100_core::thread_search::Query {
+        around: Some(hit.reference.clone()),
+        ..Default::default()
+    })
+    .await;
+    assert!(
+        passages.iter().any(|p| p.reference == hit.reference),
+        "{passages:#?}"
+    );
+    assert!(
+        passages
+            .iter()
+            .all(|p| p.reference.thread == hit.reference.thread)
+    );
+    // A word no thread holds finds nothing.
+    let ThreadMatches { passages } = search(x100_core::thread_search::Query {
+        query: Some("rutabaga".into()),
+        ..Default::default()
+    })
+    .await;
+    assert!(passages.is_empty());
     r.finish().await;
 }
 

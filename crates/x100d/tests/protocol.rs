@@ -384,6 +384,7 @@ fn every_method_is_real_and_listed_here() {
         // Shown through the daemon in `threads.rs`.
         "threads.list",
         "threads.read",
+        "threads.search",
         "threads.subscribe",
         "terminal.read",
         "terminal.subscribe",
