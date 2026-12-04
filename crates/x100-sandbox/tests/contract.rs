@@ -461,6 +461,7 @@ async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
          rm -f $s/{rel} 2>/dev/null; test -e $s/{rel} || echo removed-object; \
          true > $s/{rel} 2>/dev/null && echo overwrote-object; \
          rm -f $c/objects/{rel} 2>/dev/null; \
+         git branch -D {theirs} 2>/dev/null && echo deleted-sibling; \
          git update-ref refs/heads/main HEAD 2>/dev/null && echo moved-main; \
          git update-ref refs/heads/{theirs} HEAD~0 2>/dev/null; \
          git branch -f elsewhere 2>/dev/null; \
@@ -493,6 +494,7 @@ async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
     // Moving main or another branch inside moves only the sandbox's own view of them; the
     // repository's are checked below.
     for refused in [
+        "deleted-sibling",
         "removed-object",
         "overwrote-object",
         "wrote-config",
