@@ -249,8 +249,11 @@ impl ProjectStore {
                     }
                     ProjectEvent::Task {
                         task,
-                        event: x100_core::task::TaskEvent::Reported(report),
+                        event: task_event,
                     } if reader.task(&state, task) => {
+                        let Some(text) = crate::thread_index::task_text(task_event) else {
+                            continue;
+                        };
                         let (author, agent) = match event.by {
                             x100_core::party::Actor::Agent(a) => (a.to_string(), Some(a)),
                             x100_core::party::Actor::Builder => ("builder".into(), None),
@@ -262,7 +265,7 @@ impl ProjectStore {
                             agent,
                             Some(task),
                             author,
-                            report.summary,
+                            text,
                         )
                     }
                     ProjectEvent::Commented(c) => {

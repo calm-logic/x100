@@ -64,6 +64,7 @@ async fn the_chief_discards_a_planned_branch_and_keeps_its_history() {
     .await;
     let after: Value = serde_json::from_str(&after).unwrap();
     assert_eq!(after["matches"], json!([tasks[2]]));
+    let passages: Vec<x100_core::thread_search::Passage> = serde_json::from_str(&history).unwrap();
     for task in [obsolete, follow_up] {
         let rec = state.task(task).unwrap();
         assert_eq!(rec.state, TaskState::Cancelled(None, None));
@@ -75,7 +76,7 @@ async fn the_chief_discards_a_planned_branch_and_keeps_its_history() {
         assert!(thread.about.contains("Cancelled"));
         assert!(thread.about.contains("The owner already answered."));
         assert!(
-            history.contains(&format!("{task}: The owner already answered.")),
+            passages.iter().any(|p| p.reference.task == Some(task) && p.quote == "The owner already answered."),
             "{history}"
         );
     }

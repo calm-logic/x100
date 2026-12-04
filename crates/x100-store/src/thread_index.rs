@@ -18,13 +18,24 @@ const HIDDEN: &str =
     "(SELECT json_group_array(json_extract(event,'$.objective_set.objective.command'))
     FROM events WHERE json_type(event,'$.objective_set') IS NOT NULL)";
 
+pub(crate) fn task_text(event: x100_core::task::TaskEvent) -> Option<String> {
+    use x100_core::task::{TaskEvent, Verdict};
+    match event {
+        TaskEvent::Cancelled { reason } | TaskEvent::Reviewed(Verdict::Discard { reason }) => {
+            Some(reason)
+        }
+        TaskEvent::Reported(report) => Some(report.summary),
+        TaskEvent::ProgressNoted(progress) => Some(progress.note),
+        TaskEvent::Reviewed(Verdict::SendBack { note, .. }) => Some(note),
+        TaskEvent::MergeFailed { conflict, .. } => Some(conflict),
+        _ => None,
+    }
+}
+
 fn event_text(event: ProjectEvent) -> Option<String> {
     match event {
         ProjectEvent::TaskOpened { task, .. } => Some(format!("{} {}", task.title, task.ask)),
-        ProjectEvent::Task {
-            event: x100_core::task::TaskEvent::Reported(report),
-            ..
-        } => Some(report.summary),
+        ProjectEvent::Task { event, .. } => task_text(event),
         ProjectEvent::Commented(c) => Some(c.body),
         ProjectEvent::MessageSent(m)
             if matches!(
@@ -91,7 +102,7 @@ pub(crate) fn install(conn: &Connection, clean: Clean, transcript: bool) -> Resu
             "events",
             "seq",
             "event",
-            "(json_type(event,'$.commented') IS NOT NULL OR json_type(event,'$.message_sent') IS NOT NULL OR json_type(event,'$.task_opened') IS NOT NULL OR json_type(event,'$.task.event.reported') IS NOT NULL)",
+            "(json_type(event,'$.commented') IS NOT NULL OR json_type(event,'$.message_sent') IS NOT NULL OR json_type(event,'$.task_opened') IS NOT NULL OR json_type(event,'$.task.event') IS NOT NULL)",
         )
     };
     let new_source = if transcript { "NEW.agent" } else { "'event'" };

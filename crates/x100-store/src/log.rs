@@ -323,7 +323,7 @@ fn read<E: DeserializeOwned>(
     let (sql, bound) = match dir {
         Dir::ThreadSources(after) => (
             "SELECT seq,at,by,event FROM events WHERE seq > ?1 AND (json_type(event,'$.message_sent') IS NOT NULL
-             OR json_type(event,'$.commented') IS NOT NULL OR json_type(event,'$.objective_set') IS NOT NULL OR json_type(event,'$.task_opened') IS NOT NULL OR json_type(event,'$.task.event.reported') IS NOT NULL OR json_type(event,'$.task.event.delegated') IS NOT NULL)
+             OR json_type(event,'$.commented') IS NOT NULL OR json_type(event,'$.objective_set') IS NOT NULL OR json_type(event,'$.task_opened') IS NOT NULL OR json_type(event,'$.task.event') IS NOT NULL)
              ORDER BY seq LIMIT ?2",after.map_or(0,|s|s.0) as i64
         ),
         Dir::After(a) => (
