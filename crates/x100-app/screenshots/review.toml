@@ -126,7 +126,7 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The site is bu
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The Fernleaf site is ready to ship." } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The Fernleaf site is ready to ship.", coverage = [{ requirement = "One page and its styles", spec = "BRD: Request", met = true, how = "Reviewed the landing that adds the page and styles." }] } } },
 ]
 
 [[turn]]
