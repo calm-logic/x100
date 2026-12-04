@@ -40,6 +40,13 @@ impl App {
                 self.picker.text.push(c);
                 self.picker.selected = 0;
             }
+            KeyCode::Tab if self.picker.input == Some(Choice::Local) => {
+                let home = std::env::home_dir().unwrap_or_default();
+                let path = &self.picker.text;
+                let expanded = path.strip_prefix("~/").map(|rest| home.join(rest));
+                let path = expanded.as_deref().and_then(|p| p.to_str()).unwrap_or(path);
+                self.picker.text = x100_client::paths::complete(path, &home).text;
+            }
             KeyCode::Up => self.picker.selected = self.picker.selected.saturating_sub(1),
             KeyCode::Down => {
                 self.picker.selected =
@@ -101,7 +108,11 @@ impl App {
         }
         lines.push(Line::raw(""));
         lines.push(Line::styled(
-            "↑ ↓ Navigate   Enter Select   Backspace Back   Esc Close",
+            if picker.input == Some(Choice::Local) {
+                "Tab Complete path   Enter Select   Backspace Back   Esc Close"
+            } else {
+                "↑ ↓ Navigate   Enter Select   Backspace Back   Esc Close"
+            },
             DIM,
         ));
         let width = area.width.min(70);
