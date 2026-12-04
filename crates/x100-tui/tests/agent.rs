@@ -428,3 +428,67 @@ fn a_tasks_thread_lists_its_runs_and_enter_opens_one_on_its_agents_page() {
     assert_eq!(ui.tab, Tab::Team);
     assert_eq!(ui.agent.as_ref().unwrap().mode, AgentMode::Thread);
 }
+
+/// The agent rows of the chief's page as drawn: who, how far in, and whether it is greyed.
+fn chief_rows(o: &Open) -> Vec<(AgentId, usize, bool)> {
+    let page = o.screen.tui.app.page(120).expect("a page");
+    page.items
+        .iter()
+        .filter_map(|item| match item.target {
+            Some(Target::Agent(id)) => {
+                let text: String = item.line.spans.iter().map(|s| s.content.as_ref()).collect();
+                let indent = text.len() - text.trim_start().len();
+                let grey = item
+                    .line
+                    .spans
+                    .iter()
+                    .all(|s| s.style == x100_tui::page::DIM);
+                Some((id, indent, grey))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_chiefs_page_is_a_table_of_the_working_agents_by_hierarchy_with_one_grey_idle_row() {
+    let mut o = started();
+    o.run.settle(o.project);
+    let p = o.state();
+    let chief = p.project().unwrap().ceo;
+    o.screen.tui.app.open_agent(chief);
+
+    let (short, more) = x100_client::team_view::hierarchy(&p, false);
+    assert!(more, "the script leaves more than one idle agent");
+    let drawn = chief_rows(&o);
+    assert_eq!(
+        drawn.iter().map(|r| r.0).collect::<Vec<_>>(),
+        short.iter().map(|r| r.agent).collect::<Vec<_>>()
+    );
+    // Each row is indented by its depth, and only the idle ones are grey: one of them.
+    for ((_, indent, grey), row) in drawn.iter().zip(&short) {
+        assert_eq!(*indent, row.depth * 2, "{row:?}");
+        assert_eq!(*grey, row.idle);
+    }
+    assert_eq!(drawn.iter().filter(|r| r.2).count(), 1);
+    assert!(
+        drawn.iter().any(|r| r.1 > 0),
+        "someone is under the chief: {drawn:?}"
+    );
+    // Nothing above the table but the line of modes: no trail and no head row of the chief.
+    assert_eq!(o.screen.tui.app.header(120).len(), 1);
+
+    // The ellipsis row lists every idle agent too, each by its depth.
+    assert!(o.screen.select(&Target::IdleAgents));
+    o.screen.press(KeyCode::Enter);
+    let (all, _) = x100_client::team_view::hierarchy(&p, true);
+    let drawn = chief_rows(&o);
+    assert_eq!(
+        drawn.iter().map(|r| r.0).collect::<Vec<_>>(),
+        all.iter().map(|r| r.agent).collect::<Vec<_>>()
+    );
+    assert!(drawn.iter().filter(|r| r.2).count() >= 2);
+    for ((_, indent, _), row) in drawn.iter().zip(&all) {
+        assert_eq!(*indent, row.depth * 2);
+    }
+}

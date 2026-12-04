@@ -4647,14 +4647,13 @@ Neither interface holds logic of its own beyond drawing and input.
 
 **As built (M7).** `x100` depends on `x100-client`, `x100-core` and `x100-proto` only.
 
-- The app's agent view is a GPUI `list` with one item per driver session, aligned to the bottom and following its
-  tail. Each item is a terminal view as tall as the lines it holds: a log's scrollback and lines written, or a
-  recorded screen's scrollback and rows above the program's box. The terminal view never scrolls itself, so the
-  wheel always moves the stream, and it builds and paints only the lines inside what the window shows. A live
-  terminal program is asked to draw at the size of the list's visible area. Older sessions are spliced in at index
-  0 when a scroll reaches the top item; the list keeps its anchor on the item that was on view, so nothing moves.
-  The memories, skills and trials under it are folded to a row each until opened, held by the view of that agent,
-  so they survive refreshes and reset when another agent is opened.
+- The app's agent view is a GPUI `list` of one agent's thread: every turn of every run, oldest at the top and the
+  newest at the bottom, aligned to the bottom and following its tail. A run starts at a thin divider that names
+  why it was woken and when; there is no run selector. Older runs are read in bounded pages as the reader
+  scrolls up, and the list keeps its anchor on the row that was on view, so nothing moves. The same message
+  block, list and composer (`x100-app/src/thread.rs`) draw the chief's chat and the task and spec discussions.
+  Memory, Skills and Events are icon buttons on the agent's header row; each opens a pane beside the thread, held
+  by the view of that agent, so what is open survives refreshes and resets when another agent is opened.
 - The words for log events and an agent's output log live in `x100-client`, so both clients say the same thing.
   The mapping from state to rows is still written once per client.
 - The Log's lines are the exception: they are made in `x100-client::loglines`, which the app's Log tab, the

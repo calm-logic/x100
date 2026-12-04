@@ -3,6 +3,7 @@ use x100_core::agent::AgentState;
 use x100_core::fold::ProjectState;
 use x100_core::id::AgentId;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TeamRow {
     pub agent: AgentId,
     pub depth: usize,

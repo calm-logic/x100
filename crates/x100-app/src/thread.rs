@@ -765,6 +765,10 @@ impl Render for ThreadView {
                     .flex_1()
                     .min_h_0()
                     .child(thread_list(
+                        match self.on {
+                            Target::Spec(_) | Target::SpecItem { .. } => "spec",
+                            Target::Task(_) | Target::File(_) => "task",
+                        },
                         self.list.clone(),
                         cx.processor(|this, i: usize, _, cx| this.entry(i, cx)),
                     ))
@@ -896,12 +900,15 @@ pub(crate) fn new_list() -> ListState {
     list
 }
 
+/// The scrolling list every thread is drawn in. `host` names what the thread is on, so a window
+/// that shows two threads at once can tell their lists apart: `chat`, `agent`, `task` or `spec`.
 pub(crate) fn thread_list(
+    host: &'static str,
     state: ListState,
     item: impl FnMut(usize, &mut Window, &mut gpui::App) -> gpui::AnyElement + 'static,
 ) -> impl IntoElement {
     div()
-        .debug_selector(|| "thread-list".into())
+        .debug_selector(move || format!("thread-list-{host}"))
         .size_full()
         .child(list(state, item).size_full())
 }

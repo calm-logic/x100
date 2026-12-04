@@ -18,9 +18,9 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   (`x100-tui/src/thread.rs`, `views/thread.rs`), both on one set of items and words (`x100_client::thread_view`):
   messages, thinking, what the driver was given, work folded to a summary row that opens to a row for each call and
   then to its input and output, subagent cards that open their own thread with a way back to the run they came from,
-  x100's actions inline, thin rules for a turn or a change of driver, and a foot with the active count. An agent in two
-  runs at once has both in a selector (a bar in the app; `[` and `]` in the terminal interface); earlier runs are a
-  click or a key away. The raw terminal is a toggle (`Raw terminal` in the app, `R` in the terminal interface), for a
+  x100's actions inline, thin rules for a turn or a change of driver, and a foot with the active count. (Since the agent pages
+  change of 2026-12-03 an agent has one seamless thread of every run, with a divider between runs, and no run
+  selector.) The raw terminal is a toggle (`Raw terminal` in the app, `R` in the terminal interface), for a
   terminal-harness run only: it is replayed and followed as before, without the program's input box, and is where a
   prompt that no row of the session holds is found. A task's discussion lists the runs that acted for it, each opening
   its thread. **Removed:** the stacked live-output sessions with their seam, their New Driver banner and the log

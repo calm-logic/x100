@@ -86,6 +86,11 @@ impl TeamView {
         self.header.clone()
     }
 
+    /// What is typed in the composer and not yet sent.
+    pub fn draft(&self, cx: &gpui::App) -> String {
+        self.input.read(cx).text().to_owned()
+    }
+
     /// Whether the view is focused on an agent below the chief (so parent breadcrumbs are shown).
     pub fn drilled(&self) -> bool {
         self.focus.is_some()
@@ -299,6 +304,7 @@ impl TeamView {
             .overflow_y_scroll()
             .children(rows.into_iter().map(|(row, name, look, status)| {
                 let label = name.clone();
+                let selector = format!("{}-label-{name}", if row.idle { "idle" } else { "working" });
                 widgets::clickable(format!("agent-{}", row.agent))
                     .debug_selector(move || format!("agent-{name}"))
                     .w_full()
@@ -308,7 +314,11 @@ impl TeamView {
                     .gap(px(10.))
                     .when(row.idle, |d| d.text_color(theme::dim()))
                     .child(face::face(18., look))
-                    .child(label)
+                    .child(
+                        div()
+                            .debug_selector(move || selector.clone())
+                            .child(label),
+                    )
                     .child(status)
                     .on_click(cx.listener(move |this, _, _, cx| this.open(Some(row.agent), cx)))
             }))

@@ -639,6 +639,7 @@ impl ThreadPane {
                     .min_h_0()
                     .w_full()
                     .child(crate::thread::thread_list(
+                        if self.chat.is_some() { "chat" } else { "agent" },
                         self.list.clone(),
                         cx.processor(Self::item),
                     )),
