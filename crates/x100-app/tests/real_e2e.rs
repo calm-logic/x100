@@ -250,7 +250,10 @@ impl Models {
                 "Build the todo app",
                 "index.html and its API, server.js, as the brief says.",
             ),
-            tool("wait", json!({"task":task,"progress":{"note":"The app is with Tech.","done":30}})),
+            tool(
+                "wait",
+                json!({"task":task,"progress":{"note":"The app is with Tech.","done":30}}),
+            ),
             Reply::Text("Waiting on Tech.".into()),
             accept(),
             report("The todo app is built: index.html and its API, server.js."),

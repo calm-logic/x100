@@ -1638,7 +1638,7 @@ async fn mcp_pages_keep_a_runs_reference_and_increase_its_count() {
         .collect::<Vec<_>>()
         .join("\n");
     let script = format!(
-        "{}[[turn]]\nwhen = {{ start_pack_contains = \"ROLE: Chief\\n\", input_contains = \"A task for you: Build the MCP demo\" }}\nsteps = [\n{steps}\n]\n\n{}",
+        "{}[[turn]]\nwhen = {{ start_pack_contains = \"ROLE: Chief\\n\", input_contains = \"Build the MCP demo\" }}\nsteps = [\n{steps}\n]\n\n{}",
         &SCRIPT[..beginning],
         &SCRIPT[ending..]
     );

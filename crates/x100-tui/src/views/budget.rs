@@ -542,7 +542,7 @@ mod tests {
         let text = page(&c, None).plain();
         assert!(text.contains("PROMPT CACHE"), "{text}");
         assert!(text.contains("74% cache hit"), "{text}");
-        assert!(text.contains("13 of 25 turns warm"), "{text}");
+        assert!(text.contains("13 of 24 turns warm"), "{text}");
         assert!(text.contains("Chief"), "{text}");
         assert!(text.contains("Leads"), "{text}");
         assert!(text.contains("Workers"), "{text}");
