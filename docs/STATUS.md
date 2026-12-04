@@ -5,12 +5,27 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
-- **Thread context and reflection (2026-12-03).** The MCP `thread` tool and `threads.search` return bounded
-  passages with their author, time and position. A native child’s reference stays inside the run that spawned
-  it. A delegation links to the child task’s shared evidence. Search and paging share the same permissions.
-  Managers can steer descendants directly. Agents can message their immediate manager. Reflection commits
-  corrections, skill changes and compacted notes directly. Before restarting an existing project, stop the
-  daemon and run `scripts/migrate-remove-trials.py DATA_DIRECTORY X100_FOLD_CHECK`.
+- **Thread context, direct messages and no Trials (2026-12-03, branch `t3/agent-backend-tools`).**
+  - **Decided by the owner, 2026-12-03:** Trials and the lab are gone; an agent may message its immediate manager
+    and any agent below it, the chief the builder; agents search and read threads with one tool, and their
+    subagents reach it too. Reflection commits corrections, skill changes and compacted notes directly.
+  - **Built.** The MCP `thread` tool and `threads.search` return bounded passages with author, time and position
+    over an FTS5 index, scoped to the authenticated run (cut 1c, see ARCHITECTURE). A run reads its own agent's
+    drivers on its task and landed work of others, never another agent's transcript. A manager's direct message
+    steers a busy worker inside its turn. Subagent access per harness is in HARNESSES.
+  - **Migration, run by the builder before restarting:** stop the daemon, then
+    `scripts/migrate-remove-trials.py DATA_DIRECTORY X100_FOLD_CHECK`, with the check built from this commit. It
+    refuses, changing nothing, while a copy `store.sqlite.pre-remove-trials` of an earlier attempt is there, and
+    puts every project back if the check does not fold them all. Delete the script in the next change.
+  - **Checked on read-only `.backup` copies of the live data, 2026-12-04:** the base build's fold and this build's
+    fold after the migration print the same 488 lines (events, tasks per status, every agent's threads); this build
+    without the migration refuses the x100 project at row 7339. The migration rewrote 2, 73, 2, 2 and 2 rows
+    in the five projects (settings fields, trial references on skill commits, and `read_transcript` calls). Run
+    again, it rewrites none.
+  - **Not checked:** macOS; a real model choosing to call a child's tool; Codex children (disabled).
+  - **Checks this session:** clippy `-D warnings` and `fmt --check` clean. The full workspace test run is left to
+    landing. Targeted runs passed apart from known flaky `x100-bench` endings and `x100-mcp`
+    `a_daemon_gone_or_of_another_build_is_never_answered_from_the_last_snapshot`.
 
 - **Threads, cut 1b: the views (2026-12-03, branch `feat/threads-1b` from d169f315).** **Decided by the owner,
   2026-12-03:** agents and subagents are shown as threads, not as terminals, in the manner of a T3 Code thread (the

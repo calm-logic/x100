@@ -2,7 +2,7 @@ x100 · Fernleaf · 8 agents · Needs you 1 * (Ctrl-W)
  1 Chat  2 Held  3 Team  4 Specs  5 Tasks  6 Budget  7 Log  8 Preview  9 Settings
 Chief > Tech > Backend > Migrations
 ○ ⛊ Migrations          Idle                                          fake-fernleaf · fake-brief · Medium   Low to High
- c agents  [h thread]  w waits and jobs   m memory   k skills   t trials   g signals
+ c agents  [h thread]  w waits and jobs   m memory   k skills   g signals
 Runs [● 1 Write the schema migrations (waiting)]
 ── Started from a start pack of 10903 characters ──
 ── The agent's first driver ──
