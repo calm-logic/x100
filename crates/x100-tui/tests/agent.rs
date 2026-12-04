@@ -97,8 +97,6 @@ fn in_order(log: &str, parts: &[&str]) {
 #[test]
 fn an_agent_three_levels_down_shows_its_thread_as_it_arrives() {
     let mut o = started();
-    o.open("Tech");
-    o.open("Backend");
     o.open("Migrations");
     let migrations = o.agent("Migrations").unwrap();
     let ui = o.screen.tui.app.project_ui().unwrap();
@@ -119,8 +117,7 @@ fn an_agent_three_levels_down_shows_its_thread_as_it_arrives() {
     in_order(
         &text,
         &[
-            "Runs ",
-            "[● 1 Write the schema migrations",
+            "Write the schema migrations",
             "── Turn 1 started ──",
             "↳ Input",
             "Used 2 tools",
@@ -147,8 +144,9 @@ fn work_key(o: &mut Open) -> String {
     let page = o.screen.tui.app.page(200).expect("a page");
     page.targets()
         .into_iter()
+        .rev()
         .find_map(|(_, t)| match t {
-            Target::Fold(k) if k.starts_with("work:") => Some(k.clone()),
+            Target::Fold(k) if k.contains(":work:") => Some(k.clone()),
             _ => None,
         })
         .expect("a row of calls")
@@ -163,7 +161,6 @@ fn shows_trail(text: &str, roles: &[&str]) {
 fn a_new_drivers_thread_is_a_run_of_its_own_with_the_change_marked() {
     let mut o = started();
     o.run.settle(o.project);
-    o.open("Product");
     o.open("Research");
     o.wait("Research's first turn is shown", |s| {
         s.contains("Turn 1 ended")
@@ -183,31 +180,20 @@ fn a_new_drivers_thread_is_a_run_of_its_own_with_the_change_marked() {
         s.contains("A new driver took over") && s.contains("Turn 1 ended")
     });
     assert!(after.contains("A new driver took over"), "{after}");
-    assert!(
-        after.contains("[● 2 ") || after.contains("[○ 2 "),
-        "the new run is the one shown: {after}"
-    );
-    assert!(
-        after.contains(" ○ 1 ") || after.contains(" ● 1 "),
-        "the first run is one key away: {after}"
-    );
+    assert!(!after.contains("Runs "));
     // Its report is a call, a row that opens to what it said.
     let opened = open_work(&mut o);
     assert!(opened.contains("Two of three price per seat."), "{opened}");
-    // `[` shows the first run, whose thread is what it was and has no new driver in it.
-    o.screen.press(KeyCode::Char('['));
-    let back = o.wait("the first run is shown", |s| {
-        !s.contains("A new driver took over") && s.contains("Turn 1 ended")
+    o.screen.press(KeyCode::PageUp);
+    o.wait("the first run has been read", |s| {
+        s.contains("Research competitors")
     });
-    assert!(!back.contains("Two of three price per seat."), "{back}");
-    o.screen.press(KeyCode::Char(']'));
-    o.wait("the second run is shown again", |s| {
-        s.contains("A new driver took over")
-    });
+    let page = o.screen.tui.app.page(160).unwrap().plain();
+    assert!(page.contains("A new driver took over"));
 }
 
 #[test]
-fn an_agent_that_runs_agents_shows_its_own_thread_one_switch_away() {
+fn an_agent_that_runs_agents_opens_on_its_own_thread() {
     let mut o = started();
     o.run.settle(o.project);
     o.open("Product");
@@ -224,15 +210,9 @@ fn an_agent_that_runs_agents_shows_its_own_thread_one_switch_away() {
             .as_ref()
             .unwrap()
             .mode,
-        AgentMode::Children
+        AgentMode::Thread
     );
     shows_trail(&text, &["Chief", "Product"]);
-    for child in o.state().children(tech) {
-        let role = o.state().agent(child).unwrap().role.clone();
-        assert!(text.contains(&role), "{role} is not on\n{text}");
-    }
-    // `h` switches to what Product is working on itself.
-    o.screen.press(KeyCode::Char('h'));
     let text = o.wait("Product's own thread", |s| {
         s.contains("↳ Input") && s.contains("Turn 1 ended")
     });
@@ -271,7 +251,6 @@ fn an_agent_that_runs_agents_shows_its_own_thread_one_switch_away() {
 fn a_drivers_work_is_handed_on_when_the_builder_replaces_or_stops_it() {
     let mut o = started();
     o.run.settle(o.project);
-    o.open("Product");
     o.open("Research");
     let research = o.agent("Research").unwrap();
     let drivers = |o: &Open| o.state().agent(research).unwrap().drivers.clone();
@@ -311,8 +290,6 @@ fn a_drivers_work_is_handed_on_when_the_builder_replaces_or_stops_it() {
 
     // The drivers list shows it, and `s` stops it: its work goes to a third.
     o.screen.press(KeyCode::Esc);
-    o.screen.press(KeyCode::Esc);
-    o.screen.press(KeyCode::Esc);
     o.screen.press(KeyCode::Char('d'));
     let text = o.screen.text();
     assert!(
@@ -342,7 +319,7 @@ fn a_drivers_work_is_handed_on_when_the_builder_replaces_or_stops_it() {
 }
 
 #[test]
-fn notes_and_trials_are_what_the_daemon_reads_for_the_agent() {
+fn the_memory_pane_shows_both_tiers_and_events_open_by_key() {
     let mut o = started();
     o.run.settle(o.project);
     o.open("Product");
@@ -365,16 +342,19 @@ fn notes_and_trials_are_what_the_daemon_reads_for_the_agent() {
         assert!(text.contains(&n.name.0), "{text}");
     }
 
-    o.screen.press(KeyCode::Char('t'));
-    let text = o.screen.text();
-    let about = o.state().trials_about(product).count();
-    if about == 0 {
-        assert!(
-            text.contains("No trial is about its skills or notes."),
-            "{text}"
-        );
-    }
-
+    o.screen.press(KeyCode::Char('g'));
+    assert_eq!(
+        o.screen
+            .tui
+            .app
+            .project_ui()
+            .unwrap()
+            .agent
+            .as_ref()
+            .unwrap()
+            .mode,
+        AgentMode::Events
+    );
     // Reflect now is a task for the CEO: the daemon refuses while the CEO holds the builder's.
     o.screen.press(KeyCode::Esc);
     o.screen.tui.app.set_tab(Tab::Settings);
@@ -442,11 +422,8 @@ fn a_tasks_thread_lists_its_runs_and_enter_opens_one_on_its_agents_page() {
     let shown = o.wait("the thread is shown on the agent's page", |s| {
         s.contains("Chief > Tech > Backend > Migrations") && s.contains("↳ Input")
     });
-    assert!(
-        shown.contains("[● 1 Write the schema migrations")
-            || shown.contains("[○ 1 Write the schema migrations"),
-        "{shown}"
-    );
+    assert!(shown.contains("Write the schema migrations"), "{shown}");
+    assert!(!shown.contains("Runs "), "{shown}");
     let ui = o.screen.tui.app.project_ui().unwrap();
     assert_eq!(ui.tab, Tab::Team);
     assert_eq!(ui.agent.as_ref().unwrap().mode, AgentMode::Thread);
