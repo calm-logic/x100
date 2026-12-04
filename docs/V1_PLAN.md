@@ -30,9 +30,7 @@ v1 is done when all of this is true on a clean machine, on Linux, on macOS and u
     same holds when the daemon is killed mid-task.
 11. An agent schedules a job and waits, a lead waits for its worker's report, and the chief waits for the
     builder's answer, each on its inbox. Each is woken when what it waits for arrives, and the ledger shows nothing spent while it waited.
-12. Reflect now tests before it changes anything. It tries a changed skill on past tasks with and without the
-    change, commits it only when the trial shows it helps, drops one that does not, and shows both trials with
-    their scores. The next task loads the committed skill. Nothing the trials did touched the project.
+12. The chief commits a skill edit during reflection. The next task can load the committed skill.
 13. Closing and reopening a client loses nothing, and agents kept working meanwhile.
 14. Points 1 to 13 hold in the desktop app and in the terminal interface.
 15. Published memory and CPU figures for a stated workload, and sandbox timings for both backends.
@@ -80,7 +78,7 @@ inside the window joined v1 by the owner's decision of 2026-11-14; its helper's 
 | M12D | Decision models for the classifier | `x100-gate` | M12 | Sonnet |
 | M12I | Integrations, with Homebox first | `x100-integrations` | M11, M12 | Opus |
 | M13 | Memory and skills | `x100-memory` | M6 | Sonnet |
-| M14 | Lab: evals and trials | `x100-lab` | M8, M10, M13 | Opus |
+| M14 | Reflection | `x100-memory`, `x100-orch` | M8, M10, M13 | Opus |
 | M15 | Desktop app: shell, chat and Team | `x100-app` | M7, S1 | Opus |
 | M16 | Desktop app: remaining tabs | `x100-app` | M15 | Sonnet |
 | M17 | Hardening and release | all | everything | Opus |
@@ -226,7 +224,7 @@ Check, with the fake harness and a script modelled on the Fernleaf demo from the
 ### M7. Terminal interface
 
 A full client in the terminal: projects, the first-run brief, chat with the chief, all the tabs, the drivers
-list, opening an agent to read its thread (what it was given, said, thought and did, its subagents as links), its waits and jobs, its memories, skills and trials, held
+list, opening an agent to read its thread (what it was given, said, thought and did, its subagents as links), its waits and jobs, its memories and skills, held
 actions with approve and deny, settings and credentials. It also runs single commands without the full screen,
 for scripts and tests: create a project, send a message, follow the log.
 
@@ -377,8 +375,7 @@ Check, with a stand-in for Homebox's API:
 
 ### M13. Memory and skills
 
-Memories and skills as Markdown in folders under git, with a main branch that agents load from and branches for
-changes on trial. `remember` and `load_skill`. No other crate reads or writes these files. They go through this
+Memories and skills as Markdown in folders under git, with a main branch that agents load from. `remember` and `load_skill`. No other crate reads or writes these files. They go through this
 crate's interface, which a later storage engine will stand behind. Notes cite the events they came from, a start
 pack carries a bounded index, agents can search the log, and each note read is an event (see `ARCHITECTURE.md`'s
 "Memory, skills and reflection").
@@ -387,34 +384,14 @@ Check:
 - An agent's `remember` and `load_skill` calls round-trip through the files.
 - A start pack holds the index and not the notes, and stays under its size limit however many notes exist.
 - A search of the log finds a past message.
-- A driver started after a skill changes on the main branch receives the new skill. One started while a change
-  is only on a trial branch does not.
+- A driver started after a skill changes on the main branch receives the new skill.
 - Every change is a git commit and an event.
 
-### M14. Lab: evals and trials
+### M14. Reflection
 
-- Reflect now, with the project's "trial before commit" setting, off by default.
-- Eval sets built from the project's own accepted past tasks, from checks the chief writes, and from probe
-  questions for memories.
-- The lab: a fresh sandbox from a checkpoint for each run, lab drivers with no credentials and no outbound
-  writes, and a lab line in the ledger with its own cap.
-- Scoring, the rule for committing, and merging or deleting the trial branch.
-
-Check, with either setting: a note that contradicts the log is corrected with no trial.
-
-Check, with the setting off: reflection's skill edit and compaction are committed directly, each a commit and an
-event, and no lab driver starts.
-
-Check, with the setting on and the fake harness scripted so that one skill change helps and another does
-not:
-- The helpful change is committed and the other is discarded, each after both arms ran three times, and both
-  trials are in the log with their scores.
-- A memory compaction is committed only when every probe question is still answered. A compaction that leaves
-  the memory larger than it was, or the index over its limit, is discarded.
-- After the trials, the project's worktree, files and non-lab ledger lines are byte-for-byte what they were.
-- A lab driver's attempt to use a credential or write outbound is refused.
-- A trial that would pass the lab's cap is stopped and recorded as such.
-- A proposed team change arrives as a held action with its telemetry attached.
+The chief corrects notes, edits skills and compacts memory during reflection. Each change is a commit and an
+event. A compaction must reduce the size of memory and keep its index within the limit. A proposed team
+change carries the telemetry that prompted it.
 
 ### M15. Desktop app: shell, chat and Team
 
@@ -433,7 +410,7 @@ Check, driven against the daemon with the M6 script:
 ### M16. Desktop app: remaining tabs
 
 Specs, Tasks, Files, Budget, Log, Settings with its Credentials part, the Preview link, an agent's memories,
-skills and trials in its view, and held actions with Approve and Deny.
+skills in its view, and held actions with Approve and Deny.
 
 Check:
 - Each tab matches the state the client library holds for the M6 script.
@@ -514,7 +491,7 @@ without asking: add a lead or a role, fold one into another, retire one, rewrite
 event with the signals that prompted it, can be reverted, and shows in a history of the team. With the
 setting off, changes are held for the builder as today. Check: with it on, a scripted chief adds a role after
 a stalled round and the next round runs with it; with it off the same change waits for Approve; a revert
-restores the earlier team; the lab's rules still gate skills and memory.
+restores the earlier team.
 
 **R4. The benchmark runner and the climb, end to end.** `x100-bench` drives an arm from an operator script,
 meters spend, and collects the curve. The first task is the product build of `docs/BENCHMARK.md` with a
