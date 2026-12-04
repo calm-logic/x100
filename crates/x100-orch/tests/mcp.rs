@@ -62,7 +62,7 @@ fn endpoint(w: &World, driver: DriverId) -> ToolEndpoint {
 }
 
 /// Tools offered to the chief alone.
-const CEO_ONLY: [&str; 18] = [
+const CEO_ONLY: [&str; 17] = [
     "read_log",
     "propose_change",
     "form_team",
@@ -76,7 +76,6 @@ const CEO_ONLY: [&str; 18] = [
     "upsert_spec",
     "delete_spec",
     "reorder_specs",
-    "message",
     "list_integrations",
     "link_project",
     "upsert_homebox",
