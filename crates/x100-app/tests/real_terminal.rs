@@ -151,8 +151,7 @@ fn the_ceos_view_shows_its_terminal_drivers_screen_as_recorded() {
     options.startup_timeout = PATIENCE;
     let client = rt.block_on(Client::connect(options)).unwrap();
 
-    // A first message the CEO sets the project up from, then writes the BRD for and reports, on
-    // Claude Code's terminal.
+    // The chief writes and reports the requested BRD on Claude Code's terminal.
     let (project, driver) = rt.block_on(async {
         client
             .request(SetDaemonSetting {
@@ -238,7 +237,7 @@ fn the_ceos_view_shows_its_terminal_drivers_screen_as_recorded() {
             },
             Reply::Tool {
                 name: "mcp__x100__report".into(),
-                input: json!({ "task": task, "outcome": "completed", "summary": "Done." }),
+                input: json!({ "task": task, "outcome": "completed", "summary": "Done.", "coverage": [{"requirement":"Write the BRD","spec":"BRD: Request","met":true,"how":"Read the saved BRD."}] }),
             },
             Reply::Text("The BRD is written.".into()),
         ] {

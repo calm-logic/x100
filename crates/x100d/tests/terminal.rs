@@ -390,7 +390,7 @@ async fn a_brief_runs_on_claude_codes_terminal_and_is_followed_live() {
                     input: json!({
                         "task": task,
                         "outcome": "completed",
-                        "summary": "The BRD is written.",
+                        "coverage": [{"requirement":"Write the BRD","spec":"BRD: Todo app","met":true,"how":"Read the saved BRD."}], "summary": "The BRD is written.",
                     }),
                 },
                 Reply::Text("Done: the BRD is written and the task reported.".into()),
@@ -464,7 +464,7 @@ fn codex_greet() -> Vec<Reply> {
 
 fn codex_replies(task: TaskId) -> Vec<Reply> {
     let spec = json!({ "spec": "brd", "status": "draft", "body": BRD });
-    let report = json!({ "task": task, "outcome": "completed", "summary": "The BRD is written." });
+    let report = json!({ "task": task, "outcome": "completed", "coverage": [{"requirement":"Write the BRD","spec":"BRD: Todo app","met":true,"how":"Read the saved BRD."}], "summary": "The BRD is written." });
     let report = exec(format!(
         "const r = await tools.mcp__x100__report({report}); text(JSON.stringify(r));"
     ));
