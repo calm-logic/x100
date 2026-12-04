@@ -101,9 +101,8 @@ pub(crate) fn real_dir(base: &Path, rel: &Path) -> Result<PathBuf> {
 /// writing through it.
 pub(crate) fn write_new(path: &Path, text: &str) -> Result<()> {
     static SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
     let tmp = path.with_file_name(format!(
-        ".{name}.x100-{}-{}",
+        ".x100-{}-{}.lock",
         std::process::id(),
         SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
