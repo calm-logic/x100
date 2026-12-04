@@ -24,7 +24,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Ship the Fernleaf site" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "\nShip the Fernleaf site" }
 steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nA farm's site." } } },
   { call = { raise_task = { title = "Ship the Fernleaf site: one page and its styles", ask = "Ship the Fernleaf site: one page and its styles.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },

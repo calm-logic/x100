@@ -2174,11 +2174,18 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Show a thread" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "\nShow a thread" }
 steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nShow a thread." } } },
   { call = { raise_task = { title = "Show a thread", ask = "Show a thread.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
+  { call = { message = { to = "builder", body = "Ready to inspect the task.", attachments = [] } } },
+  { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting for the inspection request.", done = 5 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "\nInspect the task" }
+steps = [
   { thinking = "Is a helper worth it here?", source = "t-1" },
   { run = "true" },
   { text = "Asking a helper to look.", source = "t-2" },
@@ -2225,6 +2232,9 @@ async fn a_run_is_read_as_a_thread_with_its_subagent_linked_and_the_task_lists_i
     let created = call(&mcp, "new_project", json!({ "kind":"local", "path": dir })).await;
     let project = id_in(&created, "Created project", "prj_");
     call(&mcp, "send", json!({ "message": "Show a thread" })).await;
+
+    wait_for(&mcp, "inbox", "Ready to inspect the task.").await;
+    call(&mcp, "send", json!({ "message": "Inspect the task" })).await;
 
     // The chief's turn, and the subagent that goes on after it, are done once the list says the
     // subagent ended.
