@@ -1,12 +1,14 @@
 x100 · Strategies · 3 agents · Needs you 1 * (Ctrl-W)
  1 Chat•  2 Held  3 Team  4 Specs  5 Tasks•  6 Budget•  7 Log•  8 Preview  9 Settings•
 Chief > Tech > Optimizer
-● ⯄ Optimizer [x2]      Working          Strategy B                   fake-two-runs · fake-small · Low      Low to High
- c agents  [h thread]  w waits and jobs   m memory   k skills   g signals
-Runs [● 1 Strategy A (waiting)]
+◐ ⯄ Optimizer [x2]      Waiting on inbox Strategy B              30%  fake-two-runs · fake-small · Low      Low to High
+ c agents  [h thread]  w waits and jobs   m memory   k skills   g events
+i message agent
+t open task · T message task · Strategy B
+Strategies · local · x100/agt_01M74XBRM023WQQPB5KKX6V712-tsk_01M74XBRM0RJF3YA88CRM6BHEV · fake-two-runs · fake-small · low
 Thread Run 1 › Subagent · look at the index   Esc goes back
 
-The index is on the id column.
+Agent  The index is on the id column.
 
 Ended · 0/1 agents active
 
@@ -55,6 +57,4 @@ Ended · 0/1 agents active
 
 
 
-
-
-Esc back · c o w m k t switch what is shown · r replaces its driver · l look  ·  Tab next · p projects · q quits
+Esc back · Enter opens a row or a subagent · i message agent · t its task · T comment on it · R raw terminal · c h w m k g switch · r replaces its driver  ·  Tab next · p projects · q quits

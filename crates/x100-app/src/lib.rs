@@ -12,7 +12,7 @@
 //! - [`team`]: the Team tab, its rows, the drivers list and an agent's view.
 //! - One module per other tab: [`specs`], [`tasks`], [`files`], [`budget`], [`log`], [`preview`],
 //!   [`infra`] and [`settings`]; [`held`] for actions waiting for the builder, and [`reflection`]
-//!   for an agent's memories, skills and signals. [`notice`] is what a control says beside itself.
+//!   for an agent's memories, skills and events. [`notice`] is what a control says beside itself.
 //! - [`term`]: the terminal an agent's live output is drawn in.
 //!
 //! [`face`] draws every agent's face and [`glass`] the primary button and toggles.

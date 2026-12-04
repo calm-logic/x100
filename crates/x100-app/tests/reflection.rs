@@ -1,17 +1,18 @@
 //! An agent's page shows its memory notes and its skills as the daemon lists them from the
-//! repositories, and the signals about its work, against a scripted daemon on a
-//! socket. The state is core's Fernleaf, whose agents have loaded the deploy skill; the daemon here lists notes the state knows nothing of, as files a
+//! repositories, and the trials about it as the daemon lists them, against a scripted daemon on a
+//! socket. The state is core's Fernleaf, whose agents have loaded the deploy skill and whose CEO
+//! put a change to it on trial; the daemon here lists notes the state knows nothing of, as files a
 //! driver wrote after the snapshot would be.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use gpui::{Modifiers, TestAppContext, prelude::*};
+use gpui::{TestAppContext, prelude::*};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixListener;
 use tokio::sync::mpsc;
-use x100_app::reflection::{Listed, Reflection, Section};
+use x100_app::reflection::{Listed, Pane, Reflection};
 use x100_app::session::Session;
 use x100_client::{Client, Options};
 use x100_core::event::{Envelope, ProjectEvent, Seq};
@@ -344,14 +345,6 @@ fn an_agents_page_lists_its_notes_and_skills_from_the_repositories() {
     assert!(asked.contains(&"memories.list".to_owned()), "{asked:?}");
     assert!(asked.contains(&"skills.list".to_owned()), "{asked:?}");
 
-    // Each part is folded to its row, with how many it holds, and draws no cards.
-    let counts = |vcx: &gpui::VisualTestContext| {
-        vcx.read(|cx| {
-            view.read(cx)
-                .sections(cx)
-                .map(|s| (s.section, s.count, s.open))
-        })
-    };
     // The signals are the state's own, about this agent's work, newest first.
     let mine: Vec<_> = w.snapshot.projects[&FERNLEAF]
         .signals()
@@ -371,71 +364,21 @@ fn an_agents_page_lists_its_notes_and_skills_from_the_repositories() {
         "{:#?}",
         listed.signals[0]
     );
-    assert_eq!(
-        counts(&vcx),
-        [
-            (Section::LongTerm, 3, false),
-            (Section::Scratchpad, 1, false),
-            (Section::Skills, 3, false),
-            (Section::Signals, mine.len(), false)
-        ]
-    );
-    for row in [
-        "section-long-term",
-        "section-scratchpad",
-        "section-skills",
-        "section-signals",
+    assert!(vcx.debug_bounds("section-trials").is_none());
+    for (kind, shown, hidden) in [
+        (Pane::Memory, "note-0", "skill-0"),
+        (Pane::Skills, "skill-0", "scratch-0"),
+        (Pane::Events, "signal-0", "skill-0"),
     ] {
-        assert!(vcx.debug_bounds(row).is_some(), "{row}");
-    }
-    for card in ["note-0", "scratch-0", "history-scratchpad", "skill-0"] {
-        assert!(
-            vcx.debug_bounds(card).is_none(),
-            "{card} drawn while folded"
-        );
-    }
-    let folded = vcx.debug_bounds("section-skills").unwrap().top();
-
-    // A click opens one part and shows its cards; the others stay folded.
-    let click = |vcx: &mut gpui::VisualTestContext, row: &'static str| {
-        let b = vcx.debug_bounds(row).unwrap();
-        vcx.simulate_click(b.center(), Modifiers::none());
+        view.update(&mut vcx, |r, cx| {
+            r.pane = Some(kind);
+            cx.notify();
+        });
         vcx.run_until_parked();
-    };
-    click(&mut vcx, "section-long-term");
-    assert!(vcx.debug_bounds("note-0").is_some() && vcx.debug_bounds("note-1").is_some());
-    assert!(vcx.debug_bounds("history-long-term").is_some());
-    assert!(
-        vcx.debug_bounds("scratch-0").is_none(),
-        "the tiers fold apart"
-    );
-    assert!(vcx.debug_bounds("skill-0").is_none());
-    assert!(
-        vcx.debug_bounds("section-skills").unwrap().top() > folded,
-        "the cards push the next row down"
-    );
-    click(&mut vcx, "section-scratchpad");
-    assert!(vcx.debug_bounds("scratch-0").is_some());
-    assert!(vcx.debug_bounds("usage-scratchpad").is_some());
-    assert!(vcx.debug_bounds("history-scratchpad").is_some());
-    // Folded again, so the later parts have the window's room.
-    click(&mut vcx, "section-long-term");
-    click(&mut vcx, "section-scratchpad");
-    click(&mut vcx, "section-skills");
-    assert!(vcx.debug_bounds("skill-2").is_some());
-    assert!(vcx.debug_bounds("signal-0").is_none());
-    click(&mut vcx, "section-signals");
-    assert!(vcx.debug_bounds("signal-0").is_some());
-    assert_eq!(
-        counts(&vcx).map(|(_, _, open)| open),
-        [false, false, true, true]
-    );
-
-    // Data arriving again leaves them open, and a second click folds one.
-    vcx.update(|_, cx| view.update(cx, |_, cx| cx.notify()));
-    vcx.run_until_parked();
-    assert!(vcx.debug_bounds("skill-0").is_some());
-    click(&mut vcx, "section-skills");
-    assert!(vcx.debug_bounds("skill-0").is_none());
-    assert!(vcx.debug_bounds("signal-0").is_some());
+        assert!(vcx.debug_bounds(shown).is_some(), "{shown}");
+        assert!(vcx.debug_bounds(hidden).is_none(), "{hidden}");
+        if kind == Pane::Memory {
+            assert!(vcx.debug_bounds("scratch-0").is_some());
+        }
+    }
 }

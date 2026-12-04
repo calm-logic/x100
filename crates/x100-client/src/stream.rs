@@ -32,6 +32,11 @@ impl<P, T> Follow<P, T> {
         Self { id, items, cmds }
     }
 
+    /// Waits for the next item and drains up to 128 ready items for one redraw.
+    pub async fn next_batch(&mut self, batch: &mut Vec<(P, T)>) -> usize {
+        self.items.recv_many(batch, 128).await
+    }
+
     pub async fn next(&mut self) -> Option<(P, T)> {
         self.items.recv().await
     }

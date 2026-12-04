@@ -37,6 +37,11 @@ pub enum Msg {
         result: Result<Vec<ThreadInfo>, ClientError>,
     },
     /// Whether the thread is being followed, or why it is not.
+    OlderRun {
+        token: u64,
+        key: x100_core::thread::ThreadKey,
+        result: Result<x100_core::thread::View, x100_client::ClientError>,
+    },
     ThreadFollow {
         token: u64,
         key: ThreadKey,

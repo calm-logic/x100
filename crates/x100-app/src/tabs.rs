@@ -162,6 +162,9 @@ impl MainPanel {
             }
         });
         let team = cx.new(|cx| TeamView::new(session.clone(), project, cx));
+        let team_sub = cx.subscribe(&team, |this, _, task: &x100_core::id::TaskId, cx| {
+            this.open_task(*task, cx)
+        });
         Self {
             session,
             project,
@@ -169,7 +172,7 @@ impl MainPanel {
             unseen: BTreeSet::new(),
             team,
             others: HashMap::new(),
-            tab_subs: HashMap::new(),
+            tab_subs: HashMap::from([(Tab::Team, team_sub)]),
             pausing: None,
             _subscription: subscription,
         }
@@ -244,10 +247,20 @@ impl MainPanel {
     pub fn open_run(&mut self, key: x100_core::thread::ThreadKey, cx: &mut Context<Self>) {
         self.open(Tab::Team, cx);
         let agent = Some(key.agent);
+        let chief = self
+            .session
+            .read(cx)
+            .project(self.project, |p, _| p.project().map(|pr| pr.ceo))
+            .flatten();
         self.team.update(cx, |t, cx| {
-            t.open(agent, cx);
+            // The chief's page is its table; a run of the chief opens its thread instead.
+            if chief == agent {
+                t.open_thread(key.agent, cx);
+            } else {
+                t.open(agent, cx);
+            }
             // Wide enough to see it: the thread is what was asked for.
-            t.set_thread_open(true, cx);
+
             if let Some(pane) = t.threads() {
                 pane.update(cx, |p, cx| p.pick_run(key, cx));
             }

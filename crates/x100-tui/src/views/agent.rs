@@ -1,4 +1,4 @@
-//! The pages of an agent beside its output: its notes and its skills.
+//! The pages of an agent beside its output: its memory, skills and events.
 
 use x100_client::memory::{memory_history, memory_view};
 use x100_client::wording::Names;
@@ -117,7 +117,7 @@ pub fn skills(c: &Ctx, agent: AgentId, loaded: &Option<Result<Skills, String>>) 
 }
 
 /// The signals on the agent's work, newest first: what went well and badly, from the log.
-pub fn signals(c: &Ctx, agent: AgentId) -> Page {
+pub fn events(c: &Ctx, agent: AgentId) -> Page {
     let mut page = Page::new();
     let mine: Vec<_> =
         c.p.signals()
@@ -126,7 +126,7 @@ pub fn signals(c: &Ctx, agent: AgentId) -> Page {
             .filter(|s| s.agent == Some(agent))
             .collect();
     if mine.is_empty() {
-        page.text("Nothing has been signalled about its work yet.");
+        page.text("No events about its work yet.");
         return page;
     }
     let good = mine.iter().filter(|s| s.kind.good()).count();
@@ -279,7 +279,7 @@ mod tests {
         .expect("the comment folds");
         let owner = p.task_owner(f.site).unwrap();
         let d = DaemonState::default();
-        let text = signals(&ctx(&p, &d), owner).plain();
+        let text = events(&ctx(&p, &d), owner).plain();
         assert!(
             text.contains(&format!(
                 "#{} a steering comment from the builder, weak: The hero image is too tall.",

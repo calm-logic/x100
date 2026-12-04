@@ -11,6 +11,7 @@ mod harnesses;
 mod integrations;
 mod projects;
 mod shelf;
+mod steer;
 
 pub(crate) use daemon::terminal_of;
 pub(crate) use harnesses::without as harness_without;
@@ -97,6 +98,7 @@ pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
         Call::RemoveFile(p) => out(files::remove(hub, p).await),
         Call::CancelJob(p) => out(agents::cancel_job(hub, p).await),
         Call::DecideAction(p) => out(agents::decide(hub, p).await),
+        Call::SteerAgent(p) => out(steer::send(hub, p).await),
         Call::ReadInbox(p) => out(agents::inbox(hub, p)),
         Call::ReadWaits(p) => out(agents::waits(hub, p)),
         Call::ReadStartPack(p) => out(agents::start_pack(hub, p)),

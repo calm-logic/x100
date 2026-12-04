@@ -35,11 +35,20 @@ pub struct Shown {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Item {
     /// What reached the driver for a turn: a message, a wake, a task.
-    Input { at: Timestamp, text: String },
+    Input {
+        at: Timestamp,
+        text: String,
+    },
     /// The assistant's words, in full width, with no bubble.
-    Message { at: Timestamp, text: String },
+    Message {
+        at: Timestamp,
+        text: String,
+    },
     /// What the harness shows of its reasoning. Collapsed to its first line.
-    Thinking { at: Timestamp, text: String },
+    Thinking {
+        at: Timestamp,
+        text: String,
+    },
     /// Calls with nothing between them, folded.
     Work(Work),
     /// A call that starts a subagent whose own thread was not captured. The result is all there is.
@@ -48,6 +57,11 @@ pub enum Item {
     Subagent(Subagent),
     /// What x100 did about an action of the driver's.
     Action(ActionBlock),
+    RunBoundary {
+        at: Option<Timestamp>,
+        title: String,
+    },
+    Posted(Posted),
     /// A turn or a driver changing.
     Separator(Stamp, Separator),
     /// The start pack the driver began from.
@@ -344,6 +358,197 @@ pub fn first_line(text: &str) -> String {
         .unwrap_or_default()
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Posted {
+    pub author: String,
+    pub at: Timestamp,
+    pub text: String,
+    pub files: Vec<x100_core::file::FileRef>,
+    pub question: Option<x100_core::id::MessageId>,
+    pub answered: bool,
+}
+
+impl Item {
+    fn timestamp(&self) -> Option<Timestamp> {
+        match self {
+            Self::Input { at, .. }
+            | Self::Thinking { at, .. }
+            | Self::Message { at, .. }
+            | Self::Pack(at, _) => Some(*at),
+            Self::Posted(msg) => Some(msg.at),
+            Self::Work(w) => w.tools.first().map(|t| t.at),
+            Self::Delegated(t) => Some(t.at),
+            Self::Subagent(s) => Some(s.at),
+            Self::Action(a) => Some(a.at),
+            Self::Separator(at, _) => Some(at.at),
+            Self::RunBoundary { at, .. } => *at,
+        }
+    }
+}
+
+/// Inserts messages at the point they were posted, including messages waiting for a first turn.
+pub fn with_posts(
+    items: Vec<Shown>,
+    project: &ProjectState,
+    agent: x100_core::id::AgentId,
+    chief_chat: bool,
+) -> Vec<Shown> {
+    with_posts_from(items, project, agent, chief_chat, false)
+}
+
+/// The same, for a thread whose earlier runs may not have been read yet: while some are not,
+/// the messages from before the first row held are left out, so none shows above the runs it
+/// belongs to.
+pub fn with_posts_from(
+    mut items: Vec<Shown>,
+    project: &ProjectState,
+    agent: x100_core::id::AgentId,
+    chief_chat: bool,
+    older_unread: bool,
+) -> Vec<Shown> {
+    use x100_core::fold::ChatItem;
+    use x100_core::message::Route;
+    let mut posts = Vec::new();
+    let message = |m: &x100_core::fold::MessageRecord, author: &str| Shown {
+        key: format!("message:{}", m.message.id),
+        item: Item::Posted(Posted {
+            author: author.into(),
+            at: m.at,
+            text: crate::questions::display(&m.message),
+            files: m
+                .message
+                .attachments
+                .iter()
+                .filter_map(|id| project.file(*id).map(|r| r.file.clone()))
+                .collect(),
+            question: (m.message.is_builder_question() && m.reply.is_none())
+                .then_some(m.message.id),
+            answered: m.message.is_builder_question() && m.reply.is_some(),
+        }),
+    };
+    if chief_chat {
+        for entry in project.chat() {
+            match &entry.item {
+                ChatItem::Message(id) => {
+                    if let Some(m) = project.message(*id) {
+                        let who = match m.message.route {
+                            Route::BuilderToCeo => "You",
+                            Route::CeoToBuilder => "Chief",
+                            _ => "x100",
+                        };
+                        posts.push(message(m, who));
+                    }
+                }
+                ChatItem::Report { task, report } => {
+                    let card = crate::review::card(
+                        project,
+                        *task,
+                        entry.seq,
+                        !matches!(report.outcome, x100_core::task::Outcome::Completed),
+                    );
+                    posts.push(Shown {
+                        key: format!("report:{}", entry.seq.0),
+                        item: Item::Posted(Posted {
+                            author: format!(
+                                "Chief report on {} · {}",
+                                project
+                                    .task(*task)
+                                    .map_or("a task", |t| t.task.title.as_str()),
+                                card.words()
+                            ),
+                            at: entry.at,
+                            text: report.summary.clone(),
+                            files: vec![],
+                            question: None,
+                            answered: false,
+                        }),
+                    });
+                }
+            }
+        }
+    }
+    posts.extend(
+        project
+            .messages()
+            .filter(|m| matches!(m.message.route, Route::BuilderToAgent{to} if to == agent))
+            .map(|m| message(m, "You")),
+    );
+    if older_unread {
+        let floor = items.iter().filter_map(|row| row.item.timestamp()).min();
+        posts.retain(|post| post.item.timestamp() >= floor);
+    }
+    posts.sort_by_key(|row| row.item.timestamp());
+    let mut entries = items.drain(..).peekable();
+    let mut merged = Vec::new();
+    for post in posts {
+        // What the builder said comes before what it set off at the same instant; what the chief
+        // said comes after the turn that said it.
+        let builder = matches!(&post.item, Item::Posted(p) if p.author == "You");
+        while entries.peek().is_some_and(|row| {
+            let (at, posted) = (row.item.timestamp(), post.item.timestamp());
+            if builder { at < posted } else { at <= posted }
+        }) {
+            merged.push(entries.next().unwrap());
+        }
+        merged.push(post);
+    }
+    merged.extend(entries);
+    merged
+}
+
+/// Reads a historical run in bounded requests, keeping tool calls and their results together
+/// when they land on opposite sides of a page boundary.
+pub async fn read_run(
+    client: &crate::Client,
+    project: x100_core::id::ProjectId,
+    thread: &ThreadKey,
+) -> Result<View, crate::ClientError> {
+    let mut view = View::default();
+    let mut after = Default::default();
+    loop {
+        let page = client
+            .request(x100_proto::ReadThread {
+                project,
+                thread: thread.clone(),
+                after,
+                limit: 128,
+            })
+            .await?;
+        for row in page.slice.rows {
+            view.push(row);
+        }
+        if !page.slice.more {
+            return Ok(view);
+        }
+        after = page.slice.cursor;
+    }
+}
+
+pub fn run_items(project: &ProjectState, info: &ThreadInfo, view: &View) -> Vec<Shown> {
+    let mut title = match project.driver(info.key.driver).map(|d| &d.driver.why) {
+        Some(StartReason::Wake) => "Woken by its inbox".into(),
+        Some(StartReason::Handoff(_)) => "Driver handoff".into(),
+        Some(StartReason::Resumed { .. }) => "Session resumed".into(),
+        _ => run_title(project, info),
+    };
+    if let Some(at) = info.started {
+        title.push_str(" · ");
+        title.push_str(&words::moment(at));
+    }
+    let mut rows = vec![Shown {
+        key: format!("{}:boundary", info.key),
+        item: Item::RunBoundary {
+            at: info.started,
+            title,
+        },
+    }];
+    rows.extend(items(view).into_iter().map(|mut row| {
+        row.key = format!("{}:{}", info.key, row.key);
+        row
+    }));
+    rows
+}
+
 /// The thread's blocks as what is shown, in order. Calls with nothing between them fold into one
 /// [`Work`]. A call that started a subagent is not a call row: its subagent is the card, and
 /// where none was captured the call is a [`Item::Delegated`] row, so the result is not lost.
@@ -409,6 +614,12 @@ pub fn items(view: &View) -> Vec<Shown> {
                 item: Item::Action(a.clone()),
             }),
             Block::TurnStarted(at) => out.push(separator(at, Separator::TurnStarted, out.len())),
+            Block::TurnEnded(at, TurnEnd::Completed)
+                if matches!(out.last().map(|row| &row.item),
+                    Some(Item::Separator(start, Separator::TurnStarted)) if start.turn == at.turn) =>
+            {
+                out.pop();
+            }
             Block::TurnEnded(at, how) => {
                 out.push(separator(at, Separator::TurnEnded(how.clone()), out.len()));
             }
@@ -1028,5 +1239,93 @@ mod tests {
         let sub = v.subagent_of("a").unwrap();
         assert_eq!(sub_state(sub, true), SubState::Working);
         assert_eq!(sub_state(sub, false), SubState::Unfinished);
+    }
+}
+
+#[cfg(test)]
+mod empty_turn_tests {
+    use super::*;
+
+    #[test]
+    fn empty_completed_turns_disappear_but_failures_stay_visible() {
+        let stamp = Stamp {
+            at: Timestamp::from_millis(1),
+            turn: Some(1),
+        };
+        let view = View {
+            blocks: vec![
+                Block::TurnStarted(stamp.clone()),
+                Block::TurnEnded(stamp.clone(), TurnEnd::Completed),
+                Block::TurnStarted(stamp.clone()),
+                Block::TurnEnded(stamp, TurnEnd::Interrupted),
+            ],
+        };
+        let shown = items(&view);
+        assert_eq!(shown.len(), 2);
+        assert!(matches!(
+            shown[1].item,
+            Item::Separator(_, Separator::TurnEnded(TurnEnd::Interrupted))
+        ));
+    }
+}
+
+#[cfg(test)]
+mod post_order_tests {
+    use super::*;
+
+    /// The builder's first message in the Fernleaf fixture, its chief and when it was sent.
+    fn first_message() -> (ProjectState, x100_core::id::AgentId, Timestamp, String) {
+        let project = ProjectState::fold(&x100_core::testing::fernleaf().log).unwrap();
+        let ceo = project.project().unwrap().ceo;
+        let (at, text) = project
+            .messages()
+            .find(|m| m.message.route == x100_core::message::Route::BuilderToCeo)
+            .map(|m| (m.at, crate::questions::display(&m.message)))
+            .expect("the builder wrote to the chief");
+        (project, ceo, at, format!("You: {text}"))
+    }
+
+    fn said(at: Timestamp, text: &str) -> Shown {
+        Shown {
+            key: format!("run:{text}"),
+            item: Item::Message {
+                at,
+                text: text.into(),
+            },
+        }
+    }
+
+    fn order(rows: &[Shown]) -> Vec<String> {
+        rows.iter()
+            .map(|row| match &row.item {
+                Item::Posted(post) => format!("{}: {}", post.author, post.text),
+                Item::Message { text, .. } => text.clone(),
+                _ => String::new(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn what_the_builder_said_is_before_what_it_set_off_in_the_same_millisecond() {
+        let (project, ceo, at, you) = first_message();
+        let rows = with_posts(vec![said(at, "the turn it set off")], &project, ceo, true);
+        let order = order(&rows);
+        let you = order.iter().position(|l| *l == you).unwrap();
+        let turn = order
+            .iter()
+            .position(|l| l == "the turn it set off")
+            .unwrap();
+        assert!(you < turn, "{order:?}");
+    }
+
+    #[test]
+    fn messages_from_before_the_rows_read_wait_while_earlier_runs_are_unread() {
+        let (project, ceo, at, you) = first_message();
+        let later = Timestamp::from_millis(at.as_millis() + 1_000);
+        let rows = vec![said(later, "a later run")];
+        let held = with_posts_from(rows.clone(), &project, ceo, true, true);
+        assert!(!order(&held).contains(&you), "{:?}", order(&held));
+        let all = with_posts_from(rows, &project, ceo, true, false);
+        assert!(order(&all).contains(&you));
     }
 }

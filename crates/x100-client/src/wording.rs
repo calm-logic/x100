@@ -545,7 +545,8 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             x100_core::message::Route::DaemonToBuilder => {
                 format!("Told the builder: {}", snippet(&m.body))
             }
-            x100_core::message::Route::Between { to, .. } => {
+            x100_core::message::Route::Between { to, .. }
+            | x100_core::message::Route::BuilderToAgent { to } => {
                 format!("Wrote to {}: {}", n.agent(to), snippet(&m.body))
             }
         },

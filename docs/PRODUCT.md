@@ -285,41 +285,18 @@ Each item is tagged:
   same words from `x100_client::words::Initialization`.
 - **v1** **decided (owner, 2026-11-28)** The chief invents any lead role it needs, each described in a short
   charter the builder can read; there is no list of roles to choose from.
-- **v1** Unified agent detail view focused on one agent at a time, starting on the chief. The focused agent's face
-  and status sit centered in the middle, with its direct subagents listed as rows below: name, current task,
-  progress, current driver (harness, model and effort), and effort range. When focused on a sub-worker, clickable
-  parent breadcrumbs starting with Chief sit at the top so the builder can move smoothly up and down the org tree.
-  While an agent is actively working, its face perimeter animates with a physics-simulated rippling wave grounded
-  to its natural outline.
-- **v1** Rows update in place. Nothing blinks when unrelated state changes.
-- **v1** Clicking any subagent focuses the detail view on that agent; clicking any breadcrumb returns to that parent.
-  The Team view has no Stop button.
-- **v1** **decided (owner, 2026-12-03)** Below the focused agent (expanded by default when the agent has no
-  subagents, or toggled and resized from the bottom thought strip) is the **thread** of its current run, in the manner
-  of a T3 Code thread. The assistant's words are plain text blocks, full width, with no bubble. The work between
-  them folds into one summary row with an icon and a chevron ("Changed 1 file and ran 1 command", "Ran 2
-  commands"), closed until opened, with a row for each call inside that opens to its input and output. Thinking is a
-  row of its own with a distinct icon, showing its first line. What reached the driver for a turn is a row of its
-  own, closed. A subagent is a bordered card: a status dot, its title and state ("Working", "Done", "Failed"), its
-  kind and model, its elapsed time and a chevron, which opens the subagent's own thread, with a breadcrumb and a
-  Back that return to the thread it came from, not to the newest run. What x100 did about an action stands where
-  it happened ("x100 · command cargo test · held for you"). A turn or a change of driver is a thin rule. The foot
-  says what the thread waits on ("Waiting on a subagent") and counts the agents active in it ("2/2"); a thread
-  whose capture is partial says so there and on the card. An agent may serve two tasks at once, each in a driver of
-  its own, so a bar over the thread lists every run that is going, for the builder to switch between, and a button
-  lists its earlier runs. A new driver is a new run, with the change marked at the top of its thread. A "Raw
-  terminal" toggle shows the terminal of a terminal-harness driver in the thread's place, for debugging and for
-  what only its screen shows, such as a prompt that no row of the session holds: it is replayed at the sizes the
-  daemon recorded and then followed live, and leaves out the program's own input box and the hint lines under it,
-  such as "bypass permissions on (shift+tab to cycle)", since nobody types there: the daemon starts every turn. A
-  "working" line above the box stays, and a program whose box is not recognised shows its whole screen. (The
-  owner's decision of 2026-11-14.) The thread follows its newest row while scrolled to the bottom; scrolled up, it
-  stays put, and a round button brings back the newest and follows it again. The terminal interface has the same,
-  in text: `h` shows the thread, `[` and `]` switch between runs, Enter opens a row or a subagent, Esc goes back
-  from a subagent's thread, and `R` shows the raw terminal. Under the thread, the agent's memories and skills are folded to a row each, with a count, until opened. The agent's waits and jobs show in the Log. (The
-  owner removed the table of drivers, waits, jobs and inbox from this view on 2026-11-12.) **Removed by this
-  decision:** the stream of stitched sessions, with its seam at the top, its older sessions put in above it, and its
-  "New Driver" indicator between sessions.
+- **v1 (owner, 2026-12-03)** The chief's Team page lists the active organisation, one row per agent, indented
+  under its manager. After the working and waiting agents it shows the most recently used idle agent in grey.
+  The ellipsis opens the remaining idle rows. Opening a worker or lead shows its header and full-height thread.
+  Its current task stays linked above the thread.
+- **v1** The chief chat, agent pages and task and spec discussions share thread primitives. Messages can have
+  attachments. Tool calls, thinking and linked subagent threads appear in agent conversations. Work folds to
+  a summary and each call opens to its input and output. The reader can scroll back through previous runs in
+  place. Each run starts with its reason and time. Empty completed turns take no space.
+- **v1** Memory, Skills and Events open beside the thread. Memory shows both tiers together. Events shows the
+  outcomes recorded about the agent's work. The terminal keys are `m`, `k` and `g`.
+- **v1** A worker's composer addresses the agent by default. The builder can instead post on its current task.
+  In the terminal, `i` writes to the agent, `t` opens its task and `T` writes to the task.
 - **v1** **decided (owner, 2026-12-03)** Every driver of an agent, and every subagent it starts, has a **thread**:
   what it was given, what it thought and said, each tool call with its result, the subagents it started (each a
   link to a thread of its own, joined to the call that started it), and what x100 did about its actions (the gate's
@@ -341,8 +318,7 @@ Each item is tagged:
   event that wrote it), by the desktop app, the terminal and the builder's MCP server alike. Under each section is
   its history from the log, newest first (the newest 2000 events; a note says when older ones are left out): a
   promotion is in the history of both tiers, since it leaves the scratchpad and arrives as a note, and a prune is in
-  the scratchpad's. In the app they are two sections of the agent's page, folded until opened; in the terminal, the
-  agent's memory view (`m`); over MCP, the `memory` tool.
+  the scratchpad's. The Memory pane shows both tiers in the desktop and terminal interfaces. MCP exposes them through the `memory` tool.
 - **v1 (owner, 2026-11-17)** The history of the team: every change after the chief was created, newest first,
   with when it was made, by whom (the chief forming the team, the chief by the project's setting, the builder's
   approval or the builder's revert), in which round, what it did, what prompted it and the signals behind it in
@@ -351,8 +327,6 @@ Each item is tagged:
   under the Team tab's tree.
 - **v1** The Team tab can list drivers instead of agents: every live and warm driver in the project, with its
   agent, harness, model, effort, machine, state, how full its context is, and what it has cost.
-- **v1** There is one chat per project, with the chief. The builder does not message leads or workers. A request
-  for one of them goes to the chief, which passes it on. Opening an agent in the Team tab is for watching only.
 - **later** Richer per-agent views: a live browser view for an agent driving a browser, an editor view with the
   file and line being changed.
 

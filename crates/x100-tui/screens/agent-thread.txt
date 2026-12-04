@@ -1,32 +1,38 @@
-x100 · Fernleaf · 8 agents · Needs you 1 * (Ctrl-W)
- 1 Chat  2 Held  3 Team  4 Specs  5 Tasks  6 Budget  7 Log  8 Preview  9 Settings
-Chief > Tech > Backend > Migrations
-○ ⛊ Migrations          Idle                                          fake-fernleaf · fake-brief · Medium   Low to High
- c agents  [h thread]  w waits and jobs   m memory   k skills   g signals
-Runs [● 1 Write the schema migrations (waiting)]
-── Started from a start pack of 10903 characters ──
+x100 · Strategies · 3 agents · Needs you 1 * (Ctrl-W)
+ 1 Chat•  2 Held  3 Team  4 Specs  5 Tasks•  6 Budget•  7 Log•  8 Preview  9 Settings•
+Chief > Tech > Optimizer
+◐ ⯄ Optimizer [x2]      Waiting on inbox Strategy B              30%  fake-two-runs · fake-small · Low      Low to High
+ c agents  [h thread]  w waits and jobs   m memory   k skills   g events
+i message agent
+t open task · T message task · Strategy B
+Strategies · local · x100/agt_01M74XBRM023WQQPB5KKX6V712-tsk_01M74XBRM0156REGD655G6PXC0 · fake-two-runs · fake-small · low
+── Strategy A · 11 Nov 09:00:00 ──
+── Started from a start pack of 10912 characters ──
 ── The agent's first driver ──
 ── Turn 1 started ──
-↳ Input · A task for you: Write the schema migrations ▾
-›_ Used 2 tools ▾
-◆ x100 · tool report · carried out
+↳ Input · A task for you: Strategy A ▾
+◌ Weighing index scans against a hash. ▾
+┃ ● look at the index · Done · <1s ›
+┃   Explore
+◆ x100 · tool wait · carried out
+
+Agent  Strategy A is under way.
+›_ Used 1 tool ▾
 ── Turn 1 ended ──
-◆ x100 · merge tsk_01M74XBRM0XBRQBZMD4FWYC6PR · carried out
+── Strategy B · 11 Nov 09:00:00 ──
+── Started from a start pack of 11299 characters ──
+── A new driver took over ──
+── Turn 1 started ──
+↳ Input · A task for you: Strategy B ▾
+┃ ● look at the hash · Done · <1s ›
+┃   Explore
+◆ x100 · tool wait · carried out
 
-Waiting for its next turn · 1/1 agents active
+Agent  Strategy B is under way.
+›_ Used 1 tool ▾
+── Turn 1 ended ──
 
-
-
-
-
-
-
-
-
-
-
-
-
+Waiting for its next turn · 1/2 agents active
 
 
 
@@ -37,4 +43,18 @@ Waiting for its next turn · 1/1 agents active
 
 
 
-Esc back · c o w m k t switch what is shown · r replaces its driver · l look  ·  Tab next · p projects · q quits
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Esc back · Enter opens a row or a subagent · i message agent · t its task · T comment on it · R raw terminal · c h w m k g switch · r replaces its driver  ·  Tab next · p projects · q quits

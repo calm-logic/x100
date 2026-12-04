@@ -4070,7 +4070,7 @@ in `docs/BENCHMARK.md`, and what Track C, learning across tasks, measures.
   at least one. The fold lists the chief's proposals under the open reflection. The chief applying team changes
   itself is R3, in [The chief reshapes the team](#the-chief-reshapes-the-team).
 - **What the builder sees.** The Log says why each reflection started and on how many signals, each proposal with
-  the events it cites, and at its end what it proposed and how each fared. An agent's page has a Signals section,
+  the events it cites, and at its end what it proposed and how each fared. An agent's page has an Events pane,
   a task's row its signals, and Settings the three switches and the schedule, in the app and the terminal
   interface.
 
@@ -4484,10 +4484,13 @@ the model picker and chat thought headers, sidebar items, tab bar items, left-dr
 secondary actions) use `widgets::clickable` / `widgets::clickable_active`, resting at
 `theme::INTERACTIVE_IDLE_OPACITY` and brightening to full white on hover. The sidebar is resizable by dragging
 between it and the chat panel, shows each project's agent count as a number beside an agent icon, and opens
-Settings for every project from a gear icon in its bottom-left corner. The Team tab keeps only the Agents view
-(no Drivers/History or team/output switchers) and splits an agent's view into a resizable top/bottom layout: the
-agent's team on top and its thread and reflection on the bottom, collapsed by default to a bottom strip showing
-the agent's most recent thought. GPUI has no radial gradient, blur or rounded clip, so the glass's inside
+Settings for every project from a gear icon in its bottom-left corner. The chief's Team page reads its rows from `x100_client::team_view`. Worker and chief
+conversations assemble run blocks and project messages with `x100_client::thread_view`. Task and spec
+discussions use the same message block and scrolling list in the app. The worker header opens Memory,
+Skills and Events beside the thread, keeping the reader's place. A task link stays above the scrolling area.
+`agents.steer` records the builder's message and its inbox delivery in one append under the project writer. For the chief it is a message in the project's chat, with its history, `@` paths and question tracking.
+The recipient's next turn reads the message and its attachment references through its usual inbox path.
+GPUI has no radial gradient, blur or rounded clip, so the glass's inside
 (its highlight, drifting light, pointer glow and ripples) is worked out pixel by pixel as the mock's CSS would
 draw it and painted as one image clipped to the pill, again only when what it shows changes; the rim and glows
 are GPUI shadows. The first run opens with a short shape morph into the message box.
@@ -4570,14 +4573,13 @@ Neither interface holds logic of its own beyond drawing and input.
 
 **As built (M7).** `x100` depends on `x100-client`, `x100-core` and `x100-proto` only.
 
-- The app's agent view is a GPUI `list` with one item per driver session, aligned to the bottom and following its
-  tail. Each item is a terminal view as tall as the lines it holds: a log's scrollback and lines written, or a
-  recorded screen's scrollback and rows above the program's box. The terminal view never scrolls itself, so the
-  wheel always moves the stream, and it builds and paints only the lines inside what the window shows. A live
-  terminal program is asked to draw at the size of the list's visible area. Older sessions are spliced in at index
-  0 when a scroll reaches the top item; the list keeps its anchor on the item that was on view, so nothing moves.
-  The memories and skills under it are folded to a row each until opened, held by the view of that agent,
-  so they survive refreshes and reset when another agent is opened.
+- The app's agent view is a GPUI `list` of one agent's thread: every turn of every run, oldest at the top and the
+  newest at the bottom, aligned to the bottom and following its tail. A run starts at a thin divider that names
+  why it was woken and when; there is no run selector. Older runs are read in bounded pages as the reader
+  scrolls up, and the list keeps its anchor on the row that was on view, so nothing moves. The same message
+  block, list and composer (`x100-app/src/thread.rs`) draw the chief's chat and the task and spec discussions.
+  Memory, Skills and Events are icon buttons on the agent's header row; each opens a pane beside the thread, held
+  by the view of that agent, so what is open survives refreshes and resets when another agent is opened.
 - The words for log events and an agent's output log live in `x100-client`, so both clients say the same thing.
   The mapping from state to rows is still written once per client.
 - The Log's lines are the exception: they are made in `x100-client::loglines`, which the app's Log tab, the

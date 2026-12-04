@@ -63,6 +63,7 @@ mod sandbox;
 mod settle;
 mod shelf;
 mod spec;
+mod steer;
 mod store;
 mod tools;
 mod tree;

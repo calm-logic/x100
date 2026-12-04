@@ -95,6 +95,7 @@ pub enum Then {
     AttachPath,
     ProjectBudget,
     LeadBudget(AgentId),
+    Steer(AgentId),
     /// A comment on a spec item, a task or a file, for the agent that owns it.
     Comment(x100_core::comment::Target),
     CredentialName,
@@ -166,7 +167,7 @@ pub enum AgentMode {
     Waits,
     Memories,
     Skills,
-    Signals,
+    Events,
 }
 
 /// What a memory page is drawn from: the daemon's two tiers and the newest log events, which the
@@ -185,6 +186,7 @@ pub struct AgentUi {
     /// The builder chose what is shown. Until then it is the agents the agent runs, or its thread
     /// if it runs none, whichever is so now.
     pub chosen: bool,
+    pub idle_expanded: bool,
     pub thread: ThreadUi,
     pub memories: Option<Result<MemoryRead, String>>,
     pub skills: Option<Result<Skills, String>>,
@@ -205,6 +207,7 @@ pub struct ProjectUi {
     pub spec: SpecKind,
     pub drivers: bool,
     pub agent: Option<AgentUi>,
+    pub chief_thread: Option<ThreadUi>,
     /// The agents opened before this one, so Esc goes back the way the builder came.
     pub back: Vec<AgentId>,
     pub log: LogFeed,
@@ -241,6 +244,7 @@ impl ProjectUi {
             spec: SpecKind::Brd,
             drivers: false,
             agent: None,
+            chief_thread: None,
             back: Vec::new(),
             log: LogFeed::default(),
             wants_older: false,
@@ -339,6 +343,7 @@ impl App {
         };
         app.refresh_needs();
         app.at = app.opening();
+        app.ensure_chief();
         if let Where::Project(ui) = &app.at {
             // Opening on the tab does what switching to it does: the Log reads, Settings looks.
             let tab = ui.tab;
@@ -371,8 +376,34 @@ impl App {
     pub fn open_project(&mut self, id: ProjectId) {
         let ui = ProjectUi::new(id, Tab::Chat);
         self.at = Where::Project(Box::new(ui));
+        self.ensure_chief();
         self.saved();
         self.sync_log_for(id);
+    }
+
+    fn ensure_chief(&mut self) {
+        let Some(ui) = self.project_ui() else { return };
+        if ui.chief_thread.is_some() {
+            return;
+        }
+        let id = ui.id;
+        let Some(chief) = self
+            .client
+            .project(id)
+            .and_then(|p| p.project().map(|r| r.ceo))
+        else {
+            return;
+        };
+        let token = self.fresh_token();
+        let thread = ThreadUi::open(
+            self.client.clone(),
+            id,
+            chief,
+            token,
+            self.tx.clone(),
+            self.handle.clone(),
+        );
+        self.project_ui_mut().unwrap().chief_thread = Some(thread);
     }
 
     pub fn project_ui(&self) -> Option<&ProjectUi> {
@@ -539,6 +570,11 @@ impl App {
                     ui.task_runs = runs;
                 }
             }
+            Msg::OlderRun { token, key, result } => {
+                if let Some((thread, _)) = self.thread_mut(token) {
+                    thread.older_arrived(key, result);
+                }
+            }
             Msg::ThreadFollow { token, key, notice } => {
                 if let Some((t, _)) = self.thread_mut(token) {
                     t.following(&key, notice);
@@ -595,6 +631,9 @@ impl App {
     fn thread_mut(&mut self, token: u64) -> Option<(&mut ThreadUi, ProjectId)> {
         let ui = self.project_ui_mut()?;
         let id = ui.id;
+        if ui.chief_thread.as_ref().is_some_and(|t| t.token() == token) {
+            return ui.chief_thread.as_mut().map(|t| (t, id));
+        }
         ui.agent
             .as_mut()
             .map(|a| &mut a.thread)
@@ -606,6 +645,7 @@ impl App {
     /// threads listed again, the log reading what is new.
     pub fn on_change(&mut self, change: &Change) {
         self.refresh_needs();
+        self.ensure_chief();
         self.review_stale();
         let client = self.client.clone();
         match change {
@@ -615,6 +655,9 @@ impl App {
                     a.thread.relist();
                 }
                 if let Some(ui) = self.project_ui_mut() {
+                    if let Some(t) = &mut ui.chief_thread {
+                        t.relist();
+                    }
                     ui.log.reset();
                     let id = ui.id;
                     self.sync_log_for(id);
@@ -633,6 +676,11 @@ impl App {
                     }
                 }
                 let id = ui.id;
+                if changes.parts.contains(&x100_core::fold::ProjectPart::Team)
+                    && let Some(t) = &mut ui.chief_thread
+                {
+                    t.relist();
+                }
                 if let Some(a) = &mut ui.agent {
                     if changes.parts.contains(&x100_core::fold::ProjectPart::Team) {
                         a.thread.relist();
@@ -641,7 +689,7 @@ impl App {
                         if let Some(p) = s.projects.get(&id)
                             && !a.chosen
                         {
-                            a.mode = if p.children(a.id).is_empty() {
+                            a.mode = if p.project().is_some_and(|project| project.ceo != a.id) {
                                 AgentMode::Thread
                             } else {
                                 AgentMode::Children

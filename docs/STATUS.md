@@ -27,6 +27,16 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     landing. Targeted runs passed apart from known flaky `x100-bench` endings and `x100-mcp`
     `a_daemon_gone_or_of_another_build_is_never_answered_from_the_last_snapshot`.
 
+- **Agent pages and conversations (2026-12-03).** The chief page shows the working hierarchy and recent idle
+  agent. Each worker and lead opens on its conversation. The desktop's Memory, Skills and Events buttons
+  open a side pane. The desktop and terminal use the shared thread model for run dividers, folded work and
+  builder messages. The builder can steer a worker through its inbox or post on its current task.
+  Repaired after an independent review: a subagent or run link no longer holds the thread on one run, the
+  runs followed together are let go when they end, a message the builder sent comes before the turn it set
+  off at the same millisecond, a composer pointed at a task the agent left sends steering, steering the chief
+  is a message in the project chat, a link to a run of the chief opens its thread with a way back to the table,
+  and what is open in a thread stays open when another run starts.
+
 - **Threads, cut 1b: the views (2026-12-03, branch `feat/threads-1b` from d169f315).** **Decided by the owner,
   2026-12-03:** agents and subagents are shown as threads, not as terminals, in the manner of a T3 Code thread (the
   owner's reference screenshot: plain assistant blocks, work folded into one summary row, thinking as a row of its
@@ -35,9 +45,9 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   (`x100-tui/src/thread.rs`, `views/thread.rs`), both on one set of items and words (`x100_client::thread_view`):
   messages, thinking, what the driver was given, work folded to a summary row that opens to a row for each call and
   then to its input and output, subagent cards that open their own thread with a way back to the run they came from,
-  x100's actions inline, thin rules for a turn or a change of driver, and a foot with the active count. An agent in two
-  runs at once has both in a selector (a bar in the app; `[` and `]` in the terminal interface); earlier runs are a
-  click or a key away. The raw terminal is a toggle (`Raw terminal` in the app, `R` in the terminal interface), for a
+  x100's actions inline, thin rules for a turn or a change of driver, and a foot with the active count. (Since the agent pages
+  change of 2026-12-03 an agent has one seamless thread of every run, with a divider between runs, and no run
+  selector.) The raw terminal is a toggle (`Raw terminal` in the app, `R` in the terminal interface), for a
   terminal-harness run only: it is replayed and followed as before, without the program's input box, and is where a
   prompt that no row of the session holds is found. A task's discussion lists the runs that acted for it, each opening
   its thread. **Removed:** the stacked live-output sessions with their seam, their New Driver banner and the log

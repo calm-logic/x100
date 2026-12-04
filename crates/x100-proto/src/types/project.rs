@@ -541,3 +541,12 @@ pub struct CheckAgain {
     pub project: ProjectId,
     pub task: TaskId,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SteerAgent {
+    pub project: ProjectId,
+    pub agent: AgentId,
+    pub body: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<FileId>,
+}

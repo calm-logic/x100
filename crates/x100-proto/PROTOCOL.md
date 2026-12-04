@@ -2480,6 +2480,26 @@ Errors: not_found, wrong_state
 {}
 ```
 
+### `agents.steer`
+
+Sends a builder message to the named agent through its inbox. The chief is spoken to in the project's chat, so a message to it is the same as `chat.send`.
+
+Params type `SteerAgent`, result type `Done`.
+
+Errors: not_found, rejected
+
+```json params
+{
+  "agent": "agt_01M74XBRM00000000000000002",
+  "body": "Check the new copy.",
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{}
+```
+
 ### `agents.inbox`
 
 What has been delivered to an agent and not yet handled. Among the items, `turn_failed` tells an agent that a turn of its own failed after its driver started, with the driver's failure in the daemon's own words and the items that turn held, which wait again; and `could_not_start` tells a delegator that a driver for the agent it gave a task could not start, with the failure; and `stuck` is the watchdog's word to a manager of work under it stuck past the daemon's thresholds, each piece with since when, most urgent first.

@@ -1,11 +1,5 @@
-//! An agent's memories, skills and signals, as a small view of its own for the Team tab's view of
-//! an agent: `Reflection::new(session, project, agent, cx)` makes it, and the Team tab places it
-//! beside or under the agent's output. The notes and skills are what the repositories hold, from
-//! `memories.list` and `skills.list`, asked again whenever the folded state says one changed; the
-//! state's own record of them only says when to ask, and stands in for the notes' names while the
-//! answer is on its way.
+//! Memory, skills and events for the focused agent.
 
-use crate::widgets;
 use gpui::{Context, Entity, FontWeight, SharedString, Subscription, Window, div, prelude::*, px};
 use x100_client::Change;
 use x100_client::memory::{HISTORY_EVENTS, HistoryRow, MemoryView, memory_history, memory_view};
@@ -94,52 +88,19 @@ impl Signature {
     }
 }
 
-/// The parts of the view, each folded until opened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Section {
-    /// The agent's curated notes.
-    LongTerm,
-    /// Its short-term entries, which expire.
-    Scratchpad,
+pub enum Pane {
+    Memory,
     Skills,
-    /// What went well and badly in the agent's work, newest first, which reflection reads.
-    Signals,
+    Events,
 }
 
-impl Section {
-    pub const ALL: [Section; 4] = [
-        Section::LongTerm,
-        Section::Scratchpad,
-        Section::Skills,
-        Section::Signals,
+impl Pane {
+    pub const ALL: [(Self, &'static str, &'static str); 3] = [
+        (Self::Memory, "Memory", "▤"),
+        (Self::Skills, "Skills", "✧"),
+        (Self::Events, "Events", "◷"),
     ];
-
-    fn title(self) -> &'static str {
-        match self {
-            Section::LongTerm => "Long-term memory",
-            Section::Scratchpad => "Short-term scratchpad",
-            Section::Skills => "Skills",
-            Section::Signals => "Signals",
-        }
-    }
-
-    /// The name tests find the section's header by.
-    fn key(self) -> &'static str {
-        match self {
-            Section::LongTerm => "long-term",
-            Section::Scratchpad => "scratchpad",
-            Section::Skills => "skills",
-            Section::Signals => "signals",
-        }
-    }
-}
-
-/// A section's header as tests see it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SectionShown {
-    pub section: Section,
-    pub count: usize,
-    pub open: bool,
 }
 
 pub struct Reflection {
@@ -149,9 +110,7 @@ pub struct Reflection {
     seen: Option<Signature>,
     memories: Fetch<MemoryData>,
     skills: Fetch<Skills>,
-    /// Which sections are open, by `Section as usize`. A builder's choice for this agent: data
-    /// refreshes leave it alone, and opening another agent makes a new view with all folded.
-    open: [bool; 4],
+    pub pane: Option<Pane>,
     _subscription: Subscription,
 }
 
@@ -181,56 +140,11 @@ impl Reflection {
             seen: None,
             memories: Fetch::Loading,
             skills: Fetch::Loading,
-            open: [false; 4],
+            pane: None,
             _subscription: subscription,
         };
         view.refresh(cx);
         view
-    }
-
-    /// What each call answered: `None` while it is loading, `Some(None)` when it gave its lists
-    /// and `Some(Some(outcome))` when it did not. Signals come from the state, never a call.
-    pub fn notes(&self) -> [Option<Option<&Outcome>>; 4] {
-        fn of<T>(f: &Fetch<T>) -> Option<Option<&Outcome>> {
-            match f {
-                Fetch::Loading => None,
-                Fetch::Ready(_) => Some(None),
-                Fetch::Said(o) => Some(Some(o)),
-            }
-        }
-        [
-            of(&self.memories),
-            of(&self.memories),
-            of(&self.skills),
-            Some(None),
-        ]
-    }
-
-    pub fn is_open(&self, section: Section) -> bool {
-        self.open[section as usize]
-    }
-
-    /// Opens a folded section and folds an open one.
-    pub fn toggle(&mut self, section: Section, cx: &mut Context<Self>) {
-        let open = &mut self.open[section as usize];
-        *open = !*open;
-        cx.notify();
-    }
-
-    /// Each section's count and whether it is open.
-    pub fn sections(&self, cx: &gpui::App) -> [SectionShown; 4] {
-        let listed = self.listed(cx);
-        let counts = [
-            listed.notes.len(),
-            listed.scratchpad.len(),
-            listed.skills.len(),
-            listed.signals.len(),
-        ];
-        Section::ALL.map(|section| SectionShown {
-            section,
-            count: counts[section as usize],
-            open: self.is_open(section),
-        })
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -327,8 +241,6 @@ pub struct Card {
     pub body: Option<String>,
 }
 
-/// What the view lists: the agent's long-term notes and scratchpad, the skills it can load and the
-/// signals about its work.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Listed {
     /// The long-term notes.
@@ -613,73 +525,69 @@ impl Render for Reflection {
         };
         let (long_above, long_below) = tier(&listed.memory.long_term, "long-term");
         let (scratch_above, scratch_below) = tier(&listed.memory.scratchpad, "scratchpad");
-        let mut above = [long_above, scratch_above, Vec::new(), Vec::new()];
-        let mut below = [long_below, scratch_below, Vec::new(), Vec::new()];
-        let notes = [
-            self.memories.note(),
-            self.memories.note(),
-            self.skills.note(),
-            None,
-        ];
-        let counts = [
-            memory_cards.len(),
-            scratch_cards.len(),
-            skill_cards.len(),
-            signal_cards.len(),
-        ];
-        let empties = [
-            listed.memory.long_term.empty,
-            listed.memory.scratchpad.empty,
-            "No skills yet.",
-            "Nothing signalled about its work yet.",
-        ];
-        let mut cards = [
-            memory_cards
-                .into_iter()
-                .map(IntoElement::into_any_element)
-                .collect::<Vec<_>>(),
-            scratch_cards
-                .into_iter()
-                .map(IntoElement::into_any_element)
-                .collect::<Vec<_>>(),
-            skill_cards
-                .into_iter()
-                .map(IntoElement::into_any_element)
-                .collect::<Vec<_>>(),
-            signal_cards
-                .into_iter()
-                .map(IntoElement::into_any_element)
-                .collect::<Vec<_>>(),
-        ];
-        let sections = Section::ALL.map(|section| {
-            let i = section as usize;
-            let open = self.open[i];
-            let name = section.key();
-            let head = widgets::disclosure(("section", i), section.title(), counts[i], open)
-                .debug_selector(move || format!("section-{name}"))
-                .on_click(cx.listener(move |this, _, _, cx| this.toggle(section, cx)))
-                .children(notes[i].map(notice::line));
-            let body = std::mem::take(&mut cards[i]);
-            let (before, after) = (std::mem::take(&mut above[i]), std::mem::take(&mut below[i]));
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(6.))
-                .child(head)
-                .when(open, |d| {
-                    d.children(before)
-                        .children(body)
-                        .when(counts[i] == 0, |d| d.child(empty(empties[i])))
-                        .children(after)
-                })
-        });
+        let mut sections = Vec::new();
+        let mut section = |name: &'static str,
+                           note: Option<&Outcome>,
+                           before: Vec<gpui::AnyElement>,
+                           cards: Vec<gpui::Div>,
+                           empty_text: &'static str,
+                           after: Vec<gpui::AnyElement>| {
+            sections.push(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(name))
+                    .children(note.map(notice::line))
+                    .children(before)
+                    .when(cards.is_empty(), |d| d.child(empty(empty_text)))
+                    .children(cards)
+                    .children(after),
+            );
+        };
+        match self.pane {
+            Some(Pane::Memory) => {
+                section(
+                    "Long-term memory",
+                    self.memories.note(),
+                    long_above,
+                    memory_cards,
+                    listed.memory.long_term.empty,
+                    long_below,
+                );
+                section(
+                    "Short-term scratchpad",
+                    self.memories.note(),
+                    scratch_above,
+                    scratch_cards,
+                    listed.memory.scratchpad.empty,
+                    scratch_below,
+                );
+            }
+            Some(Pane::Skills) => section(
+                "Skills",
+                self.skills.note(),
+                vec![],
+                skill_cards,
+                "No skills yet.",
+                vec![],
+            ),
+            Some(Pane::Events) => section(
+                "Events",
+                None,
+                vec![],
+                signal_cards,
+                "No events about its work yet.",
+                vec![],
+            ),
+            None => {}
+        }
         div()
             .id("reflection")
-            .debug_selector(|| "reflection".into())
             .w_full()
             .flex()
             .flex_col()
-            .gap(px(2.))
+            .gap(px(8.))
             .children(sections)
     }
 }
