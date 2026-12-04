@@ -147,7 +147,7 @@ impl Models {
         }
     }
 
-    /// What the fake model says to "hi" in a project that is not set up: hello, sent with
+    /// What the fake model says to "hi" in a newly created project: hello, sent with
     /// `message` as the guide tells it, since the text of its turn does not reach the builder.
     fn greet(&self) {
         if let Models::Fake { provider, .. } = self {
@@ -184,7 +184,6 @@ impl Models {
                 input,
             });
         }
-        provider.reply(Reply::Text("Taking up the task.".into()));
     }
 
     /// What the fake models do with the brief, as models told what the start pack says would. The
@@ -193,7 +192,7 @@ impl Models {
     /// report, then reports. Each worker writes its part with a shell command and reports; the
     /// UI's worker says why its page has no recording. Ids are read from each request as a model
     /// would.
-    fn script(&self) {
+    fn script(&self, task: TaskId) {
         let Models::Fake { provider, .. } = self else {
             return;
         };
@@ -251,7 +250,7 @@ impl Models {
                 "Build the todo app",
                 "index.html and its API, server.js, as the brief says.",
             ),
-            wait_on_it("The app is with Tech."),
+            tool("wait", json!({"task":task,"progress":{"note":"The app is with Tech.","done":30}})),
             Reply::Text("Waiting on Tech.".into()),
             accept(),
             report("The todo app is built: index.html and its API, server.js."),
@@ -411,7 +410,7 @@ fn build_from_the_brief(rt: &tokio::runtime::Runtime, models: Models) {
     common::new_from_picker(&mut vcx, "Todo app");
     models.greet();
     say(&mut vcx, "hi");
-    // Waited for by pumping: the app creates the project and sends in steps the window runs.
+    // Pump the window while the chief handles the greeting.
     let project = common::pump_for(
         &mut vcx,
         &client,
@@ -428,14 +427,13 @@ fn build_from_the_brief(rt: &tokio::runtime::Runtime, models: Models) {
     assert!(p.project().unwrap().code_dir.as_ref().unwrap().is_dir());
     assert_eq!(p.tasks().count(), 0, "a greeting opened a task");
 
-    // The brief: the CEO sets the project up, which opens its task, and its work goes on in the
-    // project's worktree on a new driver.
+    // The chief takes up the brief in the existing project.
     models.take_up_brief();
     say(&mut vcx, BRIEF);
     let (task, ceo, project_dir) = common::pump_for(
         &mut vcx,
         &client,
-        ("the set-up", Duration::from_secs(600)),
+        ("the brief becomes a task", Duration::from_secs(600)),
         |s| {
             let p = s.projects.get(&project)?;
             let task = p.tasks().next()?.task.id;
@@ -443,7 +441,7 @@ fn build_from_the_brief(rt: &tokio::runtime::Runtime, models: Models) {
             Some((task, pr.ceo, pr.code_dir.clone()?))
         },
     );
-    models.script();
+    models.script(task);
     common::pump_until(&mut vcx, "the main panel opens", |vcx| {
         bounds(vcx, "tab-Team").is_some()
     });
