@@ -388,7 +388,11 @@ impl Render for Shell {
                     .get_or_insert_with(|| cx.new(|cx| NeedsView::new(session, shell.clone(), cx)));
                 body.child(needs.clone())
             }
-            Some((_, main)) if choosing_project && main.read(cx).open_tab() == crate::tabs::Tab::Preview => body,
+            Some((_, main))
+                if choosing_project && main.read(cx).open_tab() == crate::tabs::Tab::Preview =>
+            {
+                body
+            }
             None => body,
             Some((chat, _)) if !self.started => {
                 body.child(chat.cached(StyleRefinement::default().size_full()))

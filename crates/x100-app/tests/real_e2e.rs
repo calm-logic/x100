@@ -256,7 +256,10 @@ impl Models {
             ),
             Reply::Text("Waiting on Tech.".into()),
             accept(),
-            report("The todo app is built: index.html and its API, server.js."),
+            tool(
+                "report",
+                json!({"task":task,"outcome":"completed","summary":"The todo app is built: index.html and its API, server.js.","coverage":[{"requirement":"Todo app with an API","spec":"BRD: Request","met":true,"how":"Reviewed the accepted UI and API work together."}]}),
+            ),
             Reply::Text("Done: the todo app is on main. Run node server.js.".into()),
             // The builder's task accepted, the chief reflects by itself and reports it.
             tool(
