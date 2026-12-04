@@ -210,7 +210,6 @@ fn the_ceos_view_shows_its_terminal_drivers_screen_as_recorded() {
         ] {
             provider.reply(Reply::Tool {name: format!("mcp__x100__{name}"), input});
         }
-        provider.reply(Reply::Text("Taking up the task.".into()));
         let harness = client
             .with_state(|s| {
                 let terminal = HarnessKind::ClaudeCodeTerminal;
@@ -225,8 +224,7 @@ fn the_ceos_view_shows_its_terminal_drivers_screen_as_recorded() {
             allowed: true,
         };
         client.change_setting(project, allow).await.unwrap();
-        // The task's id is known once the project is set up, seconds before the next driver
-        // starts and asks for its replies.
+        // Use the daemon's task id to report the work in the same conversation.
         let task = client
             .wait_for(PATIENCE, |s| {
                 s.projects.get(&project)?.tasks().next().map(|t| t.task.id)
