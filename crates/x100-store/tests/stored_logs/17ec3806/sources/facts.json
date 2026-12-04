@@ -1,0 +1,396 @@
+{
+  "daemon": {
+    "events": 9,
+    "machines": {
+      "mch_01M8ZDV7KWH392BNXKDKRXJ31N": {
+        "name": "local",
+        "cap": 16,
+        "harnesses": 1
+      }
+    },
+    "harnesses": {
+      "hns_01M8ZDV7KWX9YM4ESENSNS2XH4": {
+        "kind": {
+          "custom": {
+            "name": "fake-anthropic"
+          }
+        },
+        "models": [
+          "fake-small"
+        ],
+        "tiers": [
+          "mid"
+        ]
+      }
+    },
+    "credentials": {},
+    "projects": [
+      "prj_01M8ZDV8BKG000JZ4SEVMGXC6J",
+      "prj_01M8ZDV8YNNWS42XN0CTGJ11W4",
+      "prj_01M8ZDV9FEKXTC1SDPPGEEBF8D",
+      "prj_01M8ZDV9WW0TFZPNJ99GF6K7X1"
+    ],
+    "settings": {
+      "retire_at_context": 50,
+      "compact_at_context": 40,
+      "retire_after_tasks": 10,
+      "retire_after_age": {
+        "secs": 14400,
+        "nanos": 0
+      },
+      "stall_timeout": {
+        "secs": 300,
+        "nanos": 0
+      },
+      "upgrade_wait": {
+        "secs": 1200,
+        "nanos": 0
+      },
+      "default_wait_deadline": {
+        "secs": 86400,
+        "nanos": 0
+      },
+      "minimum_repeat": {
+        "secs": 300,
+        "nanos": 0
+      },
+      "start_pack_share": 50,
+      "last_turn_limit": {
+        "secs": 180,
+        "nanos": 0
+      },
+      "turns_without_progress": 3,
+      "stuck_review_after": {
+        "secs": 3600,
+        "nanos": 0
+      },
+      "stuck_queue_after": {
+        "secs": 7200,
+        "nanos": 0
+      },
+      "stuck_driver_after": {
+        "secs": 3600,
+        "nanos": 0
+      },
+      "stuck_renudge_after": {
+        "secs": 14400,
+        "nanos": 0
+      },
+      "cool_off": {
+        "secs": 600,
+        "nanos": 0
+      },
+      "terminal_drivers_per_login": 4,
+      "new_work_below": 90,
+      "chief_and_leads_below": 97,
+      "limit_fallback": {
+        "secs": 3600,
+        "nanos": 0
+      },
+      "memory_floor": 2147483648,
+      "disk_floor": 53687091200,
+      "projects_root": null,
+      "run_without_sandbox": false,
+      "sandbox_programs": [],
+      "build_slots": 2,
+      "build_slots_dir": null,
+      "build_memory_floor": 8589934592,
+      "build_output_cap": 32212254720,
+      "build_cleanup_margin": 21474836480,
+      "decision_model": null,
+      "decision_threshold": 70,
+      "homebox": null,
+      "github": {
+        "way": "local_gh",
+        "account": "builder"
+      },
+      "gitlab": false,
+      "desktop_notifications": true,
+      "accounts": []
+    },
+    "jobs": {},
+    "cool_offs": 0
+  },
+  "projects": {
+    "prj_01M8ZDV8BKG000JZ4SEVMGXC6J": {
+      "events": 3,
+      "name": "Empty",
+      "intent": "",
+      "code_dir": "/work/test/projects/empty",
+      "chief": "agt_01M8ZDV8VD3PWXBN10NF8S10T0",
+      "settings": {
+        "ask_me_about": "high_risk_only",
+        "budget": 100000000,
+        "lab_share": 10,
+        "trial_before_commit": false,
+        "allowed": [
+          "hns_01M8ZDV7KWX9YM4ESENSNS2XH4"
+        ],
+        "reflection": {
+          "at_round_end": true,
+          "when_stalled": true,
+          "after_accepted": true,
+          "every": "off",
+          "reshape_team": false
+        },
+        "review": {
+          "merges": null,
+          "check": null
+        },
+        "sandbox": {
+          "show": [],
+          "env": {},
+          "build_room": null
+        },
+        "remote_repo": false
+      },
+      "preview": null,
+      "homebox": false,
+      "repository": null,
+      "agents": {
+        "agt_01M8ZDV8VD3PWXBN10NF8S10T0": {
+          "role": null,
+          "position": "ceo",
+          "parent": null,
+          "retired": false,
+          "state": "Planned",
+          "drivers": 0,
+          "open_tasks": 0,
+          "waits": 0,
+          "memories": [],
+          "scratchpad": [],
+          "skills": 0,
+          "processes": [],
+          "cost": 0
+        }
+      },
+      "drivers": {},
+      "tasks": {},
+      "messages": {},
+      "chat": [],
+      "grants": [],
+      "jobs": {},
+      "actions": {},
+      "specs": {},
+      "files": {},
+      "trials": {},
+      "skills": [],
+      "signals": {},
+      "reflections": [],
+      "rating_due": false,
+      "chief_rating": null,
+      "transcripts": {},
+      "terminals": {}
+    },
+    "prj_01M8ZDV8YNNWS42XN0CTGJ11W4": {
+      "events": 3,
+      "name": "local",
+      "intent": "",
+      "code_dir": "/work/test/local",
+      "chief": "agt_01M8ZDV9CBGAZCCER1MT3J5EAY",
+      "settings": {
+        "ask_me_about": "high_risk_only",
+        "budget": 100000000,
+        "lab_share": 10,
+        "trial_before_commit": false,
+        "allowed": [
+          "hns_01M8ZDV7KWX9YM4ESENSNS2XH4"
+        ],
+        "reflection": {
+          "at_round_end": true,
+          "when_stalled": true,
+          "after_accepted": true,
+          "every": "off",
+          "reshape_team": false
+        },
+        "review": {
+          "merges": null,
+          "check": null
+        },
+        "sandbox": {
+          "show": [],
+          "env": {},
+          "build_room": null
+        },
+        "remote_repo": false
+      },
+      "preview": null,
+      "homebox": false,
+      "repository": null,
+      "agents": {
+        "agt_01M8ZDV9CBGAZCCER1MT3J5EAY": {
+          "role": null,
+          "position": "ceo",
+          "parent": null,
+          "retired": false,
+          "state": "Planned",
+          "drivers": 0,
+          "open_tasks": 0,
+          "waits": 0,
+          "memories": [],
+          "scratchpad": [],
+          "skills": 0,
+          "processes": [],
+          "cost": 0
+        }
+      },
+      "drivers": {},
+      "tasks": {},
+      "messages": {},
+      "chat": [],
+      "grants": [],
+      "jobs": {},
+      "actions": {},
+      "specs": {},
+      "files": {},
+      "trials": {},
+      "skills": [],
+      "signals": {},
+      "reflections": [],
+      "rating_due": false,
+      "chief_rating": null,
+      "transcripts": {},
+      "terminals": {}
+    },
+    "prj_01M8ZDV9FEKXTC1SDPPGEEBF8D": {
+      "events": 3,
+      "name": "project",
+      "intent": "",
+      "code_dir": "/work/test/projects/project",
+      "chief": "agt_01M8ZDV9SBRXYYFEKFC9D70RZP",
+      "settings": {
+        "ask_me_about": "high_risk_only",
+        "budget": 100000000,
+        "lab_share": 10,
+        "trial_before_commit": false,
+        "allowed": [
+          "hns_01M8ZDV7KWX9YM4ESENSNS2XH4"
+        ],
+        "reflection": {
+          "at_round_end": true,
+          "when_stalled": true,
+          "after_accepted": true,
+          "every": "off",
+          "reshape_team": false
+        },
+        "review": {
+          "merges": null,
+          "check": null
+        },
+        "sandbox": {
+          "show": [],
+          "env": {},
+          "build_room": null
+        },
+        "remote_repo": false
+      },
+      "preview": null,
+      "homebox": false,
+      "repository": null,
+      "agents": {
+        "agt_01M8ZDV9SBRXYYFEKFC9D70RZP": {
+          "role": null,
+          "position": "ceo",
+          "parent": null,
+          "retired": false,
+          "state": "Planned",
+          "drivers": 0,
+          "open_tasks": 0,
+          "waits": 0,
+          "memories": [],
+          "scratchpad": [],
+          "skills": 0,
+          "processes": [],
+          "cost": 0
+        }
+      },
+      "drivers": {},
+      "tasks": {},
+      "messages": {},
+      "chat": [],
+      "grants": [],
+      "jobs": {},
+      "actions": {},
+      "specs": {},
+      "files": {},
+      "trials": {},
+      "skills": [],
+      "signals": {},
+      "reflections": [],
+      "rating_due": false,
+      "chief_rating": null,
+      "transcripts": {},
+      "terminals": {}
+    },
+    "prj_01M8ZDV9WW0TFZPNJ99GF6K7X1": {
+      "events": 3,
+      "name": "project",
+      "intent": "",
+      "code_dir": "/work/test/projects/project-2",
+      "chief": "agt_01M8ZDVA1VZ2REW9F6WRHW8WR9",
+      "settings": {
+        "ask_me_about": "high_risk_only",
+        "budget": 100000000,
+        "lab_share": 10,
+        "trial_before_commit": false,
+        "allowed": [
+          "hns_01M8ZDV7KWX9YM4ESENSNS2XH4"
+        ],
+        "reflection": {
+          "at_round_end": true,
+          "when_stalled": true,
+          "after_accepted": true,
+          "every": "off",
+          "reshape_team": false
+        },
+        "review": {
+          "merges": null,
+          "check": null
+        },
+        "sandbox": {
+          "show": [],
+          "env": {},
+          "build_room": null
+        },
+        "remote_repo": false
+      },
+      "preview": null,
+      "homebox": false,
+      "repository": null,
+      "agents": {
+        "agt_01M8ZDVA1VZ2REW9F6WRHW8WR9": {
+          "role": null,
+          "position": "ceo",
+          "parent": null,
+          "retired": false,
+          "state": "Planned",
+          "drivers": 0,
+          "open_tasks": 0,
+          "waits": 0,
+          "memories": [],
+          "scratchpad": [],
+          "skills": 0,
+          "processes": [],
+          "cost": 0
+        }
+      },
+      "drivers": {},
+      "tasks": {},
+      "messages": {},
+      "chat": [],
+      "grants": [],
+      "jobs": {},
+      "actions": {},
+      "specs": {},
+      "files": {},
+      "trials": {},
+      "skills": [],
+      "signals": {},
+      "reflections": [],
+      "rating_due": false,
+      "chief_rating": null,
+      "transcripts": {},
+      "terminals": {}
+    }
+  }
+}
