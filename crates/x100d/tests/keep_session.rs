@@ -38,15 +38,10 @@ price = { input = 1.0, output = 5.0 }
 when = { start_pack_contains = "ROLE: Chief\n" }
 steps = [{ call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nKeep the session." } } },
   { call = { raise_task = { title = "{{input}}", ask = "{{input}}", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
-  { call = { start_task = { task = "{{requested.task}}" } } }]
-
-# 1. A report answers the chief's wait.
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: KEEP" }
-steps = [
+  { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build it", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "story" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
 ]
 
 [[turn]]
