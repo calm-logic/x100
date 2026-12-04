@@ -116,8 +116,7 @@ pub(super) fn timeline(c: &Ctx, t: &ThreadUi, chief_chat: bool) -> Page {
             } else {
                 t.prior_view(&run.key)
             };
-            older_unread |=
-                run_view.is_none() && !run.key.is_child() && tv::is_work(c.p, &run.key);
+            older_unread |= run_view.is_none() && !run.key.is_child() && tv::is_work(c.p, &run.key);
             if let Some(run_view) = run_view {
                 rows.extend(tv::run_items(c.p, run, run_view));
             }

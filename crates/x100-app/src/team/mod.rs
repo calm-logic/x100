@@ -348,7 +348,8 @@ impl TeamView {
             .overflow_y_scroll()
             .children(rows.into_iter().map(|(row, name, look, status)| {
                 let label = name.clone();
-                let selector = format!("{}-label-{name}", if row.idle { "idle" } else { "working" });
+                let selector =
+                    format!("{}-label-{name}", if row.idle { "idle" } else { "working" });
                 widgets::clickable(format!("agent-{}", row.agent))
                     .debug_selector(move || format!("agent-{name}"))
                     .w_full()
@@ -358,11 +359,7 @@ impl TeamView {
                     .gap(px(10.))
                     .when(row.idle, |d| d.text_color(theme::dim()))
                     .child(face::face(18., look))
-                    .child(
-                        div()
-                            .debug_selector(move || selector.clone())
-                            .child(label),
-                    )
+                    .child(div().debug_selector(move || selector.clone()).child(label))
                     .child(status)
                     .on_click(cx.listener(move |this, _, _, cx| this.open(Some(row.agent), cx)))
             }))

@@ -57,4 +57,4 @@ SHARED SKILLS
 
 
 
-Esc back · n new skill · e rewrite it · c h w m k t switch · l look  ·  Tab next · p projects · q quits
+Esc back · n new skill · e rewrite it · c h w m k g switch · l look  ·  Tab next · p projects · q quits

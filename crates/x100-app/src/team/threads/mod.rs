@@ -740,8 +740,9 @@ impl ThreadPane {
                             .map(|l| &l.view)
                             .or_else(|| self.concurrent.get(&info.key).map(|l| &l.view))
                             .or_else(|| self.history.get(&info.key));
-                        older_unread |=
-                            view.is_none() && !info.key.is_child() && tv::is_work(project, &info.key);
+                        older_unread |= view.is_none()
+                            && !info.key.is_child()
+                            && tv::is_work(project, &info.key);
                         Some(tv::run_items(project, info, view?))
                     })
                     .flatten()
@@ -758,7 +759,11 @@ impl ThreadPane {
         self.relayout(rows);
         if let Some(key) = self.reveal.clone() {
             let prefix = format!("{key}:");
-            if let Some(ix) = self.drawn.iter().position(|d| d.shown.key.starts_with(&prefix)) {
+            if let Some(ix) = self
+                .drawn
+                .iter()
+                .position(|d| d.shown.key.starts_with(&prefix))
+            {
                 self.list.set_follow_mode(FollowMode::Normal);
                 self.list.scroll_to(gpui::ListOffset {
                     item_ix: ix,

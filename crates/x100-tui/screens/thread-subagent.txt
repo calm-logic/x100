@@ -5,7 +5,7 @@ Chief > Tech > Optimizer
  c agents  [h thread]  w waits and jobs   m memory   k skills   g events
 i message agent
 t open task · T message task · Strategy B
-Strategies · local · x100/agt_01M74XBRM099NN2S6B0YS62ZV2-tsk_01M74XBRM0EW7C0RQ1VQPDER88 · fake-two-runs · fake-small · low
+Strategies · local · x100/agt_01M74XBRM023WQQPB5KKX6V712-tsk_01M74XBRM0RJF3YA88CRM6BHEV · fake-two-runs · fake-small · low
 Thread Run 1 › Subagent · look at the index   Esc goes back
 
 Agent  The index is on the id column.
@@ -57,4 +57,4 @@ Ended · 0/1 agents active
 
 
 
-Esc back · Enter opens a row or a subagent · [ ] runs · R raw terminal · c h w m k t switch · r replaces its driver  ·  Tab next · p projects · q quits
+Esc back · Enter opens a row or a subagent · i message agent · t its task · T comment on it · R raw terminal · c h w m k g switch · r replaces its driver  ·  Tab next · p projects · q quits

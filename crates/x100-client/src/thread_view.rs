@@ -1311,7 +1311,10 @@ mod post_order_tests {
         let rows = with_posts(vec![said(at, "the turn it set off")], &project, ceo, true);
         let order = order(&rows);
         let you = order.iter().position(|l| *l == you).unwrap();
-        let turn = order.iter().position(|l| l == "the turn it set off").unwrap();
+        let turn = order
+            .iter()
+            .position(|l| l == "the turn it set off")
+            .unwrap();
         assert!(you < turn, "{order:?}");
     }
 
@@ -1321,11 +1324,7 @@ mod post_order_tests {
         let later = Timestamp::from_millis(at.as_millis() + 1_000);
         let rows = vec![said(later, "a later run")];
         let held = with_posts_from(rows.clone(), &project, ceo, true, true);
-        assert!(
-            !order(&held).contains(&you),
-            "{:?}",
-            order(&held)
-        );
+        assert!(!order(&held).contains(&you), "{:?}", order(&held));
         let all = with_posts_from(rows, &project, ceo, true, false);
         assert!(order(&all).contains(&you));
     }

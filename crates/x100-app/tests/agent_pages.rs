@@ -108,7 +108,9 @@ fn the_chiefs_page_is_a_headerless_table_by_hierarchy_with_one_grey_idle_row() {
             role(row.agent)
         )
     };
-    let base = bounds(&mut o.vcx, leak(selector(&rows[0]))).expect("the chief's row").left();
+    let base = bounds(&mut o.vcx, leak(selector(&rows[0])))
+        .expect("the chief's row")
+        .left();
     for row in &rows {
         let at = indent(&mut o, selector(row), base);
         assert!(
@@ -127,7 +129,11 @@ fn the_chiefs_page_is_a_headerless_table_by_hierarchy_with_one_grey_idle_row() {
     assert!(all.iter().filter(|r| r.idle).count() >= 2);
     for row in &all {
         let at = indent(&mut o, selector(row), base);
-        assert!((at - row.depth as f32 * 18.).abs() < 0.5, "{}", role(row.agent));
+        assert!(
+            (at - row.depth as f32 * 18.).abs() < 0.5,
+            "{}",
+            role(row.agent)
+        );
     }
 
     // A row opens that agent's page.
@@ -140,7 +146,11 @@ fn the_chiefs_page_is_a_headerless_table_by_hierarchy_with_one_grey_idle_row() {
 /// The agent that holds a task while the script is over: Product, with the PRD.
 fn product(o: &Open) -> (AgentId, x100_core::id::TaskId) {
     let p = o.state();
-    let id = p.agents().find(|a| a.role == "Product").expect("Product").id;
+    let id = p
+        .agents()
+        .find(|a| a.role == "Product")
+        .expect("Product")
+        .id;
     let task = p.current_task(id).expect("Product holds the PRD").task.id;
     (id, task)
 }
@@ -165,9 +175,18 @@ fn a_workers_page_is_its_header_over_its_thread_with_its_task_linked_and_sends_t
     let link = bounds(&mut o.vcx, "current-task").expect("the link to the task");
     let list = bounds(&mut o.vcx, "thread-list-agent").expect("the thread");
     let input = bounds(&mut o.vcx, "thread-input").expect("the composer");
-    assert!(head.bottom() <= link.top() + gpui::px(4.), "{head:?} {link:?}");
-    assert!(link.bottom() <= list.top() + gpui::px(1.), "{link:?} {list:?}");
-    assert!(list.bottom() <= input.top() + gpui::px(1.), "{list:?} {input:?}");
+    assert!(
+        head.bottom() <= link.top() + gpui::px(4.),
+        "{head:?} {link:?}"
+    );
+    assert!(
+        link.bottom() <= list.top() + gpui::px(1.),
+        "{link:?} {list:?}"
+    );
+    assert!(
+        list.bottom() <= input.top() + gpui::px(1.),
+        "{list:?} {input:?}"
+    );
     assert!(list.size.height > gpui::px(250.), "{list:?}");
     assert!(bounds(&mut o.vcx, "team-table").is_none());
     // Scrolling the thread leaves the link where it is.
@@ -217,7 +236,10 @@ fn a_workers_page_is_its_header_over_its_thread_with_its_task_linked_and_sends_t
     main.update(&mut o.vcx, |m, cx| m.open_task(task, cx));
     let tasks = o
         .vcx
-        .read(|cx| main.read(cx).tab_view::<x100_app::tasks::TasksView>(Tab::Tasks))
+        .read(|cx| {
+            main.read(cx)
+                .tab_view::<x100_app::tasks::TasksView>(Tab::Tasks)
+        })
         .expect("the Tasks tab");
     pump_until(&mut o.vcx, "the comment is on the task's thread", |vcx| {
         vcx.read(|cx| {
@@ -268,12 +290,13 @@ fn chat_task_spec_and_agent_threads_are_drawn_by_one_list_of_message_blocks() {
     pump_until(&mut o.vcx, "the task's thread is drawn", |vcx| {
         bounds(vcx, "thread-list-task").is_some() && bounds(vcx, "thread-message").is_some()
     });
-    main.update(&mut o.vcx, |m, cx| {
-        m.open_spec(prd, None, None, cx)
-    });
+    main.update(&mut o.vcx, |m, cx| m.open_spec(prd, None, None, cx));
     let specs = o
         .vcx
-        .read(|cx| main.read(cx).tab_view::<x100_app::specs::SpecsView>(Tab::Specs))
+        .read(|cx| {
+            main.read(cx)
+                .tab_view::<x100_app::specs::SpecsView>(Tab::Specs)
+        })
         .expect("the Specs tab");
     specs.update(&mut o.vcx, |s, cx| s.show_thread(spec, cx));
     pump_until(&mut o.vcx, "the spec's thread is drawn", |vcx| {
@@ -317,7 +340,10 @@ fn a_link_to_a_run_of_the_chief_opens_the_chiefs_thread_and_a_way_back_to_the_ta
     main.update(&mut o.vcx, |m, cx| m.open_task(task, cx));
     let tasks = o
         .vcx
-        .read(|cx| main.read(cx).tab_view::<x100_app::tasks::TasksView>(Tab::Tasks))
+        .read(|cx| {
+            main.read(cx)
+                .tab_view::<x100_app::tasks::TasksView>(Tab::Tasks)
+        })
         .expect("the Tasks tab");
     pump_until(&mut o.vcx, "the task's runs are listed", |vcx| {
         vcx.read(|cx| {

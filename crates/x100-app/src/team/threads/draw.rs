@@ -4,8 +4,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui::{
-    AnyElement, Context, FontWeight, SharedString, StyleRefinement, Window, div,
-    prelude::*, px,
+    AnyElement, Context, FontWeight, SharedString, StyleRefinement, Window, div, prelude::*, px,
 };
 use x100_client::thread_view::{
     self as tv, Item, Separator, SubState, call_input, call_line, call_output, first_line,
@@ -31,7 +30,10 @@ impl ThreadPane {
         let key = self.shown_key(cx)?;
         let info = self.info(&key)?;
         let (header, current) = self.session.read(cx).project(self.project, |p, d| {
-            let current = p.row(self.agent).and_then(|r| r.task).map(|t| t.task.title.clone());
+            let current = p
+                .row(self.agent)
+                .and_then(|r| r.task)
+                .map(|t| t.task.title.clone());
             (tv::header(p, d, info), current)
         })?;
         // The page of a worker already names its current task in a link above the thread.
