@@ -142,6 +142,10 @@ impl ThreadPane {
                 this.history_error = None;
                 this.read_older(cx);
             }
+            // Back at the foot after a run was picked: the pane follows the newest run again.
+            if e.is_following_tail && this.reveal.is_none() && this.run.is_some() {
+                this.follow_newest(cx);
+            }
         }));
         let mut pane = Self {
             session,
@@ -455,15 +459,25 @@ impl ThreadPane {
 
     // ---- what the builder does
 
-    /// Scrolls the thread to a run of the agent, picked by the builder: its rows are read if they
-    /// are not yet, and the pane goes on following the current run.
+    /// Brings a run of the agent into view, picked by the builder, such as from a task's runs: the
+    /// thread scrolls to its first row, and the pane is held on it (its raw terminal is the one
+    /// shown) until the builder is back at the newest, by the way back to it or by scrolling there.
     pub fn pick_run(&mut self, key: ThreadKey, cx: &mut Context<Self>) {
-        self.run = None;
+        self.run = Some(key.clone());
         self.path.clear();
         self.reveal = Some(key);
         self.sync(cx);
         self.read_older(cx);
         self.dirty = true;
+        cx.notify();
+    }
+
+    /// Follows the newest run again, as when the builder is back at the foot of the thread.
+    pub fn follow_newest(&mut self, cx: &mut Context<Self>) {
+        if self.path.is_empty() && self.run.take().is_some() {
+            self.sync(cx);
+        }
+        self.list.set_follow_mode(FollowMode::Tail);
         cx.notify();
     }
 

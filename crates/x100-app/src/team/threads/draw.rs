@@ -4,7 +4,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui::{
-    AnyElement, Context, FollowMode, FontWeight, SharedString, StyleRefinement, Window, div,
+    AnyElement, Context, FontWeight, SharedString, StyleRefinement, Window, div,
     prelude::*, px,
 };
 use x100_client::thread_view::{
@@ -659,10 +659,7 @@ impl ThreadPane {
                         widgets::round_button("latest-output", "\u{2193}")
                             .debug_selector(|| "latest-output".into())
                             .bg(theme::raised())
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.list.set_follow_mode(FollowMode::Tail);
-                                cx.notify();
-                            })),
+                            .on_click(cx.listener(|this, _, _, cx| this.follow_newest(cx))),
                     ),
                 )
             })

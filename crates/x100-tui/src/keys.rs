@@ -310,6 +310,18 @@ impl App {
         if delta < 0 {
             self.read_older_run();
         }
+        // End goes to the newest, which a run picked from a task was holding the thread off.
+        if key.code == KeyCode::End
+            && self.project_ui().is_some_and(|ui| {
+                ui.tab == Tab::Team
+                    && ui
+                        .agent
+                        .as_ref()
+                        .is_some_and(|a| a.mode == AgentMode::Thread)
+            })
+        {
+            self.thread_act(|t, p, d| t.follow_newest(p, d));
+        }
         let width = self.body.0 as usize;
         let Some(page) = self.page(width) else {
             return false;

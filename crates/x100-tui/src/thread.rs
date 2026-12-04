@@ -460,13 +460,21 @@ impl ThreadUi {
     // ---- what the builder does
 
     /// Brings a run picked by the builder, such as from a task's runs, into the thread: its rows
-    /// are read first, and the view goes on following the current run.
+    /// are read first and the view is held on it, its raw terminal being the one shown, until the
+    /// builder goes to the newest with End.
     pub fn pick_run(&mut self, key: ThreadKey, p: &ProjectState, d: &DaemonState) {
-        self.run = None;
+        self.run = Some(key.clone());
         self.path.clear();
         self.reveal = Some(key);
         self.sync(p, d);
         self.read_older(p);
+    }
+
+    /// Follows the newest run again, as when the builder is back at the foot of the thread.
+    pub fn follow_newest(&mut self, p: &ProjectState, d: &DaemonState) {
+        if self.path.is_empty() && self.run.take().is_some() {
+            self.sync(p, d);
+        }
     }
 
     pub fn read_older(&mut self, project: &ProjectState) {
