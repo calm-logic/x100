@@ -4470,8 +4470,8 @@ One line each, kept because each changed something.
   both ends of a turn; `x100-orch/tests/waits.rs` holds the case on the fake clock. 0 of 60 alone and 0 of 40
   four at a time after.
 - **Sandbox test flake, again** (traced 2026-11-18): `every_driver_runs_contained_in_its_agents_sandbox` timed
-  out on "the task is done". Its probe turn matched any input with "ESCAPE", and the task `set_up_project` opens
-  is titled after that first message, so every chief driver given that task alone failed on `{{input:Home}}`. The
+  out on "the task is done". Its probe turn matched any input with "ESCAPE", and the task at the time
+  used the first message as its title, so every chief driver given that task alone failed on `{{input:Home}}`. The
   test passed only when the third driver's first turn also held Ops's report, a race between agents nothing
   promises. A sleep before Ops's report failed it 3 of 3. The probe now matches only the message, and the test
   prints the project on a timeout. 3 of 30 alone and 4 of 40 four at a time before; 0 of 60 and 0 of 40 after.
