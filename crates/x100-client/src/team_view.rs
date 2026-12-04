@@ -24,14 +24,16 @@ pub fn hierarchy(project: &ProjectState, expanded: bool) -> (Vec<TeamRow>, bool)
         let mut children = project.children(id);
         children.sort_by_key(|id| project.agent(*id).map(|a| (a.joined, &a.role, a.id)));
         pending.extend(children.into_iter().rev().map(|child| (child, depth + 1)));
+        // A lead the chief has named and not yet given work is not working; it is listed with the
+        // idle ones, last, since no driver has used it.
         let row = TeamRow {
             agent: id,
             depth,
-            idle: agent.state == AgentState::Idle,
+            idle: matches!(agent.state, AgentState::Idle | AgentState::Planned),
         };
         match agent.state {
             AgentState::Working | AgentState::Waiting(_) => working.push(row),
-            AgentState::Idle => {
+            AgentState::Idle | AgentState::Planned => {
                 let latest = agent
                     .drivers
                     .iter()
