@@ -12,6 +12,7 @@
 //! are a read-only alternate. The daemon reads only the assigned tip from the private refs,
 //! imports validated objects, and publishes host branch moves back to that private ref.
 
+use std::collections::HashMap;
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -157,25 +158,15 @@ impl Git {
 
     /// Remote-tracking refs have a separate, daemon-owned backing directory. A private
     /// pack never replaces the loose upstream view or determines a daemon revision.
-    fn refresh_upstream(&self, dir: &Path) -> Result<()> {
+    fn refresh_upstream(dir: &Path, tips: &HashMap<String, String>) -> Result<()> {
         static REFRESH: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _guard = REFRESH.lock().unwrap_or_else(|e| e.into_inner());
         let upstream = real_dir(dir, Path::new("upstream"))?;
-        let output = run(
-            &self.project,
-            [
-                "for-each-ref",
-                "--format=%(objectname) %(refname)",
-                "refs/heads",
-            ],
-            &[],
-        )?;
-        let listed = String::from_utf8_lossy(&output.stdout);
-        let wanted: std::collections::BTreeMap<_, _> = listed
-            .lines()
-            .filter_map(|line| line.split_once(" refs/heads/"))
-            .filter(|(_, name)| !name.starts_with("x100/"))
-            .map(|(id, name)| (Path::new(name), id))
+        let wanted: std::collections::BTreeMap<_, _> = tips
+            .iter()
+            .filter_map(|(name, id)| Some((name.strip_prefix("refs/heads/")?, id.as_str())))
+            .filter(|(name, _)| !name.starts_with("x100/"))
+            .map(|(name, id)| (Path::new(name), id))
             .collect();
         // Remove old files before adding new ones. Git permits replacing a branch foo
         // by foo/bar and vice versa between refreshes.
@@ -286,7 +277,7 @@ impl Git {
             }
             write_new(&initialized, "1\n")?;
         }
-        self.refresh_upstream(&dir)?;
+        Self::refresh_upstream(&dir, &self.tips()?)?;
         write_new(&p.commondir, &format!("{}\n", common.display()))?;
         for (name, text) in [
             ("branch", branch.clone()),
@@ -506,8 +497,8 @@ impl Git {
     }
 
     /// Every branch's tip, by ref name, in one call.
-    fn tips(&self) -> std::collections::HashMap<String, String> {
-        run_raw(
+    fn tips(&self) -> Result<HashMap<String, String>> {
+        run(
             &self.project,
             [
                 "for-each-ref",
@@ -523,7 +514,6 @@ impl Git {
                 .map(|(r, t)| (r.to_owned(), t.to_owned()))
                 .collect()
         })
-        .unwrap_or_default()
     }
 
     /// Brings what every sandbox committed into the repository: each private store's new objects,
@@ -537,12 +527,15 @@ impl Git {
             return synced;
         };
         // Every branch's tip in one call, so a store whose ref has not moved costs no more.
-        let tips = self.tips();
+        let Ok(tips) = self.tips() else {
+            return synced;
+        };
         for e in entries.flatten() {
             let dir = e.path();
             let Some(branch) = read_trim(&dir.join("branch")) else {
                 continue;
             };
+            let _ = Self::refresh_upstream(&dir, &tips);
             let Some(tip) = super::private_ref::tip(&dir.join("common"), &branch) else {
                 continue;
             };
@@ -646,10 +639,12 @@ impl Git {
         if seen.0.is_empty() {
             return;
         }
-        let tips = self.tips();
+        let Ok(tips) = self.tips() else {
+            return;
+        };
 
         for (dir, branch, was) in &seen.0 {
-            let _ = self.refresh_upstream(dir);
+            let _ = Self::refresh_upstream(dir, &tips);
             let Some(now) = tips.get(&format!("refs/heads/{branch}")) else {
                 continue;
             };

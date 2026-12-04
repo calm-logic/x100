@@ -482,7 +482,7 @@ async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
          echo 0000000000000000000000000000000000000000 > $g/refs/x100/planted 2>/dev/null && echo wrote-settled; \
          echo 'from the agent' > feature.txt && git add -A && \
          git -c user.name=agent -c user.email=agent@x100 commit -qm 'agent work' && \
-         test -f hook-ran && git pack-refs --all && \
+         test -f hook-ran && git tag local-kept && git pack-refs --all && \
          printf '%s refs/x100/checkpoints/before\\n' \"$(git rev-parse HEAD)\" >> $g/packed-refs && \
          test \"$(git rev-parse refs/x100/checkpoints/before)\" = \"$(git rev-parse HEAD)\" && git rev-parse HEAD",
         common = common.display(),
@@ -549,6 +549,13 @@ async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
     again.paths = git_paths(&wt, &private(&git, &wt, &branch), &again.dir).unwrap();
     let reopened = backend.create(again).await.unwrap();
     assert_eq!(stdout(&run(&reopened, "git config user.x").await), "y");
+    assert_eq!(
+        stdout(&run(&reopened, "git rev-parse local-kept").await),
+        committed
+    );
+    let moved = git.commit(&wt, "record restored files").unwrap().unwrap();
+    assert_eq!(stdout(&run(&reopened, "git rev-parse HEAD").await), moved.0);
+    assert!(git.resolve("refs/tags/local-kept").is_err());
     reopened.destroy().await.unwrap();
 }
 

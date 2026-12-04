@@ -67,17 +67,22 @@ pub(super) fn tip(base: &Path, branch: &str) -> Option<String> {
     let dir = File::open(base).ok()?;
     let file = regular(&dir, Path::new("packed-refs")).ok()?;
     let mut reader = io::BufReader::new(file);
-    let mut line = String::new();
+    let mut line = Vec::new();
     loop {
         line.clear();
-        let len = (&mut reader).take(8192).read_line(&mut line).ok()?;
-        if len == 0 || len == 8192 {
+        let len = (&mut reader).take(8192).read_until(b'\n', &mut line).ok()?;
+        if len == 0 {
             return None;
         }
-        if let Some((id, reference)) = line.trim_end().split_once(' ')
-            && reference == name
+        if len == 8192 && !line.ends_with(b"\n") {
+            reader.skip_until(b'\n').ok()?;
+            continue;
+        }
+        let line = line.strip_suffix(b"\n").unwrap_or(&line);
+        if let Some(space) = line.iter().position(|&b| b == b' ')
+            && &line[space + 1..] == name.as_bytes()
         {
-            return Some(id.to_owned());
+            return std::str::from_utf8(&line[..space]).ok().map(str::to_owned);
         }
     }
 }
