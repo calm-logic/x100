@@ -62,7 +62,7 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The landing pa
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { raise_task = { title = "Add a newsletter link", ask = "Under the hero.", attachments = [], parent = "{{input:Report on}}" } } },
-  { call = { delegate = { to = { child = "{{team.Forms}}" }, task = { new = { title = "Waitlist form", ask = "Collect emails before launch.", attachments = [] } }, effort = "low" } }, save = "form" },
+  { call = { delegate = { to = { child = "{{pack:Lead Forms}}" }, task = { new = { title = "Waitlist form", ask = "Collect emails before launch.", attachments = [] } }, effort = "low" } }, save = "form" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waitlist form with Forms.", done = 30 } } } },
 ]
 
@@ -70,7 +70,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Cannot collect emails yet." }
 steps = [
-  { call = { delegate = { to = { child = "{{team.Copy}}" }, task = { new = { title = "Launch copy", ask = "The words on the landing page.", attachments = [] } }, effort = "low" } }, save = "copy" },
+  { call = { delegate = { to = { child = "{{pack:Lead Copy}}" }, task = { new = { title = "Launch copy", ask = "The words on the landing page.", attachments = [] } }, effort = "low" } }, save = "copy" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Copy with Copy.", done = 40 } } } },
 ]
 
@@ -79,7 +79,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "No copy yet." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { delegate = { to = { child = "{{team.Ops}}" }, task = { new = { title = "Deploy", ask = "Put the shop online.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { to = { child = "{{pack:Lead Ops}}" }, task = { new = { title = "Deploy", ask = "Put the shop online.", attachments = [] } }, effort = "low" } } },
   { call = { message = { to = "builder", body = "Forest greens or ocean blues for the shop?", attachments = [] } }, save = "question" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Deploy with Ops; waiting on the palette.", done = 50 } } } },
 ]
