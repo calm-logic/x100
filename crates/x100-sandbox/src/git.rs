@@ -122,6 +122,11 @@ pub fn git_paths(
         Mount::read_only(private.refs.join("x100")),
         Mount::bound(
             private.common.with_file_name("upstream"),
+            private.common.join("upstream"),
+            Access::ReadOnly,
+        ),
+        Mount::bound(
+            private.common.with_file_name("upstream-names"),
             private.refs.join("remotes"),
             Access::ReadOnly,
         ),

@@ -3019,8 +3019,8 @@ make:
 - Project branches outside `x100/` appear under `refs/remotes/` through a separate read-only mount.
   For example, `git diff main` resolves the remote-tracking ref unless the agent creates a local main.
   Deleting an absent local branch reports that Git cannot find it. Updating an advertised upstream ref
-  fails when Git tries to lock it. When packing all refs, Git may report that it cannot prune a
-  read-only remote-tracking ref after packing the local refs. The builder's stash and sibling branches are private.
+  fails when Git tries to lock it. These names are symbolic refs to read-only tips under `upstream/`,
+  so Git skips them when packing private refs. The builder's stash and sibling branches are private.
 - the worktree's administrative directory read-write, for what git writes there (its index, `HEAD`, `ORIG_HEAD`,
   `logs/`, a rebase's state), but the files that say which repository the worktree belongs to (the worktree's
   `.git`, the directory's `gitdir`, and its `commondir` as shown) and its per-worktree configuration

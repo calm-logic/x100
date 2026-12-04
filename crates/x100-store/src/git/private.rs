@@ -161,16 +161,28 @@ impl Git {
     fn refresh_upstream(dir: &Path, tips: &HashMap<String, String>) -> Result<()> {
         static REFRESH: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _guard = REFRESH.lock().unwrap_or_else(|e| e.into_inner());
-        let upstream = real_dir(dir, Path::new("upstream"))?;
         let wanted: std::collections::BTreeMap<_, _> = tips
             .iter()
             .filter_map(|(name, id)| Some((name.strip_prefix("refs/heads/")?, id.as_str())))
             .filter(|(name, _)| !name.starts_with("x100/"))
             .map(|(name, id)| (Path::new(name), id))
             .collect();
+        // Git packs direct refs and skips symbolic refs. Keep the advertised names
+        // symbolic so pack-refs does not try to prune a read-only upstream branch.
+        let names = real_dir(dir, Path::new("upstream-names"))?;
+        let values = real_dir(dir, Path::new("upstream"))?;
+        Self::write_upstream(&values, &wanted, false)?;
+        Self::write_upstream(&names, &wanted, true)
+    }
+
+    fn write_upstream(
+        upstream: &Path,
+        wanted: &std::collections::BTreeMap<&Path, &str>,
+        symbolic: bool,
+    ) -> Result<()> {
         // Remove old files before adding new ones. Git permits replacing a branch foo
         // by foo/bar and vice versa between refreshes.
-        let mut dirs = vec![upstream.clone()];
+        let mut dirs = vec![upstream.to_owned()];
         let mut visited = Vec::new();
         while let Some(dir) = dirs.pop() {
             for entry in fs::read_dir(&dir).map_err(io(&dir))? {
@@ -179,8 +191,7 @@ impl Git {
                 if entry.file_type().map_err(io(&path))?.is_dir() {
                     visited.push(path.clone());
                     dirs.push(path);
-                } else if !wanted
-                    .contains_key(path.strip_prefix(&upstream).expect("below upstream"))
+                } else if !wanted.contains_key(path.strip_prefix(upstream).expect("below upstream"))
                 {
                     fs::remove_file(&path).map_err(io(&path))?;
                 }
@@ -191,11 +202,16 @@ impl Git {
                 fs::remove_dir(&path).map_err(io(&path))?;
             }
         }
-        for (name, id) in wanted {
+        for (&name, &id) in wanted {
             let path = upstream.join(name);
-            if read_trim(&path).as_deref() != Some(id) {
-                real_dir(&upstream, name.parent().unwrap())?;
-                write_new(&path, &format!("{id}\n"))?;
+            let value = if symbolic {
+                format!("ref: upstream/{}", name.display())
+            } else {
+                id.to_owned()
+            };
+            if read_trim(&path).as_deref() != Some(&value) {
+                real_dir(upstream, name.parent().unwrap())?;
+                write_new(&path, &format!("{value}\n"))?;
             }
         }
         Ok(())
@@ -227,6 +243,7 @@ impl Git {
             "refs",
             "refs/remotes",
             "worktrees",
+            "upstream",
             "refs/x100",
             "logs",
         ] {

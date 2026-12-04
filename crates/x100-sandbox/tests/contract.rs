@@ -324,7 +324,8 @@ async fn everyday_git_that_writes_refs_works_inside(backend: &dyn Backend) {
         if g merge conflict; then exit 1; fi
         echo resolved > conflict.txt; g add conflict.txt; g commit -qm resolved
         test -n "$(find "$(git rev-parse --git-common-dir)/rr-cache" -name postimage -print -quit)"
-        g pack-refs --all
+        g pack-refs --all 2>"$TMPDIR/pack-errors"
+        test ! -s "$TMPDIR/pack-errors" || { cat "$TMPDIR/pack-errors" >&2; exit 1; }
         echo "TIP $(git rev-parse HEAD)"
     "#;
     let out = run(&sandbox, script).await;
