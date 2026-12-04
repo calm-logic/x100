@@ -338,7 +338,12 @@ fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool) {
             page.styled(clip(&format!("◆ {}", tv::action_line(a)), w), DIM);
         }
         Item::Posted(msg) => {
-            message_block(page, &msg.author, ACCENT, &msg.text, "", w);
+            let tag = if msg.question.is_some() {
+                "  (asks you)"
+            } else {
+                ""
+            };
+            message_block(page, &msg.author, ACCENT, &msg.text, tag, w);
             for file in &msg.files {
                 page.text(format!("[{}]", file.name));
             }
