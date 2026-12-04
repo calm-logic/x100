@@ -30,7 +30,7 @@ price = { input = 1.0, output = 5.0, cache_read = 0.1 }
 
 # The builder asks for work. The chief records the requirement and takes up the task.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Launch Fernleaf" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "\nLaunch Fernleaf" }
 steps = [
   { call = { message = { to = "builder", body = "Fernleaf it is: a waitlist page for a plant shop.", attachments = [], in_reply_to = "{{input:Message}}" } } },
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Launch\nA waitlist for Fernleaf." } } },
