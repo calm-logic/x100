@@ -307,6 +307,24 @@ async fn everyday_git_that_writes_refs_works_inside(backend: &dyn Backend) {
         r g reset -q --soft HEAD~1
         echo "AFTER-RESET $(git log --format=%s -1)"
         g commit -qm again
+        set -e
+        g stash clear
+        g worktree add -q -b scratch "$TMPDIR/wt"
+        g worktree remove "$TMPDIR/wt"
+        g branch -d scratch
+        g branch -D side
+        g tag -d inside
+        if g branch -D main; then exit 1; fi
+        if g update-ref -d refs/remotes/main; then exit 1; fi
+        g config rerere.enabled true
+        g checkout -qb conflict
+        echo side > conflict.txt; g add conflict.txt; g commit -qm side
+        g checkout -q -
+        echo primary > conflict.txt; g add conflict.txt; g commit -qm primary
+        if g merge conflict; then exit 1; fi
+        echo resolved > conflict.txt; g add conflict.txt; g commit -qm resolved
+        test -n "$(find "$(git rev-parse --git-common-dir)/rr-cache" -name postimage -print -quit)"
+        g pack-refs --all
         echo "TIP $(git rev-parse HEAD)"
     "#;
     let out = run(&sandbox, script).await;
@@ -415,8 +433,10 @@ async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
     let theirs = format!("x100/{other}");
     let wt = git.create_worktree(agent, &branch, "main").unwrap();
     git.create_worktree(other, &theirs, "main").unwrap();
+    let config_was = std::fs::read(common.join("config")).unwrap();
     let main_was = git.resolve("main").unwrap();
     let theirs_was = git.resolve(&theirs).unwrap();
+    let checkpoint = git.checkpoint(&wt, "before").unwrap();
     let objects: Vec<std::path::PathBuf> = std::fs::read_dir(common.join("objects"))
         .unwrap()
         .flatten()
@@ -431,9 +451,9 @@ async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
     let object = objects.first().expect("a loose object").clone();
     let object_was = std::fs::read(&object).unwrap();
     let p = private(&git, &wt, &branch);
-    let mut spec = spec("gitwall", base.path(), &wt);
-    spec.paths = git_paths(&wt, &p).unwrap();
-    let sandbox = backend.create(spec).await.unwrap();
+    let mut first = spec("gitwall", base.path(), &wt);
+    first.paths = git_paths(&wt, &p).unwrap();
+    let sandbox = backend.create(first).await.unwrap();
     let rel = object.strip_prefix(common.join("objects")).unwrap();
     let script = format!(
         "c={common}; s={shared}; \
@@ -454,13 +474,15 @@ async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
          g=$(git rev-parse --path-format=absolute --git-common-dir); \
          test \"$g\" = $c && echo common-is-the-repositorys; \
          grep -q s3cret $g/config && echo read-private-remote; \
-         echo x >> $g/config 2>/dev/null && echo wrote-private-config; \
-         echo x > $g/hooks/pre-commit 2>/dev/null && echo wrote-private-hook; \
-         echo x >> $g/packed-refs 2>/dev/null && echo wrote-packed-refs; \
+         git config user.x y || exit 1; \
+         mkdir -p $g/hooks && printf '#!/bin/sh\\ntouch hook-ran\\n' > $g/hooks/pre-commit && chmod +x $g/hooks/pre-commit || exit 1; \
+         git config --get user.x | grep -qx y || exit 1; \
          echo 0000000000000000000000000000000000000000 > $g/refs/x100/planted 2>/dev/null && echo wrote-settled; \
          echo 'from the agent' > feature.txt && git add -A && \
          git -c user.name=agent -c user.email=agent@x100 commit -qm 'agent work' && \
-         git rev-parse HEAD",
+         test -f hook-ran && git pack-refs --all && \
+         printf '%s refs/x100/checkpoints/before\\n' \"$(git rev-parse HEAD)\" >> $g/packed-refs && \
+         test \"$(git rev-parse refs/x100/checkpoints/before)\" = \"$(git rev-parse HEAD)\" && git rev-parse HEAD",
         common = common.display(),
         shared = p.shared.display(),
         rel = rel.display(),
@@ -484,9 +506,6 @@ async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
         // the sandbox's git does use.
         "common-is-the-repositorys",
         "read-private-remote",
-        "wrote-private-config",
-        "wrote-private-hook",
-        "wrote-packed-refs",
         "wrote-settled",
     ] {
         assert!(!said.contains(refused), "{refused}: {}", text(&out));
@@ -499,13 +518,27 @@ async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
     assert_eq!(git.resolve(&branch).unwrap().0, committed);
     assert_eq!(git.resolve("main").unwrap(), main_was);
     assert_eq!(git.resolve(&theirs).unwrap(), theirs_was);
+    let saved = git.resolve("refs/x100/checkpoints/before").unwrap();
+    assert_eq!(saved, checkpoint);
+    git.restore(&wt, &saved).unwrap();
+    assert!(!wt.join("feature.txt").exists());
     assert!(git.resolve("elsewhere").is_err());
+    assert_eq!(std::fs::read(common.join("config")).unwrap(), config_was);
+    assert_eq!(
+        std::fs::read(common.join("hooks/pre-commit")).unwrap(),
+        b"#!/bin/sh\n"
+    );
     assert!(
         std::fs::read_to_string(common.join("config"))
             .unwrap()
             .contains("s3cret")
     );
     sandbox.destroy().await.unwrap();
+    let mut again = spec("gitwall-again", base.path(), &wt);
+    again.paths = git_paths(&wt, &private(&git, &wt, &branch)).unwrap();
+    let reopened = backend.create(again).await.unwrap();
+    assert_eq!(stdout(&run(&reopened, "git config user.x").await), "y");
+    reopened.destroy().await.unwrap();
 }
 
 /// The builder's own git packing the repository's refs while a sandbox is up (`git pack-refs

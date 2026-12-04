@@ -3010,48 +3010,30 @@ make:
   repository's `.git` that its own git removes or renames over: on 2026-11-28 something of the builder's packed
   the refs (`pack-refs --prune` removes an empty `refs/heads/x100`), which detached the read-write ref mount of
   every sandbox made before, so their agents could no longer commit inside;
-- in `common`, read-only and written by the daemon alone: a `config` with only
-  `core.repositoryformatversion`, `core.bare`, the few `core` keys that say how files are read, and
-  `extensions`, so no remote's address is inside and no hook is, and a `user` of the branch's own
-  (`x100 <agent> <agent@x100.localhost>`), since a sandbox shows none of the builder's git config and a plain
-  `git commit` inside failed without one (2026-11-28); `HEAD`; `info/exclude`; and a `packed-refs`
-  holding the repository's refs but the agents' branches, x100's checkpoints and the builder's own stash,
-  written again before and after each of the daemon's git runs (`packed_view`), so main and tags move inside
-  as they move outside. The stash is the builder's uncommitted work; shown with no reflog of it, it also made
-  `git stash` inside take it for a broken stash and try to delete it, which the read-only common directory
-  refused, so every `git stash` failed (2026-11-28);
-- `common/objects`, read-write, whose `info/alternates`, read-only, names the repository's objects. Git inside
-  reads every object and writes new ones privately, and no existing one can be removed or rewritten;
-- `common/refs` and `common/logs`, read-write, where the branch's own ref is, and `common/refs/x100`
-  read-only, so x100's own refs, the checkpoints among them, cannot be moved. Another branch moved
-  inside moves only the sandbox's own view of it;
+- Each sandbox writes its own common directory. The daemon seeds its config once with the repository format,
+  file handling settings and an agent identity. Local config, hooks, scratch worktrees, reflogs, rerere,
+  local branches, tags and packed refs belong to the agent and persist across drivers.
+- The private object directory has a read-only alternate containing the project's objects. The daemon
+  validates the objects it takes and advances only the branch assigned in its own records.
+- Project branches outside `x100/` appear under `refs/remotes/` through a separate read-only mount.
+  For example, `git diff main` resolves the remote-tracking ref unless the agent creates a local main.
+  Deleting an absent local branch reports that Git cannot find it. Updating an advertised upstream ref
+  fails when Git tries to lock it. When packing all refs, Git may report that it cannot prune a
+  read-only remote-tracking ref after packing the local refs. The builder's stash and sibling branches are private.
 - the worktree's administrative directory read-write, for what git writes there (its index, `HEAD`, `ORIG_HEAD`,
   `logs/`, a rebase's state), but the files that say which repository the worktree belongs to (the worktree's
   `.git`, the directory's `gitdir`, and its `commondir` as shown) and its per-worktree configuration
   (`config.worktree`, made an empty file of its own, whatever was there) read-only. Each must be a file of its
   own, never a link, or no sandbox is made over the worktree, since a bind follows a link.
 
-What git inside can and cannot do with refs (bubblewrap contract test
-`everyday_git_that_writes_refs_works_inside`): `stash` push, list, pop and apply, a new tag, a new local branch,
-`reset` and `rebase` work, and none of what they make reaches the repository but the branch the daemon takes.
-Deleting a ref does not: git 2.34 takes `packed-refs.lock` in the common directory for every deletion, even of a
-loose ref, and that directory is read-only. So `git tag -d`, `git branch -d` and `git stash clear` fail with
-"Read-only file system"; `reset --hard` and `rebase` do their work but print that error when they remove their
-own pseudo-refs; and dropping or popping the last stash entry empties the list but leaves `refs/stash`, so a
-`git stash apply` after it applies the dropped entry again. Making the common directory writable, with each file
-the daemon writes bound read-only on it, would let loose refs be deleted; it is not built, and waits for a
-decision, since it lets an agent add files there.
+Names under `refs/x100` inside a sandbox are informational only. The daemon resolves checkpoint names
+in the project repository and restores that commit. Private loose and packed refs can name anything
+in the sandbox. Only the assigned branch's tip is considered for import.
 
-**What a reviewer sees of another agent's work** (bubblewrap and container contract test
-`a_reviewer_reads_its_workers_reported_commit_inside`). The `packed-refs` view leaves out the agents' branches,
-so a lead's sandbox cannot name its worker's branch: on 2026-12-02 a lead told "my branch" found nothing, sent
-the work back asking for the files, and then accepted the same claims unseen. Every committed object is readable
-all the same, the worker's commits among them once the daemon has taken them, so a commit named by its id is
-there: `git show <id>`, `git diff <main> <id>` and `git archive <id> | tar -x -C <scratch>` work inside, and the
-last is how a reviewer runs the work. `git worktree add` does not, since it writes to the read-only common
-directory, and `git checkout <id>` in the reviewer's own worktree moves its own `HEAD` off its branch, which the
-daemon then refuses to commit. So the report names the commit (see [Review: the merge request in the report, and
-coverage](#review-the-merge-request-in-the-report-and-coverage)), and no branch is added to the view.
+A reviewer can inspect a reported commit by ID with `git show` and `git diff`, and run it in a detached
+scratch worktree with `git worktree add --detach <directory> <commit>`. The primary worktree stays on its
+assigned branch. Git runs local hooks inside the sandbox. The daemon's Git uses its own configuration
+and disables hooks.
 
 **The daemon's commit of a worktree** (`Git::commit`) runs one at a time per worktree in the daemon, so a report
 and a handoff that commit the same worktree in the same second make one commit and no error. Before, the second
@@ -3137,7 +3119,7 @@ builder's checkout, shows none of its `.git` and none of `.x100/`, and the daemo
 it is a file of its own, since what it reads there goes back to the agent.
 
 What this leaves: every committed object of the project is readable from every sandbox, other agents' committed
-work included, and so is `packed-refs`. Without a sandbox (`run_without_sandbox`) a driver writes the
+work included. Without a sandbox (`run_without_sandbox`) a driver writes the
 repository itself, and its worktree's private store, if a sandbox left one, is taken and removed.
 `x100-sandbox --test contract git_inside_cannot_touch_the_repository` checks the wall on bubblewrap, and
 `x100-store --test git` the taking. Not verified on macOS or on the container backend.

@@ -202,8 +202,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   - Root cause: a sandbox's `packed-refs` view leaves out the agents' branches, so the lead could not name its
     worker's branch, and the report named no commit. Every committed object was readable all along. Now the
     report carries the commit, so `git show`, `git diff` and `git archive` of it work inside (contract test
-    `a_reviewer_reads_its_workers_reported_commit_inside`, bubblewrap and container). `git worktree add` does not,
-    since the common directory is read-only.
+    `a_reviewer_reads_its_workers_reported_commit_inside`, bubblewrap and container). At that revision the common directory was read-only.
   - A completed report carries `change` (the merge request: branch, commit, base, up to 12 files with their
     lines) and `coverage` (each requirement met or not, how it was checked, `evi_` ids or a command and its
     result). The reviewer's inbox item shows both, what is not met first; the builder's `task` too. A report that
