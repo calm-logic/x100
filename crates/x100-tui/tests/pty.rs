@@ -144,7 +144,7 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
     run.long_waits();
     let mut x = Pty::spawn(&run);
 
-    // The first run: a box to write in, no form.
+    // The first run opens the source picker.
     let text = x.wait_for("the first screen", |s| s.contains("Sources"));
     capture("first-run", &text);
     x.send("\rFernleaf\r");

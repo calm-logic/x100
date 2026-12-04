@@ -1,6 +1,4 @@
-//! The first run, the project list, and quitting and reopening against a real daemon: the box for
-//! the first message is the whole of the first screen, sending it makes the project, and the next
-//! run opens on the same project and tab.
+//! Creating a project, chatting, and reopening the saved project and tab.
 
 mod common;
 
@@ -84,7 +82,7 @@ fn creation_opens_a_ready_project_and_the_next_run_reopens_it() {
     second.press(KeyCode::Enter);
     assert_eq!(second.tui.app.project_ui().unwrap().tab, Tab::Chat);
 
-    // `n` is a second project: no name until its CEO sets it up.
+    // The project list can open the source picker again.
     second.ctrl('o');
     second.press(KeyCode::Char('n'));
     assert!(second.text().contains("Sources"));
