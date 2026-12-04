@@ -5,6 +5,13 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Build G, ordinary Git in the sandbox (2026-12-03).** Agents can use stash, local branches and tags, rebase,
+  reset, and scratch worktrees against private Git metadata. The sandbox sees project objects and upstream
+  branches read-only. The daemon imports only validated commits on the assigned branch and resolves
+  checkpoints in the project repository. The upstream view refreshes when advertised tips change or its
+  backing directories are recreated. The Linux sandbox contract passed on bubblewrap and Docker.
+  Not verified on macOS. The full workspace run is recorded at landing.
+
 - **Threads, cut 1b: the views (2026-12-03, branch `feat/threads-1b` from d169f315).** **Decided by the owner,
   2026-12-03:** agents and subagents are shown as threads, not as terminals, in the manner of a T3 Code thread (the
   owner's reference screenshot: plain assistant blocks, work folded into one summary row, thinking as a row of its

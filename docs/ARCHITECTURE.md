@@ -3014,13 +3014,16 @@ make:
   file handling settings and an agent identity. Local config, hooks, reflogs, rerere,
   local branches, tags and packed refs belong to the agent and persist across drivers. Scratch worktree
   registrations live in the sandbox directory. Destroying it cleans the registrations and checkouts in its tmp.
+  Avoid running host Git directly inside `.x100/git/*/common`. The agent can write `common/config`.
 - The private object directory has a read-only alternate containing the project's objects. The daemon
   validates the objects it takes and advances only the branch assigned in its own records.
 - Project branches outside `x100/` appear under `refs/remotes/` through a separate read-only mount.
   For example, `git diff main` resolves the remote-tracking ref unless the agent creates a local main.
   Deleting an absent local branch reports that Git cannot find it. Updating an advertised upstream ref
   fails when Git tries to lock it. These names are symbolic refs to read-only tips under `upstream/`,
-  so Git skips them when packing private refs. The builder's stash and sibling branches are private.
+  so Git skips them when packing private refs. The upstream view mirrors only branches. The builder's
+  tags, `refs/notes`, stash and sibling branches stay in the project repository. `git describe` and
+  `git tag -l` see only the agent's tags.
 - the worktree's administrative directory read-write, for what git writes there (its index, `HEAD`, `ORIG_HEAD`,
   `logs/`, a rebase's state), but the files that say which repository the worktree belongs to (the worktree's
   `.git`, the directory's `gitdir`, and its `commondir` as shown) and its per-worktree configuration
@@ -3032,9 +3035,10 @@ in the project repository and restores that commit. Private loose and packed ref
 in the sandbox. Only the assigned branch's tip is considered for import.
 
 A reviewer can inspect a reported commit by ID with `git show` and `git diff`, and run it in a detached
-scratch worktree with `git worktree add --detach <directory> <commit>`. The primary worktree stays on its
-assigned branch. Git runs local hooks inside the sandbox. The daemon's Git uses its own configuration
-and disables hooks.
+scratch worktree with `git worktree add --detach "$TMPDIR/review" <commit>`. Keep scratch checkouts under
+`$TMPDIR`. A checkpoint would stage a nested checkout inside the persistent agent worktree because it is
+unregistered in the host repository. The primary worktree stays on its assigned branch. Git runs local hooks
+inside the sandbox. The daemon's Git uses its own configuration and disables hooks.
 
 **The daemon's commit of a worktree** (`Git::commit`) runs one at a time per worktree in the daemon, so a report
 and a handoff that commit the same worktree in the same second make one commit and no error. Before, the second
@@ -3050,8 +3054,9 @@ into `index-pack --strict`, which computes every object's name from its content,
 the repository's objects alone, then the branch moves, by a fast-forward only. A tip that fails any of it, an
 object whose content is not its name among them, leaves the branch where it was and is written to the daemon's
 error output. A branch the daemon moves itself, by a merge into the worktree, is written back to the private ref
-(`Git::sync_out`) unless the sandbox moved it meanwhile. Before it commits a worktree it takes the objects the
-worktree's index names that only the private store has, and it refuses to commit, merge or land in a worktree
+(`Git::sync_out`) unless the sandbox moved it meanwhile. Both syncs reuse the last upstream refresh while the
+advertised branch tips and backing directories are unchanged. Before it commits a worktree it takes the objects
+the worktree's index names that only the private store has, and it refuses to commit, merge or land in a worktree
 whose `HEAD` no longer names its own branch, which would otherwise move main, or whose `.git`, `commondir`,
 `gitdir` or `config.worktree` is a link, or whose `config.worktree` is not empty. What it reads of a store, a ref
 above all, it reads only from a file of its own, never through a link, and never repeats what a ref held; what it

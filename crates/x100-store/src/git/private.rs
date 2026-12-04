@@ -12,11 +12,13 @@
 //! are a read-only alternate. The daemon reads only the assigned tip from the private refs,
 //! imports validated objects, and publishes host branch moves back to that private ref.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::Write as _;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::{Arc, LazyLock, Mutex};
 
 use super::{Git, command, out, run, run_raw};
 
@@ -71,6 +73,32 @@ fn hex(s: &str) -> bool {
 
 fn read_trim(p: &Path) -> Option<String> {
     fs::read_to_string(p).ok().map(|s| s.trim().to_owned())
+}
+
+type UpstreamTips = BTreeMap<PathBuf, String>;
+
+struct UpstreamRefresh {
+    tips: Arc<UpstreamTips>,
+    dirs: [(u64, u64); 2],
+}
+
+// Git handles are short-lived. Keep the last successful refresh by backing store.
+static UPSTREAM_REFRESHES: LazyLock<Mutex<HashMap<PathBuf, UpstreamRefresh>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn upstream_tips(tips: &HashMap<String, String>) -> Arc<UpstreamTips> {
+    Arc::new(
+        tips.iter()
+            .filter_map(|(name, id)| Some((name.strip_prefix("refs/heads/")?, id)))
+            .filter(|(name, _)| !name.starts_with("x100/"))
+            .map(|(name, id)| (PathBuf::from(name), id.clone()))
+            .collect(),
+    )
+}
+
+fn directory_id(path: &Path) -> Option<(u64, u64)> {
+    let md = fs::symlink_metadata(path).ok()?;
+    md.is_dir().then(|| (md.dev(), md.ino()))
 }
 
 fn objects_of(dir: &Path) -> PathBuf {
@@ -165,28 +193,38 @@ impl Git {
 
     /// Remote-tracking refs have a separate, daemon-owned backing directory. A private
     /// pack never replaces the loose upstream view or determines a daemon revision.
-    fn refresh_upstream(dir: &Path, tips: &HashMap<String, String>) -> Result<()> {
-        static REFRESH: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        let _guard = REFRESH.lock().unwrap_or_else(|e| e.into_inner());
-        let wanted: std::collections::BTreeMap<_, _> = tips
-            .iter()
-            .filter_map(|(name, id)| Some((name.strip_prefix("refs/heads/")?, id.as_str())))
-            .filter(|(name, _)| !name.starts_with("x100/"))
-            .map(|(name, id)| (Path::new(name), id))
-            .collect();
+    fn refresh_upstream(dir: &Path, tips: &Arc<UpstreamTips>) -> Result<()> {
+        let mut refreshed = UPSTREAM_REFRESHES.lock().unwrap_or_else(|e| e.into_inner());
+        let names = dir.join("upstream-names");
+        let values = dir.join("upstream");
+        let dirs = || Some([directory_id(&names)?, directory_id(&values)?]);
+        if let Some(previous) = refreshed.get(dir)
+            && previous.tips == *tips
+            && dirs() == Some(previous.dirs)
+        {
+            return Ok(());
+        }
+        // A partial refresh must be retried even if the tips return to their old values.
+        refreshed.remove(dir);
         // Git packs direct refs and skips symbolic refs. Keep the advertised names
         // symbolic so pack-refs does not try to prune a read-only upstream branch.
-        let names = real_dir(dir, Path::new("upstream-names"))?;
-        let values = real_dir(dir, Path::new("upstream"))?;
-        Self::write_upstream(&values, &wanted, false)?;
-        Self::write_upstream(&names, &wanted, true)
+        real_dir(dir, Path::new("upstream-names"))?;
+        real_dir(dir, Path::new("upstream"))?;
+        Self::write_upstream(&values, tips, false)?;
+        Self::write_upstream(&names, tips, true)?;
+        if let Some(dirs) = dirs() {
+            refreshed.insert(
+                dir.to_owned(),
+                UpstreamRefresh {
+                    tips: tips.clone(),
+                    dirs,
+                },
+            );
+        }
+        Ok(())
     }
 
-    fn write_upstream(
-        upstream: &Path,
-        wanted: &std::collections::BTreeMap<&Path, &str>,
-        symbolic: bool,
-    ) -> Result<()> {
+    fn write_upstream(upstream: &Path, wanted: &UpstreamTips, symbolic: bool) -> Result<()> {
         // Remove old files before adding new ones. Git permits replacing a branch foo
         // by foo/bar and vice versa between refreshes.
         let mut dirs = vec![upstream.to_owned()];
@@ -209,12 +247,12 @@ impl Git {
                 fs::remove_dir(&path).map_err(io(&path))?;
             }
         }
-        for (&name, &id) in wanted {
+        for (name, id) in wanted {
             let path = upstream.join(name);
             let value = if symbolic {
                 format!("ref: upstream/{}", name.display())
             } else {
-                id.to_owned()
+                id.clone()
             };
             if read_trim(&path).as_deref() != Some(&value) {
                 real_dir(upstream, name.parent().unwrap())?;
@@ -272,6 +310,10 @@ impl Git {
             common: common.clone(),
         };
         if fresh {
+            UPSTREAM_REFRESHES
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&dir);
             let config = self.sanitized_config()?;
             let config = fs::read_to_string(&config).map_err(io(&config))?;
             // A sandbox shows none of the builder's own git config, so without a name of its own a
@@ -301,7 +343,7 @@ impl Git {
             }
             write_new(&initialized, "1\n")?;
         }
-        Self::refresh_upstream(&dir, &self.tips()?)?;
+        Self::refresh_upstream(&dir, &upstream_tips(&self.tips()?))?;
         write_new(&p.commondir, &format!("{}\n", common.display()))?;
         for (name, text) in [
             ("branch", branch.clone()),
@@ -350,6 +392,8 @@ impl Git {
         for e in entries.flatten() {
             let dir = e.path();
             if read_trim(&dir.join("worktree")).is_some_and(|w| Path::new(&w) == worktree) {
+                let mut refreshed = UPSTREAM_REFRESHES.lock().unwrap_or_else(|e| e.into_inner());
+                refreshed.remove(&dir);
                 let _ = fs::remove_dir_all(&dir);
             }
         }
@@ -554,12 +598,13 @@ impl Git {
         let Ok(tips) = self.tips() else {
             return synced;
         };
+        let upstream = upstream_tips(&tips);
         for e in entries.flatten() {
             let dir = e.path();
             let Some(branch) = read_trim(&dir.join("branch")) else {
                 continue;
             };
-            let _ = Self::refresh_upstream(&dir, &tips);
+            let _ = Self::refresh_upstream(&dir, &upstream);
             let Some(tip) = super::private_ref::tip(&dir.join("common"), &branch) else {
                 continue;
             };
@@ -668,8 +713,9 @@ impl Git {
             return;
         };
 
+        let upstream = upstream_tips(&tips);
         for (dir, branch, was) in &seen.0 {
-            let _ = Self::refresh_upstream(dir, &tips);
+            let _ = Self::refresh_upstream(dir, &upstream);
             let Some(now) = tips.get(&format!("refs/heads/{branch}")) else {
                 continue;
             };

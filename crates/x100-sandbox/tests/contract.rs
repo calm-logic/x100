@@ -280,6 +280,7 @@ async fn everyday_git_that_writes_refs_works_inside(backend: &dyn Backend) {
     std::fs::write(project.join("README"), "the builder's own change\n").unwrap();
     host(&["stash", "push", "-q", "-m", "the builder's"]);
     let theirs = host(&["rev-parse", "refs/stash"]);
+    let main_was = git.resolve("main").unwrap();
     let agent = AgentId::from_u128(5);
     let branch = format!("x100/{agent}");
     let wt = git.create_worktree(agent, &branch, "main").unwrap();
@@ -325,6 +326,7 @@ async fn everyday_git_that_writes_refs_works_inside(backend: &dyn Backend) {
         git rev-parse --verify -q main >/dev/null
         if g branch -D absent-branch 2>"$TMPDIR/absent-err"; then exit 1; fi
         grep -qi "not found" "$TMPDIR/absent-err"
+        # This checks local absence. The host-side git.resolve below checks repository protection.
         if g branch -D main; then exit 1; fi
         if g branch -r -d main; then exit 1; fi
         if g update-ref -d refs/remotes/main; then exit 1; fi
@@ -387,6 +389,7 @@ async fn everyday_git_that_writes_refs_works_inside(backend: &dyn Backend) {
         tip,
         "the daemon took the branch"
     );
+    assert_eq!(git.resolve("main").unwrap(), main_was);
     for made_inside in [
         "refs/tags/inside",
         "refs/heads/side",
@@ -469,6 +472,8 @@ async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
     let scratch_dir = first.dir.clone();
     let sandbox = backend.create(first).await.unwrap();
     let rel = object.strip_prefix(common.join("objects")).unwrap();
+    // The branch -D probe checks local absence. The host-side git.resolve assertions below
+    // check that the repository's branches did not move.
     let script = format!(
         "c={common}; s={shared}; \
          rm -f $s/{rel} 2>/dev/null; test -e $s/{rel} || echo removed-object; \

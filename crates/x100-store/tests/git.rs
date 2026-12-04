@@ -800,6 +800,8 @@ fn a_sandboxs_commit_is_taken_into_its_own_branch_and_the_daemons_moves_reach_it
     assert!(!p.refs.exists());
 }
 
+/// Store-layer regression guard. The sandbox contract test proves a real sandbox can shadow
+/// the checkpoint name while the daemon still recovers the project's commit.
 #[test]
 fn recovery_resolves_the_checkpoint_in_the_project_after_private_refs_change() {
     let (_dir, git) = project_with_history();
@@ -843,6 +845,51 @@ fn recovery_resolves_the_checkpoint_in_the_project_after_private_refs_change() {
         "checkpoint contents\n"
     );
     assert!(!wt.join("other.txt").exists());
+}
+
+#[test]
+fn upstream_refresh_skips_unchanged_tips_until_a_backing_directory_is_recreated() {
+    let (_dir, git) = project_with_history();
+    let agent = AgentId::from_u128(8);
+    let branch = format!("x100/{agent}");
+    let wt = git.create_worktree(agent, &branch, "main").unwrap();
+    let private = git.private_for(&wt, &branch).unwrap();
+    let value = private.common.with_file_name("upstream").join("main");
+    let name = private.common.with_file_name("upstream-names").join("main");
+    let main = git.resolve("main").unwrap().0;
+
+    // A walk would restore these files even with the same tips.
+    write(&value, "left alone");
+    write(&name, "left alone");
+    let reopened = Git::new(git.project_dir());
+    let seen = reopened.sync_in();
+    reopened.sync_out(&seen);
+    assert_eq!(fs::read_to_string(&value).unwrap(), "left alone");
+    assert_eq!(fs::read_to_string(&name).unwrap(), "left alone");
+
+    sh(git.project_dir(), &["branch", "new-upstream", "main"]);
+    reopened.sync_out(&seen);
+    assert_eq!(fs::read_to_string(&value).unwrap().trim(), main);
+    assert_eq!(
+        fs::read_to_string(&name).unwrap().trim(),
+        "ref: upstream/main"
+    );
+    assert_eq!(
+        fs::read_to_string(value.with_file_name("new-upstream"))
+            .unwrap()
+            .trim(),
+        main
+    );
+
+    // Keep the old directory alive so the empty replacement has a different identity.
+    let names = name.parent().unwrap();
+    fs::rename(names, names.with_file_name("old-upstream-names")).unwrap();
+    fs::create_dir(names).unwrap();
+    reopened.sync_in();
+    assert_eq!(
+        fs::read_to_string(&name).unwrap().trim(),
+        "ref: upstream/main"
+    );
 }
 
 #[test]
