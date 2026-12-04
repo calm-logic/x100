@@ -57,6 +57,7 @@
       "desktop_notifications": true,
       "disk_floor": 53687091200,
       "github": null,
+      "gitlab": false,
       "homebox": null,
       "last_turn_limit": {
         "nanos": 0,
@@ -157,12 +158,6 @@
         },
         "act_01M74XBRM0C3FCTXYGFPB9TPN4": {
           "agent": "agt_01M74XBRM07JAMJHN932A2MPE9",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M74XBRM0EQGQTEDJN9BV4JTT": {
-          "agent": "agt_01M74XBRM0AP50WQCX20FFHANC",
           "error": null,
           "request": "tool",
           "state": "CarriedOut"

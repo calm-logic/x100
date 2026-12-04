@@ -51,6 +51,7 @@
       "desktop_notifications": true,
       "disk_floor": 53687091200,
       "github": null,
+      "gitlab": false,
       "homebox": null,
       "last_turn_limit": {
         "nanos": 0,
@@ -108,12 +109,6 @@
     "prj_01M8XJ1EMHAVFGCJBDZ1X81YCP": {
       "actions": {
         "act_01M8XJ1GGMCWDPA9XH0JA5GPPV": {
-          "agent": "agt_01M8XJ1F08JEPJZZVX3D4VDQ90",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M8XJ1GH2QPFKM281CS187EWJ": {
           "agent": "agt_01M8XJ1F08JEPJZZVX3D4VDQ90",
           "error": null,
           "request": "tool",

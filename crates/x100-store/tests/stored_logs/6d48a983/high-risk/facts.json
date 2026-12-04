@@ -51,6 +51,7 @@
       "desktop_notifications": true,
       "disk_floor": 53687091200,
       "github": null,
+      "gitlab": false,
       "homebox": null,
       "last_turn_limit": {
         "nanos": 0,
@@ -221,7 +222,7 @@
       "files": {},
       "grants": [],
       "homebox": false,
-      "intent": null,
+      "intent": "",
       "jobs": {
         "job_01M6SBQ500226ANDS8S4FVN5ZR": {
           "does": "routine",
@@ -331,7 +332,7 @@
           "route": "builder_to_ceo"
         }
       },
-      "name": null,
+      "name": "prj_01M6SBQ500JQ0FWWSBP4PDREBP",
       "preview": null,
       "rating_due": false,
       "reflections": [],

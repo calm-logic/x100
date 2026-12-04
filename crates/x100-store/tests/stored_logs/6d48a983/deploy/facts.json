@@ -62,6 +62,7 @@
         "account": "builder",
         "way": "local_gh"
       },
+      "gitlab": false,
       "homebox": {
         "address": "http://127.0.0.1:42151",
         "credential": "ref_01M6SBQ500E2AGMBFH22GTS0KS",
@@ -211,7 +212,7 @@
       "files": {},
       "grants": [],
       "homebox": true,
-      "intent": null,
+      "intent": "",
       "jobs": {
         "job_01M6SBQ5000SJFHBQCQS21T0FR": {
           "does": "routine",
@@ -331,7 +332,7 @@
           "route": "builder_to_ceo"
         }
       },
-      "name": null,
+      "name": "prj_01M6SBQ5009VGWYGYNB9Q0AJEZ",
       "preview": null,
       "rating_due": false,
       "reflections": [],

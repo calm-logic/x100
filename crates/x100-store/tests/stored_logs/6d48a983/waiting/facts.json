@@ -65,6 +65,7 @@
       "desktop_notifications": false,
       "disk_floor": 53687091200,
       "github": null,
+      "gitlab": false,
       "homebox": null,
       "last_turn_limit": {
         "nanos": 0,
@@ -122,12 +123,6 @@
     "prj_01M6SBQ500HYR5DQ4QZC8C6BD0": {
       "actions": {
         "act_01M6SBQ5006XJ7QSMJDZ5T1QEH": {
-          "agent": "agt_01M6SBQ50088GZF13J402B14WB",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M6SBQ5008TPTJRJZN9KFZWR6": {
           "agent": "agt_01M6SBQ50088GZF13J402B14WB",
           "error": null,
           "request": "tool",
@@ -468,12 +463,6 @@
           "state": "CarriedOut"
         },
         "act_01M6SBQ500T548Q8WTPZC74RQX": {
-          "agent": "agt_01M6SBQ500E66TDJY8PXYF2TNF",
-          "error": null,
-          "request": "tool",
-          "state": "CarriedOut"
-        },
-        "act_01M6SBQ500TZ4Z2TKMC37GAKFT": {
           "agent": "agt_01M6SBQ500E66TDJY8PXYF2TNF",
           "error": null,
           "request": "tool",

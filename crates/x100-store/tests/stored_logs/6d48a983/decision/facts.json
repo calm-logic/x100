@@ -70,6 +70,7 @@
       "desktop_notifications": true,
       "disk_floor": 53687091200,
       "github": null,
+      "gitlab": false,
       "homebox": null,
       "last_turn_limit": {
         "nanos": 0,
@@ -185,7 +186,7 @@
       "files": {},
       "grants": [],
       "homebox": false,
-      "intent": null,
+      "intent": "",
       "jobs": {
         "job_01M6SBQ500VXPG9KMH1499XQZR": {
           "does": "routine",
@@ -209,7 +210,7 @@
           "route": "builder_to_ceo"
         }
       },
-      "name": null,
+      "name": "prj_01M6SBQ500GWH9G1K1W40MVS59",
       "preview": null,
       "rating_due": false,
       "reflections": [],
@@ -357,7 +358,7 @@
       "files": {},
       "grants": [],
       "homebox": false,
-      "intent": null,
+      "intent": "",
       "jobs": {
         "job_01M6SBQ5007FBA1YWMJ6F1WKVT": {
           "does": "routine",
@@ -419,7 +420,7 @@
           "route": "builder_to_ceo"
         }
       },
-      "name": null,
+      "name": "prj_01M6SBQ500W34HDAD4BKA4RZ4A",
       "preview": null,
       "rating_due": false,
       "reflections": [],
