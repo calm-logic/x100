@@ -569,7 +569,7 @@ pub fn run_state(info: &ThreadInfo) -> &'static str {
     }
 }
 
-/// Whether a thread is one of the agent's work: a lab driver's is not shown. A driver the state no
+/// Whether a thread is one of the agent's work: a driver that is not work is not shown. A driver the state no
 /// longer holds is a historical run and is shown.
 pub fn is_work(p: &ProjectState, key: &ThreadKey) -> bool {
     p.driver(key.driver)

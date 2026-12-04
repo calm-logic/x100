@@ -138,7 +138,14 @@ builds only with its `webkit` feature.
 - `x100-core` is at the bottom. `x100-store` and `x100-proto` sit on it.
 - `x100-drivers`, `x100-jobs`, `x100-router`, `x100-sandbox`, `x100-vault`, `x100-gate`, `x100-memory` and
   `x100-recorder` sit on `x100-core`, use `x100-store` where they persist anything, and do not depend on each other.
-- `x100-orch` uses those crates. The daemon calls the orchestrator to carry out reflection.
+- `x100-orch` sits on all of those, and `x100d` on everything. Reflection is carried out inside `x100-orch`.
+- `x100-client` depends on `x100-core` and `x100-proto` only. The two interfaces and `x100-mcp` depend on
+  `x100-client`.
+- `x100-preview` depends on no other crate of the workspace. `x100-app` depends on it.
+- `x100-bench` is a client of the daemon: it depends on `x100-client`, `x100-proto` and `x100-core`, and on
+  `x100-drivers`, `x100-sandbox`, `x100-vault` and `x100-gate` only for the solo arm, which runs one harness
+  outside x100 as the daemon would run it, its key in a vault and its requests out through the proxy and the
+  gate's rules. No crate depends on it.
 
 ## Domain model
 
@@ -661,7 +668,11 @@ project's loop has said that a new lead joined. Then the manager waits for a dri
 warm worker's driver is retired for it (`SlotNeeded`, below). A worker held back by a login never retires a
 manager's warm driver, since the login would keep that slot for the manager.
 
-The gate classifier and the rating of the builder’s requests each use a one-off decision model call.
+**proposed** Two parts of the daemon need a model's answer without an agent: the gate's classifier and the rating
+of the builder's requests (see [The chief's model and effort](#the-chiefs-model-and-effort)). Neither runs in a
+harness. Each is a **one-off call** to a decision model (see [Gate](#gate)), made by the daemon. It is not a
+driver and belongs to no agent. It is an event and a charge: the classifier's to the acting agent's lead or the
+project, the rating's to the project.
 
 **As built (R5).** The classifier and the rating share one calling path in `x100-orch/src/oneoff.rs`: the
 payer's budget is checked, the request goes through the vault's proxy, and the call, its charge and each use of
@@ -1112,7 +1123,7 @@ queued agents first, in rank order:
 3. What the delegator marked with `delegate`'s `priority`: urgent, normal (the default), later. It is recorded as
    `TaskEvent::PrioritySet`, and a `delegate` call recorded before priorities existed reads as normal. A task's
    size (see "Task size") orders nothing here.
-5. The longest waiting first.
+4. The longest waiting first.
 
 A turn is decided one at a time and each start takes its room, so a reset starts queued work in that order up to
 the caps, not all at once. A pass of the loop judges every agent it walks at one time, read once when the pass
@@ -1648,7 +1659,7 @@ acts on one of the [API resources](#api-resources):
 | `/evidence/` & `/files/` | `read_file` (**proposed (Tech, 2026-11-29)**), `add_file`, `record_evidence`, `add_evidence` | | |
 | `/vault/` | `list_secrets` (placeholder refs only) | | |
 | Sandbox | `start_process`, `stop_process`, `request_access` | | |
-| `/memories/` & `/skills/` | `remember`, `read_note`, `search_notes`, `search_log`, `thread` (its own), `load_skill`, `scratch_write`, `scratch_update`, `scratch_prune`, `read_memories` (its own, a manager's direct reports', the chief's anyone's) | `promote`, `scratch_prune` of a direct report's | `read_log`, `propose_change` |
+| `/memories/` & `/skills/` | `remember`, `read_note`, `search_notes`, `search_log`, `thread` (what its run may see), `load_skill`, `scratch_write`, `scratch_update`, `scratch_prune`, `read_memories` (its own, a manager's direct reports', the chief's anyone's) | `promote`, `scratch_prune` of a direct report's | `read_log`, `propose_change` |
 | `/workers/` | | `create_worker` | `form_team`, `set_effort`, `set_budget` |
 | `/integrations/` | | | `list_integrations`, `link_project`, `deploy` |
 
@@ -3838,11 +3849,41 @@ machine.
 - `remember` cites event positions. `read_note` and `search_notes` use the agent's own notes.
   `load_skill` records the skill revision read. `thread` searches the authorized passages in agent, task,
   chief and specification threads. The same scope applies to rankings and reads around a returned reference.
-  Raw terminal output stays in the terminal view. Quoted text cannot authorize an action.
+  Raw terminal output stays in the terminal view. Quoted text cannot authorize an action. See the next section.
 - A start pack carries the note index, at most 4 KiB with the newest first, and the skills list, at most 6 KiB
   with only the always-loaded skills in full. Note bodies are never in a pack.
 - `skills.write` lets the builder commit a skill to main.
 - Memory needs the project's code directory. Before the project is set up, the tools refuse.
+
+**As built (cut 1c, 2026-12-03): one thread tool for context.** `x100-store` keeps a full-text index of what
+agents and people said, and `thread` (an agent's tool, the builder's MCP tool and the daemon's `threads.search`)
+searches and reads it. **Decided by the owner, 2026-12-03:** agents scan threads, their own and task threads, with
+one tool that returns both, with full-text search and filters by field, and their subagents reach it too.
+
+- **Index.** SQLite FTS5, in each project's own database (`thread_words_fts`; the bundled SQLite has FTS5). Two
+  writers fill it as rows are admitted: the log's events (comments, task text, the chief's chat) and each agent's
+  transcript (messages, thinking summaries, tool calls, subagent descriptions). Raw terminal output and tool
+  results are not in it. Both are built from an allowlist of what is indexed, each text passing the vault's
+  redactor and the builder's hidden evaluator command before it is stored, at admission and on a rebuild alike.
+  `index_threads` rebuilds it from the source rows.
+- **What a search returns.** Ranked, bounded passages, each with a typed reference: thread kind (agent, task,
+  spec, chief) and id, agent, task, run, turn, position, author and time. Filters: block kind (message, thinking,
+  tool, subagent), agent, role, task, task state, whether the task's work landed, author and a time range. A read
+  is a window around a reference or a page of one thread, forward or back. `kind=subagent` on the caller's thread
+  lists the caller's subagents from verified child links, newest first, each with its thread, task, state,
+  outcome, last activity, context size, capture coverage (full or summary only) and model.
+- **Permissions.** The scope is derived from the authenticated run, never from arguments, and applied before
+  SQLite sees a word, so snippets, counts, rankings and windows all obey it. A run reads the shared record of
+  its own tasks (the ones it raised, was assigned or delegated, and the current one) and of finished work that
+  landed, and the transcripts of its own agent on its current task, including drivers a handoff or a crash
+  replaced. It never reads another agent's transcript, so a fresh reviewer cannot rebuild the author's session
+  through search, and the builder's hidden evaluator command never matches. A delegation links to the child
+  task's shared record only. The builder reads everything.
+- **Evidence.** A passage is quoted evidence with its author and position. It never authorizes an action: only
+  the daemon's authenticated records do, at the action boundary.
+- **Subagents.** A native subagent acts as its parent run: it reaches the x100 server through the parent's
+  endpoint and bearer and gets the parent's scope. Which harnesses start native subagents is in
+  `HARNESSES.md`. General SQL over the log stays deferred.
 
 **As built (ADD-34, PRD-112): the scratchpad.** Memory has two tiers. The notes above are the long-term tier,
 curated by reflection. The scratchpad is the short-term tier and is not in a repository at all: it is folded from

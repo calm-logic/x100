@@ -217,7 +217,7 @@ impl ChatView {
     /// Takes one entry of the chief's transcript, as following it does. Public so a test can play
     /// a turn step by step, at the pace it checks the view, rather than racing a driver's.
     pub fn on_transcript(&mut self, entry: Entry, cx: &mut Context<Self>) {
-        // Ignore lab drivers if any appear on the CEO's transcript.
+        // Ignore drivers that are not work, if any appear on the CEO's transcript.
         let is_lab = self
             .session
             .read(cx)

@@ -31,10 +31,20 @@ pub(super) fn message(
     }
     let me = at.id();
     at.files_exist(attachments)?;
-    if let Some(m) = in_reply_to
-        && at.state.message(m).is_none()
-    {
-        return Err(format!("there is no message {m} to reply to"));
+    if let Some(m) = in_reply_to {
+        let Some(replied) = at.state.message(m) else {
+            return Err(format!("there is no message {m} to reply to"));
+        };
+        // A reply joins the conversation it answers, so only a party to it may make one.
+        let party = match replied.message.route {
+            Route::BuilderToCeo | Route::CeoToBuilder | Route::DaemonToBuilder => at.is_ceo(),
+            Route::Between { from, to } => me == from || me == to,
+        };
+        if !party {
+            return Err(format!(
+                "message {m} is not one you sent or received, so you cannot reply to it"
+            ));
+        }
     }
     let route = match to {
         Recipient::Builder if at.is_ceo() => Route::CeoToBuilder,

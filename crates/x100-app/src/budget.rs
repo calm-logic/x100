@@ -1,6 +1,5 @@
 //! The Budget tab: spend against the project's budget, the objective's rounds where the project has
-//! one, then capacity, then each lead's spend against its own, spend per agent, tokens used, the
-//! lab's line, and which lines are stopped at their budget. Capacity is each login's usage
+//! one, then capacity, then each lead's spend against its own, spend per agent, tokens used, and which lines are stopped at their budget. Capacity is each login's usage
 //! windows, the work queued for capacity with why and when it is expected to start, and the
 //! machine's free memory and disk against the daemon's floors, which the tab asks the daemon for
 //! every few seconds while it is open.
@@ -165,7 +164,7 @@ fn section(title: &'static str) -> impl IntoElement {
 }
 
 /// A name, a meter, and what the line has spent, with a note when it is stopped.
-/// A line's face is its agent's, and the lab and a round, which are no agent, have none.
+/// A line's face is its agent's, and a round, which is no agent, has none.
 fn line(
     name: String,
     look: Option<Appearance>,

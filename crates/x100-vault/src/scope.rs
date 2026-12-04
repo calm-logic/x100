@@ -15,7 +15,7 @@ pub struct Requester {
     pub purpose: Purpose,
 }
 
-/// Whether `requester` may use `credential` by `via`. A lab driver gets nothing; otherwise the
+/// Whether `requester` may use `credential` by `via`. The
 /// project must be allowed, and the host (for the proxy) or the command (for the wrapper) must be
 /// on the credential's list.
 pub(crate) fn check(

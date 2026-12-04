@@ -550,39 +550,6 @@ fn git_dir_of(dir: &Path) -> BTreeMap<String, Vec<u8>> {
     out
 }
 
-#[test]
-fn an_export_holds_a_checkpoints_files_in_a_repository_of_its_own_and_writes_nothing_of_the_project()
- {
-    let (dir, git) = project_with_history();
-    let wt = git
-        .create_worktree(AgentId::from_u128(1), "x100/a", "main")
-        .unwrap();
-    write(&wt.join("src/main.rs"), "fn main() { work(); }\n");
-    write(&wt.join("untracked.txt"), "new\n");
-    let checkpoint = git.checkpoint(&wt, "a").unwrap();
-    let want = files_of(&wt);
-    let project = (files_of(dir.path()), git_dir_of(dir.path()));
-
-    let lab = tempfile::tempdir().unwrap();
-    let into = lab.path().join("run");
-    git.export(&checkpoint, &into).unwrap();
-
-    assert_eq!(
-        files_of(&into),
-        want,
-        "the checkpoint's files, modes included"
-    );
-    assert_eq!(sh(&into, &["rev-list", "--count", "HEAD"]).trim(), "1");
-    assert_eq!(sh(&into, &["status", "--porcelain"]), "");
-    assert_eq!(
-        (files_of(dir.path()), git_dir_of(dir.path())),
-        project,
-        "the project's files and its git directory are byte for byte as they were"
-    );
-    // A second export into the same place is refused rather than mixed with the first.
-    assert!(git.export(&checkpoint, &into).is_err());
-}
-
 /// What a merge made again on a moved target carries: the same change only when its patch is the
 /// one approved, wherever its lines now sit. The work changes line 15 of a 30-line page; each
 /// case moves main from where the work was first merged, and the merge is made again on it.

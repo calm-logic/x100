@@ -485,6 +485,48 @@ fn agents_message_their_manager_and_descendants_and_the_chief_messages_the_build
 }
 
 #[test]
+fn a_message_is_refused_to_another_branch_a_grandparent_or_oneself_and_a_reply_needs_a_part_in_it()
+{
+    let s = scene();
+    let message = |agent, reply| ToolCall::Message {
+        to: Recipient::Agent(agent),
+        body: "Hello".into(),
+        attachments: vec![],
+        in_reply_to: reply,
+        question: None,
+    };
+    // Product leads another branch than Backend's: neither way is allowed.
+    for (from, to) in [
+        (s.f.product, s.f.backend),
+        (s.f.backend, s.f.product),
+        (s.f.research, s.f.backend),
+        // Backend's manager's manager is not its manager.
+        (s.f.backend, s.f.ceo),
+        // Peers.
+        (s.f.backend, s.f.frontend),
+        (s.f.tech, s.f.product),
+        // Oneself.
+        (s.f.tech, s.f.tech),
+    ] {
+        assert!(
+            s.refused(from, &message(to, None))
+                .contains("immediate manager"),
+            "{from:?} to {to:?}"
+        );
+    }
+    // Down the tree, a manager reaches a worker below its lead, and the worker reaches its lead.
+    s.folds(s.f.ceo, &message(s.f.backend, None));
+    s.folds(s.f.backend, &message(s.f.tech, None));
+    // The question Product asked Tech: a party to it may reply, no one else may.
+    let reply = Some(s.f.lead_question);
+    assert!(
+        s.refused(s.f.backend, &message(s.f.tech, reply))
+            .contains("cannot reply")
+    );
+    s.folds(s.f.tech, &message(s.f.ceo, reply));
+}
+
+#[test]
 fn managers_delegate_to_own_workers_and_non_managers_cannot_delegate() {
     let s = scene();
     let research = Delegatee::Child(s.f.research);

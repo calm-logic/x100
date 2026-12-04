@@ -1,4 +1,4 @@
-//! What the lab reads and merges, against real git in a temporary directory: a change being prepared is
+//! What reflection reads and merges, against real git in a temporary directory: a change being prepared is
 //! read where it is and main elsewhere, a compaction is measured and turned into note changes, and
 //! a compaction merges note by note around what the agent wrote on main meanwhile.
 
@@ -39,7 +39,7 @@ fn three_notes(mem: &Memory) {
 }
 
 #[test]
-fn a_change_on_trial_is_read_on_its_branch_and_main_is_read_elsewhere() {
+fn a_change_being_prepared_is_read_on_its_branch_and_main_is_read_elsewhere() {
     let dir = tempfile::tempdir().unwrap();
     let mem = Memory::new(dir.path());
     three_notes(&mem);
@@ -48,7 +48,7 @@ fn a_change_on_trial_is_read_on_its_branch_and_main_is_read_elsewhere() {
         body: "Lunch is at one.".into(),
         sources: vec![Seq(30)],
     };
-    mem.change_notes(agent(), &branch(), &[rewrite], at(2000), "trial")
+    mem.change_notes(agent(), &branch(), &[rewrite], at(2000), "prepared")
         .unwrap();
     assert_eq!(
         mem.note_on(agent(), &note("lunch"), &branch())

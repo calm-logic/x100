@@ -759,10 +759,11 @@ impl Tool {
                  index has no room to list. Returns each match's name and first line."
             }
             Tool::SearchLog => {
-                "Search the project's log, the record of everything said and done: messages, \
-                 tasks, reports, specs, decisions. It is the ground truth; notes only summarise \
-                 it. Every word of `query` must appear in an event. Returns the newest matches \
-                 first, each with its number, which `remember` takes as a source."
+                "Search the project's decisions and scores in its log: what it was set up or \
+                 renamed to, the builder's objective (never its command) and each round's \
+                 score. Messages, tasks, reports and specs are in the threads: search them with \
+                 `thread`. Every word of `query` must appear in an event. Returns the newest \
+                 matches first, each with its number, which `remember` takes as a source."
             }
             Tool::Thread => {
                 "Search or read quoted evidence from the threads this run may see: agent threads \

@@ -350,7 +350,7 @@ fn the_builders_edits_in_the_checkout_do_not_reach_agents_until_committed() {
 }
 
 #[test]
-fn a_lab_driver_can_be_given_the_pack_sections_as_a_trial_branch_would_make_them() {
+fn a_pack_can_be_given_the_sections_as_a_reflection_branch_would_make_them() {
     let dir = tempfile::tempdir().unwrap();
     let mem = Memory::new(dir.path());
     mem.ensure_shared().unwrap();
