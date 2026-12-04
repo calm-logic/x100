@@ -342,10 +342,12 @@ fn stops(s: &ProjectState, item: Option<&InboxItem>) -> bool {
 }
 
 /// What the agent is steered with while it works: a comment on one of its tasks by its supervisor
-/// or the builder, or a direct message from an agent above it in its own branch.
+/// or the builder, a direct steer from the builder, or a direct message from an agent above it in
+/// its own branch.
 fn is_steer(s: &ProjectState, agent: AgentId, item: Option<&InboxItem>) -> bool {
     if let Some(InboxItem::Message { message }) = item {
         return s.message(*message).is_some_and(|m| match m.message.route {
+            Route::BuilderToAgent { to } => to == agent,
             Route::Between { from, to } => {
                 to == agent
                     && s.project()

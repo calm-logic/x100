@@ -38,6 +38,7 @@ pub(super) fn message(
         // A reply joins the conversation it answers, so only a party to it may make one.
         let party = match replied.message.route {
             Route::BuilderToCeo | Route::CeoToBuilder | Route::DaemonToBuilder => at.is_ceo(),
+            Route::BuilderToAgent { to } => me == to,
             Route::Between { from, to } => me == from || me == to,
         };
         if !party {
