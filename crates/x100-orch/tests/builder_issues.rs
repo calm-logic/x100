@@ -40,6 +40,7 @@ steps = [
 when = { input_contains = "A task for you: Open issue" }
 steps = [
   { call = { start_task = { task = "{{input:Task}}" } } },
+  { call = { schedule = { when = { once = { at = 4102444800000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } } },
   { sleep_ms = 1500 },
   { call = { update_task = { task = "{{input:Task}}",progress = {note = "Reading instructions."} } } },
   { call = { wait = { task = "{{input:Task}}",progress = {note = "Waiting for feedback."} } } }
@@ -82,6 +83,10 @@ async fn a_chief_reads_mid_turn_creations_and_delegates_only_the_unassigned_issu
             |item| matches!(chief.items.get(&item),Some(InboxItem::Raised{task}) if *task==id)
         ));
     }
+    w.until("chief goes idle with unread edit notices", |s| {
+        s.agent(w.ceo).unwrap().state == x100_core::agent::AgentState::Idle
+    })
+    .await;
     w.say(&format!(
         "Dispatch these issues\nLead: {tech}\nPerson: {person}\nOpen: {open}"
     ))
@@ -108,6 +113,33 @@ async fn a_chief_reads_mid_turn_creations_and_delegates_only_the_unassigned_issu
             .is_some_and(|c| c.body.contains("updated requirement"))
     }));
     assert!(w.log().iter().any(|e|matches!(e.event,ProjectEvent::BuilderNotice{agent,what:InboxItem::Comment{on:x100_core::comment::Target::Task(t),..},..} if agent==tech && t==open)));
+    let worker = state.agent(tech).unwrap();
+    let edit = worker
+        .items
+        .iter()
+        .find_map(|(item, what)| {
+            matches!(what,InboxItem::Comment{on:x100_core::comment::Target::Task(t),..} if *t==open)
+                .then_some(*item)
+        })
+        .unwrap();
+    w.until("worker opens its wait despite the edit", |s| {
+        !s.agent(tech).unwrap().waits.is_empty()
+    })
+    .await;
+    w.orch
+        .comment(
+            w.project,
+            x100_core::comment::Target::Task(open),
+            "Here is your feedback.".into(),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+    w.until("worker takes the edit together with the feedback", |s| {
+        !s.agent(tech).unwrap().inbox.waiting().any(|i| i == edit)
+    })
+    .await;
     let forged = ProjectEvent::BuilderTaskEdited {
         task: person,
         request_id: None,

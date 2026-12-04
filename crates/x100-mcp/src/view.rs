@@ -232,6 +232,11 @@ fn spec_line(s: &x100_core::fold::SpecItemRecord) -> String {
         Some(sub) => format!("{} / {sub}", s.spec.category),
         None => s.spec.category.clone(),
     };
+    let category = if category.is_empty() {
+        String::new()
+    } else {
+        format!(" · {category}")
+    };
     // A legacy spec's item is titled by its code.
     let code = s
         .spec
@@ -241,7 +246,7 @@ fn spec_line(s: &x100_core::fold::SpecItemRecord) -> String {
         .map(|c| format!("{c} "))
         .unwrap_or_default();
     format!(
-        "{} {code}{} · {category} · {} · revision {} by {} · {}",
+        "{} {code}{}{category} · {} · revision {} by {} · {}",
         s.spec.id,
         s.spec.title,
         words::spec_status(s.spec.status),
@@ -451,6 +456,9 @@ pub fn tasks(p: &ProjectState, finished: bool) -> String {
             extra.push(format!("serves {}", r.serves.join(", ")));
         }
         if let Some(task) = p.task(r.id) {
+            if task.assigned_to_builder {
+                extra.push("assigned to builder".into());
+            }
             extra.push(format!(
                 "revision {} · raised by {}",
                 task.revision,
@@ -515,21 +523,14 @@ pub fn found_tasks(p: &ProjectState, found: &task_search::Search<'_>) -> String 
     }
     let mut out = String::new();
     for m in &found.matches {
-        let assignee = m
-            .task
-            .state
-            .assignment()
-            .map(|a| {
-                let role = p.agent(a.assignee).map_or("unknown", |r| r.role.as_str());
-                format!("  {role} {}", a.assignee)
-            })
-            .unwrap_or_else(|| {
-                if m.task.assigned_to_builder {
-                    "  builder".into()
-                } else {
-                    String::new()
-                }
-            });
+        let assignee = if m.task.assigned_to_builder {
+            "  builder".to_owned()
+        } else if let Some(a) = m.task.state.assignment() {
+            let role = p.agent(a.assignee).map_or("unknown", |r| r.role.as_str());
+            format!("  {role} {}", a.assignee)
+        } else {
+            String::new()
+        };
         let marks = roadmap::marks(m.task.priority, m.task.size);
         let _ = writeln!(
             out,
@@ -587,6 +588,9 @@ pub fn task(p: &ProjectState, task: TaskId) -> Option<String> {
     }
     let status = roadmap::Status::of(p, t).label();
     match t.state.assignment() {
+        _ if t.assigned_to_builder => {
+            let _ = writeln!(out, "Assignee: builder · {status}");
+        }
         Some(a) => {
             let _ = writeln!(
                 out,
@@ -595,9 +599,6 @@ pub fn task(p: &ProjectState, task: TaskId) -> Option<String> {
                 a.assignee,
                 words::effort(a.effort)
             );
-        }
-        None if t.assigned_to_builder => {
-            let _ = writeln!(out, "Assignee: builder · {status}");
         }
         None => {
             let _ = writeln!(out, "Assignee: nobody yet · {status}");

@@ -575,6 +575,16 @@ impl ProjectState {
                     return Err(invalid("only the builder edits issue fields"));
                 }
                 let old = self.tasks.get(task).ok_or(unknown(record))?;
+                if fields.assignee.is_some()
+                    && (old.state.assignment().is_some() && !old.state.is_finished()
+                        || matches!(old.state, crate::task::TaskState::PersonDone { .. })
+                            && fields.assignee
+                                == Some(crate::builder_edit::PersonAssignment::Unassigned))
+                {
+                    return Err(invalid(
+                        "cannot change assignment while held by an agent or remove it from completed person work",
+                    ));
+                }
                 if request_id.is_some()
                     && (old.builder_request_id.is_some()
                         || self

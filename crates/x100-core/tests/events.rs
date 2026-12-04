@@ -409,6 +409,24 @@ fn project_events() -> Vec<ProjectEvent> {
                 task: TaskId::from_u128(5),
             },
         },
+        P::BuilderNotice {
+            agent: agent(1),
+            item: InboxItemId::from_u128(4),
+            what: InboxItem::BuilderDocument {
+                document: x100_core::id::SpecDocId::from_u128(1),
+            },
+        },
+        P::Task {
+            task: TaskId::from_u128(1),
+            event: TaskEvent::BuilderCompleted {
+                commit: x100_core::git::CommitId("a".repeat(40)),
+                note: None,
+            },
+        },
+        P::Task {
+            task: TaskId::from_u128(1),
+            event: TaskEvent::BuilderReopened,
+        },
         P::BuilderTaskEdited {
             task: TaskId::from_u128(5),
             request_id: Some("issue-123".into()),

@@ -660,8 +660,12 @@ impl Orchestrator {
     ) -> Result<(), DriverError> {
         let ctl = self.ctl(project).ok_or(DriverError::NotFound)?;
         let (ack, done) = oneshot::channel();
-        ctl.send(project::Ctl::Interrupt { agent, ack })
-            .map_err(|_| DriverError::NotLive)?;
+        ctl.send(project::Ctl::Interrupt {
+            agent,
+            task: None,
+            ack,
+        })
+        .map_err(|_| DriverError::NotLive)?;
         match done.await {
             Ok(true) => Ok(()),
             _ => Err(DriverError::NotLive),

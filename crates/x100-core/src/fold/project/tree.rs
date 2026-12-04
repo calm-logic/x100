@@ -314,6 +314,9 @@ impl ProjectState {
             }
             _ => {}
         }
+        if rec.assigned_to_builder && matches!(by, Actor::Agent(_)) {
+            return Err("task is assigned to the builder".into());
+        }
         let me = match by {
             Actor::Builder => return Ok(()),
             Actor::Daemon => return Err("the daemon does not size tasks".to_owned()),

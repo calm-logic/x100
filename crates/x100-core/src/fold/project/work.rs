@@ -477,10 +477,15 @@ impl ProjectState {
             ));
         }
         if rec.assigned_to_builder
-            && matches!(
-                event,
-                TaskEvent::Delegated(_) | TaskEvent::Reassigned { .. }
-            )
+            && (matches!(s.by, Actor::Agent(_))
+                && matches!(
+                    event,
+                    TaskEvent::Cancelled { .. } | TaskEvent::SizeSet { .. }
+                )
+                || matches!(
+                    event,
+                    TaskEvent::Delegated(_) | TaskEvent::Reassigned { .. }
+                ))
         {
             return Err((
                 Some(record),
@@ -490,6 +495,20 @@ impl ProjectState {
             ));
         }
         let next = task::next(&rec.state, event).map_err(on(record))?;
+        // A new delegation to the same worker reuses its task worktree.
+        if matches!(rec.state, TaskState::Open)
+            && let TaskEvent::Delegated(a) = event
+        {
+            for branch in self.branches.values_mut().filter(|b| {
+                b.task == id
+                    && b.worker == a.assignee
+                    && b.status == crate::codebase::BranchStatus::Discarded
+            }) {
+                branch.status = crate::codebase::BranchStatus::Active;
+                ch.record(Record::Branch(branch.id));
+            }
+        }
+
         // A note from an agent the task was handed on from is that agent's, not the task's.
         let noted_above = match (s.by, rec.state.assignment()) {
             (Actor::Agent(by), Some(a)) if a.assignee != by && a.handed_on_by(by) => Some(by),
@@ -506,6 +525,7 @@ impl ProjectState {
         }
         let (was_queued, now_queued) = (queued_with(&rec.state), queued_with(&next));
         let scheduled = match event {
+            TaskEvent::BuilderReopened => None,
             TaskEvent::Scheduled => next.assignment().map(|a| a.assignee),
             TaskEvent::Delegated(_) if matches!(next, TaskState::Pending(_)) => None,
             // Its new assignee has not been started on it: the scheduler tells it.

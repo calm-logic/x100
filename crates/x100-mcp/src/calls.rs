@@ -101,7 +101,7 @@ pub async fn call(
             if tool == Tool::CreateTask {
                 for item in &mut items {
                     if let Some(obj) = item.as_object_mut()
-                        && !obj.contains_key("request_id")
+                        && obj.get("request_id").is_none_or(Value::is_null)
                     {
                         let mut bytes = [0; 16];
                         getrandom::fill(&mut bytes)
@@ -136,14 +136,24 @@ pub async fn call(
             serde_json::to_string_pretty(&result).map_err(|e| e.to_string())
         }
         Tool::CreateSpecDocument => {
+            let project = project(c, a)?;
             let doc = c
                 .request(x100_proto::CreateSpecDocument {
-                    project: project(c, a)?,
+                    project,
                     title: a.needed("title").into(),
                     description: a.text("description").unwrap_or_default().into(),
                 })
                 .await
                 .map_err(failed)?;
+            c.wait_for(SETTLE, |snapshot| {
+                snapshot
+                    .projects
+                    .get(&project)?
+                    .spec_doc(doc.id)
+                    .map(|_| ())
+            })
+            .await
+            .map_err(failed)?;
             Ok(format!("{} revision {}", doc.id, doc.revision))
         }
         Tool::CreateSpec | Tool::UpdateSpec => {

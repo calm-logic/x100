@@ -184,6 +184,10 @@ impl Inbox {
         self.insert(item, arrived, true)
     }
 
+    pub fn has_waking_item(&self) -> bool {
+        self.waiting().any(|id| self.wakes(id))
+    }
+
     pub fn wakes(&self, item: InboxItemId) -> bool {
         self.items
             .get(&item)

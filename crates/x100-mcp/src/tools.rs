@@ -51,6 +51,7 @@ pub enum Tool {
 #[derive(Debug, Clone, Copy)]
 pub enum Kind {
     Text,
+    NullableText,
     Number,
     Flag,
     Object,
@@ -560,7 +561,7 @@ pub const TOOLS: &[Spec] = &[
             opt("title", Kind::Text, "Issue title."),
             opt(
                 "request_id",
-                Kind::Text,
+                Kind::NullableText,
                 "Reuse this client id for idempotent retries.",
             ),
             opt("specs", Kind::List, "Linked specification ids."),
@@ -571,8 +572,8 @@ pub const TOOLS: &[Spec] = &[
                 "Issue priority.",
             ),
             opt("size", Kind::Number, "Size from 1 to 5."),
-            opt("parent", Kind::Text, "Parent task id."),
-            opt("milestone", Kind::Text, "Milestone."),
+            opt("parent", Kind::NullableText, "Parent task id."),
+            opt("milestone", Kind::NullableText, "Milestone."),
             opt(
                 "assignee",
                 Kind::OneOf(&["builder", "unassigned"]),
@@ -612,8 +613,8 @@ pub const TOOLS: &[Spec] = &[
                 "Issue priority.",
             ),
             opt("size", Kind::Number, "Size from 1 to 5."),
-            opt("parent", Kind::Text, "Parent task id."),
-            opt("milestone", Kind::Text, "Milestone."),
+            opt("parent", Kind::NullableText, "Parent task id."),
+            opt("milestone", Kind::NullableText, "Milestone."),
             opt(
                 "assignee",
                 Kind::OneOf(&["builder", "unassigned"]),
@@ -1028,6 +1029,7 @@ pub fn schema(spec: &Spec) -> Map<String, Value> {
     let mut properties = Map::new();
     for p in spec.params {
         let mut s = match p.kind {
+            Kind::NullableText => json!({"type":["string","null"]}),
             Kind::Text => json!({ "type": "string" }),
             Kind::Number => json!({ "type": "integer", "minimum": 0 }),
             Kind::Flag => json!({ "type": "boolean" }),
@@ -1080,7 +1082,7 @@ impl Args {
                 Some(v) => v,
             };
             let fits = match p.kind {
-                Kind::Text => v.is_string(),
+                Kind::NullableText | Kind::Text => v.is_string(),
                 Kind::Number => v.is_u64(),
                 Kind::Flag => v.is_boolean(),
                 Kind::Object => v.is_object() || v.is_string(),
@@ -1166,6 +1168,7 @@ impl Args {
 
 fn kind_words(kind: Kind) -> &'static str {
     match kind {
+        Kind::NullableText => "text or null",
         Kind::Text => "text",
         Kind::Number => "a whole number of 0 or more",
         Kind::Flag => "true or false",
@@ -1180,6 +1183,23 @@ fn kind_words(kind: Kind) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn editable_issue_fields_allow_explicit_null_in_the_published_schema() {
+        for (name, fields) in [
+            ("update_task", &["parent", "milestone"][..]),
+            ("create_task", &["request_id"][..]),
+        ] {
+            let spec = Tool::named(name).unwrap();
+            let schema = schema(spec);
+            for field in fields {
+                assert_eq!(
+                    schema["properties"][field]["type"],
+                    json!(["string", "null"])
+                );
+            }
+        }
+    }
 
     #[test]
     fn names_are_unique_and_plain() {

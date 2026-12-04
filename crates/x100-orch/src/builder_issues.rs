@@ -180,7 +180,7 @@ fn notice(
         comment: id,
     };
     let mut events = vec![
-        (Actor::Builder, ProjectEvent::Commented(comment)),
+        (Actor::Daemon, ProjectEvent::Commented(comment)),
         deliver(clock, chief, item.clone()),
     ];
     if let Some(worker) = worker
@@ -201,8 +201,14 @@ impl Orchestrator {
         blocking(move || {
             let writer = ctx.writer();
             let id = patch.task;
+            let interrupt = matches!(patch.state, Some(CloseState::Cancel | CloseState::Discard))
+                .then(|| writer.read(|s| s.task(id).and_then(|r| r.state.worked_by())))
+                .flatten();
             let events = writer.read(|s| update(s, writer.clock(), patch))?;
             writer.append(events)?;
+            if let Some(worker) = interrupt {
+                ctx.interrupt(worker, Some(id));
+            }
             writer.read(|s| receipt(s, id))
         })
         .await
@@ -328,9 +334,17 @@ fn update(s: &ProjectState, clock: &dyn Clock, patch: UpdateIssue) -> Result<Eve
     if patch.title.as_ref().is_some_and(|v| v.trim().is_empty()) {
         return Err(Refused::Rejected("a task needs a title".into()));
     }
-    if patch.assignee.is_some() && r.state.assignment().is_some() {
+    if patch.assignee.is_some() && r.state.assignment().is_some() && !r.state.is_finished() {
         return Err(Refused::WrongState(
             "an agent already holds this task".into(),
+        ));
+    }
+    if matches!(r.state, x100_core::task::TaskState::PersonDone { .. })
+        && patch.assignee == Some(x100_core::builder_edit::PersonAssignment::Unassigned)
+        && patch.state != Some(CloseState::Reopen)
+    {
+        return Err(Refused::WrongState(
+            "reopen completed builder work before removing its assignee".into(),
         ));
     }
     let mut events = vec![];
@@ -368,6 +382,13 @@ fn update(s: &ProjectState, clock: &dyn Clock, patch: UpdateIssue) -> Result<Eve
             .unwrap()
             .iter()
             .filter(|(k, v)| !matches!(k.as_str(), "task" | "if_revision")
+                && (match k.as_str() {
+                    "sha" | "note" => matches!(patch.state, Some(CloseState::Done)),
+                    "reason" =>
+                        matches!(patch.state, Some(CloseState::Cancel | CloseState::Discard)),
+                    "survivor" => matches!(patch.state, Some(CloseState::Discard)),
+                    _ => true,
+                })
                 && (!v.is_null() || matches!(k.as_str(), "parent" | "milestone"))
                 && !v.as_array().is_some_and(Vec::is_empty))
             .map(|(k, v)| format!("{k} = {v}"))
@@ -413,12 +434,27 @@ fn update(s: &ProjectState, clock: &dyn Clock, patch: UpdateIssue) -> Result<Eve
                     let other = receipt(s, survivor)?;
                     reason = format!("Duplicate of T-{:03}: {reason}", other.number);
                 }
-                let event = TaskEvent::Cancelled { reason };
-                x100_core::task::next(&r.state, &event)
-                    .map_err(|e| Refused::WrongState(e.to_string()))?;
-                events.push(task_event(event));
+                events.extend(
+                    crate::tools::curate::cancel_events(s, clock, Actor::Builder, id, &reason)
+                        .map_err(Refused::WrongState)?,
+                );
             }
-            CloseState::Reopen => events.push(task_event(TaskEvent::BuilderReopened)),
+            CloseState::Reopen => {
+                events.insert(0, task_event(TaskEvent::BuilderReopened));
+                for branch in s
+                    .task_branches(id)
+                    .filter(|b| b.status == x100_core::codebase::BranchStatus::Active)
+                {
+                    events.push((
+                        Actor::Daemon,
+                        ProjectEvent::BranchUpdated {
+                            branch: branch.id,
+                            head: branch.head.clone(),
+                            status: Some(x100_core::codebase::BranchStatus::Discarded),
+                        },
+                    ));
+                }
+            }
             CloseState::Done => {
                 if !patch.assignee.map_or(r.assigned_to_builder, |a| {
                     a == x100_core::builder_edit::PersonAssignment::Builder
@@ -438,7 +474,7 @@ fn update(s: &ProjectState, clock: &dyn Clock, patch: UpdateIssue) -> Result<Eve
                 let git = crate::ctx::git_of(s)
                     .ok_or_else(|| Refused::WrongState("project has no code directory".into()))?;
                 let main = git
-                    .resolve("refs/heads/main")
+                    .resolve(&crate::branches::main_branch(&git).map_err(Refused::Rejected)?)
                     .map_err(|e| Refused::Rejected(e.to_string()))?;
                 if !git
                     .is_ancestor(&commit, &main)
@@ -456,9 +492,12 @@ fn update(s: &ProjectState, clock: &dyn Clock, patch: UpdateIssue) -> Result<Eve
     if events.is_empty() {
         return Err(Refused::Rejected("no fields to update".into()));
     }
+    let mut state = r.state.clone();
     for (_, event) in &events {
-        if let ProjectEvent::Task { event, .. } = event {
-            x100_core::task::next(&r.state, event)
+        if let ProjectEvent::Task { task, event } = event
+            && *task == id
+        {
+            state = x100_core::task::next(&state, event)
                 .map_err(|e| Refused::WrongState(e.to_string()))?;
         }
     }

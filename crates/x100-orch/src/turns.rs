@@ -255,8 +255,8 @@ fn unfinished(
     let to_come = a
         .inbox
         .waiting()
-        .any(|i| a.items.get(&i) == Some(&InboxItem::Task { task }));
-    let answer_to_come = waited && a.inbox.waiting().next().is_some();
+        .any(|i| a.inbox.wakes(i) && a.items.get(&i) == Some(&InboxItem::Task { task }));
+    let answer_to_come = waited && a.inbox.has_waking_item();
     (!answer_to_come && a.waits.is_empty() && !to_come).then_some(task)
 }
 
@@ -345,7 +345,7 @@ pub(crate) fn ended(state: &ProjectState, clock: &dyn Clock, e: Ending) -> Event
         };
         // After `TurnEnded` the inbox holds only what waits for a turn, since this turn's items
         // are then handled.
-        let nothing_waiting = a.inbox.waiting().next().is_none();
+        let nothing_waiting = !a.inbox.has_waking_item();
         // An agent woken from its waits that did not wait again still has them open.
         let next = if !a.waits.is_empty() {
             Some(AgentEvent::StillWaiting)

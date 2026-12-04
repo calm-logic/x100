@@ -77,6 +77,7 @@ pub(crate) enum Ctl {
     /// was running to stop.
     Interrupt {
         agent: AgentId,
+        task: Option<TaskId>,
         ack: oneshot::Sender<bool>,
     },
     /// The builder stopped work: the drivers of these agents, or of every agent for `None`, end
@@ -655,7 +656,7 @@ impl Loop {
                 Some(c) = ctl.recv() => match c {
                     Ctl::Stop { driver, ack } => self.stop(driver, ack),
                     Ctl::Resize { driver, size, ack } => self.resize(driver, size, ack),
-                    Ctl::Interrupt { agent, ack } => self.interrupt(agent, ack),
+                    Ctl::Interrupt { agent, task, ack } => self.interrupt(agent, task, ack),
                     Ctl::Halt { agents, ack } => self.halt(agents.as_deref(), ack),
                     Ctl::Fired { job, at, ack } => {
                         self.fired(job, at).await;
@@ -892,11 +893,15 @@ impl Loop {
     }
 
     /// Told to each of the agent's drivers with a turn running. No running turn answers no.
-    fn interrupt(&self, agent: AgentId, ack: oneshot::Sender<bool>) {
+    fn interrupt(&self, agent: AgentId, task: Option<TaskId>, ack: oneshot::Sender<bool>) {
         let asked: Vec<_> = self
             .live
             .iter()
-            .filter(|((a, _), live)| *a == agent && live.state == LiveState::Busy)
+            .filter(|((a, slot), live)| {
+                *a == agent
+                    && live.state == LiveState::Busy
+                    && (task.is_none() || slot.is_none() || *slot == task)
+            })
             .filter_map(|(_, live)| {
                 let (tx, rx) = oneshot::channel();
                 live.cmds.send(Cmd::Interrupt(tx)).ok().map(|()| rx)

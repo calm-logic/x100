@@ -1167,6 +1167,26 @@ async fn paused_builder_edits_record_revisions_and_notices_without_starting_a_tu
     };
     let result=c.request(UpdateTasks{project,items:vec![serde_json::json!({"task":first.task,"title":"Record releases","if_revision":first.revision})]}).await.unwrap();
     assert!(matches!(&result[0],TaskEditResult::Applied(r) if r.revision>first.revision));
+    let git = x100_store::Git::new(std::path::PathBuf::from(
+        d.env.project_dir("builder-issues"),
+    ));
+    let commit = git.resolve("HEAD").unwrap();
+    let transitions=c.request(UpdateTasks {project,items:vec![
+        serde_json::json!({"task":first.task,"state":"done","sha":commit}),
+        serde_json::json!({"task":first.task,"assignee":"unassigned"}),
+        serde_json::json!({"task":first.task,"state":"reopen","size":2,"priority":"urgent","sha":"ignored"})
+    ]}).await.unwrap();
+    assert!(
+        matches!(
+            transitions[..],
+            [
+                TaskEditResult::Applied(_),
+                TaskEditResult::Refused { .. },
+                TaskEditResult::Applied(_)
+            ]
+        ),
+        "{transitions:?}"
+    );
     let changed = c
         .request(UpdateSpecification {
             project,
@@ -1184,8 +1204,22 @@ async fn paused_builder_edits_record_revisions_and_notices_without_starting_a_tu
     let state = c.request(GetProject { project }).await.unwrap();
     assert_eq!(state.drivers().count(), 0);
     let chief = state.agent(state.project().unwrap().ceo).unwrap();
-    assert_eq!(chief.inbox.waiting().count(), 5);
+    assert!(
+        !state
+            .signals()
+            .iter()
+            .any(|s| s.kind == x100_core::signal::SignalKind::SteeringComment)
+    );
+    assert_eq!(chief.inbox.waiting().count(), 7);
     assert!(chief.inbox.waiting().all(|id| !chief.inbox.wakes(id)));
-    assert_eq!(state.task(first.task).unwrap().spec_ids(), &[spec.id]);
+    let issue = state.task(first.task).unwrap();
+    assert!(
+        issue
+            .thread
+            .iter()
+            .filter_map(|e| e.comment())
+            .all(|c| !c.body.contains("ignored"))
+    );
+    assert_eq!(issue.spec_ids(), &[spec.id]);
     d.finish().await;
 }

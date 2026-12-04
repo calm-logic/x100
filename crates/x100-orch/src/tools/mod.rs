@@ -10,7 +10,7 @@
 mod access;
 mod catalogue;
 mod coverage;
-mod curate;
+pub(crate) mod curate;
 mod entities;
 mod evidence;
 mod integrate;

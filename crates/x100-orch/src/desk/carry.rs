@@ -488,7 +488,13 @@ pub(super) fn execute(
     }
     // The comment that asked for it is in the log first, so it waits for the next turn.
     if let Some(agent) = plan.interrupt {
-        ctx.interrupt(agent);
+        ctx.interrupt(
+            agent,
+            match call {
+                ToolCall::CancelTask { task, .. } => Some(*task),
+                _ => None,
+            },
+        );
     }
     Ok(Done::Reply(reply))
 }

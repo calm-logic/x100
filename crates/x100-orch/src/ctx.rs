@@ -69,10 +69,10 @@ impl ProjectCtx {
     }
 
     /// Stops `agent`'s running turn, if it has one, without waiting for it to stop.
-    pub fn interrupt(&self, agent: x100_core::id::AgentId) {
+    pub fn interrupt(&self, agent: x100_core::id::AgentId, task: Option<x100_core::id::TaskId>) {
         if let Some(ctl) = self.ctl.get().and_then(|c| c.upgrade()) {
             let (ack, _) = tokio::sync::oneshot::channel();
-            let _ = ctl.send(crate::project::Ctl::Interrupt { agent, ack });
+            let _ = ctl.send(crate::project::Ctl::Interrupt { agent, task, ack });
         }
     }
 

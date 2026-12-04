@@ -694,3 +694,45 @@ async fn a_chief_past_half_its_window_in_a_held_wait_ends_the_turn_and_compacts_
     );
     drop(r.daemon);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_paused_held_wait_keeps_the_builder_edit_until_resumed() {
+    let r = Rig::holding_for(60).await;
+    let (project, _) = r.brief("BOUND").await;
+    let (tech, task) = r
+        .until(project, "Tech is in its first wait", |s| {
+            let tech = agent_named(s, "Tech")?;
+            let task = task_titled(s, "Bound me")?;
+            (!s.agent(tech)?.waits.is_empty()).then_some((tech, task))
+        })
+        .await;
+    r.client
+        .request(x100_proto::PauseProject { project })
+        .await
+        .unwrap();
+    let rows = r
+        .client
+        .request(x100_proto::UpdateTasks {
+            project,
+            items: vec![serde_json::json!({"task":task,"ask":"New instructions"})],
+        })
+        .await
+        .unwrap();
+    assert!(matches!(rows[..], [x100_proto::TaskEditResult::Applied(_)]));
+    let item=r.until(project,"worker notice is queued",|s|s.agent(tech)?.items.iter().find_map(|(id,what)|matches!(what,x100_core::inbox::InboxItem::Comment{on:Target::Task(t),..} if *t==task).then_some(*id))).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let state = r
+        .client
+        .request(x100_proto::GetProject { project })
+        .await
+        .unwrap();
+    assert!(
+        state
+            .agent(tech)
+            .unwrap()
+            .inbox
+            .waiting()
+            .any(|i| i == item)
+    );
+    assert!(!state.agent(tech).unwrap().waits.is_empty());
+}
