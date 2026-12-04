@@ -1289,7 +1289,7 @@ fn quiet(p: &ProjectState) -> bool {
             DriverState::Starting | DriverState::Running | DriverState::Compacting
         )
     });
-    !busy && p.agents().all(|a| a.inbox.waiting().next().is_none())
+    !busy && p.agents().all(|a| !a.inbox.has_waking_item())
 }
 
 fn waiting_keys(p: &ProjectState) -> BTreeSet<x100_core::fold::Key> {
@@ -1696,5 +1696,51 @@ mod tests {
         assert!(!done.contains(&copy), "{done}");
         let detail = view::task(&p, f.copy).unwrap();
         assert!(detail.contains("· Cancelled ·"), "{detail}");
+    }
+
+    #[test]
+    fn passive_builder_notice_does_not_block_quiet() {
+        use x100_core::agent::AgentEvent;
+        use x100_core::event::{Envelope, ProjectEvent};
+        use x100_core::id::InboxItemId;
+        use x100_core::inbox::InboxItem;
+        use x100_core::party::Actor;
+
+        let (f, mut p, _) = project();
+        assert!(quiet(&p), "fixture project should start quiet");
+        let seq = p.seq().map_or(1, |s| s.0 + 1);
+        let at = f.log.last().unwrap().at;
+        p.apply(&Envelope {
+            seq: Seq(seq),
+            at,
+            by: Actor::Builder,
+            event: ProjectEvent::BuilderNotice {
+                agent: f.ceo,
+                item: InboxItemId::from_u128(101),
+                what: InboxItem::Task { task: f.api },
+            },
+        })
+        .unwrap();
+        assert!(
+            quiet(&p),
+            "passive BuilderNotice must not keep wait(until=idle) from seeing quiet"
+        );
+        p.apply(&Envelope {
+            seq: Seq(seq + 1),
+            at,
+            by: Actor::Daemon,
+            event: ProjectEvent::Agent {
+                agent: f.ceo,
+                event: AgentEvent::Delivered {
+                    item: InboxItemId::from_u128(102),
+                    what: InboxItem::Task { task: f.api },
+                },
+            },
+        })
+        .unwrap();
+        assert!(
+            !quiet(&p),
+            "a waking inbox item must keep quiet false until handled"
+        );
     }
 }
