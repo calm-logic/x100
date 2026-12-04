@@ -543,6 +543,14 @@ async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
     .await;
     assert_eq!(stdout(&scratch), "ready", "{}", text(&scratch));
     assert!(scratch_dir.join("git-worktrees/left/HEAD").is_file());
+    let registered = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&project)
+        .args(["worktree", "list", "--porcelain"])
+        .output()
+        .unwrap();
+    assert!(registered.status.success());
+    assert!(!String::from_utf8_lossy(&registered.stdout).contains("worktree /tmp/left"));
     sandbox.destroy().await.unwrap();
     assert!(!scratch_dir.exists());
     let mut again = spec("gitwall-again", base.path(), &wt);
@@ -556,6 +564,10 @@ async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
     let moved = git.commit(&wt, "record restored files").unwrap().unwrap();
     assert_eq!(stdout(&run(&reopened, "git rev-parse HEAD").await), moved.0);
     assert!(git.resolve("refs/tags/local-kept").is_err());
+    assert!(
+        !wt.join("hook-ran").exists(),
+        "the daemon ran a private hook"
+    );
     reopened.destroy().await.unwrap();
 }
 
