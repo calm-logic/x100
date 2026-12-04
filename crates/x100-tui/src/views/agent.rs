@@ -1,4 +1,4 @@
-//! The pages of an agent beside its output: its notes, its skills and the trials about them.
+//! The pages of an agent beside its output: its notes and its skills.
 
 use x100_client::memory::{memory_history, memory_view};
 use x100_client::wording::Names;
@@ -8,7 +8,6 @@ use x100_core::memory::SkillScope;
 use x100_proto::Skills;
 
 use super::Ctx;
-use super::settings::{trial_change, trial_state};
 use crate::app::MemoryRead;
 use crate::page::{BOLD, DIM, GOOD, Page, Target, WARN, span, spans};
 
@@ -113,29 +112,6 @@ pub fn skills(c: &Ctx, agent: AgentId, loaded: &Option<Result<Skills, String>>) 
                 page.blank();
             }
         }
-    }
-    page
-}
-
-pub fn trials(c: &Ctx, agent: AgentId) -> Page {
-    let mut page = Page::new();
-    let mut any = false;
-    for t in c.p.trials_about(agent) {
-        any = true;
-        page.styled(
-            format!(
-                "{} · {}",
-                trial_change(c, &t.trial.change),
-                trial_state(t.state)
-            ),
-            BOLD,
-        );
-        if let Some(why) = &t.why {
-            page.paragraph(why, "  ", c.width);
-        }
-    }
-    if !any {
-        page.text("No trial is about its skills or notes.");
     }
     page
 }

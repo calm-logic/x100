@@ -755,7 +755,6 @@ impl App {
                     'w' => AgentMode::Waits,
                     'm' => AgentMode::Memories,
                     'k' => AgentMode::Skills,
-                    't' => AgentMode::Trials,
                     'g' => AgentMode::Signals,
                     _ => return,
                 };

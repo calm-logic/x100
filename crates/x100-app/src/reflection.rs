@@ -1,27 +1,25 @@
-//! An agent's memories, skills and trials, as a small view of its own for the Team tab's view of
+//! An agent's memories, skills and signals, as a small view of its own for the Team tab's view of
 //! an agent: `Reflection::new(session, project, agent, cx)` makes it, and the Team tab places it
 //! beside or under the agent's output. The notes and skills are what the repositories hold, from
 //! `memories.list` and `skills.list`, asked again whenever the folded state says one changed; the
 //! state's own record of them only says when to ask, and stands in for the notes' names while the
-//! answer is on its way. Trials are the lab's, from `trials.list`: the view shows those about the
-//! agent, which the state says which of, with each arm's scores and why one was dropped or stopped.
+//! answer is on its way.
 
 use crate::widgets;
 use gpui::{Context, Entity, FontWeight, SharedString, Subscription, Window, div, prelude::*, px};
 use x100_client::Change;
 use x100_client::memory::{HISTORY_EVENTS, HistoryRow, MemoryView, memory_history, memory_view};
 use x100_core::event::{Envelope, ProjectEvent};
-use x100_core::fold::{ProjectPart, ProjectState, TrialRecord};
-use x100_core::id::{AgentId, ProjectId, TrialId};
+use x100_core::fold::{ProjectPart, ProjectState};
+use x100_core::id::{AgentId, ProjectId};
 use x100_core::memory::{SkillRef, SkillScope};
-use x100_core::trial::{Arm, TrialChange, TrialState};
-use x100_proto::{Memories, Skills, Trials};
+use x100_proto::{Memories, Skills};
 
 use crate::markdown::Markdown;
 use crate::notice::{self, Outcome};
 use crate::select;
 use crate::session::{Session, SessionEvent};
-use crate::{theme, words};
+use crate::theme;
 
 /// What a call has given so far.
 enum Fetch<T> {
@@ -58,8 +56,6 @@ struct Signature {
     /// The skills the agent has loaded, and every skill change that reached a main branch.
     skills: Vec<(SkillRef, u32)>,
     committed: Vec<(SkillRef, u32, String)>,
-    /// A trial's runs are scored one by one, each a change the view must ask again for.
-    trials: Vec<(TrialId, TrialState, usize)>,
     /// How many signals are about the agent's work, which the state alone shows.
     signals: usize,
 }
@@ -89,27 +85,12 @@ impl Signature {
                 .iter()
                 .map(|s| (s.skill.clone(), s.version.0, s.commit.0.clone()))
                 .collect(),
-            trials: shown_trials(p, agent)
-                .into_iter()
-                .map(|t| (t.trial.id, t.state, t.runs.len()))
-                .collect(),
             signals: p
                 .signals()
                 .iter()
                 .filter(|s| s.agent == Some(agent))
                 .count(),
         })
-    }
-}
-
-/// The trials an agent's page lists: those about its skills and memory, and on the CEO's page
-/// every trial, since the CEO proposes and runs them all. A new shared skill is no agent's until
-/// one loads it, so without this its trial would be on no page.
-fn shown_trials(p: &ProjectState, agent: AgentId) -> Vec<&TrialRecord> {
-    if p.project().is_some_and(|project| project.ceo == agent) {
-        p.trials().collect()
-    } else {
-        p.trials_about(agent).collect()
     }
 }
 
@@ -121,17 +102,15 @@ pub enum Section {
     /// Its short-term entries, which expire.
     Scratchpad,
     Skills,
-    Trials,
     /// What went well and badly in the agent's work, newest first, which reflection reads.
     Signals,
 }
 
 impl Section {
-    pub const ALL: [Section; 5] = [
+    pub const ALL: [Section; 4] = [
         Section::LongTerm,
         Section::Scratchpad,
         Section::Skills,
-        Section::Trials,
         Section::Signals,
     ];
 
@@ -140,7 +119,6 @@ impl Section {
             Section::LongTerm => "Long-term memory",
             Section::Scratchpad => "Short-term scratchpad",
             Section::Skills => "Skills",
-            Section::Trials => "Trials",
             Section::Signals => "Signals",
         }
     }
@@ -151,7 +129,6 @@ impl Section {
             Section::LongTerm => "long-term",
             Section::Scratchpad => "scratchpad",
             Section::Skills => "skills",
-            Section::Trials => "trials",
             Section::Signals => "signals",
         }
     }
@@ -172,10 +149,9 @@ pub struct Reflection {
     seen: Option<Signature>,
     memories: Fetch<MemoryData>,
     skills: Fetch<Skills>,
-    trials: Fetch<Trials>,
     /// Which sections are open, by `Section as usize`. A builder's choice for this agent: data
     /// refreshes leave it alone, and opening another agent makes a new view with all folded.
-    open: [bool; 5],
+    open: [bool; 4],
     _subscription: Subscription,
 }
 
@@ -205,8 +181,7 @@ impl Reflection {
             seen: None,
             memories: Fetch::Loading,
             skills: Fetch::Loading,
-            trials: Fetch::Loading,
-            open: [false; 5],
+            open: [false; 4],
             _subscription: subscription,
         };
         view.refresh(cx);
@@ -215,7 +190,7 @@ impl Reflection {
 
     /// What each call answered: `None` while it is loading, `Some(None)` when it gave its lists
     /// and `Some(Some(outcome))` when it did not. Signals come from the state, never a call.
-    pub fn notes(&self) -> [Option<Option<&Outcome>>; 5] {
+    pub fn notes(&self) -> [Option<Option<&Outcome>>; 4] {
         fn of<T>(f: &Fetch<T>) -> Option<Option<&Outcome>> {
             match f {
                 Fetch::Loading => None,
@@ -227,7 +202,6 @@ impl Reflection {
             of(&self.memories),
             of(&self.memories),
             of(&self.skills),
-            of(&self.trials),
             Some(None),
         ]
     }
@@ -244,13 +218,12 @@ impl Reflection {
     }
 
     /// Each section's count and whether it is open.
-    pub fn sections(&self, cx: &gpui::App) -> [SectionShown; 5] {
+    pub fn sections(&self, cx: &gpui::App) -> [SectionShown; 4] {
         let listed = self.listed(cx);
         let counts = [
             listed.notes.len(),
             listed.scratchpad.len(),
             listed.skills.len(),
-            listed.trials.len(),
             listed.signals.len(),
         ];
         Section::ALL.map(|section| SectionShown {
@@ -295,14 +268,6 @@ impl Reflection {
             async move { c.list_skills(project, None).await },
             |this, r, cx| {
                 this.skills = r.map_or_else(Fetch::Said, Fetch::Ready);
-                cx.notify();
-            },
-        );
-        notice::run(
-            cx,
-            async move { client.list_trials(project).await },
-            |this, r, cx| {
-                this.trials = r.map_or_else(Fetch::Said, Fetch::Ready);
                 cx.notify();
             },
         );
@@ -353,50 +318,6 @@ fn empty(text: &'static str) -> impl IntoElement {
         .child(text)
 }
 
-/// One arm's runs so far, summed: the checks they passed of all they ran, how many runs, and
-/// what they cost.
-fn arm_line(t: &TrialRecord, arm: Arm) -> String {
-    let runs: Vec<_> = t.runs.iter().filter(|r| r.arm == arm).collect();
-    let side = match arm {
-        Arm::Baseline => "Without the change",
-        Arm::Changed => "With the change",
-    };
-    if runs.is_empty() {
-        return format!("{side}: no runs yet");
-    }
-    let passed: u32 = runs.iter().map(|r| r.checks_passed).sum();
-    let total: u32 = runs.iter().map(|r| r.checks_total).sum();
-    let cost = runs
-        .iter()
-        .fold(x100_core::money::Money::ZERO, |a, r| a + r.cost);
-    let count = match runs.len() {
-        1 => "1 run".to_owned(),
-        n => format!("{n} runs"),
-    };
-    format!(
-        "{side}: {passed} of {total} checks passed over {count}, {}",
-        words::money(cost)
-    )
-}
-
-/// Why a trial ended without its change, where it did.
-fn why_line(t: &TrialRecord) -> Option<String> {
-    let why = t.why.as_ref()?;
-    match t.state {
-        TrialState::Discarded => Some(format!("Dropped: {why}")),
-        TrialState::Stopped => Some(format!("Stopped: {why}")),
-        _ => None,
-    }
-}
-
-fn trial_change(change: &TrialChange) -> String {
-    match change {
-        TrialChange::EditSkill { skill, .. } => format!("A change to the skill {}", skill.name.0),
-        TrialChange::NewSkill { skill, .. } => format!("A new skill, {}", skill.name.0),
-        TrialChange::CompactMemory { .. } => "Compacting its memory".into(),
-    }
-}
-
 /// One card: a note or a skill as the view lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Card {
@@ -406,32 +327,7 @@ pub struct Card {
     pub body: Option<String>,
 }
 
-/// One trial as the view shows it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TrialCard {
-    /// What was proposed.
-    pub change: String,
-    pub state: String,
-    /// Each arm's runs and scores, without the change and with it.
-    pub without: String,
-    pub with: String,
-    /// Why it was dropped or stopped.
-    pub why: Option<String>,
-}
-
-impl TrialCard {
-    fn of(t: &TrialRecord) -> TrialCard {
-        TrialCard {
-            change: trial_change(&t.trial.change),
-            state: x100_client::words::trial_state(t.state).into(),
-            without: arm_line(t, Arm::Baseline),
-            with: arm_line(t, Arm::Changed),
-            why: why_line(t),
-        }
-    }
-}
-
-/// What the view lists: the agent's long-term notes and scratchpad, the skills it can load, the trials about it and the
+/// What the view lists: the agent's long-term notes and scratchpad, the skills it can load and the
 /// signals about its work.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Listed {
@@ -443,7 +339,6 @@ pub struct Listed {
     /// `x100_client::memory`. Without the daemon's answer, the sections as they are empty.
     pub memory: MemoryView,
     pub skills: Vec<Card>,
-    pub trials: Vec<TrialCard>,
     pub signals: Vec<SignalCard>,
 }
 
@@ -501,7 +396,7 @@ impl Reflection {
     /// until then.
     pub fn listed(&self, cx: &gpui::App) -> Listed {
         let agent = self.agent;
-        let (names, loaded, about, signals) = self
+        let (names, loaded, signals) = self
             .session
             .read(cx)
             .project(self.project, |p, _| {
@@ -510,10 +405,6 @@ impl Reflection {
                     a.map(|a| a.memories.keys().map(|n| n.0.clone()).collect::<Vec<_>>())
                         .unwrap_or_default(),
                     a.map(|a| a.skills.clone()).unwrap_or_default(),
-                    shown_trials(p, agent)
-                        .into_iter()
-                        .cloned()
-                        .collect::<Vec<_>>(),
                     p.signals()
                         .iter()
                         .rev()
@@ -523,16 +414,6 @@ impl Reflection {
                 )
             })
             .unwrap_or_default();
-        // The state says which trials are about the agent; the daemon's answer is what is shown.
-        let trials = match &self.trials {
-            Fetch::Ready(all) => all
-                .trials
-                .iter()
-                .filter(|t| about.iter().any(|a| a.trial.id == t.trial.id))
-                .map(TrialCard::of)
-                .collect(),
-            _ => about.iter().map(TrialCard::of).collect(),
-        };
         let cards = |rows: &[x100_client::memory::MemoryRow]| -> Vec<Card> {
             rows.iter()
                 .map(|r| Card {
@@ -622,7 +503,6 @@ impl Reflection {
             scratchpad,
             memory,
             skills,
-            trials,
             signals,
         }
     }
@@ -657,25 +537,6 @@ impl Render for Reflection {
             .enumerate()
             .map(|(i, c)| card_of("skill", i, c).debug_selector(move || format!("skill-{i}")))
             .collect();
-        let trial_cards: Vec<_> = listed
-            .trials
-            .iter()
-            .enumerate()
-            .map(|(i, t)| {
-                let lines = [Some(&t.without), Some(&t.with), t.why.as_ref()];
-                let body = div()
-                    .debug_selector(move || format!("trial-{i}"))
-                    .flex()
-                    .flex_col()
-                    .children(lines.into_iter().flatten().cloned().map(select::text));
-                card(
-                    t.change.clone(),
-                    t.state.clone(),
-                    Some(AnyBody(body.into_any_element())),
-                )
-            })
-            .collect();
-
         let signal_cards: Vec<_> = listed
             .signals
             .iter()
@@ -757,12 +618,10 @@ impl Render for Reflection {
             scratch_above,
             Vec::new(),
             Vec::new(),
-            Vec::new(),
         ];
         let mut below = [
             long_below,
             scratch_below,
-            Vec::new(),
             Vec::new(),
             Vec::new(),
         ];
@@ -770,21 +629,18 @@ impl Render for Reflection {
             self.memories.note(),
             self.memories.note(),
             self.skills.note(),
-            self.trials.note(),
             None,
         ];
         let counts = [
             memory_cards.len(),
             scratch_cards.len(),
             skill_cards.len(),
-            trial_cards.len(),
             signal_cards.len(),
         ];
         let empties = [
             listed.memory.long_term.empty,
             listed.memory.scratchpad.empty,
             "No skills yet.",
-            "No trials about this agent.",
             "Nothing signalled about its work yet.",
         ];
         let mut cards = [
@@ -797,10 +653,6 @@ impl Render for Reflection {
                 .map(IntoElement::into_any_element)
                 .collect::<Vec<_>>(),
             skill_cards
-                .into_iter()
-                .map(IntoElement::into_any_element)
-                .collect::<Vec<_>>(),
-            trial_cards
                 .into_iter()
                 .map(IntoElement::into_any_element)
                 .collect::<Vec<_>>(),

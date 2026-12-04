@@ -342,7 +342,7 @@ fn a_drivers_work_is_handed_on_when_the_builder_replaces_or_stops_it() {
 }
 
 #[test]
-fn notes_and_trials_are_what_the_daemon_reads_for_the_agent() {
+fn notes_are_what_the_daemon_reads_for_the_agent() {
     let mut o = started();
     o.run.settle(o.project);
     o.open("Product");
@@ -363,16 +363,6 @@ fn notes_and_trials_are_what_the_daemon_reads_for_the_agent() {
     }
     for n in &notes.notes {
         assert!(text.contains(&n.name.0), "{text}");
-    }
-
-    o.screen.press(KeyCode::Char('t'));
-    let text = o.screen.text();
-    let about = o.state().trials_about(product).count();
-    if about == 0 {
-        assert!(
-            text.contains("No trial is about its skills or notes."),
-            "{text}"
-        );
     }
 
     // Reflect now is a task for the CEO: the daemon refuses while the CEO holds the builder's.

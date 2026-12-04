@@ -44,7 +44,6 @@ impl App {
                 (AgentMode::Waits, "w waits and jobs"),
                 (AgentMode::Memories, "m memory"),
                 (AgentMode::Skills, "k skills"),
-                (AgentMode::Trials, "t trials"),
                 (AgentMode::Signals, "g signals"),
             ];
             let bar = modes
@@ -91,7 +90,6 @@ impl App {
                         AgentMode::Waits => views::team::waits(&c, a.id),
                         AgentMode::Memories => views::agent::memories(&c, &a.memories),
                         AgentMode::Skills => views::agent::skills(&c, a.id, &a.skills),
-                        AgentMode::Trials => views::agent::trials(&c, a.id),
                         AgentMode::Signals => views::agent::signals(&c, a.id),
                     },
                 },

@@ -166,7 +166,6 @@ pub enum AgentMode {
     Waits,
     Memories,
     Skills,
-    Trials,
     Signals,
 }
 

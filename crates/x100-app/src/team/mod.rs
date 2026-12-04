@@ -56,7 +56,7 @@ pub struct TeamView {
     listed: Vec<AgentId>,
     threads: Option<Entity<ThreadPane>>,
     _threads_observer: Option<Subscription>,
-    /// The agent's memories, skills and trials, under its thread.
+    /// The agent's memories, skills and signals, under its thread.
     reflection: Option<Entity<Reflection>>,
     /// User override for whether the bottom terminal pane is expanded; `None` uses the default
     /// (collapsed to the latest-thought strip when the agent has subagents, expanded otherwise).

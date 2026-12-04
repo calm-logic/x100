@@ -309,7 +309,7 @@ fn respond(
     strings(&body["instructions"], &mut system);
     strings(&body["systemInstruction"], &mut system);
     let mut first = String::new();
-    if let Some(message) = body["messages"].as_array().and_then(|m| m.first()) {
+    if let Some(message) = body["messages"].as_array().or_else(|| body["contents"].as_array()).and_then(|m| m.first()) {
         strings(message, &mut first);
     }
     let Shared {

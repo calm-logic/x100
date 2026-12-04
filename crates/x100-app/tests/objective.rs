@@ -27,7 +27,7 @@ use x100_core::fold::ProjectState;
 use x100_core::harness::HarnessKind;
 use x100_core::id::{AgentId, OneOffCallId, ProjectId};
 use x100_core::ledger::{Charge, ChargeSource, CostBasis, Payer};
-use x100_core::money::{Money, Percent, Usage};
+use x100_core::money::{Money, Usage};
 use x100_core::objective::{
     Direction, EvalOutcome, Objective, Round, RoundEnd, RoundEvent, RoundNo, RoundState, Score,
     Scored,

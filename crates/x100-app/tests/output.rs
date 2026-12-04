@@ -279,18 +279,18 @@ fn an_agent_that_runs_agents_shows_its_own_thread_too() {
         "the head is cut off above its pane: {head:?} in {team_pane:?} ({first:?})"
     );
 
-    // Its memories, skills and trials are folded; opening one keeps for this agent only.
+    // Its memories, skills and signals are folded; opening one keeps for this agent only.
     let open_sections = |vcx: &VisualTestContext, team: &Entity<TeamView>| {
         vcx.read(|cx| {
             let r = team.read(cx).reflection().expect("a reflection");
             r.read(cx).sections(cx).map(|s| s.open)
         })
     };
-    assert_eq!(open_sections(&vcx, &team), [false; 5]);
+    assert_eq!(open_sections(&vcx, &team), [false; 4]);
     click(&mut vcx, "section-skills");
     assert_eq!(
         open_sections(&vcx, &team),
-        [false, false, true, false, false]
+        [false, false, true, false]
     );
     click(&mut vcx, "thread-strip");
     assert!(!vcx.read(|cx| team.read(cx).thread_open()));
@@ -304,7 +304,7 @@ fn an_agent_that_runs_agents_shows_its_own_thread_too() {
     let tech = role(&state(&client, project), "Tech");
     assert_eq!(
         open_sections(&vcx, &team),
-        [false; 5],
+        [false; 4],
         "another agent opens with all folded"
     );
     let pane = vcx

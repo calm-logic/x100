@@ -1140,7 +1140,7 @@ mod tests {
         Harness, HarnessKind, Login, Machine, ModelName, ModelOffer, Support, Tier,
     };
     use x100_core::id::{AgentId, HarnessId, MachineId};
-    use x100_core::money::{Money, Percent, Price, Rates};
+    use x100_core::money::{Money, Price, Rates};
     use x100_core::party::Actor;
     use x100_core::project::Settings;
     use x100_core::time::Timestamp;
