@@ -279,12 +279,11 @@ pub fn media_type(name: &str) -> &'static str {
     }
 }
 
-/// What a project is called wherever it shows: its name, or "Untitled" until its CEO sets it up.
-/// Not "New project", which is what the control under the list says.
+/// The name from the project snapshot, or a placeholder while it is loading.
 pub fn project_name(p: Option<&x100_core::fold::ProjectState>) -> String {
     p.and_then(|p| p.project())
         .map(|p| p.name())
-        .unwrap_or("Untitled")
+        .unwrap_or("Loading project")
         .to_owned()
 }
 

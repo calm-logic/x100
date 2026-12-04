@@ -279,7 +279,7 @@ impl Shell {
             .unwrap_or(false)
     }
 
-    /// "x100" with the selected project's name, or "Untitled" until its CEO names it.
+    /// The window title includes the selected project's name.
     fn title_of(&self, cx: &Context<Self>) -> String {
         let session = self.session.read(cx);
         match session.selected() {

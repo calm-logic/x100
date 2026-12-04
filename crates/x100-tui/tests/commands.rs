@@ -361,7 +361,7 @@ fn new_takes_its_first_message_from_a_pipe_and_prints_the_project_id() {
     run.long_waits();
     let o = pipeline(
         &run,
-        "printf 'Hello there' | x100 new - | xargs -I{} \"$X100\" --socket \"$SOCK\" chat --project {} -f --until 'Hello there' --timeout 30",
+        "printf 'Hello there' | x100 new --name Greetings - | xargs -I{} \"$X100\" --socket \"$SOCK\" chat --project {} -f --until 'Hello there' --timeout 30",
     );
     assert_eq!(code(&o), 0, "{}", err(&o));
     let line = out(&o);
@@ -380,6 +380,6 @@ fn new_takes_its_first_message_from_a_pipe_and_prints_the_project_id() {
     assert_eq!(list.lines().count(), 1);
     let fields: Vec<&str> = list.trim_end().split('\t').collect();
     assert_eq!(fields[0], listed[0].project.to_string());
-    assert_eq!(fields[1], "Untitled");
+    assert_eq!(fields[1], "Greetings");
     assert_eq!(fields[2], p.agent_count().to_string());
 }

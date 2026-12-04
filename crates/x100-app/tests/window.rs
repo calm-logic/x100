@@ -1,7 +1,6 @@
 //! The app's window against a real daemon running the Fernleaf script, without a display: with no
-//! project, the CEO and the box for the first message, which creates the project as it is sent;
-//! a new project shown as "Untitled" until its CEO names it; "+ New project" and the
-//! existing-folder control; the Team tab following the state, opening agents, the drivers list, the
+//! project, source selection and creation, sending the first message, opening an existing folder,
+//! the Team tab following the state, opening agents, the drivers list, the
 //! tabs' dots, rows redrawn only when their own agent changes, and a new client seeing the same.
 
 mod common;
@@ -148,7 +147,7 @@ fn the_first_message_creates_the_project_and_the_team_tab_follows_the_organisati
         "no turn runs before the first message"
     );
 
-    // The first message, typed and sent with Enter, creates the project.
+    // Enter sends the first message to the chief.
     click(&mut vcx, "composer-input");
     vcx.simulate_input(
         "Launch Fernleaf\nA landing page for Fernleaf, a plant shop, with a waitlist.",
@@ -714,8 +713,7 @@ fn a_new_project_is_named_when_its_ceo_sets_it_up_and_another_waits_for_its_mess
         "gone after the drop"
     );
 
-    // "hi" creates a project, shown as "Untitled" while the CEO only answers: not "New project",
-    // which is what the control under the list says.
+    // The chief answers the greeting in the selected project.
     send(&mut vcx, "hi there");
     let project = pump_for(&mut vcx, &client, ("the CEO answers", WAIT), |s| {
         s.projects.iter().find_map(|(id, p)| {
