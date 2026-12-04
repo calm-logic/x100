@@ -257,7 +257,7 @@ fn two_runs_share_one_thread_and_an_earlier_card_opens_its_own_child() {
     assert_eq!(o.path(), 0);
     for (key, name, marker) in [
         ('m', "agent-memory", "LONG-TERM MEMORY"),
-        ('k', "agent-skills", "No skills yet"),
+        ('k', "agent-skills", "SHARED SKILLS"),
         ('g', "agent-events", "events"),
     ] {
         o.screen.press(KeyCode::Char(key));
