@@ -373,6 +373,16 @@ pub(super) fn message_block(
     tag: &str,
     width: usize,
 ) {
+    if who.chars().count() > 6 || body.is_empty() {
+        page.line(spans(vec![
+            span(who.to_owned(), style),
+            span(tag.to_owned(), WARN),
+        ]));
+        if !body.is_empty() {
+            page.paragraph(body, "  ", width);
+        }
+        return;
+    }
     let mut first = true;
     for line in crate::page::wrap(body, width.saturating_sub(7).max(10)) {
         if first {
