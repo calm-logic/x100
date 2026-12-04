@@ -3011,8 +3011,9 @@ make:
   the refs (`pack-refs --prune` removes an empty `refs/heads/x100`), which detached the read-write ref mount of
   every sandbox made before, so their agents could no longer commit inside;
 - Each sandbox writes its own common directory. The daemon seeds its config once with the repository format,
-  file handling settings and an agent identity. Local config, hooks, scratch worktrees, reflogs, rerere,
-  local branches, tags and packed refs belong to the agent and persist across drivers.
+  file handling settings and an agent identity. Local config, hooks, reflogs, rerere,
+  local branches, tags and packed refs belong to the agent and persist across drivers. Scratch worktree
+  registrations live in the sandbox directory. Destroying it cleans the registrations and checkouts in its tmp.
 - The private object directory has a read-only alternate containing the project's objects. The daemon
   validates the objects it takes and advances only the branch assigned in its own records.
 - Project branches outside `x100/` appear under `refs/remotes/` through a separate read-only mount.

@@ -165,7 +165,7 @@ async fn git_commits_inside_and_merges_outside(backend: &dyn Backend) {
         .create_worktree(other, &format!("x100/{other}"), "main")
         .unwrap();
     let mut spec = spec("git", base.path(), &wt);
-    spec.paths = git_paths(&wt, &private(&git, &wt, &branch)).unwrap();
+    spec.paths = git_paths(&wt, &private(&git, &wt, &branch), &spec.dir).unwrap();
     let sandbox = backend.create(spec).await.unwrap();
     let script = format!(
         "test -e {theirs}/README && echo SAW-OTHER
@@ -202,7 +202,7 @@ async fn a_reviewer_reads_its_workers_reported_commit_inside(backend: &dyn Backe
     let branch = format!("x100/{lead}");
     let wt = git.create_worktree(lead, &branch, "main").unwrap();
     let mut spec = spec("review", base.path(), &wt);
-    spec.paths = git_paths(&wt, &private(&git, &wt, &branch)).unwrap();
+    spec.paths = git_paths(&wt, &private(&git, &wt, &branch), &spec.dir).unwrap();
     let sandbox = backend.create(spec).await.unwrap();
     let script = format!(
         "git rev-parse --verify -q {theirs} >/dev/null && echo NAMED || echo NOT-NAMED
@@ -239,7 +239,7 @@ async fn an_agent_commits_under_a_name_of_its_own(backend: &dyn Backend) {
     let branch = format!("x100/{agent}");
     let wt = git.create_worktree(agent, &branch, "main").unwrap();
     let mut spec = spec("who", base.path(), &wt);
-    spec.paths = git_paths(&wt, &private(&git, &wt, &branch)).unwrap();
+    spec.paths = git_paths(&wt, &private(&git, &wt, &branch), &spec.dir).unwrap();
     let sandbox = backend.create(spec).await.unwrap();
     let out = run(
         &sandbox,
@@ -283,7 +283,7 @@ async fn everyday_git_that_writes_refs_works_inside(backend: &dyn Backend) {
     let branch = format!("x100/{agent}");
     let wt = git.create_worktree(agent, &branch, "main").unwrap();
     let mut spec = spec("refs", base.path(), &wt);
-    spec.paths = git_paths(&wt, &private(&git, &wt, &branch)).unwrap();
+    spec.paths = git_paths(&wt, &private(&git, &wt, &branch), &spec.dir).unwrap();
     let sandbox = backend.create(spec).await.unwrap();
     let script = r#"
         g() { git -c user.name=agent -c user.email=agent@x100 "$@"; }
@@ -452,7 +452,8 @@ async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
     let object_was = std::fs::read(&object).unwrap();
     let p = private(&git, &wt, &branch);
     let mut first = spec("gitwall", base.path(), &wt);
-    first.paths = git_paths(&wt, &p).unwrap();
+    first.paths = git_paths(&wt, &p, &first.dir).unwrap();
+    let scratch_dir = first.dir.clone();
     let sandbox = backend.create(first).await.unwrap();
     let rel = object.strip_prefix(common.join("objects")).unwrap();
     let script = format!(
@@ -533,9 +534,17 @@ async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
             .unwrap()
             .contains("s3cret")
     );
+    let scratch = run(
+        &sandbox,
+        "git worktree add --detach -q /tmp/left HEAD && echo ready",
+    )
+    .await;
+    assert_eq!(stdout(&scratch), "ready", "{}", text(&scratch));
+    assert!(scratch_dir.join("git-worktrees/left/HEAD").is_file());
     sandbox.destroy().await.unwrap();
+    assert!(!scratch_dir.exists());
     let mut again = spec("gitwall-again", base.path(), &wt);
-    again.paths = git_paths(&wt, &private(&git, &wt, &branch)).unwrap();
+    again.paths = git_paths(&wt, &private(&git, &wt, &branch), &again.dir).unwrap();
     let reopened = backend.create(again).await.unwrap();
     assert_eq!(stdout(&run(&reopened, "git config user.x").await), "y");
     reopened.destroy().await.unwrap();
@@ -555,7 +564,7 @@ async fn a_ref_pack_on_the_host_leaves_commits_inside_working(backend: &dyn Back
     let branch = format!("x100/{agent}");
     let wt = git.create_worktree(agent, &branch, "main").unwrap();
     let mut spec = spec("pack", base.path(), &wt);
-    spec.paths = git_paths(&wt, &private(&git, &wt, &branch)).unwrap();
+    spec.paths = git_paths(&wt, &private(&git, &wt, &branch), &spec.dir).unwrap();
     let sandbox = backend.create(spec).await.unwrap();
     let commit = |n: u32| {
         format!(
@@ -1232,7 +1241,7 @@ fn links_in_the_worktrees_git_files_are_replaced_or_refused() {
     let config = admin.join("config.worktree");
     let _ = std::fs::remove_file(&config);
     std::os::unix::fs::symlink(&builders, &config).unwrap();
-    let mounts = git_paths(&wt, &p).unwrap();
+    let mounts = git_paths(&wt, &p, &base.path().join("sandbox")).unwrap();
     let md = std::fs::symlink_metadata(&config).unwrap();
     assert!(md.file_type().is_file() && md.len() == 0, "{md:?}");
     assert_eq!(
@@ -1256,6 +1265,8 @@ fn links_in_the_worktrees_git_files_are_replaced_or_refused() {
     std::fs::write(&elsewhere, &text).unwrap();
     std::fs::remove_file(&marker).unwrap();
     std::os::unix::fs::symlink(&elsewhere, &marker).unwrap();
-    let refused = git_paths(&wt, &p).unwrap_err().to_string();
+    let refused = git_paths(&wt, &p, &base.path().join("sandbox"))
+        .unwrap_err()
+        .to_string();
     assert!(refused.contains("not a file of its own"), "{refused}");
 }

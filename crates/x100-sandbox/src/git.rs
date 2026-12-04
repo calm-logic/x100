@@ -43,7 +43,11 @@ pub struct GitPrivate {
 ///
 /// Known limits: every committed object of the project is readable. A worktree that is a whole
 /// repository of its own is the agent's own and needs nothing.
-pub fn git_paths(worktree: &Path, private: &GitPrivate) -> Result<Vec<Mount>, Error> {
+pub fn git_paths(
+    worktree: &Path,
+    private: &GitPrivate,
+    sandbox_dir: &Path,
+) -> Result<Vec<Mount>, Error> {
     let marker = worktree.join(".git");
     if marker.is_dir() {
         return Ok(Vec::new());
@@ -100,8 +104,17 @@ pub fn git_paths(worktree: &Path, private: &GitPrivate) -> Result<Vec<Mount>, Er
             .open(&config)
             .map_err(io(format!("making {}", config.display())))?;
     }
+    // A scratch checkout under the sandbox's tmp disappears on destroy. Remove its
+    // registration with it without running host git on the scratch metadata.
+    let worktrees = sandbox_dir.join("git-worktrees");
+    std::fs::create_dir_all(&worktrees).map_err(io(format!("creating {}", worktrees.display())))?;
     Ok(vec![
         Mount::read_write(&private.common),
+        Mount::bound(
+            worktrees,
+            private.common.join("worktrees"),
+            Access::ReadWrite,
+        ),
         Mount::read_write(&private.objects),
         Mount::read_only(&private.info),
         Mount::read_write(&private.refs),

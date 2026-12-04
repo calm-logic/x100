@@ -235,6 +235,7 @@ impl Git {
             "objects/info",
             "refs",
             "refs/remotes",
+            "worktrees",
             "refs/x100",
             "logs",
         ] {
