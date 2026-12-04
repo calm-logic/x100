@@ -617,7 +617,6 @@ fn is_record_map(at: &str) -> bool {
             | "actions"
             | "specs"
             | "files"
-            | "trials"
             | "machines"
             | "harnesses"
             | "credentials"

@@ -528,28 +528,6 @@ fn a_commit_puts_a_worktrees_work_on_its_branch_so_a_merge_carries_it() {
     assert!(!tree.contains_key("src/old.rs") && !tree.contains_key("debug.log"));
 }
 
-/// Every file under a repository's `.git`, by path, with its bytes.
-fn git_dir_of(dir: &Path) -> BTreeMap<String, Vec<u8>> {
-    fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<String, Vec<u8>>) {
-        for e in fs::read_dir(dir).unwrap() {
-            let path = e.unwrap().path();
-            let rel = path
-                .strip_prefix(root)
-                .unwrap()
-                .to_string_lossy()
-                .into_owned();
-            if path.is_dir() {
-                walk(root, &path, out);
-            } else {
-                out.insert(rel, fs::read(&path).unwrap());
-            }
-        }
-    }
-    let mut out = BTreeMap::new();
-    walk(&dir.join(".git"), &dir.join(".git"), &mut out);
-    out
-}
-
 /// What a merge made again on a moved target carries: the same change only when its patch is the
 /// one approved, wherever its lines now sit. The work changes line 15 of a 30-line page; each
 /// case moves main from where the work was first merged, and the merge is made again on it.
