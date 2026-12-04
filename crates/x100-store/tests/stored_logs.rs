@@ -117,7 +117,8 @@ fn every_stored_transcript_reads_through_the_thread_reads_as_historical_threads(
         .expect("python3 runs the Trials migration");
     assert!(
         output.status.success(),
-        "{}",
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
     let old_threads = fixture::thread_facts(migrated.path()).unwrap();

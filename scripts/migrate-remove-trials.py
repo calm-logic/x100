@@ -136,9 +136,9 @@ def migrate(db):
     return len(changes)
 
 
-def main(data, check):
-    if not (data / "daemon.sqlite").is_file() or not check.is_file():
-        raise ValueError("expected an x100 data directory and a built x100-fold-check")
+@contextlib.contextmanager
+def locked(data):
+    """The daemon's lock and every project's, taken as the daemon takes them, or a refusal."""
     with contextlib.ExitStack() as locks:
         for path in [data / "daemon.lock"] + [
             db.with_name("store.lock") for db in sorted(data.glob("projects/*/store.sqlite"))
@@ -148,25 +148,43 @@ def main(data, check):
                 fcntl.lockf(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except OSError as e:
                 raise RuntimeError(f"{path} is held, so the daemon or a check is running: {e}")
+        yield
+
+
+def main(data, check):
+    if not (data / "daemon.sqlite").is_file() or not check.is_file():
+        raise ValueError("expected an x100 data directory and a built x100-fold-check")
+    done = []
+    with locked(data):
         plans = {db: plan(db) for db in sorted(data.glob("projects/*/store.sqlite"))}
         copies = [backup_of(db) for db, (changes, _) in plans.items() if changes and backup_of(db).exists()]
         if copies:
             raise RuntimeError(
                 "nothing was changed. These copies of an earlier attempt are in the way, remove or "
                 "restore them by hand first: " + ", ".join(map(str, copies)))
-        done = []
         try:
             for db, (changes, drivers) in plans.items():
                 if changes:
                     apply(db, changes, drivers)
                     done.append(db)
                 print(f"{db.parent.name}: {len(changes)} rows rewritten", flush=True)
-            subprocess.run([check.resolve(), data, "--tasks", "--threads"], check=True)
         except BaseException:
-            for db in reversed(done):
-                restore(db)
-                print(f"{db.parent.name}: put back as it was", flush=True)
+            put_back(done)
             raise
+    # The check takes the same locks, so they are let go for it and taken again to put the
+    # projects back if it does not fold them.
+    try:
+        subprocess.run([check.resolve(), data, "--tasks", "--threads"], check=True)
+    except BaseException:
+        with locked(data):
+            put_back(done)
+        raise
+
+
+def put_back(done):
+    for db in reversed(done):
+        restore(db)
+        print(f"{db.parent.name}: put back as it was", flush=True)
 
 
 if __name__ == "__main__":
