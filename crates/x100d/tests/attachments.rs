@@ -36,7 +36,7 @@ price = { input = 1.0, output = 5.0 }
 
 # The chief's copy of the builder's message, sent back to the builder whole.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A message from the builder." }
 steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nPlans." } } },
   { call = { raise_task = { title = "Read the plan", ask = "Read the plan.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },

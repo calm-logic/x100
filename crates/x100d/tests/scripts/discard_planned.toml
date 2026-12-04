@@ -8,7 +8,7 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A message from the builder." }
 steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nKeep the roadmap current." } } },
   { call = { raise_task = { title = "Prepare the roadmap", ask = "Prepare the roadmap.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },

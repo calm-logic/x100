@@ -35,7 +35,7 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A message from the builder." }
 steps = [{ call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nKeep the session." } } },
   { call = { raise_task = { title = "{{input}}", ask = "{{input}}", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },

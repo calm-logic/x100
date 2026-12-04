@@ -321,7 +321,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A message from the builder." }
 steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nDeep tree." } } },
   { call = { raise_task = { title = "Build deep tree", ask = "Build deep tree.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },

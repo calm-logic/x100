@@ -352,7 +352,8 @@ async fn every_driver_runs_contained_in_its_agents_sandbox() {
     until(&client, a, "the builder's task is done", |p| {
         p.tasks()
             .any(|t| {
-                t.task.raised_by == x100_core::party::Party::Builder
+                t.task.parent.is_none()
+                    && t.task.title == "Ship the page"
                     && matches!(t.state, TaskState::Done(..))
             })
             .then_some(())

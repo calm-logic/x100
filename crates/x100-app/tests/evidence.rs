@@ -11,7 +11,6 @@ use common::*;
 use gpui::Entity;
 use x100_app::tabs::{MainPanel, Tab};
 use x100_core::evidence::Shown;
-use x100_core::party::Party;
 use x100_core::task::TaskState;
 use x100_proto::CreateProject;
 
@@ -26,10 +25,10 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A message from the builder." }
 steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nA todo page." } } },
-  { call = { raise_task = { title = "Build the todo page", ask = "Build the todo page.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { raise_task = { title = "Make a todo page", ask = "Build the todo page.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the app.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "The todo feature", ask = "One page to add todos.", attachments = [] } }, effort = "low" } }, save = "job" },
@@ -110,7 +109,9 @@ fn a_recorded_page_shows_in_files_as_evidence_of_its_task() {
             let p = s.projects.get(&project)?;
             p.tasks()
                 .find(|t| {
-                    t.task.raised_by == Party::Builder && matches!(t.state, TaskState::Done(..))
+                    t.task.parent.is_none()
+                        && t.task.title == "Make a todo page"
+                        && matches!(t.state, TaskState::Done(..))
                 })
                 .map(|t| t.task.id)
         }))
