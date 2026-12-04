@@ -568,6 +568,11 @@ pub fn task(p: &ProjectState, task: TaskId) -> Option<String> {
         t.revision,
         party(p, t.task.raised_by)
     );
+    for id in t.spec_ids() {
+        if let Some(record) = p.spec_entity(*id) {
+            let _ = writeln!(out, "Specification: {} ({id})", record.spec.title);
+        }
+    }
     if let Some(milestone) = &t.milestone {
         let _ = writeln!(out, "Milestone: {milestone}");
     }
