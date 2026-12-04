@@ -209,8 +209,9 @@ async fn a_reviewer_reads_its_workers_reported_commit_inside(backend: &dyn Backe
          echo \"KIND $(git cat-file -t {sha})\"
          git diff --stat main {sha} | head -1
          echo \"SHOWN $(git show {sha}:convert.py)\"
-         mkdir \"$TMPDIR/review\" && git archive {sha} | tar -x -C \"$TMPDIR/review\" &&
-         echo \"RAN $(sh -c 'cat \"$TMPDIR/review/convert.py\"')\"",
+         git worktree add --detach -q \"$TMPDIR/review\" {sha} &&
+         echo \"RAN $(cat \"$TMPDIR/review/convert.py\")\" &&
+         git worktree remove \"$TMPDIR/review\"",
         sha = reported.0
     );
     let out = run(&sandbox, &script).await;
@@ -308,13 +309,24 @@ async fn everyday_git_that_writes_refs_works_inside(backend: &dyn Backend) {
         echo "AFTER-RESET $(git log --format=%s -1)"
         g commit -qm again
         set -e
+        g stash pop -q
+        test "$(git stash list | wc -l)" -eq 0
+        if git rev-parse --verify -q refs/stash >/dev/null; then exit 1; fi
+        if g stash apply 2>/dev/null; then exit 1; fi
+        git checkout -q -- README
+        echo three >> README; g stash push -q -m three
         g stash clear
+        if git rev-parse --verify -q refs/stash >/dev/null; then exit 1; fi
         g worktree add -q -b scratch "$TMPDIR/wt"
         g worktree remove "$TMPDIR/wt"
         g branch -d scratch
         g branch -D side
         g tag -d inside
+        git rev-parse --verify -q main >/dev/null
+        if g branch -D absent-branch 2>"$TMPDIR/absent-err"; then exit 1; fi
+        grep -qi "not found" "$TMPDIR/absent-err"
         if g branch -D main; then exit 1; fi
+        if g branch -r -d main; then exit 1; fi
         if g update-ref -d refs/remotes/main; then exit 1; fi
         g config rerere.enabled true
         g checkout -qb conflict
@@ -559,6 +571,16 @@ async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
     let reopened = backend.create(again).await.unwrap();
     assert_eq!(stdout(&run(&reopened, "git config user.x").await), "y");
     assert_eq!(
+        stdout(
+            &run(
+                &reopened,
+                "git config user.x z && git config core.fsmonitor \"sh -c 'touch fsmonitor-ran; exit 1'\" && git config user.x",
+            )
+            .await
+        ),
+        "z"
+    );
+    assert_eq!(
         stdout(&run(&reopened, "git rev-parse local-kept").await),
         committed
     );
@@ -569,6 +591,74 @@ async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
         !wt.join("hook-ran").exists(),
         "the daemon ran a private hook"
     );
+    assert!(
+        !wt.join("fsmonitor-ran").exists(),
+        "the daemon ran a private fsmonitor"
+    );
+    assert_eq!(
+        stdout(&run(&reopened, "git config --unset core.fsmonitor && echo unset").await),
+        "unset"
+    );
+    // Moving main on the host refreshes upstream inside without losing private packed refs
+    // or trusting the shadowed checkpoint name, and the assigned branch keeps synchronizing.
+    std::fs::write(project.join("host-update.txt"), "host update\n").unwrap();
+    for args in [
+        &["add", "-A"][..],
+        &[
+            "-c",
+            "user.name=b",
+            "-c",
+            "user.email=b@x",
+            "commit",
+            "-qm",
+            "host update",
+        ][..],
+    ] {
+        let status = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&project)
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(status.success(), "{args:?}");
+    }
+    let main_moved = git.resolve("main").unwrap();
+    git.sync_in();
+    assert_eq!(
+        git.resolve("refs/x100/checkpoints/before").unwrap(),
+        checkpoint
+    );
+    assert_eq!(
+        stdout(&run(&reopened, "git rev-parse refs/remotes/main").await),
+        main_moved.0
+    );
+    assert_eq!(
+        stdout(
+            &run(
+                &reopened,
+                "git update-ref -d refs/heads/main && git rev-parse main",
+            )
+            .await
+        ),
+        main_moved.0
+    );
+    assert_eq!(
+        stdout(&run(&reopened, "git rev-parse local-kept").await),
+        committed
+    );
+    let after_reopen = stdout(
+        &run(
+            &reopened,
+            "echo after > after-reopen.txt && git add after-reopen.txt && \
+             git -c user.name=agent -c user.email=agent@x100 commit -qm 'after reopen' && \
+             git pack-refs --all && git rev-parse HEAD",
+        )
+        .await,
+    );
+    assert_eq!(after_reopen.len(), 40);
+    git.sync_in();
+    assert_eq!(git.resolve(&branch).unwrap().0, after_reopen);
+    assert_eq!(std::fs::read(common.join("config")).unwrap(), config_was);
     reopened.destroy().await.unwrap();
 }
 

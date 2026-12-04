@@ -79,6 +79,10 @@ pub(super) fn tip(base: &Path, branch: &str) -> Option<String> {
             continue;
         }
         let line = line.strip_suffix(b"\n").unwrap_or(&line);
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        if line.starts_with(b"#") || line.starts_with(b"^") {
+            continue;
+        }
         if let Some(space) = line.iter().position(|&b| b == b' ')
             && &line[space + 1..] == name.as_bytes()
         {

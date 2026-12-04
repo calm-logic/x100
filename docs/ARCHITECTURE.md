@@ -3060,9 +3060,10 @@ Every git x100 runs also has `gc.auto=0` and `maintenance.auto=false`: x100 neve
 itself. Every git x100 runs has `core.fsmonitor` and `core.hooksPath` off on its command line, which no
 configuration overrides: a `core.fsmonitor` planted in a worktree's configuration ran its program outside the
 sandbox under x100's own git on the base commit (`a_planted_fsmonitor_runs_nothing_outside_the_sandbox`). A
-filter, diff or merge driver a worktree's `.gitattributes` names is defined only in configuration (the
-repository's, read-only inside, and the builder's own global and system files, which no sandbox shows), so an
-agent can pick among the builder's own drivers, such as git-lfs, and not name a program of its own.
+filter, diff or merge driver a worktree's `.gitattributes` names is defined only in configuration that host git
+reads (the repository's own config, never shown in the sandbox, and the builder's own global and system files,
+which no sandbox shows), so an agent can pick among the builder's own drivers, such as git-lfs, and not name a
+program of its own for host git to run.
 
 A tip that does not follow the branch, because the agent rewound or rewrote its own branch inside, is not taken,
 and not dropped unsaid: the next commit of the worktree, at the agent's report, is refused with words the agent
@@ -3091,7 +3092,7 @@ stages with `git add -A -- . ':(exclude,glob)<pattern>'…` for each pattern of 
 `.gradle`, `coverage`, `playwright-report` and `test-results` at any depth, and `build` at the top only, since a
 folder of that name further down is as often source (a Rust module, a Gradle convention). A pathspec of the
 daemon's own command, not an exclude file: `.git/info/exclude` and `core.excludesFile` would change the agent's
-own `git add` too, which stays as it was, and the private store's configuration is the agent's to read. A file
+own `git add` too, which stays as it was, and the private store's configuration is the agent's own. A file
 already tracked under one of them keeps what was committed of it until an agent commits a change itself. Why: on
 2026-12-02 an agent's driver ended before it had written a `.gitignore`, and the daemon's commit of its worktree
 took the 6,536 files `npm install` had put in `node_modules` (75 MB), which every later branch of that project
@@ -3122,8 +3123,8 @@ it is a file of its own, since what it reads there goes back to the agent.
 What this leaves: every committed object of the project is readable from every sandbox, other agents' committed
 work included. Without a sandbox (`run_without_sandbox`) a driver writes the
 repository itself, and its worktree's private store, if a sandbox left one, is taken and removed.
-`x100-sandbox --test contract git_inside_cannot_touch_the_repository` checks the wall on bubblewrap, and
-`x100-store --test git` the taking. Not verified on macOS or on the container backend.
+`x100-sandbox --test contract git_inside_cannot_touch_the_repository` checks the wall on bubblewrap and the
+container backend (Docker), and `x100-store --test git` the taking. Not verified on macOS.
 
 ## A repository x100 did not create
 
@@ -3145,10 +3146,11 @@ branch, and asked before `prepare`, so a refused folder is left as it was. Beyon
   whatever branch the folder has checked out, whatever it is called (`branches::branch_of`, unchanged).
 - A merge into main lands by a fast-forward of the builder's checkout (R7). Uncommitted work it does not touch
   stays; work it would overwrite makes git refuse it, and the merge goes back as a failed one does.
-- No sandbox shows the builder's checkout: an agent sees its own worktree and the parts of `.git` its branch
-  needs (`x100_sandbox::git_paths`), so uncommitted and ignored files, `site/` and `CLAUDE.local.md` among them,
-  are out of every agent's sight. The git directory is shown read-only, with `config` replaced by a copy holding
-  only what git needs to open the repository, so a remote's address is not visible (see [What a sandbox shows
+- No sandbox shows the builder's checkout: an agent sees its own worktree and its private git store
+  (`x100_sandbox::git_paths`), so uncommitted and ignored files, `site/` and `CLAUDE.local.md` among them,
+  are out of every agent's sight. The repository's own git directory stays out of the sandbox, and the agent's
+  private common directory is seeded once with a sanitized `config` holding only what git needs to open the
+  repository, so a remote's address is not visible (see [What a sandbox shows
   of the repository](#what-a-sandbox-shows-of-the-repository)).
 - Nothing pushes. x100's own git runs have hooks off and a fixed identity, and no driver holds a credential for a
   remote.

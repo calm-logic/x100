@@ -512,7 +512,7 @@ impl Tool {
                  changes listed first; with `file`, that file as the commit has it, 400 lines a \
                  page. Before a task is reported it reads its assignee's branch as it is. The \
                  result names the commit, which your sandbox's git also reads: `git show`, `git \
-                 diff` and `git archive` into a scratch directory to run it."
+                 diff` and `git worktree add --detach <dir> <commit>` to run it."
             }
             Tool::Report => {
                 "End a task you were given, as completed or failed, with a summary for whoever \

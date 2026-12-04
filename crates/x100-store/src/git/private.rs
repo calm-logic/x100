@@ -111,9 +111,17 @@ pub(crate) fn write_new(path: &Path, text: &str) -> Result<()> {
         .create_new(true)
         .open(&tmp)
         .map_err(io(&tmp))?;
-    f.write_all(text.as_bytes()).map_err(io(&tmp))?;
+    if let Err(e) = f.write_all(text.as_bytes()) {
+        drop(f);
+        let _ = fs::remove_file(&tmp);
+        return Err(io(&tmp)(e));
+    }
     drop(f);
-    fs::rename(&tmp, path).map_err(io(path))
+    if let Err(e) = fs::rename(&tmp, path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(io(path)(e));
+    }
+    Ok(())
 }
 
 impl Git {

@@ -815,20 +815,122 @@ fn recovery_resolves_the_checkpoint_in_the_project_after_private_refs_change() {
     let name = "refs/x100/checkpoints/saved";
     write(
         &private.common.join("packed-refs"),
-        &format!("{commit} refs/heads/{branch}\n{commit} {name}\n"),
+        &format!(
+            "# refs/heads/{branch}\n^{main}\n{commit} refs/heads/{branch}\n{commit} {name}\n",
+            main = main.0
+        ),
     );
     fs::remove_file(own_ref(&private)).unwrap();
+    // Refresh and reopen after the sandbox shadowed the checkpoint name.
     git.sync_in();
+    git.private_for(&wt, &branch).unwrap();
     assert_eq!(git.resolve(&branch).unwrap().0, commit);
     assert_eq!(git.resolve("main").unwrap(), main);
     let recovered = git.resolve(name).unwrap();
     assert_eq!(recovered, checkpoint);
-    git.restore(&wt, &recovered).unwrap();
+    let diff = git
+        .diff_since(&wt, &x100_core::git::CommitId(name.into()))
+        .unwrap();
+    assert!(
+        diff.files.iter().any(|c| c.path == "saved.txt")
+            && diff.files.iter().any(|c| c.path == "other.txt"),
+        "{diff:?}"
+    );
+    git.restore(&wt, &x100_core::git::CommitId(name.into()))
+        .unwrap();
     assert_eq!(
         fs::read_to_string(wt.join("saved.txt")).unwrap(),
         "checkpoint contents\n"
     );
     assert!(!wt.join("other.txt").exists());
+}
+
+#[test]
+fn upstream_refresh_tracks_host_branches_and_keeps_private_packed_refs() {
+    let (_dir, git) = project_with_history();
+    let agent = AgentId::from_u128(8);
+    let branch = format!("x100/{agent}");
+    let wt = git.create_worktree(agent, &branch, "main").unwrap();
+    let private = git.private_for(&wt, &branch).unwrap();
+    let upstream = private.common.with_file_name("upstream");
+    let upstream_names = private.common.with_file_name("upstream-names");
+
+    // Host branch foo starts as a file, then becomes foo/bar, then foo again.
+    sh(git.project_dir(), &["branch", "foo", "main"]);
+    let main_before = git.resolve("main").unwrap().0;
+    git.sync_in();
+    assert_eq!(
+        fs::read_to_string(upstream.join("foo")).unwrap().trim(),
+        main_before
+    );
+    assert_eq!(
+        fs::read_to_string(upstream_names.join("foo"))
+            .unwrap()
+            .trim(),
+        "ref: upstream/foo"
+    );
+
+    // Pack the assigned branch and a private tag, and prune the empty loose directory.
+    let commit = commit_inside(&git, &wt, &private, "packed.txt");
+    let packed_text = format!(
+        "# pack-refs with: peeled fully-peeled sorted\n{commit} refs/heads/{branch}\n{commit} refs/tags/local-only\n"
+    );
+    write(&private.common.join("packed-refs"), &packed_text);
+    fs::remove_file(own_ref(&private)).unwrap();
+    let _ = fs::remove_dir(own_ref(&private).parent().unwrap());
+
+    // Advance main and replace foo with foo/bar on the host.
+    sh(git.project_dir(), &["branch", "-D", "foo"]);
+    write(&git.project_dir().join("host.txt"), "from host\n");
+    sh(git.project_dir(), &["add", "-A"]);
+    sh(git.project_dir(), &["commit", "-qm", "host advance"]);
+    let main_after = git.resolve("main").unwrap().0;
+    sh(git.project_dir(), &["branch", "foo/bar", "main"]);
+
+    git.sync_in();
+    git.private_for(&wt, &branch).unwrap();
+    assert_eq!(git.resolve(&branch).unwrap().0, commit);
+    assert_eq!(
+        fs::read_to_string(upstream.join("main")).unwrap().trim(),
+        main_after
+    );
+    assert_eq!(
+        fs::read_to_string(upstream.join("foo/bar")).unwrap().trim(),
+        main_after
+    );
+    assert_eq!(
+        fs::read_to_string(upstream_names.join("foo/bar"))
+            .unwrap()
+            .trim(),
+        "ref: upstream/foo/bar"
+    );
+    assert_eq!(
+        fs::read_to_string(private.common.join("packed-refs")).unwrap(),
+        packed_text,
+        "refresh kept private packed refs intact"
+    );
+
+    // Daemon merge writes the advanced tip back even when the loose x100 dir was pruned.
+    let MergeOutcome::Merged { commit: merged } = git.merge(&wt, "main").unwrap() else {
+        panic!("expected merge");
+    };
+    assert_eq!(
+        fs::read_to_string(own_ref(&private)).unwrap().trim(),
+        merged.0
+    );
+
+    // Replace foo/bar back with foo.
+    sh(git.project_dir(), &["branch", "-D", "foo/bar"]);
+    sh(git.project_dir(), &["branch", "foo", "main"]);
+    git.sync_in();
+    assert!(upstream.join("foo").is_file());
+    assert!(!upstream.join("foo/bar").exists());
+    assert_eq!(
+        fs::read_to_string(upstream_names.join("foo"))
+            .unwrap()
+            .trim(),
+        "ref: upstream/foo"
+    );
 }
 
 #[test]
