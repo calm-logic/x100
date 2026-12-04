@@ -62,7 +62,7 @@ steps = [
   { call = { raise_task = { title = "Raise a number", ask = "Raise a number.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { message = { to = "builder", body = "set up", attachments = [] } } },
-  { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "Set up." } } },
+  { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "Set up.", coverage = [{ requirement = "Record the request", spec = "BRD: Request", met = true, how = "Read the request back from the draft BRD." }] } } },
 ]
 
 [[turn]]
