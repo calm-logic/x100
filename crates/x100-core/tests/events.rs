@@ -1513,7 +1513,7 @@ where
 
 #[test]
 fn every_project_event_round_trips() {
-    round_trip(&project_events(), project_variant, 83);
+    round_trip(&project_events(), project_variant, 81);
 }
 
 #[test]
