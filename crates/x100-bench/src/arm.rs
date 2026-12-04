@@ -93,7 +93,7 @@ impl Arm {
 
 /// Every way the solo arm still differs from the x100 arms, with why each is fair or what it costs
 /// the comparison. The report shows it, and `docs/BENCHMARK.md` holds it word for word.
-pub const SOLO_DIFFERS: [(&str, &str); 10] = [
+pub const SOLO_DIFFERS: [(&str, &str); 9] = [
     (
         "It is one agent with no team, no tools of x100's and no chief.",
         "Fair: it is what the arm is. x100's chief always works through a lead, so solo runs \
