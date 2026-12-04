@@ -245,7 +245,7 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "PRD proposed f
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { write_spec = { spec = "prd", status = "approved", body = "# PRD\n- PRD-1: Waitlist signup form and plant grid." } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Fernleaf is ready: the site, the copy and the PRD are in." } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Fernleaf is ready: the site, the copy and the PRD are in.", coverage = [{ requirement = "Launch Fernleaf", spec = "BRD: Launch", met = true, how = "Reviewed the site, launch copy and approved PRD." }] } } },
   { usage = { input = 1200, output = 200, cost_micros = 12000 } },
 ]
 
@@ -268,6 +268,6 @@ steps = [
 
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "hi" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "\nhi" }
 repeat = true
 steps = [{ call = { message = { to = "builder", body = "Hello! What would you like to build?", attachments = [], in_reply_to = "{{input:Message}}" } } }]
