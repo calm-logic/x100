@@ -119,7 +119,7 @@ pub async fn run(ctx: &Ctx<'_>, client: &Client) -> Result<Ran, String> {
     })
 }
 
-/// Once the chief has set the project up, sets the objective and puts the suite in its hidden
+/// Once the chief takes the brief, sets the objective and puts the suite in its hidden
 /// directory. The project is paused meanwhile, so no round can end before the suite is there and
 /// every arm's first round starts from the same place: the chief holding the brief's task.
 async fn objective(
@@ -131,12 +131,12 @@ async fn objective(
     let left = ctx.wall_limit.saturating_sub(started.elapsed());
     client
         .wait_for(left, |s| {
-            s.projects
-                .get(&project)?
-                .project()?
-                .code_dir
-                .is_some()
-                .then_some(())
+            let state = s.projects.get(&project)?;
+            let chief = state.project()?.ceo;
+            state.tasks().find(|task| {
+                task.task.parent.is_none()
+                    && task.state.assignment().is_some_and(|a| a.assignee == chief)
+            }).map(|_| ())
         })
         .await
         .map_err(|_| match client.project(project) {
@@ -144,7 +144,7 @@ async fn objective(
                 on: words(&p, &p.waiting()[0]),
             },
             _ => Ending::Failed {
-                why: "the chief never set the project up".into(),
+                why: "the chief never took the brief".into(),
             },
         })?;
     let failed = |why: String| Ending::Failed { why };

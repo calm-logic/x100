@@ -116,7 +116,7 @@ repeat = true
 steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The round's work is in." } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The round's work is in.", coverage = [{ requirement = "Office book lending", spec = "BRD: Request", met = true, how = "Reviewed the accepted round changes." }] } } },
 ]
 
 # The leads. Each hands its task to a new developer, and accepts what comes back.
