@@ -321,6 +321,7 @@ impl ThreadPane {
         // The run that was followed keeps its rows where the thread of every run is read from.
         if let Some(old) = self.loaded.take()
             && !old.key.is_child()
+            && !old.view.blocks.is_empty()
         {
             self.history.insert(old.key, old.view);
         }

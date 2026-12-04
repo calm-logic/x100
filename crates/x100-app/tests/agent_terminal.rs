@@ -900,8 +900,9 @@ fn a_subagents_thread_opens_from_its_card_and_the_way_back_is_the_run_it_came_fr
     });
     assert_eq!(p.trail(), [run1.clone(), run1.child("toolu_b")]);
     click(&mut p.vcx, "thread-back");
-    p.until("run 1 is back", |p| {
+    p.until("run 1 and run 2 are back", |p| {
         p.has("message", "Shown in the thread, not on the screen.")
+            && p.has("message", "Back with the prices.")
     });
     assert_eq!(p.shown_key(), Some(run2.clone()));
     assert_eq!(p.pinned(), None, "nothing holds the pane on run 1");
