@@ -86,8 +86,12 @@ when = {{ input_contains = "\nBRIEF" }}
 repeat = true
 steps = [
   {{ call = {{ write_spec = {{ spec = "brd", status = "draft", body = "Business requirements\n## Request\nTry the lab." }} }} }},
-  {{ call = {{ raise_task = {{ title = "Write the greeting", ask = "Write the greeting.", attachments = [], serves = {{ spec = "brd", section = "Request" }} }} }}, save = "requested" }},
+  {{ call = {{ raise_task = {{ title = "BRIEF", ask = "Write the greeting.", attachments = [], serves = {{ spec = "brd", section = "Request" }} }} }}, save = "requested" }},
   {{ call = {{ start_task = {{ task = "{{{{requested.task}}}}" }} }} }},
+  {{ call = {{ form_team = {{ leads = [{{ role = "Greetings", charter = "Greets.", effort = {{ min = "low", max = "high" }}, budget = 200000 }}] }} }}, save = "team" }},
+  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Greetings}}}}" }}, task = {{ new = {{ title = "Greet the builder", ask = "A greeting in greeting.txt.", attachments = [] }} }}, effort = "low" }} }}, save = "greet" }},
+  {{ usage = {{ input = 100, output = 20, cost_micros = 1234 }} }},
+  {{ call = {{ wait = {{ task = "{{{{requested.task}}}}", progress = {{ note = "The greeting is with Greetings.", done = 20 }} }} }} }},
 ]
 
 [[turn]]
@@ -95,8 +99,11 @@ when = {{ input_contains = "\nHOLD" }}
 repeat = true
 steps = [
   {{ call = {{ write_spec = {{ spec = "brd", status = "draft", body = "Business requirements\n## Request\nHold on." }} }} }},
-  {{ call = {{ raise_task = {{ title = "Hold the line", ask = "Hold the line.", attachments = [], serves = {{ spec = "brd", section = "Request" }} }} }}, save = "requested" }},
+  {{ call = {{ raise_task = {{ title = "HOLD", ask = "Hold the line.", attachments = [], serves = {{ spec = "brd", section = "Request" }} }} }}, save = "requested" }},
   {{ call = {{ start_task = {{ task = "{{{{requested.task}}}}" }} }} }},
+  {{ call = {{ schedule = {{ when = {{ once = {{ at = 1894387600000 }} }}, does = {{ wake = {{ agent = "{{{{pack:Your id}}}}", note = "Look again." }} }} }} }}, save = "later" }},
+  {{ call = {{ update_task = {{ task = "{{{{requested.task}}}}", progress = {{ note = "Holding.", done = 10 }} }} }}, save = "hold" }},
+  {{ call = {{ wait = {{ task = "{{{{requested.task}}}}", progress = {{ note = "Holding.", done = 10 }} }} }} }},
 ]
 
 # The chief hands the greeting to a worker, under the same title, and reports once it accepts it.
@@ -124,15 +131,6 @@ steps = [
   {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "The greeting is in." }} }} }},
 ]
 
-[[turn]]
-when = {{ input_contains = "A task for you: BRIEF" }}
-repeat = true
-steps = [
-  {{ call = {{ form_team = {{ leads = [{{ role = "Greetings", charter = "Greets.", effort = {{ min = "low", max = "high" }}, budget = 200000 }}] }} }}, save = "team" }},
-  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Greetings}}}}" }}, task = {{ new = {{ title = "Greet the builder", ask = "A greeting in greeting.txt.", attachments = [] }} }}, effort = "low" }} }}, save = "greet" }},
-  {{ usage = {{ input = 100, output = 20, cost_micros = 1234 }} }},
-  {{ call = {{ wait = {{ task = "{{{{input:Task}}}}", progress = {{ note = "The greeting is with Greetings.", done = 20 }} }} }} }},
-]
 
 [[turn]]
 when = {{ input_contains = "The greeting is in." }}
@@ -143,14 +141,6 @@ steps = [
 ]
 
 # A job far beyond the fake clock, which never moves here: the CEO waits on its task for good.
-[[turn]]
-when = {{ input_contains = "A task for you: HOLD" }}
-repeat = true
-steps = [
-  {{ call = {{ schedule = {{ when = {{ once = {{ at = 1894387600000 }} }}, does = {{ wake = {{ agent = "{{{{pack:Your id}}}}", note = "Look again." }} }} }} }}, save = "later" }},
-  {{ call = {{ update_task = {{ task = "{{{{input:Task}}}}", progress = {{ note = "Holding.", done = 10 }} }} }}, save = "hold" }},
-  {{ call = {{ wait = {{ task = "{{{{input:Task}}}}", progress = {{ note = "Holding.", done = 10 }} }} }} }},
-]
 
 # The held project has no accepted task for a trial to replay, so its reflection reports at once,
 # and the chief waits on its inbox again in the builder's task it holds.
