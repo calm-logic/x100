@@ -37,7 +37,10 @@ impl Reader {
             } => {
                 current == Some(task)
                     || state.task(task).is_some_and(|t| {
-                        t.task.raised_by == Party::Agent(agent)
+                        // The shared record of finished work that landed is open to every run.
+                        // Only the record: a run's own transcript is never read for it below.
+                        (t.merged.is_some() && TaskStatus::of(state, t) == TaskStatus::Done)
+                            || t.task.raised_by == Party::Agent(agent)
                             || t.state.assignment().is_some_and(|a| {
                                 a.assignee == agent || a.delegated_by(Party::Agent(agent))
                             })
@@ -350,22 +353,17 @@ impl ProjectStore {
             let mut children = BTreeMap::<ThreadKey, Passage>::new();
             let mut child_rows = Vec::new();
             loop {
-                let entries = self.transcripts.thread_sources(
-                    agent.id,
-                    match reader {
-                        Reader::Builder => None,
-                        Reader::Run { driver, .. } => Some(driver),
-                    },
-                    cursor,
-                    256,
-                )?;
+                let entries = self
+                    .transcripts
+                    .thread_sources(agent.id, None, cursor, 256)?;
                 if entries.is_empty() {
                     break;
                 }
                 for (pos, entry) in entries {
                     cursor = Some(pos);
-                    if matches!(reader,Reader::Run{driver,task,..} if driver != entry.driver || entry.task != task)
-                    {
+                    // A run reads its own agent's earlier drivers on the same task, such as the one
+                    // a handoff or a crash replaced, and nothing of any other agent's.
+                    if matches!(reader, Reader::Run { task, .. } if entry.task != task) {
                         continue;
                     }
                     let parent = ThreadKey::driver(agent.id, entry.driver);

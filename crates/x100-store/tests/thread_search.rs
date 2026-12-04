@@ -416,3 +416,126 @@ fn three_delegations_link_to_readable_task_evidence_without_granting_private_dri
         .unwrap();
     assert!(private.is_empty());
 }
+
+#[test]
+fn a_run_finds_landed_done_work_of_other_agents_but_never_their_transcripts() {
+    let (_dir, store, f) = project(false);
+    let caller = Reader::Run {
+        agent: f.backend,
+        driver: f.backend_driver,
+        task: Some(f.api),
+    };
+    let state = store.log.state();
+    let others: Vec<_> = state
+        .tasks()
+        .filter(|t| {
+            t.task.id != f.api
+                && t.merged.is_some()
+                && x100_core::task_search::TaskStatus::of(&state, t)
+                    == x100_core::task_search::TaskStatus::Done
+                && t.task.raised_by != Party::Agent(f.backend)
+                && t.state.assignment().is_none_or(|a| {
+                    a.assignee != f.backend && !a.delegated_by(Party::Agent(f.backend))
+                })
+        })
+        .map(|t| t.task.id)
+        .collect();
+    assert!(!others.is_empty(), "Fernleaf lands work of other agents");
+    let done = Query {
+        task_state: Some(x100_core::task_search::TaskStatus::Done),
+        landed: Some(true),
+        ..Default::default()
+    };
+    let hits = store.search_threads(caller, &done, str::to_owned).unwrap();
+    assert!(
+        hits.iter()
+            .any(|p| p.reference.task.is_some_and(
+                |t| others.contains(&t) && p.reference.thread_kind == ThreadKind::Task
+            )),
+        "landed work of another agent is found: {hits:#?}"
+    );
+    assert!(
+        hits.iter().all(
+            |p| p.task_state == Some(x100_core::task_search::TaskStatus::Done)
+                && p.landed == Some(true)
+        ),
+        "only landed, done work matches"
+    );
+    // Another agent's work in progress or its private transcript stays out of view.
+    let mut private = Entry::new(
+        f.log.last().unwrap().at,
+        f.takeover_driver,
+        Item::Thinking {
+            text: "peachtree private reasoning".into(),
+        },
+    );
+    private.task = others.first().copied();
+    store.transcripts.append(f.frontend, private).unwrap();
+    let transcripts = store
+        .search_threads(
+            caller,
+            &Query {
+                query: Some("peachtree".into()),
+                ..Default::default()
+            },
+            str::to_owned,
+        )
+        .unwrap();
+    assert!(transcripts.is_empty(), "{transcripts:#?}");
+}
+
+#[test]
+fn a_run_on_a_new_driver_reads_its_own_earlier_driver_on_the_same_task_only() {
+    let (_dir, store, f) = project(false);
+    let earlier = x100_core::id::DriverId::from_u128(0xe4_11e4);
+    let write = |agent, driver, task, text: &str| {
+        let mut entry = Entry::new(
+            f.log.last().unwrap().at,
+            driver,
+            Item::Text { text: text.into() },
+        );
+        entry.task = task;
+        store.transcripts.append(agent, entry).unwrap();
+    };
+    write(
+        f.backend,
+        earlier,
+        Some(f.api),
+        "quincefruit left off at the router",
+    );
+    write(
+        f.backend,
+        earlier,
+        Some(f.schema),
+        "quincefruit on another task",
+    );
+    let resumed = Reader::Run {
+        agent: f.backend,
+        driver: f.backend_driver,
+        task: Some(f.api),
+    };
+    let reviewer = Reader::Run {
+        agent: f.tech,
+        driver: f.takeover_driver,
+        task: Some(f.api),
+    };
+    let q = Query {
+        query: Some("quincefruit".into()),
+        ..Default::default()
+    };
+    store.index_threads(str::to_owned).unwrap();
+    let hits = store.search_threads(resumed, &q, str::to_owned).unwrap();
+    assert_eq!(
+        hits.iter().map(|p| p.quote.as_str()).collect::<Vec<_>>(),
+        ["quincefruit left off at the router"],
+        "its earlier driver on this task, and not its work on another task"
+    );
+    assert_eq!(hits[0].reference.run, Some(earlier));
+    assert!(
+        store
+            .search_threads(reviewer, &q, str::to_owned)
+            .unwrap()
+            .is_empty(),
+        "another agent never reads it"
+    );
+}
