@@ -133,10 +133,13 @@ async fn objective(
         .wait_for(left, |s| {
             let state = s.projects.get(&project)?;
             let chief = state.project()?.ceo;
-            state.tasks().find(|task| {
-                task.task.parent.is_none()
-                    && task.state.assignment().is_some_and(|a| a.assignee == chief)
-            }).map(|_| ())
+            state
+                .tasks()
+                .find(|task| {
+                    task.task.parent.is_none()
+                        && task.state.assignment().is_some_and(|a| a.assignee == chief)
+                })
+                .map(|_| ())
         })
         .await
         .map_err(|_| match client.project(project) {

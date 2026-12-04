@@ -774,9 +774,11 @@ fn a_project_keeps_its_chosen_name_and_another_waits_for_its_first_message() {
         &mut vcx,
         "Launch Fernleaf\nA landing page for Fernleaf, a plant shop, with a waitlist.",
     );
-    pump_until(&mut vcx, "the sidebar and window show the chosen name", |vcx| {
-        listed(window, vcx) == (vec!["Fernleaf".into()], "x100 \u{b7} Fernleaf".into())
-    });
+    pump_until(
+        &mut vcx,
+        "the sidebar and window show the chosen name",
+        |vcx| listed(window, vcx) == (vec!["Fernleaf".into()], "x100 \u{b7} Fernleaf".into()),
+    );
 
     // The CEO's own terminal sits collapsed at the bottom under its leads; expanding it shows
     // its output and skills, which stay bounded under the output and never draw over it.
