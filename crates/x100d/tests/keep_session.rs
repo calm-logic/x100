@@ -85,6 +85,31 @@ steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Steered." } } },
 ]
 
+# 2b. The chief's direct message reaches Tech, busy, on its next tool result.
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: DIRECT" }
+steps = [
+  { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Message me", ask = "Work.", attachments = [] } }, effort = "low" } }, save = "story" },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting on Tech.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "READY FOR A MESSAGE" }
+steps = [
+  { call = { message = { to = { agent = "{{team.Tech}}" }, body = "MESSAGE THIS WAY", attachments = [] } } },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Messaged Tech.", done = 20 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Message me" }
+steps = [
+  { call = { comment = { on = "{{input:Task}}", body = "READY FOR A MESSAGE" } } },
+  { sleep_ms = 3000 },
+  { call = { update_task = { task = "{{input:Task}}", progress = { note = "Working.", done = 50 } } } },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Messaged." } } },
+]
+
 # 3. The chief stops Tech's turn, and Tech's next turn starts with the comment.
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: STOP" }
@@ -458,6 +483,53 @@ async fn a_supervisors_comment_reaches_a_busy_worker_on_its_next_tool_result_as_
     );
     assert!(
         given_kinds(&log, driver).contains(&"comment"),
+        "{:?}",
+        given_kinds(&log, driver)
+    );
+    drop(r.daemon);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_managers_direct_message_reaches_a_busy_worker_on_its_next_tool_result_as_a_steer() {
+    let r = Rig::start().await;
+    let (project, _) = r.brief("DIRECT").await;
+    let tech = r
+        .until(project, "Tech exists", |p| agent_named(p, "Tech"))
+        .await;
+    let task = r
+        .until(project, "the task exists", |p| task_titled(p, "Message me"))
+        .await;
+    r.until(project, "Tech reports", |p| reported(p, task).then_some(()))
+        .await;
+
+    let results = tool_results(&r.client, project, tech).await;
+    let steered = results
+        .iter()
+        .find(|o| o.contains("STEER (act on this now):") && o.contains("MESSAGE THIS WAY"))
+        .unwrap_or_else(|| panic!("no tool result carried the message: {results:#?}"));
+    assert!(steered.contains("MESSAGE THIS WAY"), "{steered}");
+    let log = events(&r.client, project).await;
+    let driver = *drivers_of(&log, tech).last().unwrap();
+    assert_eq!(
+        count(&log, driver, |e| matches!(
+            e,
+            DriverEvent::TurnStarted { .. }
+        )),
+        1,
+        "the message came inside the turn"
+    );
+    assert!(
+        count(&log, driver, |e| matches!(
+            e,
+            DriverEvent::ItemsGiven {
+                via: x100_core::driver::Via::Steer,
+                ..
+            }
+        )) >= 1,
+        "the log says the message came as a steer"
+    );
+    assert!(
+        given_kinds(&log, driver).contains(&"message"),
         "{:?}",
         given_kinds(&log, driver)
     );
