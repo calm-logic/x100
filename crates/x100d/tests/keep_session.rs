@@ -736,3 +736,82 @@ async fn a_paused_held_wait_keeps_the_builder_edit_until_resumed() {
     );
     assert!(!state.agent(tech).unwrap().waits.is_empty());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_builder_cancel_interrupts_the_worker_and_cascades_its_planned_children() {
+    use x100_proto::{CreateTasks, TaskEditResult, UpdateTasks};
+    let r = Rig::start().await;
+    let (project, _) = r.brief("BOUND").await;
+    let (tech, task) = r
+        .until(project, "Tech waits on its assigned task", |s| {
+            let tech = agent_named(s, "Tech")?;
+            let task = task_titled(s, "Bound me")?;
+            (!s.agent(tech)?.waits.is_empty()).then_some((tech, task))
+        })
+        .await;
+    let parent = r
+        .client
+        .project(project)
+        .unwrap()
+        .task(task)
+        .unwrap()
+        .task
+        .parent
+        .unwrap();
+    let close = |task| UpdateTasks {
+        project,
+        items: vec![
+            serde_json::json!({"task":task,"state":"cancel","reason":"Requirements changed"}),
+        ],
+    };
+    let result = r.client.request(close(parent)).await.unwrap();
+    assert!(
+        matches!(&result[..],[TaskEditResult::Refused{reason,..}] if reason.contains("cancel it first")),
+        "{result:?}"
+    );
+    let result = r
+        .client
+        .request(CreateTasks {
+            project,
+            items: vec![
+                serde_json::json!({"request_id":"child","title":"Planned follow-up","parent":task}),
+            ],
+        })
+        .await
+        .unwrap();
+    let [TaskEditResult::Applied(child)] = &result[..] else {
+        panic!("child creation: {result:?}")
+    };
+    let result = r.client.request(close(task)).await.unwrap();
+    assert!(
+        matches!(result[..], [TaskEditResult::Applied(_)]),
+        "{result:?}"
+    );
+    let state = r
+        .client
+        .request(x100_proto::GetProject { project })
+        .await
+        .unwrap();
+    assert!(state.task(child.task).unwrap().state.is_finished());
+    let log = tokio::time::timeout(WAIT, async {
+        loop {
+            let log = events(&r.client, project).await;
+            if drivers_of(&log, tech)
+                .iter()
+                .any(|d| count(&log, *d, |e| matches!(e, DriverEvent::TurnInterrupted)) > 0)
+            {
+                break log;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the cancelled task's running driver was interrupted");
+    let close = log
+        .iter()
+        .position(
+            |e| matches!(e,ProjectEvent::Task{task:t,event:TaskEvent::Cancelled{..}} if *t==task),
+        )
+        .unwrap();
+    assert!(log[close..].iter().any(|e|matches!(e,ProjectEvent::Agent{agent,event:x100_core::agent::AgentEvent::Delivered{what:x100_core::inbox::InboxItem::Task{task:t},..}} if *agent==tech && *t==task)));
+}
