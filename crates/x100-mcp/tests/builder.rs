@@ -2401,7 +2401,18 @@ async fn builder_edits_a_paused_project_in_batches() {
     let retry: Value = serde_json::from_str(&call(&mcp, "create_task", batch).await).unwrap();
     assert_eq!(rows, retry);
     let doc = call(&mcp, "create_spec_document", json!({"title":"Work"})).await;
-    let spec=call(&mcp,"create_spec",json!({"document":doc.split_whitespace().next().unwrap(),"title":"Offline edits","text":"Work offline."})).await;
+    let document = doc.split_whitespace().next().unwrap();
+    let doc_read = call(&mcp, "spec", json!({"id":document})).await;
+    assert!(
+        doc_read.contains("Work") && doc_read.contains("revision 1"),
+        "{doc_read}"
+    );
+    let spec = call(
+        &mcp,
+        "create_spec",
+        json!({"document":document,"title":"Offline edits","text":"Work offline."}),
+    )
+    .await;
     let spec = spec.split_whitespace().next().unwrap();
     let (first, second) = tokio::join!(
         call(

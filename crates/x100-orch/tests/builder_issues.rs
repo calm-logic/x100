@@ -138,6 +138,8 @@ async fn a_chief_reads_mid_turn_creations_and_delegates_only_the_unassigned_issu
         .unwrap();
     w.until("worker takes the edit together with the feedback", |s| {
         !s.agent(tech).unwrap().inbox.waiting().any(|i| i == edit)
+            && w.store.transcripts.read(tech,None,1000).unwrap().iter().any(|(_,entry)|
+                matches!(&entry.item,Item::Input{text,inbox} if inbox.contains(&edit) && text.contains("updated requirement")))
     })
     .await;
     let forged = ProjectEvent::BuilderTaskEdited {
