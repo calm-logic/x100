@@ -385,38 +385,58 @@ fn an_early_review_explains_the_state_and_promises_the_report_only_to_its_review
     assert!(note.contains("not its reviewer"), "{note}");
     assert!(!note.contains("reach your inbox"), "{note}");
     // A sibling branch is refused.
-    assert!(s.refused(s.f.product, &review).contains("did not delegate"));
+    assert!(s.refused(s.f.product, &review).contains("that you may see"));
 }
 
 #[test]
 fn an_identical_report_retry_returns_what_was_recorded_and_a_different_one_says_how_to_follow_up() {
-    let s = scene();
-    let landing = s.f.landing;
-    let rec = s.state.task(landing).unwrap();
-    let TaskState::InReview(a, report, _) = &rec.state else {
-        panic!("in review")
+    let mut s = scene();
+    s.pages = vec!["index.html".into()];
+    let (tech, backend) = (s.f.tech, s.f.backend);
+    let give = ToolCall::Delegate {
+        to: Delegatee::Child(backend),
+        task: under(s.f.site, "Add rate limits"),
+        effort: Effort::Low,
+        priority: Default::default(),
+        models: vec![],
+        size: None,
+        fresh: false,
     };
-    let worker = a.assignee;
-    let retry = |summary: &str, evidence: Vec<EvidenceDraft>| ToolCall::Report {
-        task: landing,
-        outcome: AgentOutcome::Completed,
-        summary: summary.into(),
-        no_evidence: None,
-        evidence,
-        coverage: report.coverage.clone(),
-    };
-    let draft = EvidenceDraft {
+    s.state = s.settles(tech, &give);
+    let task = s
+        .state
+        .tasks()
+        .find(|t| t.task.title == "Add rate limits")
+        .unwrap()
+        .task
+        .id;
+    s.state = s.settles(backend, &ToolCall::StartTask { task });
+    let draft = |summary: &str| EvidenceDraft {
         captured_on: None,
         kind: EvidenceKind::CommandLog {
             command: "cargo test".into(),
             exit_code: Some(0),
         },
         file: None,
-        summary: "Tests pass.".into(),
+        summary: summary.into(),
     };
-    let same = s
-        .call(worker, &retry(&report.summary, vec![draft.clone()]))
-        .expect("a retry succeeds");
+    let report = |evidence: Vec<EvidenceDraft>, no_evidence: Option<&str>| ToolCall::Report {
+        task,
+        outcome: AgentOutcome::Completed,
+        summary: "Rate limits added.".into(),
+        no_evidence: no_evidence.map(str::to_owned),
+        evidence,
+        coverage: Vec::new(),
+    };
+    let original = report(vec![draft("Tests pass.")], Some("Server code only."));
+    s.state = s.settles(backend, &original);
+    assert!(matches!(
+        s.state.task(task).unwrap().state,
+        TaskState::InReview(..)
+    ));
+
+    // The same call again: what was recorded comes back, and nothing more happens.
+    let same = s.call(backend, &original).expect("a retry succeeds");
     assert!(
         same.events.is_empty(),
         "no comment, evidence or delivery: {:?}",
@@ -424,17 +444,90 @@ fn an_identical_report_retry_returns_what_was_recorded_and_a_different_one_says_
     );
     assert!(same.merge.is_none() && same.commit.is_empty());
     assert_eq!(json(&same)["already"], "reported");
-    let different = s.refused(worker, &retry("Something else entirely.", vec![]));
-    assert!(
-        different.contains("`comment`") && different.contains("stands"),
-        "{different}"
+
+    // Varying one thing at a time is a different report, refused with how to follow up.
+    let corrected = report(
+        vec![draft("Tests pass, corrected.")],
+        Some("Server code only."),
     );
-    // A task Done answers the same way.
+    let new_reason = report(vec![draft("Tests pass.")], Some("A new reason."));
+    let no_reason = report(vec![draft("Tests pass.")], None);
+    let no_drafts = report(vec![], Some("Server code only."));
+    let as_comment = ToolCall::Comment {
+        on: CommentTarget::Task(task),
+        body: "Rate limits added.".into(),
+        in_reply_to: None,
+        mentions: vec![],
+        evidence: vec![draft("Tests pass.")],
+        request_review: true,
+        no_evidence: Some("Server code only.".into()),
+        stop: false,
+    };
+    for (what, call) in [
+        ("evidence", &corrected),
+        ("reason", &new_reason),
+        ("a missing reason", &no_reason),
+        ("missing evidence", &no_drafts),
+        ("the operation", &as_comment),
+    ] {
+        let why = s.refused(backend, call);
+        assert!(
+            why.contains("differs") && why.contains("`comment`"),
+            "{what}: {why}"
+        );
+    }
+    let other_summary = ToolCall::Report {
+        task,
+        outcome: AgentOutcome::Completed,
+        summary: "Something else entirely.".into(),
+        no_evidence: Some("Server code only.".into()),
+        evidence: vec![draft("Tests pass.")],
+        coverage: Vec::new(),
+    };
+    assert!(s.refused(backend, &other_summary).contains("differs"));
+
+    // A review request made by `comment` is retried as that operation, and as nothing else.
+    let mut c = scene();
+    c.pages = vec!["index.html".into()];
+    c.state = c.settles(tech, &give);
+    let task = c
+        .state
+        .tasks()
+        .find(|t| t.task.title == "Add rate limits")
+        .unwrap()
+        .task
+        .id;
+    c.state = c.settles(backend, &ToolCall::StartTask { task });
+    let by_comment = ToolCall::Comment {
+        on: CommentTarget::Task(task),
+        body: "Rate limits added.".into(),
+        in_reply_to: None,
+        mentions: vec![],
+        evidence: vec![],
+        request_review: true,
+        no_evidence: Some("Server code only.".into()),
+        stop: false,
+    };
+    c.state = c.settles(backend, &by_comment);
+    let again = c.call(backend, &by_comment).unwrap();
+    assert!(again.events.is_empty() && again.merge.is_none());
+    let as_report = ToolCall::Report {
+        task,
+        outcome: AgentOutcome::Completed,
+        summary: "Rate limits added.".into(),
+        no_evidence: Some("Server code only.".into()),
+        evidence: vec![],
+        coverage: Vec::new(),
+    };
+    assert!(c.refused(backend, &as_report).contains("differs"));
+
+    // A task Done answers a retry the same way, and another agent's report is still not theirs.
     let schema = s.f.schema;
     let TaskState::Done(a, report) = &s.state.task(schema).unwrap().state else {
         panic!("done")
     };
-    let again = ToolCall::Report {
+    let worker = a.assignee;
+    let theirs = ToolCall::Report {
         task: schema,
         outcome: AgentOutcome::Completed,
         summary: report.summary.clone(),
@@ -442,10 +535,9 @@ fn an_identical_report_retry_returns_what_was_recorded_and_a_different_one_says_
         evidence: vec![],
         coverage: report.coverage.clone(),
     };
-    let done = s.call(a.assignee, &again).unwrap();
+    let done = s.call(worker, &theirs).unwrap();
     assert!(done.events.is_empty() && done.merge.is_none());
-    // Someone else's report is still not theirs to make.
-    s.refused(s.f.product, &again);
+    s.refused(s.f.product, &theirs);
 }
 
 #[test]
@@ -717,6 +809,10 @@ fn a_spec_reference_is_exact_then_normalized_and_an_unresolved_one_is_kept_for_c
     dup.state = dup.folds(dup.f.ceo, &write("ZED_1", "Twin two"));
     let why = dup.refused(dup.f.ceo, &raise_linking("zed 1", "Collides"));
     assert!(why.contains("more than one specification"), "{why}");
+    assert!(
+        why.contains("ZED-1 (") && why.contains("ZED_1 ("),
+        "the candidates: {why}"
+    );
     let _ = SpecRef("x".into());
 }
 
@@ -774,5 +870,186 @@ fn a_free_note_name_becomes_a_slug_and_the_reply_says_what_was_used() {
     assert_eq!(
         used(s.call(s.f.tech, &remember("INDEX", "x")).unwrap()).0,
         "index-note.md"
+    );
+}
+
+/// The same words for a task that is not there and one the caller may not see, so what is said
+/// names nothing of the task: not its state, nor who reviews it.
+#[test]
+fn a_refusal_says_nothing_of_a_task_message_or_job_the_caller_may_not_see() {
+    let s = scene();
+    let (product, backend) = (s.f.product, s.f.backend);
+    let absent = TaskId::from_u128(0xdead);
+    let same = |a: &str, b: &str, ida: &str, idb: &str| {
+        assert_eq!(a.replace(ida, "X"), b.replace(idb, "X"), "{a} / {b}");
+    };
+    // A sibling branch reviewing a task that awaits review learns nothing of its reviewer.
+    let review = |task| ToolCall::Review {
+        task,
+        verdict: Verdict::Accept,
+    };
+    let landing = s.f.landing;
+    let seen = s.refused(product, &review(landing));
+    let none = s.refused(product, &review(absent));
+    same(&seen, &none, &landing.to_string(), &absent.to_string());
+    assert!(
+        !seen.contains("Tech") && !seen.contains(&s.f.tech.to_string()),
+        "{seen}"
+    );
+    // Nor of the state of one that is not awaiting review.
+    for task in [s.f.api, s.f.schema, s.f.site] {
+        let seen = s.refused(product, &review(task));
+        same(&seen, &none, &task.to_string(), &absent.to_string());
+        assert!(!seen.contains("hanges") && !seen.contains("Done"), "{seen}");
+    }
+    // A watch of a task, message or job answers alike for what is absent and what is private.
+    let held = s.f.api;
+    let refused = |subject| s.refused(backend, &wait_on(held, subject));
+    let (landing_seen, task_absent) = (
+        refused(Subject::Task(landing)),
+        refused(Subject::Task(absent)),
+    );
+    same(
+        &landing_seen,
+        &task_absent,
+        &landing.to_string(),
+        &absent.to_string(),
+    );
+    let foreign = s
+        .state
+        .messages()
+        .find(|m| !s.party(backend, &m.message.route))
+        .unwrap()
+        .message
+        .id;
+    let nothing = x100_core::id::MessageId::from_u128(0xdead);
+    same(
+        &refused(Subject::Message(foreign)),
+        &refused(Subject::Message(nothing)),
+        &foreign.to_string(),
+        &nothing.to_string(),
+    );
+    let theirs = [s.f.smoke_job, s.f.recheck_job]
+        .into_iter()
+        .find(|j| {
+            !matches!(&s.state.job(*j).unwrap().job.does,
+                x100_core::job::ProjectJob::Wake { scheduled_by, agent, .. } if *scheduled_by == backend || *agent == backend)
+        })
+        .unwrap();
+    let nojob = x100_core::id::JobId::from_u128(0xdead);
+    same(
+        &refused(Subject::Job(theirs)),
+        &refused(Subject::Job(nojob)),
+        &theirs.to_string(),
+        &nojob.to_string(),
+    );
+}
+
+impl Scene {
+    fn party(&self, agent: AgentId, route: &Route) -> bool {
+        match *route {
+            Route::Between { from, to } => agent == from || agent == to,
+            Route::BuilderToAgent { to } => agent == to,
+            _ => agent == self.f.ceo,
+        }
+    }
+}
+
+fn spec_with(body: &str) -> Scene {
+    let mut s = scene();
+    s.state = s.folds(
+        s.f.ceo,
+        &ToolCall::WriteSpec {
+            spec: SpecKind::Prd,
+            status: SpecStatus::Draft,
+            body: body.into(),
+        },
+    );
+    s
+}
+
+#[test]
+fn a_heading_two_sections_share_is_refused_with_both_places_not_guessed() {
+    let s = spec_with("# PRD\n## Checkout\n- PRD-1: One\n## checkout\n- PRD-2: Two\n");
+    let call = ToolCall::RaiseTask {
+        title: "Which".into(),
+        ask: "Do it.".into(),
+        part: None,
+        attachments: vec![],
+        parent: None,
+        serves: None,
+        spec_links: vec![SpecPart {
+            spec: SpecKind::Prd,
+            section: Some("Checkout".into()),
+            item: None,
+        }],
+        spec_ids: vec![],
+        codebases: vec![],
+        size: None,
+    };
+    let why = s.refused(s.f.ceo, &call);
+    assert!(why.contains("2 headings"), "{why}");
+    assert!(
+        why.contains("\"Checkout\" at line 2") && why.contains("\"checkout\" at line 4"),
+        "{why}"
+    );
+}
+
+#[test]
+fn an_exact_specification_id_is_taken_before_a_line_item_that_mentions_it() {
+    // PRD-2's text holds PRD-1's id, which a substring match would read as PRD-2.
+    let doc = x100_core::id::SpecDocId::legacy(SpecKind::Prd);
+    let first = x100_core::spec::Specification::legacy_id(doc, "PRD-1");
+    let s = spec_with(&format!(
+        "# PRD\n## Checkout\n- PRD-1: One\n- PRD-2: Two, see {first} for why\n"
+    ));
+    assert!(
+        s.state.spec_entity(first).is_some(),
+        "the legacy item is a specification"
+    );
+    let plan = s
+        .call(s.f.ceo, &raise_linking(&first.to_string(), "By id"))
+        .unwrap();
+    let opened = plan
+        .events
+        .iter()
+        .find_map(|(_, e)| match e {
+            ProjectEvent::TaskOpened { task, .. } => Some(task.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(opened.spec_ids, vec![first]);
+    assert!(
+        opened.serves.is_none() && opened.also_serves.is_empty(),
+        "{opened:?}"
+    );
+}
+
+#[test]
+fn an_unresolved_reference_is_kept_with_the_candidates_the_lookup_offered() {
+    let s = spec_scene();
+    let plan = s
+        .call(s.f.ceo, &raise_linking("PRD-77", "Offered"))
+        .unwrap();
+    let reply = json(&plan);
+    assert!(
+        reply["offered"][0]
+            .as_str()
+            .unwrap()
+            .contains("PRD-1: Single-step form"),
+        "{reply}"
+    );
+    let opened = plan
+        .events
+        .iter()
+        .find_map(|(_, e)| match e {
+            ProjectEvent::TaskOpened { task, .. } => Some(task.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert!(
+        opened.ask.contains("PRD-2: Local storage cart"),
+        "{}",
+        opened.ask
     );
 }

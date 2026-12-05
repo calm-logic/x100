@@ -63,16 +63,17 @@ impl At<'_> {
 }
 
 fn task_state(at: &At, task: TaskId) -> Result<Observed, Refusal> {
+    // A task that is not there and one that is not the caller's are refused alike.
     let rec = at
         .state
         .task(task)
-        .ok_or_else(|| format!("there is no task {task}"))?;
-    if !at.observes_task(task) {
-        return Err(format!(
-            "task {task} is not one you may watch: you wait on tasks you hold, tasks you \
-             delegated and tasks below them. A task in another branch is its own manager's"
-        ));
-    }
+        .filter(|_| at.observes_task(task))
+        .ok_or_else(|| {
+            format!(
+                "task {task} is not one you may watch: you wait on tasks you hold, tasks you \
+                 delegated and tasks below them. A task in another branch is its own manager's"
+            )
+        })?;
     let a = rec.state.assignment();
     let (finished, ends) = match &rec.state {
         TaskState::Done(..) => (true, "it is done and landed on main".to_owned()),
@@ -133,15 +134,14 @@ fn task_state(at: &At, task: TaskId) -> Result<Observed, Refusal> {
 
 fn message_state(at: &At, message: MessageId) -> Result<Observed, Refusal> {
     let me = at.id();
+    // A message that is not there and one the caller is no party to are refused alike.
     let rec = at
         .state
         .message(message)
-        .ok_or_else(|| format!("there is no message {message}"))?;
-    if !at.party_to(&rec.message.route) {
-        return Err(format!(
-            "you did not send or receive message {message}: you wait on your own"
-        ));
-    }
+        .filter(|m| at.party_to(&m.message.route))
+        .ok_or_else(|| {
+            format!("message {message} is not one you sent or received: you wait on your own")
+        })?;
     let sent = matches!(rec.message.route, Route::Between { from, .. } if from == me)
         || (at.is_ceo() && matches!(rec.message.route, Route::CeoToBuilder));
     // The reply is shown only when the caller is a party to it as well.
@@ -175,10 +175,10 @@ fn message_state(at: &At, message: MessageId) -> Result<Observed, Refusal> {
 
 fn job_state(at: &At, job: JobId) -> Result<Observed, Refusal> {
     let me = at.id();
-    let rec = at
-        .state
-        .job(job)
-        .ok_or_else(|| format!("there is no job {job}"))?;
+    let refused = || {
+        format!("job {job} is not one you scheduled or one that wakes you: you wait on your own")
+    };
+    let rec = at.state.job(job).ok_or_else(refused)?;
     let mine = match &rec.job.does {
         ProjectJob::Wake {
             scheduled_by,
@@ -189,9 +189,7 @@ fn job_state(at: &At, job: JobId) -> Result<Observed, Refusal> {
         ProjectJob::Routine(_) => false,
     };
     if !mine {
-        return Err(format!(
-            "job {job} is not one you scheduled or one that wakes you: you wait on your own"
-        ));
+        return Err(refused());
     }
     let (finished, ends) = match &rec.state {
         JobState::Scheduled { due, every } => (

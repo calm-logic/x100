@@ -136,9 +136,14 @@ pub enum ItemLookupError<'a> {
 impl SpecRevision {
     /// The text of each Markdown heading, in order, skipping fenced code blocks.
     pub fn headings(&self) -> Vec<&str> {
+        self.headings_at().into_iter().map(|(_, h)| h).collect()
+    }
+
+    /// Each Markdown heading with the number of its line (the first is 1), in order.
+    pub fn headings_at(&self) -> Vec<(usize, &str)> {
         let mut out = Vec::new();
         let mut fence: Option<char> = None;
-        for line in self.body.lines() {
+        for (n, line) in self.body.lines().enumerate() {
             let trimmed = line.trim_start();
             if let Some(ch) = fence_marker(trimmed) {
                 match fence {
@@ -152,7 +157,7 @@ impl SpecRevision {
                 continue;
             }
             if let Some(h) = parse_heading(trimmed) {
-                out.push(h);
+                out.push((n + 1, h));
             }
         }
         out
@@ -160,8 +165,17 @@ impl SpecRevision {
 
     /// The heading `section` names, as this revision writes it.
     pub fn section(&self, section: &str) -> Option<&str> {
+        self.sections_named(section).first().map(|(_, h)| *h)
+    }
+
+    /// Every heading `section` names, with its line, so a name that two headings share is told
+    /// from one that names one.
+    pub fn sections_named(&self, section: &str) -> Vec<(usize, &str)> {
         let wanted = normal(section);
-        self.headings().into_iter().find(|h| normal(h) == wanted)
+        self.headings_at()
+            .into_iter()
+            .filter(|(_, h)| normal(h) == wanted)
+            .collect()
     }
 
     /// Every bullet or numbered line item in this revision, in order, with its nearest heading.

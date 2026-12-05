@@ -358,7 +358,9 @@ impl Desk {
             Err(Outcome::Fenced(why)) => Err(self.refuse(driver, Some(tool), why)),
             Err(Outcome::Refused(why)) => Err(why),
             // What waits in the inbox already is given at once by the hold, in this turn.
-            Ok(Done::Reply(reply)) if is_wait && holds => Ok(self.hold(ticket, reply).await),
+            Ok(Done::Reply(reply)) if is_wait && holds && !hold::answers_now(&reply) => {
+                Ok(self.hold(ticket, reply).await)
+            }
             // Steers go to the same harnesses, whose turns go on past a `wait`.
             Ok(Done::Reply(reply)) if !is_wait && holds => Ok(self.steer(ticket, reply).await),
             Ok(Done::Reply(reply)) => Ok(reply),

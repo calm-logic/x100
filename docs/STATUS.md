@@ -43,6 +43,23 @@ for the session that orchestrates it. The full running log, run by run, is in `g
       route of that harness's drivers drops it before the gate with 202 `{}`, and the log records it under
       `egress.telemetry_dropped` with a note that it was not sent. Claude Code: `POST
       http-intake.logs.us5.datadoghq.com/api/v2/logs`; Antigravity: `POST play.googleapis.com/log`.
+  - **Repairs after the independent review (2026-12-04).**
+    - A retry is held against the call the log recorded (`Said` in `tools/work.rs`): operation, outcome, summary,
+      coverage, evidence drafts and the reason for none must all be equal, within the review round. A resend with
+      corrected evidence, another reason or the other operation (`comment` with `request_review`) is refused with how to
+      follow up. Test: `forgiving_tools.rs` drives it through the desk and the fake harness (five calls, two carried out,
+      three refused, one comment, one evidence item, one delivery), and the scene test replays each variation.
+    - A `wait` whose observed subject has happened already is answered at once by a harness that holds calls
+      (`hold::answers_now` in `desk/hold.rs`): the reply says `over` and gives no `next`. Test: `forgiving_tools.rs`,
+      a holding fake harness, an empty inbox and a cancelled job; the turn goes on without the clock moving.
+    - `review` and `observe` decide what the caller may see before saying anything of the subject, and refuse an absent
+      task, message or job and a private one in the same words (the task refusal names no state and no reviewer).
+    - Spec links: an exact `spc_` id of a specification of the named document is taken before any reading of the line
+      item; two headings that normalize alike are refused with both lines; an unresolved reference keeps what the
+      lookup offered (the available line items) in the task's ask and the reply.
+    - Telemetry is matched on the request as sent: the method exactly and the path of the parsed target. The logged form
+      read a path out of a URL in the query, so `/other?next=https://host/log` could be dropped as `/log`; `egress_path`
+      now takes the query off first and reads a target as absolute only when it starts with a scheme.
   - **The OpenAI hold, traced from the code (the live logs were not read).** `api.openai.com` is exempt from the gate
     only on routes of Codex drivers (`LOGIN_HOSTS` of the terminal harness, the API key's host for the headless
     one, `provider_hosts` in `x100-orch/src/spec.rs`). The hold can only come from a route of another harness (a
@@ -62,8 +79,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
       holds or denials stop for the harness that sends them; `api.openai.com` is unchanged.
   - **Not built (F2, queued after F):** background evidence jobs, and recovery after an agent rewrites its branch
     (`git diff-tree` and "could not commit" failures stay undiagnosed).
-  - **No stored shape changed:** `observe` is an optional field a call without it does not write, and the new rule row
-    is a string in a classification, so no fixture or migration is needed (`stored_logs` passes).
+  - **Stored shape:** every call stored before reads and folds as it did, and a call without `observe` writes none.
+    A logged `Request::Tool` that carries `wait.observe` holds a new optional field, which an earlier build reads as a
+    wait without it; no saved fixture holds one, so none was regenerated. `stored_logs` has a test that a stored wait with `observe` reads back whole and folds alike.
+    The new rule row is a string in a classification.
   - **Not checked:** macOS; real providers; that `agy` is what sends `play.googleapis.com/log` (it is Google's usage
     log, which Gemini-family clients use, and is listed for Antigravity by that, not seen sent here); whether real Gemini and Claude Code clients take a 202 `{}` quietly (the
     telemetry clients were not run); the live logs; `docs/MCP.md` is the builder's tools and is unchanged, the agent

@@ -150,8 +150,9 @@ pub(crate) struct Linked {
     pub parts: Vec<SpecPart>,
     /// First-class specifications that a reference named by code or title.
     pub ids: Vec<SpecId>,
-    /// References that matched nothing, kept for correction.
-    pub unresolved: Vec<String>,
+    /// References that matched nothing, kept for correction, each with what the lookup offered
+    /// in their place (the line items available in that part of the spec).
+    pub unresolved: Vec<(String, String)>,
 }
 
 /// The loose forms of a name, letters and digits only: `PRD 105`, `prd-105` and `PRD105` are one.
@@ -170,6 +171,25 @@ fn squash(text: &str) -> String {
 pub(crate) fn link_specs(state: &ProjectState, links: &[SpecPart]) -> Result<Linked, String> {
     let mut out = Linked::default();
     for part in links {
+        let raw = part.item.as_deref().map(str::trim).unwrap_or_default();
+        let doc = x100_core::id::SpecDocId::legacy(part.spec);
+        let named: Vec<_> = state
+            .spec_entities()
+            .filter(|r| r.spec.doc == doc)
+            .collect();
+        // An exact id of a specification of this document is that specification, before any
+        // reading of the line item, whose looser steps may match its text as part of another's.
+        // An exact code is the line item's own, which the lookup reads first.
+        let exact: Vec<_> = named
+            .iter()
+            .filter(|r| !raw.is_empty() && r.spec.id.to_string() == raw)
+            .collect();
+        if let [one] = exact.as_slice() {
+            if !out.ids.contains(&one.spec.id) {
+                out.ids.push(one.spec.id);
+            }
+            continue;
+        }
         let why = match resolve_part(state, part) {
             Ok(found) => {
                 if !out.parts.contains(&found) {
@@ -180,22 +200,6 @@ pub(crate) fn link_specs(state: &ProjectState, links: &[SpecPart]) -> Result<Lin
             Err(PartError::Other(why)) => return Err(why),
             Err(PartError::NoItem(why)) => why,
         };
-        let raw = part.item.as_deref().map(str::trim).unwrap_or_default();
-        let doc = x100_core::id::SpecDocId::legacy(part.spec);
-        let named: Vec<_> = state
-            .spec_entities()
-            .filter(|r| r.spec.doc == doc)
-            .collect();
-        let exact: Vec<_> = named
-            .iter()
-            .filter(|r| {
-                r.spec.id.to_string() == raw
-                    || r.spec
-                        .code
-                        .as_deref()
-                        .is_some_and(|c| c.eq_ignore_ascii_case(raw))
-            })
-            .collect();
         let loose: Vec<_> = named
             .iter()
             .filter(|r| {
@@ -205,17 +209,14 @@ pub(crate) fn link_specs(state: &ProjectState, links: &[SpecPart]) -> Result<Lin
                         || squash(&r.spec.title) == want)
             })
             .collect();
-        let found = if exact.is_empty() { loose } else { exact };
-        match found.as_slice() {
+        match loose.as_slice() {
             [one] => {
                 if !out.ids.contains(&one.spec.id) {
                     out.ids.push(one.spec.id);
                 }
             }
-            [] => {
-                out.unresolved.push(raw.to_owned());
-                let _ = why;
-            }
+            // Nothing matched: the reference is kept, with what the lookup offered in its place.
+            [] => out.unresolved.push((raw.to_owned(), why)),
             many => {
                 let choices: Vec<String> = many
                     .iter()
@@ -254,13 +255,25 @@ fn resolve_part(state: &ProjectState, part: &SpecPart) -> Result<SpecPart, PartE
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
-        Some(s) => match spec.spec.section(s) {
-            Some(found) => Some(found.to_owned()),
-            None => {
+        Some(s) => match spec.spec.sections_named(s).as_slice() {
+            [(_, found)] => Some((*found).to_owned()),
+            [] => {
                 return Err(PartError::Other(format!(
                     "The {name} has no section \"{s}\". Its headings are: {}. Name one of them, \
                      or revise the {name} with `write_spec` to add the part this work is for.",
                     quoted(&headings)
+                )));
+            }
+            many => {
+                let at: Vec<String> = many
+                    .iter()
+                    .map(|(line, h)| format!("\"{h}\" at line {line}"))
+                    .collect();
+                return Err(PartError::Other(format!(
+                    "\"{s}\" names {} headings of the {name}: {}. Rename one with `write_spec`, \
+                     or name the line item itself in `item`.",
+                    many.len(),
+                    at.join(", ")
                 )));
             }
         },

@@ -269,12 +269,13 @@ async fn forward(
         report.finish(EgressOutcome::HostRefused);
         return plain(StatusCode::FORBIDDEN, "host refused");
     }
-    let method = req.method().as_str().to_ascii_uppercase();
+    // Compared as sent: the method as the request spells it and the path of the parsed target,
+    // never the logged form, which is redacted and cut and read from the whole of the target.
     let host = target.host.to_ascii_lowercase();
     if ctx
         .drops
         .iter()
-        .any(|(m, h, p)| *m == method && *h == host && *p == path)
+        .any(|(m, h, p)| m == req.method().as_str() && *h == host && p == req.uri().path())
     {
         report.finish(EgressOutcome::Dropped);
         // Accepted, with an empty JSON body, so a client that retries a failure or reads a

@@ -770,6 +770,21 @@ async fn a_harnesss_telemetry_is_dropped_on_its_own_route_and_nowhere_else() {
         "the gate was asked of it"
     );
 
+    // The endpoint named inside a neighbour's query is no part of its path: it is not dropped.
+    let inside = Request::post(format!("/other?next=https://{ALLOWED}/deploy#/deploy"))
+        .header("host", ALLOWED)
+        .header("authorization", format!("Bearer {}", s.reference))
+        .body(full("{}"))
+        .unwrap();
+    let ok = https_via(&ours, &s.authority, ALLOWED, server.port, inside).await;
+    assert_eq!(ok.status, 200);
+    assert_eq!(s.report().await.outcome, EgressOutcome::Answered(200));
+    assert_eq!(
+        s.admitted.asked.lock().unwrap().len(),
+        2,
+        "the gate was asked of it"
+    );
+
     // Another driver's route, same project, same endpoint: not dropped, and the gate refuses it.
     s.admitted.refuse.lock().unwrap().push(ALLOWED.to_owned());
     let refused = https_via(

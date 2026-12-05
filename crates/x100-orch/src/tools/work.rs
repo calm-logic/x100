@@ -19,7 +19,7 @@ use x100_core::task::{
     TaskEvent, TaskFailure, TaskState, Verdict,
 };
 use x100_core::time::Clock;
-use x100_core::tool::{AgentOutcome, Delegated, Delegatee};
+use x100_core::tool::{AgentOutcome, Delegated, Delegatee, ToolCall};
 
 use super::{At, MergePlan, Plan, Refusal, who};
 use crate::ctx::Events;
@@ -274,10 +274,13 @@ fn pending_reply(state: &ProjectState, task: TaskId, agent: AgentId, priority: P
 
 pub(super) fn review(at: &At, task: TaskId, verdict: &Verdict) -> Result<Plan, Refusal> {
     let me = at.id();
+    // What the caller may see is decided before anything of the task is said, and a task that
+    // is not there and one that is not the caller's are refused alike.
     let rec = at
         .state
         .task(task)
-        .ok_or_else(|| format!("there is no task {task}"))?;
+        .filter(|_| at.observes_task(task))
+        .ok_or_else(|| unseen_task(task))?;
     let assignment = match &rec.state {
         TaskState::InReview(a, _, ReviewState::Requested) => a.clone(),
         // Not a report to review now. Whoever may see the task is told where it stands and what
@@ -368,6 +371,15 @@ pub(super) fn review(at: &At, task: TaskId, verdict: &Verdict) -> Result<Plan, R
     }
 }
 
+/// The refusal for a task the caller may not see, which is also the one for a task that is not
+/// there: it says nothing of the task, its state or its reviewer.
+fn unseen_task(task: TaskId) -> Refusal {
+    format!(
+        "there is no task {task} that you may see: you review tasks you delegated, and watch \
+         the tasks you hold or that are below them"
+    )
+}
+
 /// What `review` says of a task that is not In review with a report to review: where it stands
 /// and who gets what next, to the caller that reviews it or may see it. Only the task's actual
 /// reviewer is told its report will reach it; anyone else is told whose it is.
@@ -376,14 +388,8 @@ fn early_review(at: &At, task: TaskId, state: &TaskState) -> Result<Plan, Refusa
     let assignment = state.assignment();
     let reviewer = assignment.map(|a| a.delegator);
     let is_reviewer = reviewer == Some(Party::Agent(me));
-    if !is_reviewer && !at.observes_task(task) {
-        return Err(match assignment {
-            Some(_) => format!(
-                "you did not delegate task {task}: only its delegator reviews it, and it is not \
-                 in a branch you hold or delegated"
-            ),
-            None => format!("task {task} is {}: nobody reviews it", state.name()),
-        });
+    if !at.observes_task(task) {
+        return Err(unseen_task(task));
     }
     let by = |a: &Assignment| who(at.state, Party::Agent(a.assignee));
     let next = match state {
@@ -432,18 +438,116 @@ fn early_review(at: &At, task: TaskId, state: &TaskState) -> Result<Plan, Refusa
     })
 }
 
-/// A `report` the caller already made of this task in this review round: an identical one
-/// returns what was recorded and does nothing more, so a retry after a lost answer makes no
-/// second merge, notification or attachment. A different one is told how to add to it. A task sent
-/// back is the assignee's again, so its next report is a new round; a failed task the chief
-/// resumes takes a fresh report.
-fn already_reported(
-    at: &At,
-    task: TaskId,
-    outcome: &AgentOutcome,
-    summary: &str,
-    coverage: &[Covered],
-) -> Option<Result<Plan, Refusal>> {
+/// The operation a retry repeats: `report`, or `comment` with `request_review`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Op {
+    Report,
+    Comment,
+}
+
+/// A report call with every argument that is recorded with it, as it is compared.
+#[derive(Clone, PartialEq, Eq)]
+struct Said {
+    op: Op,
+    outcome: AgentOutcome,
+    summary: String,
+    coverage: Vec<Covered>,
+    no_evidence: Option<String>,
+    evidence: Vec<EvidenceDraft>,
+}
+
+impl Said {
+    fn new(
+        op: Op,
+        outcome: &AgentOutcome,
+        summary: &str,
+        coverage: &[Covered],
+        no_evidence: Option<&str>,
+        evidence: &[EvidenceDraft],
+    ) -> Said {
+        Said {
+            op,
+            outcome: outcome.clone(),
+            summary: summary.trim().to_owned(),
+            coverage: coverage.to_vec(),
+            no_evidence: no_evidence
+                .map(str::trim)
+                .filter(|w| !w.is_empty())
+                .map(str::to_owned),
+            evidence: evidence.to_vec(),
+        }
+    }
+
+    /// What the caller said in a call it made earlier, when it was a report of `task`.
+    fn of(call: &ToolCall, task: TaskId) -> Option<Said> {
+        match call {
+            ToolCall::Report {
+                task: t,
+                outcome,
+                summary,
+                no_evidence,
+                evidence,
+                coverage,
+            } if *t == task => Some(Said::new(
+                Op::Report,
+                outcome,
+                summary,
+                coverage,
+                no_evidence.as_deref(),
+                evidence,
+            )),
+            ToolCall::Comment {
+                on: CommentTarget::Task(t),
+                body,
+                evidence,
+                request_review: true,
+                no_evidence,
+                ..
+            } if *t == task => Some(Said::new(
+                Op::Comment,
+                &AgentOutcome::Completed,
+                body,
+                &[],
+                no_evidence.as_deref(),
+                evidence,
+            )),
+            _ => None,
+        }
+    }
+}
+
+/// The report call the caller made last of `task`, as the log recorded it: the operation and
+/// every argument, which is what a retry is held against.
+fn recorded_report(at: &At, task: TaskId) -> Option<Said> {
+    at.state
+        .actions()
+        .filter(|r| {
+            r.action.agent == at.id()
+                && matches!(
+                    r.state,
+                    x100_core::action::ActionState::Allowed
+                        | x100_core::action::ActionState::CarriedOut
+                        | x100_core::action::ActionState::Approved
+                )
+        })
+        .filter_map(|r| match &r.action.request {
+            x100_core::action::Request::Tool { call, .. } => {
+                Said::of(call, task).map(|said| (r.proposed, r.action.id, said))
+            }
+            _ => None,
+        })
+        .max_by_key(|(at, id, _)| (*at, *id))
+        .map(|(_, _, said)| said)
+}
+
+/// A report the caller already made of this task in this review round. A call that repeats the
+/// recorded one in its operation and every argument (outcome, summary, coverage, the evidence it
+/// attached and the reason it gave for none) returns what was recorded and does nothing more,
+/// so a retry after a lost answer makes no second merge, notification or attachment. One that
+/// differs in any of them is refused, saying how to add to the report. A task sent back is the
+/// assignee's again, so its next report is a new round; a failed task the chief resumes takes a
+/// fresh report.
+fn already_reported(at: &At, task: TaskId, said: Said) -> Option<Result<Plan, Refusal>> {
     let rec = at.state.task(task)?;
     let (a, report) = match &rec.state {
         TaskState::InReview(a, r, ReviewState::Requested | ReviewState::Approved) => (a, r),
@@ -453,15 +557,28 @@ fn already_reported(
     if a.assignee != at.id() {
         return None;
     }
-    let same_outcome = match (outcome, &report.outcome) {
-        (AgentOutcome::Completed, Outcome::Completed) => true,
-        (AgentOutcome::Failed { reason }, Outcome::Failed(TaskFailure::Assignee { reason: r })) => {
-            reason == r
+    // The call that made the report; with none recorded (a report the daemon made), what the
+    // report itself says.
+    let same = match recorded_report(at, task) {
+        Some(recorded) => recorded == said,
+        None => {
+            let same_outcome = match (&said.outcome, &report.outcome) {
+                (AgentOutcome::Completed, Outcome::Completed) => true,
+                (
+                    AgentOutcome::Failed { reason },
+                    Outcome::Failed(TaskFailure::Assignee { reason: r }),
+                ) => reason == r,
+                _ => false,
+            };
+            same_outcome
+                && report.summary.trim() == said.summary
+                && report.coverage == said.coverage
+                && said.no_evidence.is_none()
+                && said.evidence.is_empty()
         }
-        _ => false,
     };
     let state = rec.state.name();
-    if same_outcome && report.summary.trim() == summary.trim() && report.coverage == coverage {
+    if same {
         return Some(Ok(Plan {
             reply: Some(
                 serde_json::json!({
@@ -483,9 +600,10 @@ fn already_reported(
         return None;
     }
     Some(Err(format!(
-        "task {task} is {state} with the report you made: it stands for this round. To add to \
-         it, `comment` on the task thread (your delegator is told), or wait for a review; if it \
-         is sent back, report again then"
+        "task {task} is {state} with a report that differs from this one in its operation, \
+         outcome, summary, coverage, evidence or reason for none: the report you made stands for \
+         this round and nothing was changed. To add to it, `comment` on the task thread (your \
+         delegator is told), or wait for a review; if it is sent back, report again then"
     )))
 }
 
@@ -518,7 +636,15 @@ pub(super) fn report(
     evidence: &[EvidenceDraft],
     coverage: &[Covered],
 ) -> Result<Plan, Refusal> {
-    if let Some(done) = already_reported(at, task, outcome, summary, coverage) {
+    let said = Said::new(
+        Op::Report,
+        outcome,
+        summary,
+        coverage,
+        no_evidence,
+        evidence,
+    );
+    if let Some(done) = already_reported(at, task, said) {
         return done;
     }
     let mut pre_events = Vec::new();
@@ -583,7 +709,15 @@ pub(super) fn comment_and_request_review(
     let CommentTarget::Task(task) = on else {
         return Err("`request_review` is only valid when commenting on a task (`tsk_...`)".into());
     };
-    if let Some(done) = already_reported(at, *task, &AgentOutcome::Completed, body.trim(), &[]) {
+    let said = Said::new(
+        Op::Comment,
+        &AgentOutcome::Completed,
+        body,
+        &[],
+        no_evidence,
+        evidence,
+    );
+    if let Some(done) = already_reported(at, *task, said) {
         return done;
     }
     let delegator = match at.held_task(*task) {
@@ -992,13 +1126,13 @@ pub(super) fn raise(
         let list: Vec<String> = linked
             .unresolved
             .iter()
-            .map(|r| format!("\"{r}\""))
+            .map(|(r, offered)| format!("\"{r}\": {offered}"))
             .collect();
         format!(
-            "{ask}\n\nSpec reference to correct: {} matched no line item or specification, so \
+            "{ask}\n\nSpec reference to correct, matched no line item or specification, so \
              the task is not linked to it yet. Link it with `update_task` `spec_links` or \
-             `spec_ids`.",
-            list.join(", ")
+             `spec_ids`. {}",
+            list.join(" ")
         )
     };
     let task = Task {
@@ -1042,7 +1176,8 @@ pub(super) fn raise(
     let reply = (!unresolved.is_empty()).then(|| {
         serde_json::json!({
             "task": id,
-            "unresolved": unresolved,
+            "unresolved": unresolved.iter().map(|(r, _)| r).collect::<Vec<_>>(),
+            "offered": unresolved.iter().map(|(_, o)| o).collect::<Vec<_>>(),
             "note": "The task is raised with those spec references left unlinked and noted in \
                      its ask. Link it with `update_task` when you know the item; a task at the \
                      top of the tree needs a link before the chief takes it up.",

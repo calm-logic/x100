@@ -425,3 +425,54 @@ fn logs_from_builds_before_r7_merge_as_they_did_and_r7s_hold_its_review() {
         "no fixture from R7's third round holds a merge made again"
     );
 }
+
+/// A log that holds a `wait` call with its optional `observe` reads back as it was written, and
+/// folds to what the same log folds without it: the field is one a call leaves out when it is
+/// not given, so every call stored before it reads as before.
+#[test]
+fn a_stored_wait_with_an_observed_subject_reads_back_whole_and_folds_alike() {
+    use x100_core::action::Request;
+    use x100_core::event::{Envelope, ProjectEvent};
+    use x100_core::fold::ProjectState;
+    use x100_core::testing::fernleaf;
+    use x100_core::tool::{Subject, ToolCall};
+
+    let mut log = fernleaf().log;
+    let plain = ProjectState::fold(&log).expect("the scenario folds");
+    let mut changed = 0;
+    for e in &mut log {
+        if let ProjectEvent::ActionProposed(a) = &mut e.event
+            && let Request::Tool {
+                call: ToolCall::Wait { task, observe, .. },
+                ..
+            } = &mut a.request
+        {
+            *observe = Some(Subject::Task(*task));
+            changed += 1;
+        }
+    }
+    assert!(changed > 0, "the scenario has a wait to carry it");
+    let rows: Vec<String> = log
+        .iter()
+        .map(|e| serde_json::to_string(e).expect("a row"))
+        .collect();
+    assert!(rows.iter().any(|r| r.contains("\"observe\"")));
+    let back: Vec<Envelope<ProjectEvent>> = rows
+        .iter()
+        .map(|r| serde_json::from_str(r).expect("a stored row reads"))
+        .collect();
+    assert_eq!(back, log, "no field is lost or changed");
+    let folded = ProjectState::fold(&back).expect("it folds");
+    assert_eq!(folded.seq(), plain.seq());
+    assert_eq!(
+        folded.tasks().map(|t| t.state.name()).collect::<Vec<_>>(),
+        plain.tasks().map(|t| t.state.name()).collect::<Vec<_>>()
+    );
+    // A call without the field is written without it, so what was stored before reads as before.
+    let plain_rows: Vec<String> = fernleaf()
+        .log
+        .iter()
+        .map(|e| serde_json::to_string(e).unwrap())
+        .collect();
+    assert!(plain_rows.iter().all(|r| !r.contains("observe")));
+}

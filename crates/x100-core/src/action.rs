@@ -103,11 +103,20 @@ pub fn egress_path(target: &str) -> String {
 
 /// The path of a request target, as sent: no scheme, user information or host, query or fragment.
 fn path_of(target: &str) -> &str {
-    let rest = match target.split_once("://") {
-        Some((_, after)) => after.find('/').map_or("", |i| &after[i..]),
-        None => target,
-    };
-    rest.split(['?', '#']).next().unwrap_or_default()
+    // The query and fragment go first: a URL inside them is no part of the path, and an absolute
+    // target starts with a scheme and nothing else before its `://`.
+    let target = target.split(['?', '#']).next().unwrap_or_default();
+    match target.split_once("://") {
+        Some((scheme, after))
+            if !scheme.is_empty()
+                && scheme
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')) =>
+        {
+            after.find('/').map_or("", |i| &after[i..])
+        }
+        _ => target,
+    }
 }
 
 /// Some services take a secret in the path itself, which an agent holding its own secret would
@@ -675,6 +684,18 @@ mod tests {
 
     /// What an egress line keeps of a request target: the path, never the query, the fragment
     /// or the address before it, where a token may be.
+    #[test]
+    fn a_url_in_the_query_or_fragment_is_no_part_of_the_path() {
+        assert_eq!(egress_path("/other?next=https://h.test/log"), "/other");
+        assert_eq!(egress_path("/other#https://h.test/log"), "/other");
+        assert_eq!(egress_path("https://h.test/a?next=http://x.test/log"), "/a");
+        // Only a scheme makes a target absolute: a `://` inside a path is part of it.
+        assert_eq!(
+            egress_path("/proxy/https://h.test/log"),
+            "/proxy/https://h.test/log"
+        );
+    }
+
     #[test]
     fn an_egress_path_keeps_no_query_user_or_host() {
         for (target, path) in [

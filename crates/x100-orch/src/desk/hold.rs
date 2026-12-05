@@ -82,6 +82,15 @@ enum Held {
     OverShare,
 }
 
+/// Whether a `wait`'s answer is final as it stands, so a harness that holds calls returns it at
+/// once: it says it is `over` and gives no `next`, as when what the call observes has happened
+/// already and the inbox holds nothing to wait for. An answer that gives a `next` waits for
+/// the inbox as before.
+pub(super) fn answers_now(reply: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(reply)
+        .is_ok_and(|v| v.get("over").is_some() && v.get("next").is_none())
+}
+
 impl Desk {
     /// Whether `driver`'s harness keeps a tool call open long enough to hold a `wait`.
     pub(super) fn holds(

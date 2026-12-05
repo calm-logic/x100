@@ -783,7 +783,7 @@ fn only_the_delegator_reviews_and_only_a_reported_task() {
     };
     assert!(
         s.refused(s.f.tech, &review(in_review.task.id))
-            .contains("you did not delegate")
+            .contains("that you may see")
     );
     // A task that is not reported is explained, not refused, to a caller that may see it, and
     // nothing is recorded; one it may not see is refused.

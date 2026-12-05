@@ -1584,9 +1584,11 @@ In the owner's words, "keep gating and sandboxing for outside effects but open u
 follow, each with its limit:
 
 - Reads are open to anything the agent may see. A read grants nothing: what an agent may see is decided by who it
-  is in the tree, not by what it asks for.
+  is in the tree, not by what it asks for, and a refusal says the same of a subject that is not there and of one
+  the agent may not see.
 - Repeating what is already done succeeds and does nothing twice. A retry is defined by the operation and its review
-  round: an identical `report` of a task already reported returns what was recorded, with no second merge,
+  round: an identical `report` of a task already reported (the same operation and every argument the log recorded: outcome,
+  summary, coverage, evidence and the reason for none) returns what was recorded, with no second merge,
   notification or attachment; a different one says how to follow up, with a `comment`. A task sent back is the
   assignee's again, so its next report is a new round, and a failed builder task the chief resumes takes a fresh one.
   `stop_process` on a name the caller has no process under succeeds and says so, and never says whose any other is.
@@ -1611,7 +1613,7 @@ reports its state read only, to a caller allowed to see it: the caller must be o
 task it is part of, or be above those in the team (the chief sees every task); a message's party (a reply is shown
 only to a party of the reply); a job's scheduler or the agent it wakes. What the call writes is the caller's own
 progress note on its own task; it writes nothing to the subject and sends nothing to its recipient. A subject that
-has happened already is answered at once and nothing is waited for on it; any other is described with what would end
+has happened already is answered at once, by a harness that holds calls too, and nothing is waited for on it; any other is described with what would end
 it, and the wait is on the inbox as before. What arrives later arrives as the inbox items each agent already gets by
 its route, so seeing a task's status exposes no private reply or job result.
 
