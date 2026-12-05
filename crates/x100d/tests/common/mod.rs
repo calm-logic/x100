@@ -173,6 +173,9 @@ impl Env {
         let Some(to) = std::env::var_os(KEEP_STORES) else {
             return;
         };
+        if !self.data.join("daemon.sqlite").is_file() {
+            return;
+        }
         let test = std::thread::current()
             .name()
             .unwrap_or("main")
