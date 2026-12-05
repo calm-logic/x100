@@ -668,11 +668,7 @@ impl World {
         let log = self.log();
         let end = log.partition_point(|event| Some(event.seq) <= state.seq());
         let folded = ProjectState::fold(&log[..end]).expect("the log folds");
-        assert_eq!(
-            folded,
-            state,
-            "the stored log folds into the live state"
-        );
+        assert_eq!(folded, state, "the stored log folds into the live state");
     }
 
     pub fn agent(&self, role: &str) -> AgentId {
