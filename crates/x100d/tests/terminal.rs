@@ -92,9 +92,16 @@ async fn run_brief(
                 .flatten()
         })
         .await;
+    // Leave an ended terminal whose resize can be checked alongside its replacement.
+    r.client
+        .request(x100_proto::StopDriver {
+            project,
+            driver: first_driver,
+        })
+        .await
+        .unwrap();
     r.provider
         .reply(tool_reply(program, "start_task", json!({"task":task})));
-    r.provider.reply(Reply::Text("Starting the task.".into()));
     for reply in replies(task) {
         r.provider.reply(reply);
     }
@@ -121,16 +128,6 @@ async fn run_brief(
     let code = r.projects_root().join(NAME.1);
     assert_eq!(project_state.code_dir.as_deref(), Some(code.as_path()));
     assert_eq!(scratch, first_driver);
-    if !matches!(s.driver(scratch).unwrap().state, DriverState::Ended(_)) {
-        r.client
-            .request(x100_proto::StopDriver {
-                project,
-                driver: scratch,
-            })
-            .await
-            .unwrap();
-    }
-
     r.until("the brief's task is done", |p| {
         matches!(p.task(task)?.state, TaskState::Done(..)).then_some(())
     })
