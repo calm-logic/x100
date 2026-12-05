@@ -12,6 +12,7 @@
 #   NAME  the fixture directory, by default the short hash of HEAD.
 # Environment: X100_FIXTURES="memory scratchpad" saves only the named scenarios, for a change that
 #   touches the shape of some events and not the rest.
+#   X100_CAPTURED_STORES can name databases already kept by passing tests of this build.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -83,8 +84,10 @@ while read -r fixture file test; do
     echo "skipped $fixture: no test $test here"
     continue
   fi
-  X100_KEEP_STORES=$kept cargo test -q -p x100d --test "$file" -- --exact "$test" </dev/null
-  cargo run -q -p x100-store --example save_stored_log -- "$kept/$test" "$out/$fixture"
+  if [[ -z ${X100_CAPTURED_STORES:-} ]]; then
+    X100_KEEP_STORES=$kept cargo test -q -p x100d --test "$file" -- --exact "$test" </dev/null
+  fi
+  cargo run -q -p x100-store --example save_stored_log -- "${X100_CAPTURED_STORES:-$kept}/$test" "$out/$fixture"
 done <<<"$scenarios"
 
 git log -1 --format='%H %cs %s' >"$out/BUILD"
