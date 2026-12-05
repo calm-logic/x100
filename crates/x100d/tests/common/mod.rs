@@ -37,6 +37,11 @@ use x100_proto::{CreateProject, Snapshot};
 
 pub const WAIT: Duration = Duration::from_secs(30);
 
+/// How long a daemon may take to open its socket. A daemon on real harnesses asks each installed
+/// program for its models first, which took 12 to 18 s alone on this machine and more under load,
+/// and one with sandboxes prepares them: more than `WAIT`.
+pub const STARTUP: Duration = Duration::from_secs(120);
+
 /// The client's copy of `project` once it holds everything the daemon had written when asked. A
 /// request's answer, or a file an agent wrote, can arrive before the events that record what was
 /// done: the protocol orders a connection's answers and its notifications in no way.
@@ -274,7 +279,7 @@ impl Env {
 
     pub async fn client(&self) -> Client {
         let mut options = Options::new(self.socket(), "test");
-        options.startup_timeout = WAIT;
+        options.startup_timeout = STARTUP;
         let client = Client::connect(options).await.expect("the daemon answers");
         uncontained_if_no_sandbox(&client).await;
         client

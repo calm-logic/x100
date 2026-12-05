@@ -25,7 +25,7 @@ use x100_core::time::Timestamp;
 use x100_drivers::testing::FakeProvider;
 use x100_proto::{CreateProject, ReadTerminal};
 
-use super::{DaemonProc, WAIT};
+use super::{DaemonProc, STARTUP, WAIT};
 
 /// A turn of a real program takes seconds; this only bounds a hang.
 pub const PATIENCE: Duration = Duration::from_secs(120);
@@ -328,7 +328,7 @@ fn args(data: &std::path::Path) -> Vec<std::ffi::OsString> {
 
 async fn connect(data: &std::path::Path) -> Client {
     let mut options = Options::new(data.join("x100d.sock"), "test");
-    options.startup_timeout = WAIT;
+    options.startup_timeout = STARTUP;
     Client::connect(options).await.expect("the daemon answers")
 }
 

@@ -36,6 +36,13 @@ fn row(text: &str, field: Field) -> String {
         .to_owned()
 }
 
+/// The row of `field` without the default it ends with, which for this setting is "default Off"
+/// whatever the value is.
+fn value(text: &str, field: Field) -> String {
+    let row = row(text, field);
+    row.split("default").next().unwrap_or_default().to_owned()
+}
+
 /// Types a new value for `field` at its prompt, in place of the one it is filled with.
 fn answer(screen: &mut Screen, field: Field, text: &str) {
     assert!(screen.select(&Target::DaemonSetting(field)), "{field:?}");
@@ -139,10 +146,12 @@ fn running_without_a_sandbox_asks_before_it_turns_on_from_the_page() {
     screen.press(KeyCode::Enter);
     screen.type_text("y");
     screen.press(KeyCode::Enter);
-    screen.wait_for("the row says it is on", |t| row(t, field).contains("On"));
+    screen.wait_for("the row says it is on", |t| value(t, field).contains("On"));
     assert!(settings(&client).run_without_sandbox);
     // Off needs no question.
     screen.press(KeyCode::Enter);
-    screen.wait_for("the row says it is off", |t| row(t, field).contains("Off"));
+    screen.wait_for("the row says it is off", |t| {
+        value(t, field).contains("Off")
+    });
     assert!(!settings(&client).run_without_sandbox);
 }

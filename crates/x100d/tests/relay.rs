@@ -63,7 +63,7 @@ async fn answered(client: &Client, project: ProjectId, body: &str) {
 async fn a_client_reaches_the_daemon_through_the_relay_which_starts_it() {
     let env = Env::new();
     let mut options = Options::with_transport(Transport::Relay(relay(&env)), "test");
-    options.startup_timeout = WAIT;
+    options.startup_timeout = STARTUP;
     let client = Client::connect(options)
         .await
         .expect("the relay started a daemon");

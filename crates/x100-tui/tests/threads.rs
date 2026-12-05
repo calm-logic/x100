@@ -173,6 +173,29 @@ impl Open {
             .map_or(0, |a| a.thread.path.len())
     }
 
+    /// The thread knows the run that started each of these calls. The first run to arrive makes
+    /// `load_history` stop, so the others are waited for here.
+    fn wait_for_runs_of(&mut self, calls: &[&str]) {
+        let until = std::time::Instant::now() + WAIT;
+        loop {
+            self.screen.text();
+            let ui = self.screen.tui.app.project_ui().unwrap();
+            let infos = ui.agent.as_ref().unwrap().thread.infos();
+            if calls.iter().all(|call| {
+                infos
+                    .iter()
+                    .any(|i| i.key.call.as_ref().is_some_and(|c| c == call))
+            }) {
+                return;
+            }
+            assert!(
+                std::time::Instant::now() < until,
+                "the runs of {calls:?} did not arrive"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
     fn load_history(&mut self) {
         self.screen
             .wait_for("the newest run is drawn", |s| s.contains("under way."));
@@ -208,6 +231,7 @@ fn two_runs_share_one_thread_and_an_earlier_card_opens_its_own_child() {
     let mut o = started();
     o.open_down_to(&["Optimizer"]);
     o.load_history();
+    o.wait_for_runs_of(&["toolu_a", "toolu_b"]);
     let agent = &o
         .screen
         .tui

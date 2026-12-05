@@ -703,14 +703,19 @@ impl World {
         self.store.log.read_after(None, 100_000).expect("the log")
     }
 
-    /// The log read back from the store folds into the state the store holds.
+    /// The log read back from the store folds into the state the store holds. The orchestrator
+    /// goes on appending while this reads, so the state is taken first and the log is folded as
+    /// far as that state had got.
     pub fn assert_log_folds(&self) {
-        let folded = ProjectState::fold(&self.log()).expect("the log folds");
-        assert_eq!(
-            folded,
-            self.state(),
-            "the stored log folds into the live state"
-        );
+        let state = self.state();
+        let upto = state.seq();
+        let events: Vec<_> = self
+            .log()
+            .into_iter()
+            .take_while(|e| Some(e.seq) <= upto)
+            .collect();
+        let folded = ProjectState::fold(&events).expect("the log folds");
+        assert_eq!(folded, state, "the stored log folds into the live state");
     }
 
     pub fn agent(&self, role: &str) -> AgentId {

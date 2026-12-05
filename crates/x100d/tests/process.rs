@@ -691,7 +691,7 @@ async fn a_client_that_finds_no_daemon_starts_one() {
         launch: Some(launch),
     };
     let mut options = x100_client::Options::with_transport(transport, "test");
-    options.startup_timeout = WAIT;
+    options.startup_timeout = STARTUP;
     let client = x100_client::Client::connect(options)
         .await
         .expect("a daemon was started");

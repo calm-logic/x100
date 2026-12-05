@@ -30,7 +30,9 @@ use x100_proto::{
 
 const START: Timestamp = Timestamp::from_millis(1_794_387_600_000);
 const HOUR: Duration = Duration::from_secs(3600);
-const RUN: Duration = Duration::from_secs(30);
+/// How long a step may take before the test gives up: a guard against a hang. With other builds
+/// running on the machine a step took more than the 30 seconds this was.
+const RUN: Duration = Duration::from_secs(90);
 
 /// The chief forms a lead, Dev, which hands four tasks to new workers. The first worker reports
 /// the login's five-hour window at 96 percent and notes its progress, so it is in flight. The
@@ -762,7 +764,10 @@ async fn a_limit_through_the_daemon_spends_the_login_until_the_time_in_the_zone_
 #[tokio::test(flavor = "multi_thread")]
 async fn a_reset_that_fell_due_while_the_daemon_was_stopped_fires_when_it_starts_and_the_queue_drains()
  {
-    const AHEAD: u64 = 20;
+    // The window resets this long after the first worker reports it, on the real clock, and all
+    // four workers must have queued by then, as `sent.elapsed()` checks. Twenty seconds was not
+    // enough with other builds running beside the test.
+    const AHEAD: u64 = 45;
     let env = Env::new();
     let scripts = env.dir.path().join("restart-scripts");
     std::fs::create_dir_all(&scripts).unwrap();
@@ -779,7 +784,9 @@ async fn a_reset_that_fell_due_while_the_daemon_was_stopped_fires_when_it_starts
                 "input_contains = \"Hand out the work.\" }}\nsteps = [\n  {{ windows = [{{ name = \"5-hour\", used = 96, resets_in_secs = {AHEAD} }}] }},\n"
             ),
         );
-    assert!(script.contains("used = 96, resets_in_secs = 20 }] },\n  { call = { delegate"));
+    assert!(script.contains(&format!(
+        "used = 96, resets_in_secs = {AHEAD} }}] }},\n  {{ call = {{ delegate"
+    )));
     std::fs::write(scripts.join("subscription.toml"), script).unwrap();
     let args = vec![
         "--data-dir".into(),

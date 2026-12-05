@@ -4,8 +4,11 @@ set -uo pipefail
 cd "$(dirname "$0")/.." || exit
 export TMPDIR=/tmp
 if [[ $(uname -s) == Linux && ${X100_TEST_IN_SCOPE:-0} != 1 ]]; then
-    exec systemd-run --user --scope --collect env X100_TEST_IN_SCOPE=1 bash "$0" "$@"
+    exec systemd-run --user --scope --collect env X100_TEST_IN_SCOPE=1 bash scripts/test.sh "$@"
 fi
+
+# Folders scripts/test-tmpfs.sh left on tmpfs when a test was killed outright.
+find /dev/shm -maxdepth 1 -name 'x100-test.*' -mmin +1440 -exec rm -rf -- {} + 2>/dev/null
 
 profile=default
 case ${1:-} in
