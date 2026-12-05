@@ -74,7 +74,7 @@ steps = [
 when = { input_contains = "A message from the builder." }
 steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nx100 builds x100." } } },
-  { call = { raise_task = { title = "One change", ask = "One change.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { raise_task = { title = "Ship it", ask = "One change.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { write_spec = { spec = "brd", status = "draft", body = "- BRD-1: x100 builds x100." } } },
   { call = { write_spec = { spec = "prd", status = "draft", body = "- PRD-1: A change lands on main." } } },
@@ -99,7 +99,7 @@ steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   # A merge whose check passed before, on the same files, lands in the accept itself, and the
   # report goes up; one still checked refuses the report, and the wait lasts until it lands.
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Shipped." } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Shipped.", coverage = [{ spec = "BRD: Request", requirement = "Build and land the workspace change", met = true, how = "The Rust worker ran the checks and Tech accepted its landing." }] } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The change's merge is checked.", done = 80 } } } },
 ]
 
@@ -107,7 +107,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "It landed on main." }
 repeat = true
 steps = [
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Shipped." } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Shipped.", coverage = [{ spec = "BRD: Request", requirement = "Build and land the workspace change", met = true, how = "The Rust worker ran the checks and Tech accepted its landing." }] } } },
 ]
 
 [[turn]]

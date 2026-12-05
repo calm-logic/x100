@@ -52,7 +52,7 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A report on Re
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   # The merge lands in the accept, so the report goes up in the same turn.
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Read." } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Read.", coverage = [{ spec = "BRD: Request", requirement = "Read the plan", met = true, how = "Tech reported the attached plan as evidence." }] } } },
 ]
 
 # The builder's comment on the finished task, sent back to the builder whole.
