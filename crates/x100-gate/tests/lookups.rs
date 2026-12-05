@@ -317,9 +317,13 @@ impl Run {
 }
 
 /// Every grant a request would find, in the order the daemon's take loop finds them.
-fn takes(mut once: AllowedOnce, agent: AgentId, request: &Request) -> Vec<ActionId> {
+fn takes(
+    mut once: AllowedOnce,
+    agent: AgentId,
+    task: Option<TaskId>,
+    request: &Request,
+) -> Vec<ActionId> {
     let mut found = Vec::new();
-    let task = once.grants().first().and_then(|g| g.task);
     while let Some(id) = once.take(agent, task, request) {
         found.push(id);
     }
@@ -353,6 +357,7 @@ fn same_as_the_old_scan(run: &Run, seen: &mut Seen) {
     let state = &run.state;
     let old_once = old::allowed_once(state);
     for &agent in &run.agents {
+        let task = state.current_task(agent).map(|task| task.task.id);
         for request in requests(DriverId::from_u128(9_000)) {
             let new_once = AllowedOnce::for_request(state, agent, &request);
             let want = x100_core::action::Permit::of(&request);
@@ -364,8 +369,8 @@ fn same_as_the_old_scan(run: &Run, seen: &mut Seen) {
                 .collect();
             assert_eq!(new_once.grants(), old_grants, "{agent} {request:?}");
             assert_eq!(
-                takes(new_once, agent, &request),
-                takes(old_once.clone(), agent, &request),
+                takes(new_once, agent, task, &request),
+                takes(old_once.clone(), agent, task, &request),
                 "{agent} {request:?}"
             );
             seen.granted += old_grants.len();
@@ -530,6 +535,7 @@ fn a_written_history_gives_the_rulings_the_old_scan_gave() {
         takes(
             AllowedOnce::for_request(&run.state, agent, request),
             agent,
+            run.state.current_task(agent).map(|task| task.task.id),
             request,
         )
     };

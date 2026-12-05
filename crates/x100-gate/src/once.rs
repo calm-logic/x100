@@ -4,9 +4,8 @@
 //! while it was held. On Approve nothing is run for it: the agent tries again, and this record
 //! lets exactly that attempt through, one time.
 //!
-//! The rules: a grant matches only the same agent, and only the exact command (or the exact host
-//! and method), not a similar one and not through another driver's address. A match uses it up.
-//! A grant is forgotten when its agent's task ends or the agent leaves the team.
+//! A grant matches the agent, task and exact request. A match uses it up. A grant is forgotten
+//! when its agent's task ends or the agent leaves the team.
 //!
 //! The record is not stored on its own. An approved command or egress action that has not been
 //! carried out is a grant, so [`AllowedOnce::for_request`] reads it from the folded log, which a
@@ -37,8 +36,7 @@ impl AllowedOnce {
         Self::default()
     }
 
-    /// Records the builder's Approve of `action`. Only a command or an egress request leaves a
-    /// grant; a tool call is carried out by the daemon and a merge is done, so neither does.
+    /// Records an approval for a command, egress request or environment HTTP operation.
     /// Approving the same action twice grants once.
     pub fn grant(&mut self, action: &Action, task: Option<TaskId>) -> bool {
         let task = match &action.request {
