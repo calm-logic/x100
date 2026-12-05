@@ -73,7 +73,7 @@ when = {{ input_contains = "The greeting is in." }}
 repeat = true
 steps = [
   {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
-  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Wrote the greeting." }} }} }},
+  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Wrote the greeting.", coverage = [{{ spec = "BRD: Request", requirement = "Write the greeting", met = true, how = "Reviewed the greeting written by the Greeter." }}] }} }} }},
 ]
 
 [[turn]]
