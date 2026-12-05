@@ -134,6 +134,8 @@ fn running_without_a_sandbox_asks_before_it_turns_on_from_the_page() {
     assert!(settings(&client).run_without_sandbox);
     // Off needs no question.
     screen.press(KeyCode::Enter);
-    screen.wait_for("the row says it is off", |t| row(t, field).contains("Off"));
+    screen.wait_for("the row says it is off", |t| {
+        row(t, field).contains("Off") && !settings(&client).run_without_sandbox
+    });
     assert!(!settings(&client).run_without_sandbox);
 }

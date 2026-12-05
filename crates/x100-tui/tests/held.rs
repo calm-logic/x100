@@ -93,7 +93,7 @@ fn approve_and_deny_on_the_held_tab_reach_the_daemon() {
     let text = screen.wait_for("it leaves the tab", |s| {
         s.matches(" wants to ").count() == 1
     });
-    assert!(text.contains("set the project up as"), "{text}");
+    assert!(text.contains("write the business requirements"), "{text}");
 
     // Deny: nothing is done, and it leaves the tab too.
     select(&mut screen, spec);
@@ -105,6 +105,6 @@ fn approve_and_deny_on_the_held_tab_reach_the_daemon() {
     assert!(!text.contains(" wants to "));
     assert!(
         state().spec(x100_core::spec::SpecKind::Brd).is_none(),
-        "the project was not set up"
+        "the denied call wrote no business requirements"
     );
 }
