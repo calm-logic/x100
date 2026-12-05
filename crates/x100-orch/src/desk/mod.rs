@@ -34,7 +34,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use tokio::sync::Notify;
 use x100_core::action::{Action, Request};
 use x100_core::fold::ProjectState;
-use x100_core::id::{ActionId, AgentId, DriverId};
+use x100_core::id::{ActionId, AgentId, DriverId, ProjectId};
 use x100_core::tool::ToolCall;
 use x100_drivers::ToolEndpoint;
 use x100_drivers::fake::{DaemonTools, Pending};
@@ -94,7 +94,7 @@ pub struct Desk {
     shared: OnceLock<Weak<Shared>>,
     /// What `record_evidence` records with, set once by the daemon. Without it the tool fails.
     recorder: OnceLock<Arc<dyn x100_recorder::Record>>,
-    environment_calls: Mutex<HashMap<ActionId, environment::Pending>>,
+    environment_calls: Mutex<HashMap<(ProjectId, ActionId), environment::Pending>>,
 }
 
 /// An admitted call, counted in flight while it lives.

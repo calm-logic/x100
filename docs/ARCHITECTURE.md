@@ -3626,7 +3626,7 @@ method and effective path are named as read-only and there are no caller headers
 body. Production writes always wait for approval. Staging writes are high risk and other writes
 are low risk, so the project's Ask me about level governs them and reads.
 
-The action id is the operation id. The immutable in-memory call is sealed to its project, actor,
+The action id identifies the operation within its project. The immutable in-memory call is sealed to its project, actor,
 task, run generation, live grant, capability revision, IP, authority, credential reference and
 effective request bytes. At dispatch, the project writer and the log admission check revalidate the grant and
 capability inside the claim transaction that records Allowed or Approved. Held operations expire after two minutes.

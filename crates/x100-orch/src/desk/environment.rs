@@ -100,6 +100,7 @@ impl Desk {
     }
 
     pub(super) async fn discard_environment_calls(&self, ctx: Arc<ProjectCtx>, driver: DriverId) {
+        let project = ctx.id;
         let ids = blocking(move || {
             let w = ctx.writer();
             let (ids, events) = w.read(|s| {
@@ -123,7 +124,7 @@ impl Desk {
             .lock()
             .expect("environment HTTP lock");
         for id in ids {
-            calls.remove(&id);
+            calls.remove(&(project, id));
         }
     }
 
@@ -302,7 +303,7 @@ impl Desk {
                 if held.len() < PENDING_LIMIT {
                     w.append(gate::proposed(&record.action, &ruling))
                         .map_err(|e| e.to_string())?;
-                    held.insert(id, pending.expect("validated request"));
+                    held.insert((op.project, id), pending.expect("validated request"));
                     pass.last = Some((id, crate::tools::Tool::EnvHttp));
                     return Ok(Start::Reply(progress(id, "held")));
                 }
@@ -357,6 +358,7 @@ impl Desk {
     ) -> Result<(), Refused> {
         let op = operation(&record);
         let id = record.action.id;
+        let key = (op.project, id);
         let passes = self.passes.lock().expect("desk lock");
         let mut held = self
             .environment_calls
@@ -386,7 +388,7 @@ impl Desk {
                     x100_gate::tell_agent(id, decision, Some(reply(&evidence))),
                 ),
             ])?;
-            held.remove(&id);
+            held.remove(&key);
             return Ok(());
         }
         let failure = w
@@ -396,7 +398,7 @@ impl Desk {
                 let pass = passes
                     .get(&op.run)
                     .filter(|pass| !pass.closed && pass.ctx.id == op.project);
-                match (pass, held.get(&id)) {
+                match (pass, held.get(&key)) {
                     (Some(pass), Some(pending))
                         if fingerprint(op, id, &pass.token, &pending.call) == op.fingerprint =>
                     {
@@ -417,7 +419,7 @@ impl Desk {
         });
         if let Some(why) = failure {
             refuse_held(w, &record, why.clone())?;
-            held.remove(&id);
+            held.remove(&key);
             return Err(Refused::WrongState(why));
         }
 
@@ -429,7 +431,7 @@ impl Desk {
             },
         )])?;
         let claimed = w.read(|s| s.action(id).expect("recorded claim").clone());
-        let pending = held.remove(&id).expect("checked pending operation");
+        let pending = held.remove(&key).expect("checked pending operation");
         let ctx = Arc::clone(ctx);
         tokio::spawn(async move {
             if dispatch(ctx, claimed, pending).await.is_err() {

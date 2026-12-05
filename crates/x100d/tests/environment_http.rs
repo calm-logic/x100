@@ -288,6 +288,32 @@ async fn approve(
         .await
 }
 
+async fn prepared_project(client: &Client, folder: Option<String>) -> ProjectId {
+    let project = client
+        .request(CreateProject {
+            dir: folder,
+            settings: None,
+        })
+        .await
+        .unwrap()
+        .project;
+    say(client, project, "SETUP ENV HTTP").await;
+    until(client, project, "the chief has an active task", |p| {
+        let chief = p.project()?.ceo;
+        p.current_task(chief)
+            .filter(|t| matches!(t.state, x100_core::task::TaskState::InProgress(_)))
+            .map(|_| ())
+    })
+    .await;
+    say(client, project, "REGISTER API ENVIRONMENTS").await;
+    let production = EnvironmentId::from_u128(FIXED);
+    until(client, project, "production environment", |p| {
+        p.environment(production).map(|_| ())
+    })
+    .await;
+    project
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn environment_operations_are_scoped_approved_disclosed_and_recovered() {
     let env = Env::new();
@@ -383,28 +409,8 @@ async fn environment_operations_are_scoped_approved_disclosed_and_recovered() {
         })
         .await
         .unwrap();
-    let project = client
-        .request(CreateProject {
-            dir: None,
-            settings: None,
-        })
-        .await
-        .unwrap()
-        .project;
-    say(&client, project, "SETUP ENV HTTP").await;
-    until(&client, project, "the chief has an active task", |p| {
-        let chief = p.project()?.ceo;
-        p.current_task(chief)
-            .filter(|t| matches!(t.state, x100_core::task::TaskState::InProgress(_)))
-            .map(|_| ())
-    })
-    .await;
-    say(&client, project, "REGISTER API ENVIRONMENTS").await;
+    let project = prepared_project(&client, None).await;
     let production = EnvironmentId::from_u128(FIXED);
-    until(&client, project, "production environment", |p| {
-        p.environment(production).map(|_| ())
-    })
-    .await;
     let development = EnvironmentId::from_u128(FIXED + 1);
     let mut dev_config = config(format!("http://127.0.0.1:{}", dev.port));
     let reference = client
@@ -687,5 +693,65 @@ async fn environment_operations_are_scoped_approved_disclosed_and_recovered() {
             && !transcript.contains(PRIVATE)
             && !transcript.contains("body-password-test")
     );
+    daemon.terminate();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn identical_operation_ids_in_two_projects_keep_their_own_pending_requests() {
+    let env = Env::new();
+    std::fs::write(env.scripts.join("fake.toml"), SCRIPT).unwrap();
+    let pem = env.dir.path().join("test-ca.pem");
+    let tls = standin::tls(&pem, vec![HOST.into()]);
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let upstream = Server::start(Some(tls), {
+        let seen = Arc::clone(&seen);
+        move |req| {
+            let seen = Arc::clone(&seen);
+            async move {
+                let (_, body) = body_of(req).await;
+                let body: Value = serde_json::from_slice(&body).unwrap();
+                seen.lock()
+                    .unwrap()
+                    .push(body["name"].as_str().unwrap().to_owned());
+                respond(200, r#"{"public":"updated"}"#)
+            }
+        }
+    })
+    .await;
+    let resolved = format!("{HOST}=127.0.0.1");
+    let mut daemon = spawn(&env, &pem, &[&resolved], T0);
+    let client = daemon.client(&env).await;
+    client
+        .request(x100_proto::SetDaemonSetting {
+            setting: x100_core::settings::DaemonSetting::TurnsWithoutProgress(250),
+        })
+        .await
+        .unwrap();
+    let mut projects = Vec::new();
+    let production = EnvironmentId::from_u128(FIXED);
+    for name in ["first", "second"] {
+        let folder = env.project_dir(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        let project = prepared_project(&client, Some(folder)).await;
+        set(
+            &client,
+            project,
+            production,
+            config(format!("https://{HOST}:{}", upstream.port)),
+        )
+        .await;
+        let id = operation(&client, project, production, 42, name, "/api/name").await;
+        state(&client, project, id, ActionState::Held).await;
+        projects.push((project, id));
+    }
+    assert!(seen.lock().unwrap().is_empty());
+    for (project, id) in projects {
+        approve(&client, project, id).await.unwrap();
+        assert_eq!(
+            evidence(&client, project, id).await.status,
+            HttpStatus::Answered
+        );
+    }
+    assert_eq!(*seen.lock().unwrap(), ["first", "second"]);
     daemon.terminate();
 }
