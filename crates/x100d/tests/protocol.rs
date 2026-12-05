@@ -507,7 +507,7 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
         .unwrap_err();
     assert_eq!(rpc_code(again), ErrorCode::Rejected);
 
-    // It has its folder and no name until its CEO sets it up, so the builder cannot rename it.
+    // A local project takes its folder name and can be renamed before the chief runs.
     let list = c.request(ListProjects {}).await.unwrap();
     assert_eq!(list.projects.len(), 1);
     let plants = std::fs::canonicalize(d.env.project_dir("plants")).unwrap();
@@ -518,16 +518,14 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
             list.projects[0].agents,
             list.projects[0].live
         ),
-        (None, Some(&*plants.to_string_lossy()), 1, false)
+        (Some("plants"), Some(&*plants.to_string_lossy()), 1, false)
     );
-    let early = c
-        .request(RenameProject {
-            project,
-            name: "Plants".into(),
-        })
-        .await
-        .unwrap_err();
-    assert_eq!(rpc_code(early), ErrorCode::WrongState);
+    c.request(RenameProject {
+        project,
+        name: "Plants".into(),
+    })
+    .await
+    .unwrap();
     let got = c.request(GetProject { project }).await.unwrap();
     // The client follows the log on its own, so compare once it has applied what the daemon
     // answered from.
