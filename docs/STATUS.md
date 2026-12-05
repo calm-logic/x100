@@ -11,9 +11,17 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   `scripts/test.sh ci` runs the benchmark and Docker contract. CI uses separate default and
   integration jobs on Linux and macOS. The runner names slow tests and the report lists each
   prerequisite bypass and subtracts it from the checked pass count.
-  The same 33 warmed tests, including a sandboxed Cargo build and test, took 97 seconds at
-  four nextest slots and 100 seconds at eight on the Linux/WSL2 builder. Both passed.
-  The default starts four tests at a time.
+  The default starts four tests at a time, with groups that cap the heavy ones (see AGENTS.md).
+  Tests of the crates that write only to their own temporary folder run it on tmpfs through
+  `scripts/test-tmpfs.sh`: one property test went from 230 s to 1 s on WSL2.
+  The builder's full run before the groups (load 25) took 83 minutes with 37 failures and 2
+  timeouts. The full default profile on a quiet machine (load 1.7 at the start, 3.4 at the end,
+  Linux/WSL2, 32 cores) took 9 min 39 s by `time` (nextest reported 632 s): 1,808 passed, 10
+  failed, 1 timed out, 40 skipped. The 11 that did not pass all need Claude Code, which is
+  2.1.337 here, and pass with 2.1.332 (`claude_terminal`, `real_terminal`, `real_e2e`,
+  `x100d::terminal` and `sandbox_real`): the driver does not work with 2.1.337 yet, and the same
+  tests fail on main. The run was bounded by `real_e2e` waiting out its 600 s limit.
+  Not verified on macOS.
 
 - **Build G, ordinary Git in the sandbox (2026-12-03).** Agents can use stash, local branches and tags, rebase,
   reset, and scratch worktrees against private Git metadata. The sandbox sees project objects and upstream

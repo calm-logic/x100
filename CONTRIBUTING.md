@@ -64,7 +64,8 @@ Follow [Getting started](README.md#getting-started) in the README: rustup, a few
   The script runs the default profile and the workspace doctests. Use `scripts/test.sh bench`
   after the workspace build for the end-to-end benchmark, or `scripts/test.sh ci` to run the
   benchmark and Docker contract together. On Linux, the script starts a systemd user scope and
-  uses `TMPDIR=/tmp`. See [AGENTS.md](AGENTS.md) for targeted runs and prerequisite skips.
+  uses `TMPDIR=/tmp`. See [AGENTS.md](AGENTS.md) for targeted runs, prerequisite skips and the
+  test groups that cap the heavy tests.
 
 - **Keep pull requests focused.** One change per pull request is easier to review and to revert.
 
