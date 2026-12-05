@@ -132,10 +132,10 @@ impl Rig {
             .unwrap();
         client
             .wait_for(WAIT, |s| {
-                s.projects
-                    .get(&project)?
-                    .tasks()
-                    .find_map(|t| matches!(t.state, TaskState::Done(..)).then_some(t.task.id))
+                s.projects.get(&project)?.tasks().find_map(|t| {
+                    (t.task.title == "BRIEF" && matches!(t.state, TaskState::Done(..)))
+                        .then_some(t.task.id)
+                })
             })
             .await
             .expect("the brief is done and accepted");
@@ -182,7 +182,7 @@ impl Rig {
                 done.then_some(())
             })
             .await
-            .expect("the reflection is done and its trials have ended");
+            .expect("the reflection is done");
         self.idle().await;
         task
     }
