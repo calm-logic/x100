@@ -1,9 +1,0 @@
-{"seq":1,"at":1796351041148,"by":"daemon","event":{"harness_added":{"id":"hns_01M8ZDV7KWX9YM4ESENSNS2XH4","kind":{"custom":{"name":"fake-anthropic"}},"support":{"further_turns":true,"compaction":true,"context_fill":true,"permission_hook":true,"session_resume":true,"holds_calls":false},"models":[{"model":"fake-small","tier":"mid","context_window":200000,"cache_lifetime":{"secs":300,"nanos":0},"levels":[["low",{"rates":{"input":1000000,"output":5000000,"cache_read":100000,"cache_write_short":0,"cache_write_long":0},"long_context":null}],["medium",{"rates":{"input":1000000,"output":5000000,"cache_read":100000,"cache_write_short":0,"cache_write_long":0},"long_context":null}],["high",{"rates":{"input":1000000,"output":5000000,"cache_read":100000,"cache_write_short":0,"cache_write_long":0},"long_context":null}]]}],"login":null}}}
-{"seq":2,"at":1796351041148,"by":"daemon","event":{"machine_added":{"id":"mch_01M8ZDV7KWH392BNXKDKRXJ31N","name":"local","harnesses":["hns_01M8ZDV7KWX9YM4ESENSNS2XH4"],"cap":16,"passed_over":[]}}}
-{"seq":3,"at":1796351041813,"by":"builder","event":{"setting_changed":{"git_lab":true}}}
-{"seq":4,"at":1796351041853,"by":"builder","event":{"setting_changed":{"git_hub":{"way":"local_gh","account":"builder"}}}}
-{"seq":5,"at":1796351042456,"by":"builder","event":{"project_added":{"project":"prj_01M8ZDV8BKG000JZ4SEVMGXC6J"}}}
-{"seq":6,"at":1796351042987,"by":"builder","event":{"project_added":{"project":"prj_01M8ZDV8YNNWS42XN0CTGJ11W4"}}}
-{"seq":7,"at":1796351043403,"by":"builder","event":{"project_added":{"project":"prj_01M8ZDV9FEKXTC1SDPPGEEBF8D"}}}
-{"seq":8,"at":1796351043729,"by":"builder","event":{"project_added":{"project":"prj_01M8ZDV9WW0TFZPNJ99GF6K7X1"}}}
-{"seq":9,"at":1796351043801,"by":"builder","event":{"setting_changed":{"git_lab":false}}}
