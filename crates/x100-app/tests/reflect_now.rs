@@ -77,7 +77,9 @@ impl Open {
                 .expect("the setting is taken");
             let project = client
                 .request(CreateProject {
-                    source: x100_proto::ProjectSource::Local { path: dir.to_string_lossy().into_owned() },
+                    source: x100_proto::ProjectSource::Local {
+                        path: dir.to_string_lossy().into_owned(),
+                    },
                     settings: None,
                 })
                 .await
