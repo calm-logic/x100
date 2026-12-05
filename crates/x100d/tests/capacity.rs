@@ -370,14 +370,10 @@ price = {{ input = 1.0, output = 5.0 }}
 when = {{ start_pack_contains = "ROLE: Chief\n", input_contains = "A message from the builder." }}
 steps = [{{ call = {{ write_spec = {{ spec = "brd", status = "draft", body = "Business requirements\n## Request\nTwenty agents at once." }} }} }},
   {{ call = {{ raise_task = {{ title = "Start: build it all", ask = "Start: build it all.", attachments = [], serves = {{ spec = "brd", section = "Request" }} }} }}, save = "requested" }},
-  {{ call = {{ start_task = {{ task = "{{{{requested.task}}}}" }} }} }}]
-
-[[turn]]
-when = {{ start_pack_contains = "ROLE: Chief\n", input_contains = "Start: " }}
-steps = [
+  {{ call = {{ start_task = {{ task = "{{{{requested.task}}}}" }} }} }},
   {{ call = {{ form_team = {{ leads = [{{ role = "Dev", charter = "Does the work.", effort = {{ min = "low", max = "high" }}, budget = 20000000 }}] }} }}, save = "team" }},
   {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Dev}}}}" }}, task = {{ new = {{ title = "plan", ask = "Hand out the work.", attachments = [] }} }}, effort = "low" }} }} }},
-  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Handed to Dev." }} }} }},
+  {{ call = {{ report = {{ task = "{{{{requested.task}}}}", outcome = "completed", summary = "Handed to Dev." }} }} }},
 ]
 
 [[turn]]
@@ -697,14 +693,10 @@ price = { input = 1.0, output = 5.0 }
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A message from the builder." }
 steps = [{ call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nOne login, used up." } } },
   { call = { raise_task = { title = "Start: build it", ask = "Start: build it.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
-  { call = { start_task = { task = "{{requested.task}}" } } }]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Start: " }
-steps = [
+  { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { form_team = { leads = [{ role = "Dev", charter = "Does the work.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "build", ask = "Build it.", attachments = [] } }, effort = "low" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Handed to Dev." } } },
+  { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "Handed to Dev." } } },
 ]
 
 [[turn]]
