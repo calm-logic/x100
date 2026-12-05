@@ -2,11 +2,8 @@
 //! providers: `fake-anthropic`, the cheaper, which every first driver runs on, and `fake-openai`.
 //! Both play the same turns, so a driver that takes over finds its turn whichever it is.
 //!
-//! Each test names its scenario with one word. The builder's message `SCENARIO <word>` has the
-//! CEO set the project up with the brief `<word>: ...`, which opens the CEO's task, titled in the
-//! builder's words; the scenario's own turns match the task's input,
-//! `A task for you: SCENARIO <word>`, and a driver that takes over tells itself apart by its start
-//! pack, which says "You take over".
+//! The chief opens the scenario task and asks when to begin. The builder's answer identifies
+//! the task. A driver taking over can replay that input and read the last driver's progress.
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
@@ -55,9 +52,7 @@ steps = [{{ text = "noted" }}]
     )
 }
 
-/// The set-up turn of a scenario: the brief is `<word>: the work`. It matches the builder's message,
-/// whose body is on a line of its own, and not the task it opens, whose title follows
-/// "A task for you: ".
+/// Opens the task before the test asks the chief to begin work.
 pub fn set_up(word: &str) -> String {
     format!(
         r#"
@@ -66,8 +61,10 @@ when = {{ input_contains = "\nSCENARIO {word}" }}
 repeat = true
 steps = [
   {{ call = {{ write_spec = {{ spec = "brd", status = "draft", body = "Business requirements\n## Request\nHand work between drivers." }} }} }},
-  {{ call = {{ raise_task = {{ title = "{word}: the work", ask = "{word}: the work.", attachments = [], serves = {{ spec = "brd", section = "Request" }} }} }}, save = "requested" }},
+  {{ call = {{ raise_task = {{ title = "SCENARIO {word}", ask = "{word}: the work.", attachments = [], serves = {{ spec = "brd", section = "Request" }} }} }}, save = "requested" }},
   {{ call = {{ start_task = {{ task = "{{{{requested.task}}}}" }} }} }},
+  {{ call = {{ message = {{ to = "builder", body = "Ready for {word}?", attachments = [] }} }} }},
+  {{ call = {{ wait = {{ task = "{{{{requested.task}}}}", progress = {{ note = "Waiting for the builder to begin.", done = 0 }} }} }} }},
 ]
 "#
     )
@@ -163,12 +160,28 @@ impl Rig {
             .send_chat(self.project, &format!("SCENARIO {word}"), vec![], None)
             .await
             .unwrap();
-        self.until("the CEO's task is open", |p| {
-            p.tasks()
-                .find(|t| t.task.title == format!("SCENARIO {word}"))
-                .map(|t| t.task.id)
-        })
-        .await
+        let (task, question) = self
+            .until("the chief is ready to begin", |p| {
+                let task = p
+                    .tasks()
+                    .find(|t| t.task.title == format!("SCENARIO {word}"))?;
+                let question = p
+                    .messages()
+                    .find(|m| m.message.body == format!("Ready for {word}?"))?;
+                let chief = p.agent(self.ceo)?;
+                (!chief.waits.is_empty()).then_some((task.task.id, question.message.id))
+            })
+            .await;
+        self.client
+            .send_chat(
+                self.project,
+                &format!("A task for you: SCENARIO {word}\nTask: {task}"),
+                vec![],
+                Some(question),
+            )
+            .await
+            .unwrap();
+        task
     }
 
     pub fn state(&self) -> ProjectState {
