@@ -373,7 +373,7 @@ steps = [{{ call = {{ write_spec = {{ spec = "brd", status = "draft", body = "Bu
   {{ call = {{ start_task = {{ task = "{{{{requested.task}}}}" }} }} }},
   {{ call = {{ form_team = {{ leads = [{{ role = "Dev", charter = "Does the work.", effort = {{ min = "low", max = "high" }}, budget = 20000000 }}] }} }}, save = "team" }},
   {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Dev}}}}" }}, task = {{ new = {{ title = "plan", ask = "Hand out the work.", attachments = [] }} }}, effort = "low" }} }} }},
-  {{ call = {{ report = {{ task = "{{{{requested.task}}}}", outcome = "completed", summary = "Handed to Dev." }} }} }},
+  {{ call = {{ report = {{ task = "{{{{requested.task}}}}", outcome = "completed", summary = "Handed to Dev.", coverage = [{{ requirement = "Hand the work out", spec = "BRD: Request", met = true, how = "Delegated the work to Dev." }}] }} }} }},
 ]
 
 [[turn]]

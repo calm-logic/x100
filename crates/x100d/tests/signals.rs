@@ -8,8 +8,6 @@ mod common;
 use std::time::Duration;
 
 use common::{Env, WAIT, create_project, dump};
-use x100_client::Client;
-use x100_core::id::ProjectId;
 use x100_core::money::Money;
 use x100_core::objective::{Direction, Objective, RoundNo};
 use x100_core::signal::{SignalKind, Trigger};
@@ -97,40 +95,10 @@ steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Round done." } } },
 ]
 
-# The builder's first message: the chief sets the project up and reports its first task.
-[[turn]]
-when = { input_contains = "A message from the builder." }
-steps = [
-  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nRaise a number." } } },
-  { call = { raise_task = { title = "Raise a number", ask = "Raise a number.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
-  { call = { start_task = { task = "{{requested.task}}" } } },
-  { call = { message = { to = "builder", body = "set up", attachments = [] } } },
-  { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "Set up.", coverage = [{ requirement = "Record the request", spec = "BRD: Request", met = true, how = "Read the request back from the draft BRD." }] } } },
-]
-
 [[turn]]
 repeat = true
 steps = [{ text = "nothing to do" }]
 "#;
-
-async fn set_up(client: &Client, env: &Env) -> ProjectId {
-    let project = create_project(client, env, "climb").await;
-    client
-        .send_chat(project, "SETUP", vec![], None)
-        .await
-        .unwrap();
-    client
-        .wait_for(WAIT, |s| {
-            let p = s.projects.get(&project)?;
-            let reported = p
-                .tasks()
-                .all(|t| !matches!(t.state, x100_core::task::TaskState::InProgress(_)));
-            (p.project()?.code_dir.is_some() && reported && p.tasks().count() > 0).then_some(())
-        })
-        .await
-        .expect("the chief sets the project up");
-    project
-}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_flat_climb_with_a_work_sent_back_reflects_on_its_stall_by_itself() {
@@ -138,7 +106,7 @@ async fn a_flat_climb_with_a_work_sent_back_reflects_on_its_stall_by_itself() {
     std::fs::write(env.scripts.join("fake.toml"), SCRIPT).unwrap();
     let _daemon = env.spawn();
     let client = env.client().await;
-    let project = set_up(&client, &env).await;
+    let project = create_project(&client, &env, "climb").await;
     client
         .set_objective(
             project,
