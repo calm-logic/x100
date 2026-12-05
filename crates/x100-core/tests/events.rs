@@ -1494,6 +1494,59 @@ fn every_project_event_round_trips() {
 }
 
 #[test]
+fn only_the_builder_may_add_an_environment_with_http() {
+    use x100_core::environment::{
+        Environment, EnvironmentKind, EnvironmentPurpose, EnvironmentStatus,
+        http::{ConfiguredHttp, HttpCapability},
+    };
+    use x100_core::fold::ProjectState;
+    let f = x100_core::testing::fernleaf();
+    let mut state = ProjectState::fold(&f.log).unwrap();
+    let env = Environment {
+        id: EnvironmentId::from_u128(43),
+        name: "Production HTTP".into(),
+        kind: EnvironmentKind::Local {
+            machine: None,
+            workdir: None,
+        },
+        purpose: EnvironmentPurpose::Production,
+        status: EnvironmentStatus::Active,
+        url: None,
+        http: Some(ConfiguredHttp {
+            revision: Seq(1),
+            config: HttpCapability {
+                base_url: "https://example.test".into(),
+                ..Default::default()
+            },
+        }),
+    };
+    let event = Envelope {
+        seq: Seq(state.seq().unwrap().0 + 1),
+        at: f.log.last().unwrap().at,
+        by: Actor::Agent(f.ceo),
+        event: ProjectEvent::EnvironmentAdded(env.clone()),
+    };
+    assert!(state.apply(&event).is_err());
+    assert!(state.environment(env.id).is_none());
+    state
+        .apply(&Envelope {
+            by: Actor::Builder,
+            ..event.clone()
+        })
+        .unwrap();
+    assert_eq!(
+        state
+            .environment(env.id)
+            .unwrap()
+            .http
+            .as_ref()
+            .unwrap()
+            .revision,
+        event.seq
+    );
+}
+
+#[test]
 fn every_daemon_event_round_trips() {
     round_trip(&daemon_events(), daemon_variant, 25);
 }

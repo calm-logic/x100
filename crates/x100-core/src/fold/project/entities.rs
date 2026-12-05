@@ -343,14 +343,32 @@ impl ProjectState {
 
     // --- Environments ---
 
-    pub(super) fn environment_added(&mut self, env: &Environment, ch: &mut Ch) -> Result<(), Fail> {
+    pub(super) fn environment_added(
+        &mut self,
+        s: Stamp,
+        env: &Environment,
+        ch: &mut Ch,
+    ) -> Result<(), Fail> {
         if self.environments.contains_key(&env.id) {
             return Err((Some(Record::Environment(env.id)), Corrupt::Duplicate));
         }
-        self.environments.insert(env.id, env.clone());
+        let mut env = env.clone();
+        if let Some(http) = &mut env.http {
+            if s.by != crate::party::Actor::Builder {
+                return Err((
+                    Some(Record::Environment(env.id)),
+                    Corrupt::EnvironmentHttpAuthority(
+                        "only the builder configures environment HTTP",
+                    ),
+                ));
+            }
+            http.revision = s.seq;
+        }
+        let id = env.id;
+        self.environments.insert(id, env);
         ch.part(ProjectPart::Settings)
             .part(ProjectPart::Preview)
-            .record(Record::Environment(env.id));
+            .record(Record::Environment(id));
         Ok(())
     }
 

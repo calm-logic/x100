@@ -107,7 +107,7 @@ fn title(state: &ProjectState, task: TaskId) -> String {
 fn what(state: &ProjectState, request: &Request) -> String {
     match request {
         Request::Tool { call, .. } => describe(state, call),
-        Request::EnvironmentHttp(op) => op.request.as_ref().map_or_else(
+        Request::EnvironmentHttp(op) => op.approval_view().map_or_else(
             || format!("Environment HTTP operation on {}", op.environment),
             |request| {
                 format!(

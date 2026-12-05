@@ -30,6 +30,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use x100_core::action::{GitService, Request as Action};
 use x100_core::credential::{CredentialUse, UseOutcome, Via};
+use x100_core::environment::http::canonical_host;
 use x100_core::id::{ActionId, CredentialRef};
 
 use crate::scope::Requester;
@@ -186,7 +187,7 @@ impl Shared {
     /// a sandbox reaches what runs inside it directly, and nothing on the host's loopback
     /// through the proxy. A name that only resolves to loopback is not caught here.
     fn is_refused(&self, host: &str) -> bool {
-        let host = host.to_ascii_lowercase();
+        let host = canonical_host(host);
         if self.resolve.contains_key(&host) {
             return self.refused.read().expect("refused hosts").contains(&host);
         }
@@ -202,7 +203,7 @@ impl Shared {
     /// A connection to `host`, at the address `resolve` gives it if it gives one.
     async fn tcp(&self, host: &str, port: u16) -> Result<tokio::net::TcpStream, String> {
         use tokio::net::TcpStream;
-        match self.resolve.get(&host.to_ascii_lowercase()) {
+        match self.resolve.get(&canonical_host(host)) {
             Some(r) => TcpStream::connect((r.ip, r.port.unwrap_or(port))).await,
             None => TcpStream::connect((host, port)).await,
         }
@@ -232,7 +233,7 @@ impl Proxy {
             resolve: config
                 .resolve
                 .into_iter()
-                .map(|(h, ip)| (h.to_ascii_lowercase(), ip))
+                .map(|(h, ip)| (canonical_host(&h), ip))
                 .collect(),
             closed: config.closed,
             refused: RwLock::new(BTreeSet::new()),
@@ -304,7 +305,7 @@ impl Proxy {
             .refused
             .write()
             .expect("refused hosts")
-            .insert(host.to_ascii_lowercase());
+            .insert(canonical_host(host));
     }
 
     pub fn allow_host(&self, host: &str) {
@@ -312,7 +313,7 @@ impl Proxy {
             .refused
             .write()
             .expect("refused hosts")
-            .remove(&host.to_ascii_lowercase());
+            .remove(&canonical_host(host));
     }
 }
 

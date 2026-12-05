@@ -101,6 +101,13 @@ table! {
         Low,
         "Changes the project's own records and nothing outside it.",
     );
+    ENV_HTTP_UNBOUND = row(
+        "tool.environment_http_unbound",
+        "Environment HTTP outside the bound operation path",
+        SendOutside,
+        High,
+        "Environment HTTP must go through the daemon's bound operation path.",
+    );
     RECALL = row(
         "tool.recall",
         "read_spec, read_note, search_notes, search_log, thread, search_tasks, read_task",

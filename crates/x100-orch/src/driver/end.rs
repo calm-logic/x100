@@ -355,7 +355,7 @@ fn in_flight(open: &[super::Open], last: Option<(x100_core::id::ActionId, Tool)>
     let Some(call) = open.last() else {
         return InFlight::Nothing;
     };
-    match daemon_tool(&call.name) {
+    match super::daemon_tool(&call.name) {
         Some(tool) => match last {
             Some((action, t)) if t == tool => InFlight::ToolCall { action },
             _ => InFlight::Nothing,
@@ -364,12 +364,6 @@ fn in_flight(open: &[super::Open], last: Option<(x100_core::id::ActionId, Tool)>
             command: command_of(&call.input),
         },
     }
-}
-
-/// The daemon tool a harness's tool call names: the fake harness names it bare, and both real
-/// harnesses as `mcp__<server>__<tool>`.
-fn daemon_tool(name: &str) -> Option<Tool> {
-    Tool::named(name.rsplit("__").next().unwrap_or(name))
 }
 
 /// The command a tool call ran, as its harness reported it.
@@ -381,4 +375,47 @@ fn command_of(input: &serde_json::Value) -> String {
         None => input.to_string(),
     };
     text.chars().take(LONGEST).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use x100_core::{id::ActionId, transcript::Item};
+
+    #[test]
+    fn harness_environment_tools_are_scrubbed_in_transcripts_and_crash_records() {
+        let id = ActionId::from_u128(9);
+        for (harness, name) in [
+            ("fake", "env_http"),
+            ("Claude", "mcp__x100__env_http"),
+            ("Codex", "mcp__x100__env_http"),
+            ("Antigravity", "mcp_x100_env_http"),
+        ] {
+            let input = json!({"body":{"note":"private argument"}});
+            let mut item = Item::ToolCall {
+                call: "test".into(),
+                name: name.into(),
+                input: input.clone(),
+            };
+            super::super::scrub_environment_request(&mut item);
+            assert!(
+                !serde_json::to_string(&item)
+                    .unwrap()
+                    .contains("private argument"),
+                "{harness}"
+            );
+            let open = [super::super::Open {
+                id: "test".into(),
+                name: name.into(),
+                input,
+            }];
+            assert_eq!(
+                in_flight(&open, Some((id, Tool::EnvHttp))),
+                InFlight::ToolCall { action: id },
+                "{harness}"
+            );
+            assert_eq!(in_flight(&open, None), InFlight::Nothing, "{harness}");
+        }
+    }
 }

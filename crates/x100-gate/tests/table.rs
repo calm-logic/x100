@@ -508,7 +508,7 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
                 body: None,
                 operation_id: None,
             })),
-            "tool.recall",
+            "tool.environment_http_unbound",
         ),
         (
             ToolCall::UpsertEnvironment {
@@ -659,10 +659,12 @@ fn a_ruling_is_held_exactly_when_the_level_holds_its_risk() {
         for (call, _) in every_tool(&f) {
             let r = ruling(&state, &tool(f.backend, call.clone()));
             let c = r.classification();
+            let unbound = matches!(call, ToolCall::EnvHttp(_));
             let expected = level.holds(c.risk)
-                || matches!(c.kind, ActionKind::TeamChange | ActionKind::PathAccess);
+                || matches!(c.kind, ActionKind::TeamChange | ActionKind::PathAccess)
+                || unbound;
             assert_eq!(r.is_held(), expected, "{level:?} {call:?} {c:?}");
-            assert_eq!(r.is_held(), holds(level, c));
+            assert_eq!(r.is_held(), holds(level, c) || unbound);
         }
     }
 }

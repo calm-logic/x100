@@ -68,6 +68,61 @@ fn clip(text: &str) -> String {
     format!("{cut}...")
 }
 
+#[cfg(test)]
+#[test]
+fn the_chiefs_log_summarizes_environment_http_configuration() {
+    use std::sync::Arc;
+    use x100_core::environment::http::{AuthHeaderTemplate, HttpCapability};
+    use x100_core::id::{CredentialRef, EnvironmentId};
+    use x100_core::party::Actor;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let f = x100_core::testing::fernleaf();
+    let store = ProjectStore::open(
+        tmp.path(),
+        Arc::new(x100_core::time::FakeClock::new(f.log[0].at)),
+    )
+    .unwrap();
+    store
+        .log
+        .append(f.log[0].by, f.log[0].event.clone())
+        .unwrap();
+    let environment = EnvironmentId::local();
+    let reference = CredentialRef::from_u128(42);
+    let event = store
+        .log
+        .append(
+            Actor::Builder,
+            ProjectEvent::EnvironmentHttpConfigured {
+                environment,
+                capability: Some(Box::new(HttpCapability {
+                    base_url: "https://private-origin.example".into(),
+                    credential: Some(reference),
+                    auth_header_template: Some(AuthHeaderTemplate {
+                        name: "authorization".into(),
+                        template: "Bearer {credential}".into(),
+                    }),
+                    allowed_addresses: ["192.0.2.12".parse().unwrap()].into(),
+                    ..Default::default()
+                })),
+            },
+        )
+        .unwrap();
+    let reply = read_log(&store, event.seq, event.seq.0).unwrap().reply;
+    assert!(
+        reply.contains(&format!("environment HTTP: configured on {environment}")),
+        "{reply}"
+    );
+    for field in [
+        reference.to_string().as_str(),
+        "Bearer",
+        "192.0.2.12",
+        "private-origin",
+    ] {
+        assert!(!reply.contains(field), "{reply}");
+    }
+}
+
 fn failed(e: x100_memory::Error) -> String {
     e.to_string()
 }

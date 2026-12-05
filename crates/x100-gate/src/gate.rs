@@ -110,7 +110,14 @@ pub fn assess(state: &ProjectState, action: &Action, workspace: Option<&str>) ->
                 Ruling::new(level, rating)
             })
         }
-        Request::Tool { call, .. } => ruled(tools::rule(state, action.agent, call, workspace)),
+        Request::Tool { call, .. } => {
+            let classification = from_rule(&tools::rule(state, action.agent, call, workspace));
+            if matches!(call, x100_core::tool::ToolCall::EnvHttp(_)) {
+                Verdict::Ruled(Ruling::Hold(classification))
+            } else {
+                Verdict::Ruled(Ruling::new(level, classification))
+            }
+        }
         Request::Merge { task } => {
             let m = merge_rule(state, *task);
             Verdict::Ruled(merge_ruling(state, from_rule(&m)))

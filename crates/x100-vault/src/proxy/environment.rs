@@ -1,9 +1,12 @@
 //! The scoped path for a daemon call on behalf of an environment operation.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::{Context, Poll};
 
 use bytes::Bytes;
 use http::{HeaderMap, HeaderName, HeaderValue, Request};
@@ -12,7 +15,7 @@ use hyper::body::Body;
 use hyper_util::rt::TokioIo;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 use x100_core::credential::{UseOutcome, Via};
@@ -20,12 +23,13 @@ use x100_core::environment::http::{
     AuthHeaderTemplate, DigestCoverage, HttpOutput, sensitive_field,
 };
 
-use super::{Called, DaemonCall, Proxy, Scheme};
+use super::{Called, DaemonCall, Proxy, Scheme, canonical_host};
 use crate::{Redactor, Requester};
 
 const TRANSFER_LIMIT: usize = 1 << 20;
 const DISPLAY_LIMIT: usize = 16 << 10;
 const HEADER_LIMIT: usize = 8 << 10;
+const HEADER_END: &[u8] = b"\r\n\r\n";
 
 #[derive(Clone)]
 pub struct EnvironmentCall {
@@ -61,15 +65,21 @@ impl Proxy {
         allowed: &BTreeSet<IpAddr>,
     ) -> Result<SocketAddr, String> {
         let shared = &self.shared;
-        if shared.refused.read().expect("refused hosts").contains(host) {
+        let host = canonical_host(host);
+        if shared
+            .refused
+            .read()
+            .expect("refused hosts")
+            .contains(&host)
+        {
             return Err("the proxy refuses this destination".into());
         }
-        let addrs: Vec<_> = if let Some(resolved) = shared.resolve.get(host) {
+        let addrs: Vec<_> = if let Some(resolved) = shared.resolve.get(&host) {
             vec![SocketAddr::new(resolved.ip, resolved.port.unwrap_or(port))]
         } else if shared.closed {
             return Err("the proxy refuses this destination".into());
         } else {
-            tokio::net::lookup_host((bare_host(host), port))
+            tokio::net::lookup_host((bare_host(&host), port))
                 .await
                 .map_err(|_| "environment DNS lookup failed")?
                 .collect()
@@ -86,7 +96,9 @@ impl Proxy {
         scope: EnvironmentCall,
     ) -> Called {
         let attempted = AtomicBool::new(false);
+        let sent = Arc::new(AtomicBool::new(false));
         let mut used = None;
+        let mut credential_refused = false;
         let mut credential_redactor = None;
         let answer = async {
             if scope.address.port() != call.effective_port()
@@ -100,38 +112,43 @@ impl Proxy {
             {
                 return Err("the proxy refuses this destination");
             }
-            let mut request =
-                super::call::request(&call, None).map_err(|_| "invalid HTTP request")?;
-            match (call.credential, scope.auth_header_template.as_ref()) {
-                (None, None) => {}
-                (Some(reference), Some(auth)) => {
-                    let (name, prefix) = auth.parts().ok_or("invalid authentication template")?;
-                    let via = Via::Proxy {
-                        host: call.authority(),
-                    };
-                    let value = self
-                        .shared
-                        .vault
-                        .take(reference, &scope.requester, &via)
-                        .map_err(|denied| {
-                            if let crate::store::Denied::Refused(reason) = denied {
-                                used = Some(UseOutcome::Refused(reason));
-                            }
-                            "environment credential was refused"
+            let request = super::call::request(&call, None).map_err(|_| "invalid HTTP request")?;
+            let authenticate = |request: &mut Request<Full<Bytes>>| {
+                match (call.credential, scope.auth_header_template.as_ref()) {
+                    (None, None) => {}
+                    (Some(reference), Some(auth)) => {
+                        let (name, prefix) =
+                            auth.parts().ok_or("invalid authentication template")?;
+                        let via = Via::Proxy {
+                            host: call.authority(),
+                        };
+                        let value = self
+                            .shared
+                            .vault
+                            .take(reference, &scope.requester, &via)
+                            .map_err(|denied| {
+                                credential_refused = true;
+                                if let crate::store::Denied::Refused(reason) = denied {
+                                    used = Some(UseOutcome::Refused(reason));
+                                }
+                                "environment credential was refused"
+                            })?;
+                        let mut header = prefix.as_bytes().to_vec();
+                        header.extend_from_slice(value.expose());
+                        let mut header = HeaderValue::from_bytes(&header).map_err(|_| {
+                            credential_refused = true;
+                            "environment credential is not a valid header value"
                         })?;
-                    let mut header = prefix.as_bytes().to_vec();
-                    header.extend_from_slice(value.expose());
-                    let mut header = HeaderValue::from_bytes(&header)
-                        .map_err(|_| "environment credential is not a valid header value")?;
-                    header.set_sensitive(true);
-                    request
-                        .headers_mut()
-                        .insert(HeaderName::from_static(name), header);
-                    credential_redactor = Some(Redactor::for_values(&[(reference, &value)]));
-                    used = Some(UseOutcome::Injected);
+                        header.set_sensitive(true);
+                        request
+                            .headers_mut()
+                            .insert(HeaderName::from_static(name), header);
+                        credential_redactor = Some(Redactor::for_values(&[(reference, &value)]));
+                    }
+                    _ => return Err("incomplete environment authentication configuration"),
                 }
-                _ => return Err("incomplete environment authentication configuration"),
-            }
+                Ok(())
+            };
             let tcp = TcpStream::connect(scope.address)
                 .await
                 .map_err(|_| "environment connection failed")?;
@@ -143,7 +160,7 @@ impl Proxy {
                 return Err("connected address is outside the capability grant");
             }
             if call.scheme == Scheme::Http {
-                exchange(tcp, request, &attempted, &scope).await
+                exchange(tcp, request, &attempted, &sent, &scope, authenticate).await
             } else {
                 let server =
                     rustls::pki_types::ServerName::try_from(bare_host(&call.host).to_owned())
@@ -152,13 +169,16 @@ impl Proxy {
                     .connect(server, tcp)
                     .await
                     .map_err(|_| "environment TLS failed")?;
-                exchange(tls, request, &attempted, &scope).await
+                exchange(tls, request, &attempted, &sent, &scope, authenticate).await
             }
         };
         let answer = tokio::time::timeout(call.timeout, answer)
             .await
             .unwrap_or(Err("environment HTTP request timed out"));
         let attempted = attempted.into_inner();
+        if credential_redactor.is_some() && sent.load(Ordering::Relaxed) {
+            used = Some(UseOutcome::Injected);
+        }
         match answer {
             Ok(raw) => {
                 let redactor = self.shared.vault.redactor();
@@ -166,6 +186,7 @@ impl Proxy {
                 Called {
                     used,
                     attempted,
+                    credential_refused,
                     answer: Ok((output.status, Vec::new())),
                     output: Some(output),
                 }
@@ -173,6 +194,7 @@ impl Proxy {
             Err(why) => Called {
                 used,
                 attempted,
+                credential_refused,
                 answer: Err(why.into()),
                 output: None,
             },
@@ -231,15 +253,23 @@ struct Raw {
 
 async fn exchange<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
     stream: S,
-    request: Request<Full<Bytes>>,
+    mut request: Request<Full<Bytes>>,
     attempted: &AtomicBool,
+    sent: &Arc<AtomicBool>,
     scope: &EnvironmentCall,
+    authenticate: impl FnOnce(&mut Request<Full<Bytes>>) -> Result<(), &'static str>,
 ) -> Result<Raw, &'static str> {
+    let stream = Outbound {
+        stream,
+        sent: Arc::clone(sent),
+        header_end: 0,
+    };
     let (mut sender, conn) = hyper::client::conn::http1::Builder::new()
         .max_buf_size(HEADER_LIMIT * 2)
         .handshake(TokioIo::new(stream))
         .await
         .map_err(|_| "environment HTTP connection failed")?;
+    authenticate(&mut request)?;
     // Cancel the underlying exchange when the hard limit or timeout ends this call.
     let task = tokio::spawn(conn);
     let _stop = StopConnection(task.abort_handle());
@@ -278,6 +308,58 @@ async fn exchange<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
         body,
         truncated,
     })
+}
+
+/// Observe the flushed headers so a lost response still records an injection that was sent.
+struct Outbound<S> {
+    stream: S,
+    sent: Arc<AtomicBool>,
+    header_end: usize,
+}
+
+impl<S: AsyncRead + Unpin> AsyncRead for Outbound<S> {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.stream).poll_read(cx, buf)
+    }
+}
+
+impl<S: AsyncWrite + Unpin> AsyncWrite for Outbound<S> {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        let n = std::task::ready!(Pin::new(&mut self.stream).poll_write(cx, buf))?;
+        if self.header_end < HEADER_END.len() {
+            for &byte in &buf[..n] {
+                self.header_end = if byte == HEADER_END[self.header_end] {
+                    self.header_end + 1
+                } else {
+                    usize::from(byte == HEADER_END[0])
+                };
+                if self.header_end == HEADER_END.len() {
+                    break;
+                }
+            }
+        }
+        Poll::Ready(Ok(n))
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        std::task::ready!(Pin::new(&mut self.stream).poll_flush(cx))?;
+        if self.header_end == HEADER_END.len() {
+            self.sent.store(true, Ordering::Relaxed);
+        }
+        Poll::Ready(Ok(()))
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.stream).poll_shutdown(cx)
+    }
 }
 
 struct StopConnection(tokio::task::AbortHandle);

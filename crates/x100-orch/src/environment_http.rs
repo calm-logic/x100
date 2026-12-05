@@ -6,7 +6,7 @@ use std::time::Duration;
 use http::{HeaderName, HeaderValue, Uri};
 use serde_json::Value;
 use x100_core::environment::http::{
-    HttpCapability, HttpInput, HttpMethod, HttpRequestView, sensitive_field,
+    HttpCapability, HttpInput, HttpMethod, HttpRequestView, canonical_host, sensitive_field,
 };
 use x100_core::environment::{Environment, EnvironmentPurpose};
 use x100_core::id::{CredentialRef, MachineId, ProjectId};
@@ -37,6 +37,7 @@ struct Base {
 pub(crate) struct Built {
     pub call: DaemonCall,
     pub request: HttpRequestView,
+    pub approval_request: Option<HttpRequestView>,
     pub read: bool,
 }
 
@@ -137,7 +138,10 @@ fn base(url: &str) -> Result<Base, String> {
     {
         return Err("the base URL host or port is invalid".into());
     }
-    let host = written_host.to_ascii_lowercase();
+    let host = canonical_host(written_host);
+    if host.is_empty() || host.ends_with('.') {
+        return Err("the base URL host is invalid".into());
+    }
     let path = uri.path().trim_end_matches('/');
     let path = if path.is_empty() { "/" } else { path };
     path_check_base(uri.path(), path)?;
@@ -298,17 +302,7 @@ pub(crate) async fn prepare(
     }
     let mut display_headers = headers
         .iter()
-        .map(|(key, value)| {
-            let disclose = !production || key == "content-type";
-            (
-                key.clone(),
-                if disclose {
-                    redactor.remask(value)
-                } else {
-                    MASK.into()
-                },
-            )
-        })
+        .map(|(key, value)| (key.clone(), redactor.remask(value)))
         .collect::<BTreeMap<_, _>>();
     display_headers.insert("accept-encoding".into(), "identity".into());
     display_headers.insert("host".into(), authority(&base));
@@ -319,7 +313,7 @@ pub(crate) async fn prepare(
         display_headers.insert(name.into(), format!("{prefix}{MASK}"));
     }
 
-    let request = HttpRequestView {
+    let view = HttpRequestView {
         base: format!(
             "{}://{}",
             if base.scheme == Scheme::Https {
@@ -331,31 +325,76 @@ pub(crate) async fn prepare(
         ),
         address,
         method: input.method,
-        path: view_path(redactor, config, &base.path, &effective, production),
+        path: redactor.remask(&effective),
         query: input
             .query
             .iter()
-            .enumerate()
-            .map(|(i, (key, value))| {
-                let show = !production || config.approved_query_parameters.contains(key);
+            .map(|(key, value)| {
                 (
-                    view_key(redactor, key, i, show),
-                    if show && !sensitive_field(key) {
-                        redactor.remask(value)
-                    } else {
+                    redactor.remask(key),
+                    if sensitive_field(key) {
                         MASK.into()
+                    } else {
+                        redactor.remask(value)
                     },
                 )
             })
             .collect(),
         headers: display_headers,
-        body: input.body.as_ref().map(|body| {
-            view_body(
-                redactor,
-                body,
-                production.then_some(&config.approved_request_fields),
-            )
-        }),
+        body: input
+            .body
+            .as_ref()
+            .map(|body| view_body(redactor, body, None)),
+    };
+    let approval_request = production.then(|| view.clone());
+    let request = if production {
+        HttpRequestView {
+            path: view_path(redactor, config, &base.path, &effective),
+            query: input
+                .query
+                .iter()
+                .enumerate()
+                .map(|(i, (key, value))| {
+                    let show = config.approved_query_parameters.contains(key);
+                    (
+                        view_key(redactor, key, i, show),
+                        if show && !sensitive_field(key) {
+                            redactor.remask(value)
+                        } else {
+                            MASK.into()
+                        },
+                    )
+                })
+                .collect(),
+            headers: view
+                .headers
+                .iter()
+                .map(|(key, value)| {
+                    (
+                        key.clone(),
+                        if input
+                            .headers
+                            .keys()
+                            .any(|name| name.eq_ignore_ascii_case(key))
+                        {
+                            MASK.into()
+                        } else {
+                            value.clone()
+                        },
+                    )
+                })
+                .collect(),
+            body: input
+                .body
+                .as_ref()
+                .map(|body| view_body(redactor, body, Some(&config.approved_request_fields))),
+            ..view
+        }
+    } else {
+        HttpRequestView {
+            path: redactor.remask(&x100_core::action::cut_secrets(&effective)),
+            ..view
+        }
     };
     let call = DaemonCall {
         method: input.method,
@@ -379,6 +418,7 @@ pub(crate) async fn prepare(
     Ok(Built {
         call,
         request,
+        approval_request,
         read,
     })
 }
@@ -409,13 +449,11 @@ fn caller_headers(input: &BTreeMap<String, String>) -> Result<BTreeMap<String, S
     Ok(headers)
 }
 
-fn view_path(r: &Redactor, c: &HttpCapability, base: &str, path: &str, production: bool) -> String {
-    if !production {
-        return r.remask(&x100_core::action::cut_secrets(path));
-    }
-    if c.read_endpoints
-        .iter()
-        .any(|endpoint| endpoint.path == path)
+fn view_path(r: &Redactor, c: &HttpCapability, base: &str, path: &str) -> String {
+    if path == "/"
+        || c.read_endpoints
+            .iter()
+            .any(|endpoint| endpoint.path == path)
     {
         return r.remask(path);
     }
@@ -527,6 +565,9 @@ impl crate::Orchestrator {
                     capability: capability.map(Box::new),
                 },
             )])?;
+            if let Err(error) = shared.desk.prune_environment_calls(project, &w) {
+                eprintln!("x100: could not prune superseded environment operations: {error}");
+            }
             Ok(())
         })
         .await
@@ -568,6 +609,17 @@ impl crate::Orchestrator {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn production_root_remains_a_root_and_the_base_host_is_canonical() {
+        let config = HttpCapability::default();
+        let redactor = Redactor::for_values(&[]);
+        assert_eq!(view_path(&redactor, &config, "/", "/"), "/");
+        assert_eq!(
+            base("https://EXAMPLE.TEST.:8443/").unwrap().host,
+            "example.test"
+        );
+    }
 
     #[test]
     fn path_admission_uses_effective_segments_and_rejects_ambiguous_spelling() {

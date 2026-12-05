@@ -102,8 +102,8 @@ pub fn rule(
         | T::ReadSpecDoc { .. }
         | T::ListCodebases {}
         | T::ListEnvironments {}
-        | T::Environments {}
-        | T::EnvHttp(_) => &rule::RECALL,
+        | T::Environments {} => &rule::RECALL,
+        T::EnvHttp(_) => &rule::ENV_HTTP_UNBOUND,
         T::ClassifyBatch { .. } => &rule::CLASSIFY_BATCH,
         T::ListIntegrations {} => &rule::LIST_INTEGRATIONS,
         T::RecordEvidence { .. } => &rule::RECORD_EVIDENCE,

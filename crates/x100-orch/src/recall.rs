@@ -325,6 +325,35 @@ pub(crate) fn readable(event: &ProjectEvent) -> Option<(&'static str, String)> {
             _ => return None,
         },
         ProjectEvent::SpecWritten(s) => ("spec", s.body.clone()),
+        ProjectEvent::EnvironmentHttpConfigured {
+            environment,
+            capability,
+        } => (
+            "environment HTTP",
+            format!(
+                "{} on {environment}",
+                if capability.is_some() {
+                    "configured"
+                } else {
+                    "removed"
+                }
+            ),
+        ),
+        ProjectEvent::EnvironmentAdded(env) if env.http.is_some() => (
+            "environment HTTP",
+            format!("{} added with HTTP configured", env.id),
+        ),
+        ProjectEvent::ActionProposed(action)
+            if matches!(
+                &action.request,
+                x100_core::action::Request::EnvironmentHttp(_)
+            ) =>
+        {
+            (
+                "environment HTTP",
+                format!("operation {} proposed", action.id),
+            )
+        }
         ProjectEvent::SetUp(i) | ProjectEvent::Renamed(i) => {
             ("project", format!("{}: {}", i.name, i.intent))
         }

@@ -85,6 +85,10 @@ pub fn sensitive_field(name: &str) -> bool {
     .any(|part| name.contains(part))
 }
 
+pub fn canonical_host(host: &str) -> String {
+    host.strip_suffix('.').unwrap_or(host).to_ascii_lowercase()
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HttpEndpoint {
@@ -167,7 +171,17 @@ pub struct HttpOperation {
     pub expires: Timestamp,
     pub read: bool,
     pub fingerprint: String,
+    /// The disclosure policy applied to the agent's evidence and log reads.
     pub request: Option<HttpRequestView>,
+    /// The full effective request, with sensitive values masked, for the builder's approval.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval_request: Option<HttpRequestView>,
+}
+
+impl HttpOperation {
+    pub fn approval_view(&self) -> Option<&HttpRequestView> {
+        self.approval_request.as_ref().or(self.request.as_ref())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

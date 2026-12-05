@@ -42,6 +42,7 @@ use crate::redact;
 use crate::route;
 use crate::spec;
 use crate::store::blocking;
+use crate::tools::Tool;
 use crate::turns;
 
 pub(crate) enum Cmd {
@@ -169,6 +170,22 @@ struct Open {
     id: String,
     name: String,
     input: serde_json::Value,
+}
+
+fn daemon_tool(name: &str) -> Option<Tool> {
+    let tool = name
+        .strip_prefix("mcp__x100__")
+        .or_else(|| name.strip_prefix("mcp_x100_"))
+        .unwrap_or(name);
+    Tool::named(tool)
+}
+
+fn scrub_environment_request(item: &mut Item) {
+    if let Item::ToolCall { name, input, .. } = item
+        && daemon_tool(name) == Some(Tool::EnvHttp)
+    {
+        *input = serde_json::json!({"request": "See the daemon's environment HTTP action"});
+    }
 }
 
 struct Actor_ {
@@ -684,11 +701,7 @@ impl Actor_ {
     /// belongs to. An item whose source is stored already is the same item read again, and is not
     /// recorded twice.
     async fn record(&self, mut item: Item, place: Place) -> Recorded {
-        if let Item::ToolCall { name, input, .. } = &mut item
-            && matches!(name.rsplit("__").next(), Some("env_http"))
-        {
-            *input = serde_json::json!({"request": "See the daemon's environment HTTP action"});
-        }
+        scrub_environment_request(&mut item);
         let Some(item) = redact::value(&self.shared.redactor, &item) else {
             eprintln!(
                 "x100: an entry of {}'s transcript could not be cleared of credential values and is left out",

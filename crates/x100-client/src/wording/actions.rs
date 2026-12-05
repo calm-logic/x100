@@ -279,8 +279,7 @@ fn team_change_short(n: &Names, change: &x100_core::team::TeamChange) -> String 
 pub fn request_details(n: &Names, r: &Request) -> Vec<String> {
     if let Request::EnvironmentHttp(op) = r {
         return op
-            .request
-            .as_ref()
+            .approval_view()
             .map(|request| {
                 serde_json::to_string_pretty(request)
                     .expect("the request view serializes")

@@ -104,7 +104,8 @@ object with `name` and `template`, such as `{"name":"authorization","template":"
 `allowed_paths` and exact `read_endpoints` apply to the effective path including the base path.
 `allowed_addresses` is a list of explicitly granted IPs. Production requires HTTPS and defaults to
 disclosing no body fields. The builder can approve named scalar JSON fields and response headers.
-The action and the task evidence carry the sanitized request and outcome.
+The builder's held action shows the effective request with sensitive values masked. The agent's
+log and task evidence follow the production disclosure policy.
 
 ### A switch that asks first
 

@@ -97,19 +97,39 @@ pub struct Called {
     /// was no answer.
     pub answer: Result<(u16, Vec<u8>), String>,
     pub attempted: bool,
+    /// The environment credential was looked up and could not be used.
+    pub(super) credential_refused: bool,
     pub output: Option<x100_core::environment::http::HttpOutput>,
+}
+
+impl Called {
+    pub fn environment_credential_use(
+        &self,
+        reference: Option<CredentialRef>,
+    ) -> x100_core::environment::http::HttpCredentialUse {
+        use x100_core::environment::http::HttpCredentialUse;
+        match (&self.used, reference) {
+            (Some(UseOutcome::Injected), _) => HttpCredentialUse::Injected,
+            (_, Some(_)) if self.credential_refused => HttpCredentialUse::Refused,
+            (_, Some(_)) if self.attempted => HttpCredentialUse::Unknown,
+            (_, Some(_)) => HttpCredentialUse::NotAttempted,
+            (_, None) => HttpCredentialUse::None,
+        }
+    }
 }
 
 impl Proxy {
     /// Sends `call` to its host: over TLS, or as plain HTTP to an opened loopback port.
     pub async fn call(&self, mut call: DaemonCall) -> Called {
         if let Some(scope) = call.environment.take() {
+            call.host = super::canonical_host(&call.host);
             return self.call_environment(call, scope).await;
         }
         let shared = &self.shared;
         let refused = |why: String| Called {
             used: None,
             attempted: false,
+            credential_refused: false,
             output: None,
             answer: Err(why),
         };
@@ -166,6 +186,7 @@ impl Proxy {
         Called {
             output: None,
             attempted: true,
+            credential_refused: false,
             used,
             answer: answer.map(|(status, body)| (status, redactor.redact(&body))),
         }

@@ -3616,7 +3616,8 @@ Caller headers are limited to Accept, Accept-Language, If-Match, If-None-Match a
 The proxy fixes Host, Content-Length when applicable, and Accept-Encoding. It substitutes the
 vault credential only in the daemon's approved authentication header and requires the reference to
 be scoped to the project and destination. A connection failure or injection refusal never falls
-back to an unauthenticated request.
+back to an unauthenticated request. The proxy looks up the credential after the peer and TLS
+checks and records injection once the authenticated request headers are sent.
 
 DNS resolves before approval. The chosen IP and port are pinned and checked again at connection.
 Private addresses need an exact IP grant. Plain HTTP also needs a loopback grant and a
@@ -3629,7 +3630,10 @@ are low risk, so the project's Ask me about level governs them and reads.
 The action id identifies the operation within its project. The immutable in-memory call is sealed to its project, actor,
 task, run generation, live grant, capability revision, IP, authority, credential reference and
 effective request bytes. At dispatch, the project writer and the log admission check revalidate the grant and
-capability inside the claim transaction that records Allowed or Approved. Held operations expire after two minutes.
+capability inside the claim transaction that records Allowed or Approved. Each project can hold up to 128
+operations. The daemon retires expired requests and requests that lose their task, run or capability grant.
+Approvals show the builder the effective path, query, headers and body with sensitive values masked. The agent's
+evidence and log reads apply the production disclosure policy.
 The daemon never replays a claimed write. On restart the recorded outcome is unknown and the
 builder must reconcile it before another write to that environment can start. Duplicate ids
 return the recorded result to the same actor and task.

@@ -79,7 +79,7 @@ steps = [
 when = { input_contains = "TRY HTTP OPERATION" }
 repeat = true
 steps = [
-  { call = { env_http = { environment = "{{input:Env}}", operation_id = "{{input:Operation}}", method = "POST", path = "{{input:Path}}", query = { password = "query-password-test" }, body = { name = "{{input:Name}}", password = "body-password-test" } } } },
+  { call = { env_http = { environment = "{{input:Env}}", operation_id = "{{input:Operation}}", method = "POST", path = "{{input:Path}}", query = { password = "query-password-test", force = "true" }, headers = { "accept-language" = "en" }, body = { name = "{{input:Name}}", password = "body-password-test", options = { confirm = true, token = "nested-token-test" } } } } },
 ]
 
 [[turn]]
@@ -518,6 +518,34 @@ async fn environment_operations_are_scoped_approved_disclosed_and_recovered() {
     let shown = serde_json::to_string(binding.request.as_ref().unwrap()).unwrap();
     assert!(shown.contains("Fernleaf") && shown.contains("[masked]"));
     assert!(!shown.contains("body-password-test") && !shown.contains("query-password-test"));
+    assert!(!shown.contains("confirm") && !shown.contains("force"));
+    let approval = binding.approval_view().unwrap();
+    let names = x100_client::wording::Names {
+        project: &snapshot,
+        daemon: &Default::default(),
+        files: &Default::default(),
+    };
+    let details = x100_client::wording::request_details(
+        &names,
+        &snapshot.action(first).unwrap().action.request,
+    )
+    .join("\n");
+    assert_eq!(
+        serde_json::from_str::<Value>(&details).unwrap(),
+        serde_json::to_value(approval).unwrap()
+    );
+    assert_eq!(
+        approval.method,
+        x100_core::environment::http::HttpMethod::Post
+    );
+    assert_eq!(approval.path, "/api/name");
+    assert_eq!(approval.query["force"], "true");
+    assert_eq!(approval.query["password"], "[masked]");
+    assert_eq!(approval.headers["accept-language"], "en");
+    assert_eq!(
+        approval.body.as_ref().unwrap()["options"],
+        json!({"confirm": true, "token":"[masked]"})
+    );
     assert!(prod_seen.lock().unwrap().is_empty());
     let (a, b) = tokio::join!(
         approve(&client, project, first),
@@ -531,16 +559,43 @@ async fn environment_operations_are_scoped_approved_disclosed_and_recovered() {
     assert_eq!(output.headers.len(), 1);
     assert_eq!(
         prod_seen.lock().unwrap()[0].2,
-        json!({"name":"Fernleaf", "password":"body-password-test"})
+        json!({"name":"Fernleaf", "password":"body-password-test", "options":{"confirm":true,"token":"nested-token-test"}})
     );
 
     operation(&client, project, production, 11, "Different", "/api/name").await;
     replied(&client, project, first, "answered").await;
-    let changed = operation(&client, project, production, 12, "Different", "/api/name").await;
+    let changed = operation(
+        &client,
+        project,
+        production,
+        12,
+        "Different",
+        "/api/delete_account",
+    )
+    .await;
     state(&client, project, changed, ActionState::Held).await;
+    let changed_snapshot = common::caught_up(&client, project).await;
+    let Request::EnvironmentHttp(changed_request) =
+        &changed_snapshot.action(changed).unwrap().action.request
+    else {
+        panic!("HTTP binding")
+    };
+    assert_eq!(
+        changed_request.approval_view().unwrap().path,
+        "/api/delete_account"
+    );
+    assert_eq!(
+        changed_request
+            .approval_view()
+            .unwrap()
+            .body
+            .as_ref()
+            .unwrap()["name"],
+        "Different"
+    );
+    assert_ne!(approval.path, changed_request.approval_view().unwrap().path);
     assert_eq!(prod_seen.lock().unwrap().len(), 1);
     set(&client, project, production, production_config).await;
-    assert!(approve(&client, project, changed).await.is_err());
     assert!(
         evidence(&client, project, changed)
             .await
@@ -548,6 +603,7 @@ async fn environment_operations_are_scoped_approved_disclosed_and_recovered() {
             .unwrap()
             .contains("capability changed")
     );
+    assert!(approve(&client, project, changed).await.is_err());
 
     let expired = operation(&client, project, production, 13, "Expired", "/api/name").await;
     state(&client, project, expired, ActionState::Held).await;
@@ -557,7 +613,8 @@ async fn environment_operations_are_scoped_approved_disclosed_and_recovered() {
         })
         .await
         .unwrap();
-    assert!(approve(&client, project, expired).await.is_err());
+    operation(&client, project, production, 13, "Expired", "/api/name").await;
+    replied(&client, project, expired, "refused").await;
     assert!(
         evidence(&client, project, expired)
             .await
@@ -565,6 +622,7 @@ async fn environment_operations_are_scoped_approved_disclosed_and_recovered() {
             .unwrap()
             .contains("expired")
     );
+    assert!(approve(&client, project, expired).await.is_err());
 
     let crash = operation(&client, project, production, 14, "Last", "/api/crash").await;
     state(&client, project, crash, ActionState::Held).await;
@@ -624,7 +682,13 @@ async fn environment_operations_are_scoped_approved_disclosed_and_recovered() {
         .await
         .unwrap();
     let log = serde_json::to_string(&log).unwrap();
-    for masked in [VALUE, PRIVATE, "body-password-test", "query-password-test"] {
+    for masked in [
+        VALUE,
+        PRIVATE,
+        "body-password-test",
+        "query-password-test",
+        "nested-token-test",
+    ] {
         assert!(!log.contains(masked));
     }
     assert!(folded.http_reconciled(crash));

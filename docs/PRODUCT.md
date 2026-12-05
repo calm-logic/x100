@@ -667,8 +667,8 @@ credential by reference. Agents on an active task discover the capabilities they
 `environments` and make requests with `env_http`. The daemon sends the request and keeps the
 credential in the vault and the proxy.
 
-The builder approves production writes from the held actions list, which shows the effective
-request with sensitive fields masked. Staging writes wait at the default gate level. A call that
+The builder approves production writes from the held actions list, which shows the full effective
+path, query, headers and body with sensitive values masked. Staging writes wait at the default gate level. A call that
 can change development is allowed at that level. Reads are identified by the API's configured
 endpoints. Production responses show only approved fields and headers. The task and its run thread
 show the operation, ruling and outcome. If the daemon stops during a write, the task records an

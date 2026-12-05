@@ -1,5 +1,6 @@
 //! The project writer fences an environment operation before granting its single dispatch.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -14,7 +15,7 @@ use x100_core::environment::http::{
 use x100_core::event::ProjectEvent;
 use x100_core::evidence::{EvidenceItem, EvidenceKind};
 use x100_core::fold::{ActionRecord, ProjectState};
-use x100_core::id::{ActionId, DriverId};
+use x100_core::id::{ActionId, DriverId, ProjectId};
 use x100_core::inbox::InboxItem;
 use x100_core::party::{Actor, Party};
 use x100_core::time::{Clock, Timestamp};
@@ -27,7 +28,17 @@ use crate::ctx::{Events, ProjectCtx, Writer};
 use crate::{gate, new_id, settle::deliver, store::blocking};
 
 const APPROVAL_LIFETIME: Duration = Duration::from_secs(120);
-const PENDING_LIMIT: usize = 128;
+const PENDING_PER_PROJECT: usize = 128;
+
+pub(super) type PendingCalls = HashMap<(ProjectId, ActionId), Pending>;
+
+fn has_room(pending: &PendingCalls, project: ProjectId) -> bool {
+    pending
+        .keys()
+        .filter(|(owner, _)| *owner == project)
+        .count()
+        < PENDING_PER_PROJECT
+}
 
 pub(super) struct Pending {
     call: DaemonCall,
@@ -79,6 +90,7 @@ impl Binding {
             read: false,
             fingerprint: String::new(),
             request: None,
+            approval_request: None,
         };
         let requester = Requester {
             project: ctx.id,
@@ -97,6 +109,48 @@ impl Binding {
 impl Desk {
     fn proxy(&self) -> Option<Proxy> {
         self.sandboxes.get()?.proxy().cloned()
+    }
+
+    pub(crate) fn prune_environment_calls(
+        &self,
+        project: ProjectId,
+        w: &Writer<'_>,
+    ) -> x100_store::Result<()> {
+        let mut pending = self
+            .environment_calls
+            .lock()
+            .expect("environment HTTP lock");
+        let (keys, events) = w.read(|state| {
+            let mut keys = Vec::new();
+            let mut events = Vec::new();
+            let mut candidates: Vec<_> = pending
+                .keys()
+                .copied()
+                .filter(|(owner, _)| *owner == project)
+                .collect();
+            candidates.sort_unstable();
+            for key in candidates {
+                match state.action(key.1) {
+                    Some(record) if record.state == ActionState::Held => {
+                        if let Err(why) =
+                            state.check_environment_http(operation(record), w.clock().now())
+                        {
+                            keys.push(key);
+                            events.extend(refused_events(record, w.clock(), why.into()));
+                        }
+                    }
+                    _ => keys.push(key),
+                }
+            }
+            (keys, events)
+        });
+        if !events.is_empty() {
+            w.append(events)?;
+        }
+        for key in keys {
+            pending.remove(&key);
+        }
+        Ok(())
     }
 
     pub(super) async fn discard_environment_calls(&self, ctx: Arc<ProjectCtx>, driver: DriverId) {
@@ -202,8 +256,12 @@ impl Desk {
             .unwrap_or_else(|| new_id(&*ctx.clock, ActionId::new));
         let driver = ticket.driver;
         let lookup = Arc::clone(&ctx);
+        let desk = Arc::clone(&ticket.desk);
         let (mut binding, env, duplicate, input) = blocking(move || {
-            lookup.store.log.with_state(|state| {
+            let w = lookup.writer();
+            desk.prune_environment_calls(lookup.id, &w)
+                .map_err(|e| e.to_string())?;
+            w.read(|state| {
                 let binding = Binding::of(&lookup, state, driver, &input)?;
                 let duplicate =
                     existing(state, id, binding.operation.actor, binding.operation.task)?;
@@ -241,6 +299,7 @@ impl Desk {
                     call: built.call,
                 },
                 built.request,
+                built.approval_request,
                 built.read,
             ))
         }
@@ -248,8 +307,9 @@ impl Desk {
 
         let mut failure = None;
         let pending = match prepared {
-            Ok((pending, request, read)) => {
+            Ok((pending, request, approval_request, read)) => {
                 binding.operation.request = Some(request);
+                binding.operation.approval_request = approval_request;
                 binding.operation.read = read;
                 Some(pending)
             }
@@ -262,6 +322,8 @@ impl Desk {
         let write_ctx = Arc::clone(&ctx);
         let start = blocking(move || {
             let w = write_ctx.writer();
+            desk.prune_environment_calls(write_ctx.id, &w)
+                .map_err(|e| e.to_string())?;
             let mut passes = desk.passes.lock().expect("desk lock");
             if let Some(reply) =
                 w.read(|s| existing(s, id, binding.operation.actor, binding.operation.task))?
@@ -300,10 +362,23 @@ impl Desk {
                     .environment_calls
                     .lock()
                     .expect("environment HTTP lock");
-                if held.len() < PENDING_LIMIT {
+                if has_room(&held, op.project) {
                     w.append(gate::proposed(&record.action, &ruling))
                         .map_err(|e| e.to_string())?;
                     held.insert((op.project, id), pending.expect("validated request"));
+                    let desk = Arc::downgrade(&desk);
+                    let ctx = Arc::downgrade(&write_ctx);
+                    let delay = op.expires.since(w.clock().now());
+                    tokio::spawn(async move {
+                        tokio::time::sleep(delay).await;
+                        if let (Some(desk), Some(ctx)) = (desk.upgrade(), ctx.upgrade()) {
+                            blocking(move || {
+                                if let Err(error) = desk.prune_environment_calls(ctx.id, &ctx.writer()) {
+                                    eprintln!("x100: could not expire pending environment operations: {error}");
+                                }
+                            }).await;
+                        }
+                    });
                     pass.last = Some((id, crate::tools::Tool::EnvHttp));
                     return Ok(Start::Reply(progress(id, "held")));
                 }
@@ -590,6 +665,7 @@ async fn dispatch(
     let host = pending.call.authority();
     let dispatched = ctx.clock.now();
     let called = pending.proxy.call(pending.call).await;
+    let credential_use = called.environment_credential_use(reference);
     blocking(move || {
         let op = operation(&record);
         let w = ctx.writer();
@@ -604,11 +680,7 @@ async fn dispatch(
             Err(why) => (HttpStatus::Refused, Some(why)),
         };
         let mut evidence = result(&record, w.clock().now(), status, detail, Some(dispatched));
-        evidence.credential_use = match (&called.used, reference) {
-            (Some(x100_core::credential::UseOutcome::Injected), _) => HttpCredentialUse::Injected,
-            (_, Some(_)) => HttpCredentialUse::Refused,
-            (_, None) => HttpCredentialUse::None,
-        };
+        evidence.credential_use = credential_use;
         evidence.output = called.output;
         let answer = reply(&evidence);
         let mut events = vec![
@@ -717,4 +789,165 @@ pub(crate) fn recover(state: &ProjectState, clock: &dyn Clock) -> Events {
         }
     }
     events
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use x100_core::environment::http::{HttpCapability, HttpMethod};
+    use x100_core::id::EnvironmentId;
+    use x100_core::settings::DaemonSettings;
+    use x100_core::time::FakeClock;
+    use x100_vault::{NoKeychain, ProxyConfig, Redactor, Scheme, Vault};
+
+    #[test]
+    fn pending_http_is_bounded_by_project_and_prunes_stale_approvals() {
+        let tmp = tempfile::tempdir().unwrap();
+        let fern = x100_core::testing::fernleaf();
+        let fake = FakeClock::new(fern.log[0].at);
+        let clock: Arc<dyn Clock> = Arc::new(fake.clone());
+        let store = x100_store::ProjectStore::open(tmp.path(), Arc::clone(&clock)).unwrap();
+        for e in fern.log {
+            let api_in_progress = matches!(&e.event, ProjectEvent::Task { task, event: x100_core::task::TaskEvent::ProgressNoted(_) } if *task == fern.api);
+            fake.set(e.at).unwrap();
+            store.log.append(e.by, e.event).unwrap();
+            if api_in_progress {
+                break;
+            }
+        }
+        let project = ProjectId::from_u128(1);
+        let other = ProjectId::from_u128(2);
+        let jobs = x100_jobs::Scheduler::new(store.log.clone(), Arc::clone(&clock));
+        let ctx = ProjectCtx::new(
+            project,
+            store,
+            clock,
+            Arc::new(x100_core::dice::SeededDice::new(7)),
+            Arc::new(DaemonSettings::default),
+            jobs,
+        );
+        let desk = Desk::new(Arc::new(DaemonSettings::default), Redactor::for_values(&[]));
+        let vault = Vault::open(&tmp.path().join("vault"), &NoKeychain).unwrap();
+        let authority = vault.authority().unwrap();
+        let (proxy, _reports) = Proxy::new(vault, authority, ProxyConfig::default()).unwrap();
+        let pending = || Pending {
+            proxy: proxy.clone(),
+            call: DaemonCall {
+                method: HttpMethod::Post,
+                scheme: Scheme::Https,
+                host: "example.test".into(),
+                port: None,
+                path: "/test".into(),
+                credential: None,
+                headers: vec![],
+                body: vec![],
+                timeout: Duration::from_secs(1),
+                environment: None,
+            },
+        };
+        let w = ctx.writer();
+        let environment = EnvironmentId::local();
+        w.append(vec![(
+            Actor::Builder,
+            ProjectEvent::EnvironmentHttpConfigured {
+                environment,
+                capability: Some(Box::new(HttpCapability {
+                    base_url: "https://example.test".into(),
+                    ..Default::default()
+                })),
+            },
+        )])
+        .unwrap();
+        let input = HttpInput {
+            environment,
+            method: HttpMethod::Post,
+            path: "/test".into(),
+            headers: Default::default(),
+            query: Default::default(),
+            body: None,
+            operation_id: None,
+        };
+        let binding = w
+            .read(|s| {
+                let run = s.acting_driver_for(fern.backend, Some(fern.api)).unwrap();
+                Binding::of(&ctx, s, run, &input)
+            })
+            .unwrap();
+        assert!(binding.live);
+        w.read(|s| {
+            assert!(
+                s.check_environment_http(&binding.operation, fake.now())
+                    .is_ok()
+            )
+        });
+        let mut held = desk.environment_calls.lock().unwrap();
+        for n in 1..=PENDING_PER_PROJECT {
+            held.insert((other, ActionId::from_u128(n as u128)), pending());
+        }
+        assert!(!has_room(&held, other));
+        assert!(has_room(&held, project));
+        drop(held);
+
+        let expiry = ActionId::from_u128(1);
+        let revision = ActionId::from_u128(2);
+        let task = ActionId::from_u128(3);
+        let live = ActionId::from_u128(4);
+        for id in [expiry, revision, task, live] {
+            let mut op = binding.operation.clone();
+            match id {
+                id if id == expiry => op.expires = fake.now(),
+                id if id == revision => op.revision = Some(x100_core::event::Seq(1)),
+                id if id == task => op.task = fern.landing,
+                _ => {}
+            }
+            let action = Action {
+                id,
+                agent: op.actor,
+                request: Request::EnvironmentHttp(Box::new(op)),
+            };
+            let rating = w.read(|s| gate::rule(s, &action)).classification().clone();
+            w.append(gate::proposed(&action, &x100_gate::Ruling::Hold(rating)))
+                .unwrap();
+            desk.environment_calls
+                .lock()
+                .unwrap()
+                .insert((project, id), pending());
+        }
+        desk.prune_environment_calls(project, &w).unwrap();
+        let held = desk.environment_calls.lock().unwrap();
+        assert!(held.contains_key(&(project, live)));
+        assert!(!has_room(&held, other));
+        for (id, reason) in [
+            (expiry, "expired"),
+            (revision, "capability changed"),
+            (task, "task or run grant ended"),
+        ] {
+            assert!(!held.contains_key(&(project, id)));
+            w.read(|s| {
+                let ev = s.http_evidence(id).unwrap();
+                assert_eq!(ev.status, HttpStatus::Refused);
+                assert!(ev.detail.as_ref().unwrap().contains(reason));
+            });
+        }
+        drop(held);
+        w.append(vec![(
+            Actor::Builder,
+            ProjectEvent::Task {
+                task: binding.operation.task,
+                event: x100_core::task::TaskEvent::Cancelled {
+                    reason: "task ended".into(),
+                },
+            },
+        )])
+        .unwrap();
+        desk.prune_environment_calls(project, &w).unwrap();
+        assert!(
+            !desk
+                .environment_calls
+                .lock()
+                .unwrap()
+                .contains_key(&(project, live))
+        );
+        w.read(|s| assert_eq!(s.http_evidence(live).unwrap().status, HttpStatus::Refused));
+    }
 }
