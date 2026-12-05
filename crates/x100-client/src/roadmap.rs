@@ -57,7 +57,7 @@ impl Status {
                 failed: failed(r),
             },
             TaskState::Done(_, r) if failed(r) => Status::Failed,
-            TaskState::Done(..) => Status::Done,
+            TaskState::PersonDone { .. } | TaskState::Done(..) => Status::Done,
         }
     }
 

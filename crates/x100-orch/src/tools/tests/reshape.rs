@@ -1,7 +1,6 @@
 //! R3: a team change is one event that records what each step replaced, every kind is reverted
 //! from the log alone to the team it found, a revert the team has moved on from is refused with
-//! why, only the builder reverts or turns the setting on, and the lab's rule for skills and
-//! memories is the same whatever the setting.
+//! why, only the builder reverts or turns the setting on, and memory edits commit independently of the team setting.
 
 use std::collections::BTreeMap;
 
@@ -18,7 +17,6 @@ use x100_core::team::{LeadSpec, TeamChange, TeamChanged, TeamStep};
 use x100_core::tool::{Proposal, ToolCall};
 
 use super::{Scene, scene};
-use crate::tools::MemoryPlan;
 
 /// The team as the builder sees it: every agent on it and not retired, with its role, charter
 /// and place.
@@ -412,37 +410,6 @@ fn a_proposal_changes_the_team_once_at_most() {
     push(&mut s.state, Actor::Daemon, done).unwrap();
     let again = push(&mut s.state, ceo, ProjectEvent::TeamChanged(change));
     assert_eq!(again, Err(Corrupt::Duplicate));
-}
-
-#[test]
-fn the_setting_leaves_the_labs_rule_for_skills_and_memories_as_it_is() {
-    let mut s = scene();
-    for on in [
-        SettingChange::ReshapeTeam(true),
-        SettingChange::TrialBeforeCommit(true),
-    ] {
-        push(
-            &mut s.state,
-            Actor::Builder,
-            ProjectEvent::SettingChanged(on),
-        )
-        .unwrap();
-    }
-    let trial = super::reflect::edit();
-    let on = s.call(s.f.ceo, &trial).unwrap();
-    assert!(
-        on.trial.is_some() && on.memory.is_none(),
-        "still tried first"
-    );
-    push(
-        &mut s.state,
-        Actor::Builder,
-        ProjectEvent::SettingChanged(SettingChange::TrialBeforeCommit(false)),
-    )
-    .unwrap();
-    let off = s.call(s.f.ceo, &trial).unwrap();
-    assert!(off.trial.is_none());
-    assert!(matches!(off.memory, Some(MemoryPlan::Commit { .. })));
 }
 
 #[test]

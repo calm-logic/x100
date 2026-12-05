@@ -19,10 +19,9 @@ use x100_core::id::{
 use x100_core::message::{ChatPick, Route};
 use x100_core::project::SettingChange;
 use x100_core::task_search::{self, TaskFilter};
-use x100_core::thread::ThreadKey;
 use x100_core::transcript::Pos;
 use x100_proto::{
-    ListThreads, PauseProject, ReadThread, ReadTranscript, ResumeProject, SendChat, Snapshot,
+    ListThreads, PauseProject, ReadTranscript, ResumeProject, SearchThreads, SendChat, Snapshot,
     StartWorkAgain, StopWork,
 };
 
@@ -87,6 +86,108 @@ pub async fn call(
             }
         }
         Tool::Task => task(c, a).await,
+        Tool::CreateTask | Tool::UpdateTask => {
+            let project = project(c, a)?;
+            let mut args = a.edit_fields();
+            let mut items = if let Some(batch) = args.remove("items") {
+                if !args.is_empty() {
+                    return Err("use either items or the fields of one task".into());
+                }
+                serde_json::from_value::<Vec<Value>>(batch).map_err(|e| e.to_string())?
+            } else {
+                vec![Value::Object(args)]
+            };
+            if tool == Tool::CreateTask {
+                for item in &mut items {
+                    if let Some(obj) = item.as_object_mut()
+                        && obj.get("request_id").is_none_or(Value::is_null)
+                    {
+                        let mut bytes = [0; 16];
+                        getrandom::fill(&mut bytes)
+                            .map_err(|e| format!("could not create a request id: {e}"))?;
+                        obj.insert(
+                            "request_id".into(),
+                            Value::String(format!("{:032x}", u128::from_be_bytes(bytes))),
+                        );
+                    }
+                }
+            }
+            let result = if tool == Tool::CreateTask {
+                c.request(x100_proto::CreateTasks { project, items }).await
+            } else {
+                c.request(x100_proto::UpdateTasks { project, items }).await
+            }
+            .map_err(failed)?;
+            c.wait_for(SETTLE, |snapshot| {
+                let state = snapshot.projects.get(&project)?;
+                result
+                    .iter()
+                    .all(|row| match row {
+                        x100_proto::TaskEditResult::Applied(task) => state
+                            .task(task.task)
+                            .is_some_and(|t| t.revision >= task.revision),
+                        x100_proto::TaskEditResult::Refused { .. } => true,
+                    })
+                    .then_some(())
+            })
+            .await
+            .map_err(failed)?;
+            serde_json::to_string_pretty(&result).map_err(|e| e.to_string())
+        }
+        Tool::CreateSpecDocument => {
+            let project = project(c, a)?;
+            let doc = c
+                .request(x100_proto::CreateSpecDocument {
+                    project,
+                    title: a.needed("title").into(),
+                    description: a.text("description").unwrap_or_default().into(),
+                })
+                .await
+                .map_err(failed)?;
+            c.wait_for(SETTLE, |snapshot| {
+                snapshot
+                    .projects
+                    .get(&project)?
+                    .spec_doc(doc.id)
+                    .map(|_| ())
+            })
+            .await
+            .map_err(failed)?;
+            Ok(format!("{} revision {}", doc.id, doc.revision))
+        }
+        Tool::CreateSpec | Tool::UpdateSpec => {
+            let project = project(c, a)?;
+            let data = Value::Object(a.given(&[
+                "spec",
+                "document",
+                "section",
+                "title",
+                "text",
+                "status",
+                "if_revision",
+            ]));
+            let result = if tool == Tool::CreateSpec {
+                c.request(x100_proto::CreateSpecification {
+                    project,
+                    item: serde_json::from_value(data).map_err(|e| e.to_string())?,
+                })
+                .await
+            } else {
+                c.request(x100_proto::UpdateSpecification {
+                    project,
+                    item: serde_json::from_value(data).map_err(|e| e.to_string())?,
+                })
+                .await
+            }
+            .map_err(failed)?;
+            c.wait_for(SETTLE, |snapshot| {
+                let current = snapshot.projects.get(&project)?.spec_entity(result.id)?;
+                (current.spec.revision >= result.revision).then_some(())
+            })
+            .await
+            .map_err(failed)?;
+            Ok(format!("{} revision {}", result.id, result.revision))
+        }
         Tool::SetTaskSize => set_task_size(c, a).await,
         Tool::ReviewReport => review_report(c, a).await,
         Tool::TaskThroughput => task_throughput(c, a).await,
@@ -724,63 +825,36 @@ async fn task(c: &Client, a: &Args) -> Result<String, String> {
     Ok(text)
 }
 
-/// The threads of a project, an agent or a task; or one thread, a page at a time.
 async fn thread(c: &Client, a: &Args) -> Result<String, String> {
     let project = project(c, a)?;
-    let role = |agent: AgentId| {
-        read(c, a, |p, _| {
-            Ok(p.agent(agent)
-                .map_or_else(|| agent.to_string(), |r| r.role.clone()))
-        })
-        .unwrap_or_else(|_| agent.to_string())
-    };
-    let Some(key) = a.text("thread") else {
-        let agent = a.text("agent").map(parse::<AgentId>).transpose()?;
-        let task = a
-            .text("task")
-            .map(|t| read(c, a, |p, _| task_id(p, t)))
-            .transpose()?;
-        let listed = c
-            .request(ListThreads {
-                project,
-                agent,
-                task,
-            })
-            .await
-            .map_err(failed)?;
-        return Ok(format!(
-            "Threads, oldest first. Read one with `thread` thread=<key>.\n{}",
-            x100_client::threads::list(&listed.threads, &role)
-        ));
-    };
-    let key: ThreadKey = key.parse().map_err(|e: String| e)?;
-    let after = match a.text("after") {
-        Some(text) => x100_client::threads::parse_cursor(text)?,
-        None => Default::default(),
-    };
-    let limit = a.number("limit").unwrap_or(60).clamp(1, 200) as u32;
-    let page = c
-        .request(ReadThread {
-            project,
-            thread: key,
-            after,
-            limit,
-        })
+    let mut args = a.given(&[
+        "query",
+        "thread_kind",
+        "kind",
+        "thread",
+        "agent",
+        "role",
+        "task",
+        "task_state",
+        "landed",
+        "author",
+        "since",
+        "until",
+        "around",
+        "after",
+        "before",
+        "limit",
+    ]);
+    if args.contains_key("around") {
+        args.insert("around".into(), a.object("around")?);
+    }
+    let filter =
+        serde_json::from_value(serde_json::Value::Object(args)).map_err(|e| e.to_string())?;
+    let result = c
+        .request(SearchThreads { project, filter })
         .await
         .map_err(failed)?;
-    let show = if a.flag("full").unwrap_or(false) {
-        x100_client::threads::Show::FULL
-    } else {
-        x100_client::threads::Show::BRIEF
-    };
-    Ok(x100_client::threads::page(
-        &page.info,
-        page.slice.rows,
-        page.slice.cursor,
-        page.slice.more,
-        show,
-        &role,
-    ))
+    serde_json::to_string(&result).map_err(|e| e.to_string())
 }
 
 async fn activity(c: &Client, a: &Args) -> Result<String, String> {
@@ -1187,7 +1261,7 @@ fn quiet(p: &ProjectState) -> bool {
             DriverState::Starting | DriverState::Running | DriverState::Compacting
         )
     });
-    !busy && p.agents().all(|a| a.inbox.waiting().next().is_none())
+    !busy && p.agents().all(|a| !a.inbox.has_waking_item())
 }
 
 fn waiting_keys(p: &ProjectState) -> BTreeSet<x100_core::fold::Key> {
@@ -1594,5 +1668,51 @@ mod tests {
         assert!(!done.contains(&copy), "{done}");
         let detail = view::task(&p, f.copy).unwrap();
         assert!(detail.contains("· Cancelled ·"), "{detail}");
+    }
+
+    #[test]
+    fn passive_builder_notice_does_not_block_quiet() {
+        use x100_core::agent::AgentEvent;
+        use x100_core::event::{Envelope, ProjectEvent};
+        use x100_core::id::InboxItemId;
+        use x100_core::inbox::InboxItem;
+        use x100_core::party::Actor;
+
+        let (f, mut p, _) = project();
+        assert!(quiet(&p), "fixture project should start quiet");
+        let seq = p.seq().map_or(1, |s| s.0 + 1);
+        let at = f.log.last().unwrap().at;
+        p.apply(&Envelope {
+            seq: Seq(seq),
+            at,
+            by: Actor::Builder,
+            event: ProjectEvent::BuilderNotice {
+                agent: f.ceo,
+                item: InboxItemId::from_u128(101),
+                what: InboxItem::Task { task: f.api },
+            },
+        })
+        .unwrap();
+        assert!(
+            quiet(&p),
+            "passive BuilderNotice must not keep wait(until=idle) from seeing quiet"
+        );
+        p.apply(&Envelope {
+            seq: Seq(seq + 1),
+            at,
+            by: Actor::Daemon,
+            event: ProjectEvent::Agent {
+                agent: f.ceo,
+                event: AgentEvent::Delivered {
+                    item: InboxItemId::from_u128(102),
+                    what: InboxItem::Task { task: f.api },
+                },
+            },
+        })
+        .unwrap();
+        assert!(
+            !quiet(&p),
+            "a waking inbox item must keep quiet false until handled"
+        );
     }
 }

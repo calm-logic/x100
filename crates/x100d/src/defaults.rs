@@ -15,7 +15,7 @@ use x100_core::action::AskMeAbout;
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::fold::DaemonState;
 use x100_core::id::HarnessId;
-use x100_core::money::{Money, Percent};
+use x100_core::money::Money;
 use x100_core::project::Settings;
 
 /// The CEO plans the project and reviews its leads' work, which medium to high effort handles
@@ -25,16 +25,16 @@ pub fn ceo_effort() -> EffortRange {
     EffortRange::new(Effort::Medium, Effort::High).expect("medium is below high")
 }
 
-/// A new project's settings: ask about high risk only, a hundred dollars at list price, a tenth of
-/// it for the lab, and the harnesses above.
+/// A new project's settings: ask about high risk only, a hundred dollars at list price, and the
+/// harnesses above.
 pub fn settings(daemon: &DaemonState, scripted: bool) -> Settings {
     Settings {
         ask_me_about: AskMeAbout::HighRiskOnly,
         budget: Money::from_dollars(100),
-        lab_share: Percent::new(10).expect("a percentage"),
+
         review: Default::default(),
         sandbox: Default::default(),
-        trial_before_commit: false,
+
         remote_repo: false,
         after_merge: None,
         reflection: x100_core::signal::ReflectionSettings::NEW_PROJECT,

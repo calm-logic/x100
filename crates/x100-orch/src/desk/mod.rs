@@ -41,7 +41,6 @@ use x100_integrations::Integrations;
 use x100_vault::Redactor;
 
 use crate::ctx::{Events, ProjectCtx, Writer};
-use crate::lab::LabCalls;
 use crate::sandbox::Sandboxes;
 use crate::store::blocking;
 use crate::tools::Tool;
@@ -57,8 +56,6 @@ const REFUSALS_KEPT: usize = 256;
 struct Pass {
     token: String,
     ctx: Arc<ProjectCtx>,
-    /// Set for a lab driver, whose calls are its run's and never the project's.
-    lab: Option<Arc<LabCalls>>,
     /// The driver is ending: its calls are refused.
     closed: bool,
     /// Calls admitted and not yet answered.
@@ -92,8 +89,7 @@ pub struct Desk {
     sandboxes: OnceLock<Arc<Sandboxes>>,
     /// What the integration tools call, set once by the daemon. Without it they are refused.
     integrations: OnceLock<Arc<Integrations>>,
-    /// The orchestrator's shared parts, which a trial's lab runs on. Weak, since they hold the
-    /// desk.
+    /// The orchestrator owns the desk, so the reverse link is weak.
     shared: OnceLock<Weak<Shared>>,
     /// What `record_evidence` records with, set once by the daemon. Without it the tool fails.
     recorder: OnceLock<Arc<dyn x100_recorder::Record>>,
@@ -104,7 +100,6 @@ struct Ticket {
     desk: Arc<Desk>,
     driver: DriverId,
     ctx: Arc<ProjectCtx>,
-    lab: Option<Arc<LabCalls>>,
 }
 
 impl Drop for Ticket {
@@ -160,6 +155,7 @@ impl Desk {
         let integrations = self.integrations.get().cloned();
         let homebox = crate::integrate::prefetch(integrations.as_deref(), call, &settings).await;
         Using {
+            redactor: self.redactor.clone(),
             sandboxes: self.sandboxes.get().cloned(),
             integrations,
             settings,
@@ -209,7 +205,6 @@ impl Desk {
             Pass {
                 token: token.clone(),
                 ctx,
-                lab: None,
                 closed: false,
                 in_flight: 0,
                 last: None,
@@ -217,25 +212,6 @@ impl Desk {
             },
         );
         ToolEndpoint { url, token }
-    }
-
-    /// The same for a lab driver, whose calls `calls` answers.
-    pub(crate) fn issue_lab(
-        &self,
-        driver: DriverId,
-        ctx: Arc<ProjectCtx>,
-        calls: Arc<LabCalls>,
-    ) -> ToolEndpoint {
-        let endpoint = self.issue(driver, ctx);
-        if let Some(pass) = self.passes.lock().expect("desk lock").get_mut(&driver) {
-            pass.lab = Some(calls);
-        }
-        endpoint
-    }
-
-    /// Forgets a lab driver once its run is over, so a late call finds nothing to act on.
-    pub(crate) fn withdraw(&self, driver: DriverId) {
-        self.passes.lock().expect("desk lock").remove(&driver);
     }
 
     /// The most recent refusals of callers, oldest first.
@@ -251,10 +227,7 @@ impl Desk {
     /// The tools offered to `driver`: those that do something yet, and the CEO's own only to the
     /// CEO's drivers.
     pub(crate) async fn listing(&self, driver: DriverId, token: &str) -> Result<Vec<Tool>, String> {
-        let (ctx, lab) = self.project_of(driver, token)?;
-        if lab.is_some() {
-            return Ok(LabCalls::listing());
-        }
+        let ctx = self.project_of(driver, token)?;
         let fenced = blocking(move || {
             ctx.store.log.with_state(|s| {
                 let agent = fence(s, driver)?;
@@ -294,9 +267,6 @@ impl Desk {
         let (driver, tool) = (ticket.driver, Tool::of(&call));
         let call = crate::redact::value(&self.redactor, &call)
             .ok_or("the call could not be cleared of credential values, so it is refused")?;
-        if let Some(lab) = ticket.lab.clone() {
-            return blocking(move || lab.answer(&call)).await;
-        }
         let mut using = self.using(&call).await;
         if let ToolCall::Comment {
             on,
@@ -444,12 +414,9 @@ impl Desk {
             desk: Arc::clone(self),
             driver,
             ctx: Arc::clone(&pass.ctx),
-            lab: pass.lab.clone(),
         })
     }
 
-    /// For a listing: the project of the driver this token was given to, and its lab run if it
-    /// is a lab driver.
     /// The image a `read_file` of `driver`'s gave it, to show its model as an image: the file's
     /// media type and bytes, from the driver's own project. `None` for a file `read_file` does not
     /// give back as an image. Called only after that call was answered, so it is not an action of
@@ -460,10 +427,7 @@ impl Desk {
         token: &str,
         file: x100_core::id::FileId,
     ) -> Option<(String, Vec<u8>)> {
-        let (ctx, lab) = self.project_of(driver, token).ok()?;
-        if lab.is_some() {
-            return None;
-        }
+        let ctx = self.project_of(driver, token).ok()?;
         blocking(move || {
             let f = ctx
                 .store
@@ -478,18 +442,14 @@ impl Desk {
         .await
     }
 
-    fn project_of(
-        &self,
-        driver: DriverId,
-        token: &str,
-    ) -> Result<(Arc<ProjectCtx>, Option<Arc<LabCalls>>), String> {
+    fn project_of(&self, driver: DriverId, token: &str) -> Result<Arc<ProjectCtx>, String> {
         let found = self
             .passes
             .lock()
             .expect("desk lock")
             .get(&driver)
             .filter(|p| same(&p.token, token))
-            .map(|p| (Arc::clone(&p.ctx), p.lab.clone()));
+            .map(|p| Arc::clone(&p.ctx));
         found.ok_or_else(|| {
             let why = format!("this token was not given to {driver}: the call is refused");
             self.refuse(driver, None, why)

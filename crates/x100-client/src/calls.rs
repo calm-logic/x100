@@ -16,11 +16,11 @@ use x100_core::money::Money;
 use x100_core::project::SettingChange;
 use x100_proto::{
     AddCredential, ArchiveProject, ChangeProjectSetting, ConnectDecisionModel, DecideAction,
-    DeleteProject, DisconnectDecisionModel, ListMemories, ListSkills, ListTrials, LogId, LogPage,
-    Memories, Page, PostComment, ReadLog, Reflect, RemoveCredential, RemoveFile, RenameProject,
+    DeleteProject, DisconnectDecisionModel, ListMemories, ListSkills, LogId, LogPage, Memories,
+    Page, PostComment, ReadLog, Reflect, RemoveCredential, RemoveFile, RenameProject,
     ReplaceCredential, ResizeTerminal, RevertTeamChange, ScopeCredential, Secret, SetAppearance,
     SetDecisionModelEnabled, SetEffortRange, SetLeadBudget, SetObjective, SkillWritten, Skills,
-    Trials, WriteSkill,
+    WriteSkill,
 };
 
 use crate::{Client, ClientError};
@@ -369,7 +369,7 @@ impl Client {
         Ok(())
     }
 
-    /// Changes Ask me about, the total budget, the lab's share, or a harness and model allowed.
+    /// Changes Ask me about, the total budget, or a harness and model allowed.
     pub async fn change_setting(
         &self,
         project: ProjectId,
@@ -594,22 +594,8 @@ impl Client {
         .await
     }
 
-    pub async fn list_trials(&self, project: ProjectId) -> Result<Trials, ClientError> {
-        self.request(ListTrials { project }).await
-    }
-
     /// Reflect now: the CEO is given a reflection task, which is returned.
     pub async fn reflect(&self, project: ProjectId) -> Result<TaskId, ClientError> {
         Ok(self.request(Reflect { project }).await?.task)
-    }
-
-    /// Turns the project's "trial before commit" setting on or off.
-    pub async fn set_trial_before_commit(
-        &self,
-        project: ProjectId,
-        on: bool,
-    ) -> Result<(), ClientError> {
-        self.change_setting(project, SettingChange::TrialBeforeCommit(on))
-            .await
     }
 }

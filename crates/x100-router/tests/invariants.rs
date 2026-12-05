@@ -355,7 +355,6 @@ fn compatible(
     let view = state.budget().unwrap();
     let spend = Spend {
         project: view.project.spent,
-        lab: view.lab.spent,
         leads: view.leads.iter().map(|(id, l)| (*id, l.spent)).collect(),
     };
     let payer: Payer = project.team.payer(agent).unwrap();

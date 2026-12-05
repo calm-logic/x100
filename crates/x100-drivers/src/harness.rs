@@ -130,7 +130,7 @@ pub struct DriverSpec {
     /// conversation before its prompt cache expires. `None` starts a fresh conversation.
     pub resume: Option<String>,
     /// Persistent per-agent directory where the harness may store resumable session files across
-    /// driver restarts. `None` for throwaway drivers (such as lab runs), which stay ephemeral.
+    /// driver restarts. `None` for ephemeral drivers, which stay ephemeral.
     pub session_dir: Option<PathBuf>,
     /// Request an extended (one-hour) prompt cache lifetime where the harness supports it. Set
     /// for roles whose turns are separated by long waits (the chief and leads).

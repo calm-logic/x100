@@ -10,7 +10,7 @@
 mod access;
 mod catalogue;
 mod coverage;
-mod curate;
+pub(crate) mod curate;
 mod entities;
 mod evidence;
 mod integrate;
@@ -46,7 +46,7 @@ pub(crate) use catalogue::{
 pub(crate) use evidence::RecordJob;
 pub(crate) use memory::{MemoryPlan, QUERY_WORDS};
 pub(crate) use process::ProcessPlan;
-pub(crate) use reflect::{READ_LOG_MAX, TrialPlan};
+pub(crate) use reflect::READ_LOG_MAX;
 pub(crate) use schema::schema;
 pub(crate) use team::{read_as_image, unreadable};
 pub(crate) use work::{merged, promoted, report_failed};
@@ -105,6 +105,7 @@ pub(crate) struct Plan {
     /// Notes, skills or the log to read or write before the events are appended; their events
     /// follow this plan's own.
     pub memory: Option<MemoryPlan>,
+    pub thread: Option<Box<x100_core::thread_search::Query>>,
     /// What the driver reads, when it is not made from the events.
     pub reply: Option<String>,
     /// A deploy, which the daemon does after the call returns, since it takes minutes; its result
@@ -116,9 +117,6 @@ pub(crate) struct Plan {
     /// Upserting the project in Homebox and reading its remote environments and URLs, run outside
     /// the project's writer lock.
     pub upsert_homebox: Option<UpsertHomeboxJob>,
-    /// A change to try in the lab, which also runs after the call returns; its verdict reaches the
-    /// agent's inbox.
-    pub trial: Option<TrialPlan>,
     /// A recording to make outside the project's lock, whose file is appended when it is done.
     pub record: Option<RecordJob>,
     /// A batch classification to run in parallel against the connected decision model outside the
@@ -244,14 +242,6 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
                 "only the chief updates the specs with `write_spec`: propose new specs or spec \
                  updates to the chief by commenting on a task or spec thread (`comment`) or in \
                  your `report`"
-                    .into(),
-            );
-        }
-        if tool == Tool::Message {
-            return Err(
-                "only the chief uses `message`, and only to write to the builder; agents talk to \
-                 each other on the thread of the task or spec it is about, with `comment` \
-                 (an @mention wakes them)"
                     .into(),
             );
         }
@@ -581,7 +571,10 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
         ToolCall::ReadNote { note } => memory::read_note(&at, note),
         ToolCall::SearchNotes { query } => memory::search_notes(&at, query),
         ToolCall::SearchLog { query, limit } => memory::search_log(&at, query, *limit),
-        ToolCall::ReadTranscript { before, limit } => Ok(memory::read_transcript(*before, *limit)),
+        ToolCall::Thread { filter } => Ok(Plan {
+            thread: Some(filter.clone()),
+            ..Plan::default()
+        }),
         ToolCall::LoadSkill { skill } => memory::load_skill(&at, skill),
         ToolCall::ReadMemories { agent } => memory::read_memories(&at, *agent),
         ToolCall::ReadLog { from, to } => reflect::read_log(&at, *from, *to),

@@ -224,7 +224,7 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
         InboxItem::Message { message } => match state.message(*message) {
             Some(m) => {
                 let from = match m.message.route {
-                    Route::BuilderToCeo => Party::Builder,
+                    Route::BuilderToCeo | Route::BuilderToAgent { .. } => Party::Builder,
                     Route::Between { from, .. } => Party::Agent(from),
                     Route::CeoToBuilder | Route::DaemonToBuilder => Party::Builder,
                 };
@@ -316,7 +316,12 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
             }
             None => format!("A report on a task that is not in the log.\nReport on: {task}"),
         },
+        InboxItem::BuilderDocument { document } => format!("Builder created document {document}."),
         InboxItem::Raised { task } => match state.task(*task) {
+            Some(t) if t.assigned_to_builder => format!(
+                "The builder is doing {}. Leave it assigned to the builder.\nTask: {task}",
+                t.task.title
+            ),
             Some(t) if matches!(t.state, TaskState::Cancelled(..)) => {
                 format!(
                     "A planned task was cancelled: {}\nTask: {task}",

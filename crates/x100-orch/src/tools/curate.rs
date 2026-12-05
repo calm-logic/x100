@@ -87,6 +87,9 @@ pub(super) fn read(at: &At, reference: &str) -> Result<Plan, Refusal> {
 
 /// The agent a task is assigned to, by id and role, or `None` for a planned task.
 fn assignee(at: &At, task: &TaskRecord) -> Option<serde_json::Value> {
+    if task.assigned_to_builder {
+        return Some(json!({"role":"builder"}));
+    }
     let agent = task.state.assignment()?.assignee;
     let role = at.state.agent(agent).map(|a| a.role.clone());
     Some(json!({ "agent": agent, "role": role }))
@@ -101,17 +104,6 @@ pub(super) fn cancel(at: &At, task: TaskId, reason: &str) -> Result<Plan, Refusa
         .state
         .task(task)
         .ok_or_else(|| format!("there is no task {task}"))?;
-    if rec.state.is_finished() {
-        return Err(format!(
-            "task {task} is {}: only a task before Done is cancelled",
-            rec.state.name()
-        ));
-    }
-    if rec.state.approved() {
-        return Err(format!(
-            "task {task} is approved and x100 is merging it: it cannot be cancelled now"
-        ));
-    }
     let me = at.id();
     let owner = at.state.hands_out(rec.task.parent);
     let reviewer = rec
@@ -128,11 +120,38 @@ pub(super) fn cancel(at: &At, task: TaskId, reason: &str) -> Result<Plan, Refusa
         ));
     }
 
+    let events = cancel_events(at.state, at.ctx.clock, Actor::Agent(me), task, reason)?;
+    Ok(Plan {
+        events,
+        interrupt: rec.state.worked_by().filter(|id| *id != me),
+        ..Plan::default()
+    })
+}
+
+pub(crate) fn cancel_events(
+    state: &x100_core::fold::ProjectState,
+    clock: &dyn x100_core::time::Clock,
+    by: Actor,
+    task: TaskId,
+    reason: &str,
+) -> Result<crate::ctx::Events, Refusal> {
+    let rec = state.task(task).ok_or_else(|| format!("no task {task}"))?;
+    if rec.state.is_finished() {
+        return Err(format!(
+            "task {task} is {}: only a task before Done is cancelled",
+            rec.state.name()
+        ));
+    }
+    if rec.state.approved() {
+        return Err(format!(
+            "task {task} is approved and x100 is merging it: it cannot be cancelled now"
+        ));
+    }
     // Everything under it that nobody started goes with it; work under way is cancelled first.
     let mut cancelled = vec![task];
     let mut stack = rec.children.clone();
     while let Some(id) = stack.pop() {
-        let Some(child) = at.state.task(id) else {
+        let Some(child) = state.task(id) else {
             continue;
         };
         match child.state {
@@ -150,9 +169,12 @@ pub(super) fn cancel(at: &At, task: TaskId, reason: &str) -> Result<Plan, Refusa
 
     let mut events: crate::ctx::Events = Vec::new();
     for t in cancelled {
-        let Some(r) = at.state.task(t) else { continue };
+        let Some(r) = state.task(t) else { continue };
+        if r.assigned_to_builder && matches!(by, Actor::Agent(_)) {
+            return Err(format!("task {t} is assigned to the builder"));
+        }
         events.push((
-            Actor::Agent(me),
+            by,
             ProjectEvent::Task {
                 task: t,
                 event: TaskEvent::Cancelled {
@@ -165,9 +187,9 @@ pub(super) fn cancel(at: &At, task: TaskId, reason: &str) -> Result<Plan, Refusa
         };
         // A worker that started it is told; one that had not is not disturbed.
         let started = matches!(r.state, TaskState::InProgress(_) | TaskState::InReview(..));
-        if started && a.assignee != me {
+        if started && by != Actor::Agent(a.assignee) {
             events.push(crate::settle::deliver(
-                at.ctx.clock,
+                clock,
                 a.assignee,
                 x100_core::inbox::InboxItem::Task { task: t },
             ));
@@ -175,27 +197,25 @@ pub(super) fn cancel(at: &At, task: TaskId, reason: &str) -> Result<Plan, Refusa
         // A task handed on is back with the agent that handed it, to do itself.
         if let Some(from) = a.handed_from.as_deref() {
             events.push(crate::settle::deliver(
-                at.ctx.clock,
+                clock,
                 from.assignee,
                 x100_core::inbox::InboxItem::Task { task: t },
             ));
-        } else {
-            for b in at.state.task_branches(t).filter(|b| b.worker == a.assignee) {
-                events.push((
-                    Actor::Daemon,
-                    ProjectEvent::BranchUpdated {
-                        branch: b.id,
-                        head: b.head.clone(),
-                        status: Some(x100_core::codebase::BranchStatus::Discarded),
-                    },
-                ));
-            }
+        }
+        for b in state.task_branches(t).filter(|b| {
+            b.worker == a.assignee && b.status == x100_core::codebase::BranchStatus::Active
+        }) {
+            events.push((
+                Actor::Daemon,
+                ProjectEvent::BranchUpdated {
+                    branch: b.id,
+                    head: b.head.clone(),
+                    status: Some(x100_core::codebase::BranchStatus::Discarded),
+                },
+            ));
         }
     }
-    Ok(Plan {
-        events,
-        ..Plan::default()
-    })
+    Ok(events)
 }
 
 /// `reassign_task`: the task goes to `to` with its status kept, and `to` takes over its branch.

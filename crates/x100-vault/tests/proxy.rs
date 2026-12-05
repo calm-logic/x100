@@ -11,8 +11,6 @@ use http::Request;
 use x100_core::credential::{Projects, Refusal, UseOutcome};
 use x100_core::driver::Purpose;
 use x100_core::id::ProjectId;
-use x100_core::id::TrialId;
-use x100_core::trial::Arm;
 use x100_vault::{EgressOutcome, UpstreamTrust};
 
 type Log = Arc<Mutex<Vec<String>>>;
@@ -219,7 +217,7 @@ async fn references_in_the_query_and_a_sized_body_are_swapped() {
 }
 
 #[tokio::test]
-async fn a_lab_driver_and_a_project_not_allowed_get_nothing() {
+async fn a_project_not_allowed_gets_nothing() {
     let mut s = setup_with(
         &[ALLOWED],
         Projects::Only(BTreeSet::from([ProjectId::from_u128(1)])),
@@ -246,27 +244,6 @@ async fn a_lab_driver_and_a_project_not_allowed_get_nothing() {
         vec![(s.reference, UseOutcome::Refused(Refusal::ProjectNotAllowed))]
     );
 
-    let mut s = setup();
-    let server = guarded(&s.ca, ALLOWED, Arc::clone(&log)).await;
-    let lab = Purpose::Lab {
-        trial: TrialId::from_u128(3),
-        arm: Arm::Changed,
-        run: 1,
-    };
-    let route = s.proxy.open_route(requester(lab), &[], &[]).await.unwrap();
-    let seen = https_via(
-        &route,
-        &s.authority,
-        ALLOWED,
-        server.port,
-        bearer(s.reference),
-    )
-    .await;
-    assert_eq!(seen.status, 401);
-    assert_eq!(
-        s.report().await.uses,
-        vec![(s.reference, UseOutcome::Refused(Refusal::LabDriver))]
-    );
     assert!(log.lock().unwrap().iter().all(|a| !a.contains(VALUE)));
 }
 

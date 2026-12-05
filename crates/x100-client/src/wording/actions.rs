@@ -193,7 +193,7 @@ fn tool(n: &Names, call: &ToolCall) -> String {
         ToolCall::ReadNote { note } => format!("read the memory note {}", note.0),
         ToolCall::SearchNotes { query } => format!("search its notes for {}", quote(query)),
         ToolCall::SearchLog { query, .. } => format!("search the log for {}", quote(query)),
-        ToolCall::ReadTranscript { .. } => "read back its own transcript".into(),
+        ToolCall::Thread { .. } => "search or read a thread".into(),
         ToolCall::FormTeam { leads } => format!("form a team of {} leads", leads.len()),
         ToolCall::SetEffort { agent, .. } => format!("change {}'s effort range", n.agent(*agent)),
         ToolCall::SetBudget { lead, budget } => {
@@ -207,14 +207,14 @@ fn tool(n: &Names, call: &ToolCall) -> String {
         ToolCall::ReadMemories { agent } => format!("read {}'s memories", n.agent(*agent)),
         ToolCall::ProposeChange(p) => {
             let what = match p {
-                x100_core::tool::Proposal::Trial { change, .. } => match change {
-                    x100_core::trial::TrialChange::EditSkill { skill, .. } => {
+                x100_core::tool::Proposal::Memory { change, .. } => match change {
+                    x100_core::memory::MemoryChange::EditSkill { skill, .. } => {
                         format!("propose an edit to skill {}", skill.name.0)
                     }
-                    x100_core::trial::TrialChange::NewSkill { skill, .. } => {
+                    x100_core::memory::MemoryChange::NewSkill { skill, .. } => {
                         format!("propose a new skill {}", skill.name.0)
                     }
-                    x100_core::trial::TrialChange::CompactMemory { agent, .. } => {
+                    x100_core::memory::MemoryChange::CompactMemory { agent, .. } => {
                         format!("propose compacting {}'s memory", n.agent(*agent))
                     }
                 },

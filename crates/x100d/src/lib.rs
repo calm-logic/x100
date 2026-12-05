@@ -265,6 +265,8 @@ impl Daemon {
             if store.log.last().is_none() {
                 continue;
             }
+            let clean = hub.vault.redactor();
+            store.index_threads(move |s| clean.redact_str(s))?;
             x100_orch::recover(&store, &*clock)?;
             hub.open_project(id, store.clone());
             hub.start_project(id, store);

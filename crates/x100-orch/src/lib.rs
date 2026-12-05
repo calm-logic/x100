@@ -28,6 +28,7 @@ mod admit;
 mod after_merge;
 mod branches;
 mod builder;
+mod builder_issues;
 mod buildout;
 mod check;
 mod comments;
@@ -44,7 +45,6 @@ mod gate;
 mod ids;
 mod integrate;
 mod jobs;
-mod lab;
 mod mcp;
 mod merging;
 mod oneoff;
@@ -64,6 +64,7 @@ mod sandbox;
 mod settle;
 mod shelf;
 mod spec;
+mod steer;
 mod store;
 mod tools;
 mod tree;
@@ -659,8 +660,12 @@ impl Orchestrator {
     ) -> Result<(), DriverError> {
         let ctl = self.ctl(project).ok_or(DriverError::NotFound)?;
         let (ack, done) = oneshot::channel();
-        ctl.send(project::Ctl::Interrupt { agent, ack })
-            .map_err(|_| DriverError::NotLive)?;
+        ctl.send(project::Ctl::Interrupt {
+            agent,
+            task: None,
+            ack,
+        })
+        .map_err(|_| DriverError::NotLive)?;
         match done.await {
             Ok(true) => Ok(()),
             _ => Err(DriverError::NotLive),

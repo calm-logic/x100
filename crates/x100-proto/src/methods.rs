@@ -134,6 +134,9 @@ methods! {
     /// subagent's under it, with its task, model, times, state and whether its capture is partial.
     ListThreads, "threads.list", ListThreads => ThreadList, [NotFound];
 
+    /// Searches thread passages or reads a bounded window around a typed reference.
+    SearchThreads, "threads.search", SearchThreads => ThreadMatches, [NotFound];
+
     /// Reads a page of one thread after a cursor. The cursor holds a place in the agent's transcript
     /// and one in the project's log, which is where the gate's rulings and landings are, so a page
     /// may end between two project events. The rows come in time order, the transcript before the
@@ -276,7 +279,7 @@ methods! {
     /// remote GitHub repository are preserved unless explicitly requested.
     DeleteProject, "projects.delete", DeleteProject => Done, [NotFound, WrongState, Rejected, Unavailable];
 
-    /// Changes a project setting: Ask me about, the total budget, the lab's share, whether a
+    /// Changes a project setting: Ask me about, the total budget, whether a
     /// harness and model are allowed, which merges wait for the builder's review, or the check
     /// command that must pass before a merge, with which merges it gates, or the command run
     /// after x100 merges into main (`rejected` if either fails its checks). Turning one off hands
@@ -398,6 +401,21 @@ methods! {
     /// not waiting for the builder is `wrong_state`.
     CheckAgain, "merges.check_again", CheckAgain => Done, [NotFound, WrongState, Rejected];
 
+    /// Applies issue patches in order and returns the outcome of each patch.
+    UpdateTasks, "tasks.update", UpdateTasks => Vec<TaskEditResult>, [NotFound, WrongState, Rejected];
+
+    /// Creates a document for first-class specifications.
+    CreateSpecDocument, "specs.create_document", CreateSpecDocument => x100_core::spec::SpecDocument, [NotFound, WrongState, Rejected];
+
+    /// Writes a first specification revision as the builder.
+    CreateSpecification, "specs.create", CreateSpecification => x100_core::spec::Specification, [NotFound, WrongState, Rejected];
+
+    /// Patches a specification and writes a revision as the builder.
+    UpdateSpecification, "specs.update", UpdateSpecification => x100_core::spec::Specification, [NotFound, WrongState, Rejected];
+
+    /// Creates raised tasks in order. The request id identifies a creation across retries.
+    CreateTasks, "tasks.create", CreateTasks => Vec<TaskEditResult>, [NotFound, WrongState, Rejected];
+
     /// The builder sets or changes a task's size, 1 to 5, and says why: the change is an event
     /// by the builder and shows in the task's timeline. A size outside 1 to 5 is
     /// `invalid_params`; an empty reason, or the size the task already has, is `rejected`; a task
@@ -485,6 +503,10 @@ methods! {
     /// Replaces the driver acting for an agent. The work hands off the way any handoff does.
     ReplaceDriver, "agents.replace_driver", ReplaceDriver => Done, [NotFound, WrongState];
 
+    /// Sends a builder message to the named agent through its inbox. The chief is spoken to in the
+    /// project's chat, so a message to it is the same as `chat.send`.
+    SteerAgent, "agents.steer", SteerAgent => Done, [NotFound, Rejected];
+
     /// What has been delivered to an agent and not yet handled. Among the items, `turn_failed`
     /// tells an agent that a turn of its own failed after its driver started, with the driver's
     /// failure in the daemon's own words and the items that turn held, which wait again; and
@@ -517,9 +539,6 @@ methods! {
     /// an event, and agents started after it load the new text.
     WriteSkill, "skills.write", WriteSkill => SkillWritten, [NotFound, Rejected, WrongState];
 
-    /// Reflection's trials, oldest first, with both arms' runs and scores, the verdict, and why
-    /// one was discarded or stopped.
-    ListTrials, "trials.list", ListTrials => Trials, [NotFound];
 }
 
 macro_rules! notices {

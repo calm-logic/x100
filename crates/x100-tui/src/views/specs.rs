@@ -131,7 +131,9 @@ pub fn page(c: &Ctx, open: SpecKind) -> Page {
                 format!(
                     "  {} · by {} · rev {} · {:?}",
                     doc.doc.title,
-                    super::role(c.p, doc.doc.author),
+                    doc.doc
+                        .author
+                        .map_or_else(|| "builder".into(), |id| super::role(c.p, id)),
                     doc.doc.revision,
                     doc.doc.status
                 ),

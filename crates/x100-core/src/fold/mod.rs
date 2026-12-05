@@ -41,7 +41,7 @@ pub use records::{
     ActionRecord, AgentRecord, Answer, Approved, Candidate, ChatEntry, ChatItem, DriverRecord,
     EvidenceEntry, FileRecord, JobRecord, LoadedSkill, MessageRecord, Queueing, ReflectionRecord,
     RunningProcess, SkillRecord, SpecDocRecord, SpecItemRecord, SpecRecord, Spent, TaskOutcome,
-    TaskRecord, TrialRecord,
+    TaskRecord,
 };
 pub use views::{BudgetLine, BudgetView, CacheSummary, RoleCache, RoleGroup, Slots, TeamRow};
 
@@ -50,7 +50,7 @@ use crate::effort::{Effort, EffortRange};
 use crate::event::Seq;
 use crate::id::{
     ActionId, AgentId, BranchId, CodebaseId, CredentialRef, DriverId, EnvironmentId, EvidenceId,
-    FileId, HarnessId, JobId, MachineId, MessageId, ProjectId, SpecDocId, SpecId, TaskId, TrialId,
+    FileId, HarnessId, JobId, MachineId, MessageId, ProjectId, SpecDocId, SpecId, TaskId,
 };
 use crate::inbox::InboxError;
 use crate::ledger::LeadsOverTotal;
@@ -75,7 +75,6 @@ pub enum Record {
     Environment(EnvironmentId),
     Evidence(EvidenceId),
     File(FileId),
-    Trial(TrialId),
     Machine(MachineId),
     Harness(HarnessId),
     Credential(CredentialRef),
@@ -99,7 +98,6 @@ impl fmt::Display for Record {
             Record::Environment(id) => write!(f, "environment {id}"),
             Record::Evidence(id) => write!(f, "evidence {id}"),
             Record::File(id) => write!(f, "file {id}"),
-            Record::Trial(id) => write!(f, "trial {id}"),
             Record::Machine(id) => write!(f, "machine {id}"),
             Record::Harness(id) => write!(f, "harness {id}"),
             Record::Credential(id) => write!(f, "credential {id}"),
@@ -158,6 +156,8 @@ impl std::error::Error for FoldError {}
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Corrupt {
+    #[error("{0}")]
+    InvalidBuilderEdit(String),
     #[error("expected event {} next", .expected.0)]
     OutOfOrder { expected: Seq },
     #[error("the log does not start by creating the project")]
@@ -200,8 +200,6 @@ pub enum Corrupt {
     Scratchpad(#[from] crate::scratchpad::ScratchError),
     #[error("an agent's scratchpad is written and updated by that agent alone")]
     NotYourScratchpad,
-    #[error("only a committed trial changes skills and memories")]
-    TrialNotCommitted,
     #[error("the project has no objective")]
     NoObjective,
     #[error("round {expected} must open next")]

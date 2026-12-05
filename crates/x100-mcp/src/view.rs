@@ -232,6 +232,11 @@ fn spec_line(s: &x100_core::fold::SpecItemRecord) -> String {
         Some(sub) => format!("{} / {sub}", s.spec.category),
         None => s.spec.category.clone(),
     };
+    let category = if category.is_empty() {
+        String::new()
+    } else {
+        format!(" · {category}")
+    };
     // A legacy spec's item is titled by its code.
     let code = s
         .spec
@@ -241,10 +246,14 @@ fn spec_line(s: &x100_core::fold::SpecItemRecord) -> String {
         .map(|c| format!("{c} "))
         .unwrap_or_default();
     format!(
-        "{} {code}{} · {category} · {} · {}",
+        "{} {code}{}{category} · {} · revision {} by {} · {}",
         s.spec.id,
         s.spec.title,
         words::spec_status(s.spec.status),
+        s.spec.revision,
+        s.spec
+            .author
+            .map_or_else(|| "builder".to_owned(), |id| id.to_string()),
         count(
             s.thread.iter().filter(|e| e.comment().is_some()).count(),
             "comment"
@@ -285,7 +294,7 @@ fn thread_parts(p: &ProjectState, on: Target) -> Option<(String, String)> {
     if let Target::Spec(id) = &on
         && let Some(s) = p.spec_entity(*id)
     {
-        let _ = writeln!(out, "    {}", block(&s.spec.body));
+        let _ = writeln!(out, "{}\n    {}", spec_line(s), block(&s.spec.body));
     }
     if !t.spec_links.is_empty() {
         let links: Vec<String> = t
@@ -446,6 +455,16 @@ pub fn tasks(p: &ProjectState, finished: bool) -> String {
         if !r.serves.is_empty() {
             extra.push(format!("serves {}", r.serves.join(", ")));
         }
+        if let Some(task) = p.task(r.id) {
+            if task.assigned_to_builder {
+                extra.push("assigned to builder".into());
+            }
+            extra.push(format!(
+                "revision {} · raised by {}",
+                task.revision,
+                party(p, task.task.raised_by)
+            ));
+        }
         let _ = writeln!(
             out,
             "{}{} {} [{}] {} · {}{}",
@@ -504,22 +523,22 @@ pub fn found_tasks(p: &ProjectState, found: &task_search::Search<'_>) -> String 
     }
     let mut out = String::new();
     for m in &found.matches {
-        let assignee = m
-            .task
-            .state
-            .assignment()
-            .map(|a| {
-                let role = p.agent(a.assignee).map_or("unknown", |r| r.role.as_str());
-                format!("  {role} {}", a.assignee)
-            })
-            .unwrap_or_default();
+        let assignee = if m.task.assigned_to_builder {
+            "  builder".to_owned()
+        } else if let Some(a) = m.task.state.assignment() {
+            let role = p.agent(a.assignee).map_or("unknown", |r| r.role.as_str());
+            format!("  {role} {}", a.assignee)
+        } else {
+            String::new()
+        };
         let marks = roadmap::marks(m.task.priority, m.task.size);
         let _ = writeln!(
             out,
-            "{}  {}  {}  {}{}{assignee}",
+            "{}  {}  {}  revision {}  {}{}{assignee}",
             m.code(),
             m.task.task.id,
             TaskStatus::of(p, m.task).name(),
+            m.task.revision,
             m.task.task.title,
             if marks.is_empty() {
                 String::new()
@@ -544,8 +563,34 @@ pub fn found_tasks(p: &ProjectState, found: &task_search::Search<'_>) -> String 
 pub fn task(p: &ProjectState, task: TaskId) -> Option<String> {
     let t = p.task(task)?;
     let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "Revision {} · raised by {}",
+        t.revision,
+        party(p, t.task.raised_by)
+    );
+    for id in t.spec_ids() {
+        if let Some(record) = p.spec_entity(*id) {
+            let _ = writeln!(out, "Specification: {} ({id})", record.spec.title);
+        }
+    }
+    if let Some(milestone) = &t.milestone {
+        let _ = writeln!(out, "Milestone: {milestone}");
+    }
+    if t.builder_request_id.is_some() {
+        let _ = writeln!(out, "Origin: builder");
+    }
+    if let x100_core::task::TaskState::PersonDone { commit, note } = &t.state {
+        let _ = writeln!(out, "Completed on main at {}", commit.0);
+        if let Some(note) = note {
+            let _ = writeln!(out, "{note}");
+        }
+    }
     let status = roadmap::Status::of(p, t).label();
     match t.state.assignment() {
+        _ if t.assigned_to_builder => {
+            let _ = writeln!(out, "Assignee: builder · {status}");
+        }
         Some(a) => {
             let _ = writeln!(
                 out,
@@ -920,12 +965,6 @@ pub fn settings(p: &ProjectState, d: &DaemonState) -> Option<String> {
     );
     let _ = writeln!(
         out,
-        "Lab share: {}%  change {{\"lab_share\": {}}}",
-        json(&s.lab_share),
-        json(&s.lab_share)
-    );
-    let _ = writeln!(
-        out,
         "Merges that wait for you: {}  change {{\"merge_review\": {}}}",
         words::merge_review(s.review.merges),
         json(&s.review.merges)
@@ -973,12 +1012,6 @@ pub fn settings(p: &ProjectState, d: &DaemonState) -> Option<String> {
         "Remote repository sync: {}  change {{\"remote_repo\": {}}}",
         if s.remote_repo { "on" } else { "off" },
         s.remote_repo
-    );
-    let _ = writeln!(
-        out,
-        "Trial before commit: {}  change {{\"trial_before_commit\": {}}}",
-        if s.trial_before_commit { "on" } else { "off" },
-        s.trial_before_commit
     );
     let _ = writeln!(
         out,

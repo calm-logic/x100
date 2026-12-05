@@ -11,7 +11,7 @@
 //!
 //! The pack takes at most the daemon's set share of the model's context window. The transcript's
 //! older part is what gets cut, which is why the progress note matters; the agent reads it back
-//! with `read_transcript`. The pack carries no diff of the agent's work, only the branch it merges
+//! with `thread`. The pack carries no diff of the agent's work, only the branch it merges
 //! into, so the agent asks git for as much of it as it needs.
 
 mod guide;
@@ -69,7 +69,7 @@ pub(crate) fn turn_budget(window_tokens: u64, cap: Option<usize>) -> usize {
 const PACK_CHARS: usize = 100_000;
 /// The most characters the transcript tail takes, a fifth of [`PACK_CHARS`]. The progress note
 /// and the thread say where the work stands; the tail is only its latest steps, and the agent
-/// pages back with `read_transcript` for more.
+/// pages back with `thread` for more.
 const TAIL_CHARS: usize = 20_000;
 /// The most of the budget the daemon tool calls take, 10,000 characters of [`PACK_CHARS`]: they
 /// only stop the agent repeating a call, which a short line each does as well as the full
@@ -81,7 +81,7 @@ const CALL_ARG_CHARS: usize = 300;
 const CALL_RESULT_CHARS: usize = 300;
 const TRANSCRIPT_ENTRIES: u64 = 400;
 const RESULT_CHARS: usize = 400;
-/// The most of one text entry the tail and `read_transcript` show, so one long message cannot
+/// The most of one text entry the tail and `thread` show, so one long message cannot
 /// take the whole tail.
 const TEXT_CHARS: usize = 4_000;
 /// How many of its finished tasks an agent's pack recalls, with their reports and last notes. A
@@ -196,7 +196,7 @@ pub(crate) fn build_split(
         None => budget,
     };
     assemble(system, initial, &history.calls, budget, |room| {
-        transcript_tail(store, &state, agent, room)
+        transcript_tail(store, agent, room)
     })
 }
 
@@ -323,19 +323,6 @@ fn memory(git: Option<&Git>, agent: AgentId, position: guide::Position) -> Memor
             skills: x100_memory::builtin_section(always),
         }
     })
-}
-
-/// The skills an agent's pack carries in full, and those it is not told of, by its position.
-pub(crate) fn skill_rules(
-    state: &ProjectState,
-    agent: AgentId,
-) -> (&'static [&'static str], &'static [&'static str]) {
-    let position = match state.project().and_then(|p| p.team.position(agent)) {
-        Some(Position::Ceo { .. }) => guide::Position::Ceo,
-        Some(Position::Lead { .. }) => guide::Position::Lead,
-        _ => guide::Position::Worker,
-    };
-    (always(position), hidden(position))
 }
 
 /// The most of a repository's `AGENTS.md` a pack carries.
@@ -863,6 +850,7 @@ fn specs_summary(state: &ProjectState) -> String {
         let status = match s.status {
             SpecStatus::Draft => "Draft",
             SpecStatus::Approved => "Approved",
+            SpecStatus::Withdrawn => "Withdrawn",
         };
         let headings = s.headings();
         let heading_list = if headings.is_empty() {
@@ -1187,15 +1175,8 @@ pub(crate) fn recorded(store: &ProjectStore, driver: DriverId) -> Option<String>
     }
 }
 
-/// As much of the transcript's end as fits in `room` characters, oldest first, and a last line
-/// that says how to read what came before. Lab drivers' runs are recorded in the agent's
-/// transcript for the builder to see, and left out here: they were trials, not the agent's work.
-fn transcript_tail(
-    store: &ProjectStore,
-    state: &ProjectState,
-    agent: AgentId,
-    room: usize,
-) -> String {
+/// The latest transcript lines that fit, oldest first.
+fn transcript_tail(store: &ProjectStore, agent: AgentId, room: usize) -> String {
     let Ok(Some(last)) = store.transcripts.last(agent) else {
         return String::new();
     };
@@ -1209,12 +1190,7 @@ fn transcript_tail(
     else {
         return String::new();
     };
-    let (mut out, stopped) = lines_back(
-        state,
-        &entries,
-        room.saturating_sub(EARLIER.len() + 20),
-        false,
-    );
+    let (mut out, stopped) = lines_back(&entries, room.saturating_sub(EARLIER.len() + 20));
     if let Some(before) = stopped.or(after.map(|a| a.0 + 1)) {
         if !out.is_empty() {
             out.push('\n');
@@ -1224,82 +1200,20 @@ fn transcript_tail(
     out
 }
 
-/// How the tail and a `read_transcript` page end when entries come before them.
-const EARLIER: &str = "[earlier entries: read them with `read_transcript`, before = ";
+/// How the tail and a `thread` page end when entries come before them.
+const EARLIER: &str = "[earlier entries: read them with `thread`, before = ";
 
-/// How many entries one `read_transcript` call reads when it is not told, and the most it reads.
-pub(crate) const READ_ENTRIES: usize = 50;
-pub(crate) const READ_ENTRIES_MAX: usize = 200;
-
-/// `agent`'s own transcript entries before position `before`, or up to its end, at most `limit`
-/// and [`TAIL_CHARS`] characters, oldest first and each with its position. Blocks on the store.
-pub(crate) fn read_transcript(
-    store: &ProjectStore,
-    agent: AgentId,
-    before: Option<u64>,
-    limit: usize,
-) -> Result<String, String> {
-    let fail = |e: x100_store::Error| format!("your transcript could not be read: {e}");
-    let Some(last) = store.transcripts.last(agent).map_err(fail)? else {
-        return Ok("Your transcript is empty.".to_owned());
-    };
-    let end = before.map_or(last.0 + 1, |b| b.min(last.0 + 1));
-    if end <= 1 {
-        return Ok("Nothing in your transcript comes before its first entry.".to_owned());
-    }
-    let from = end.saturating_sub(limit as u64).max(1);
-    let after = (from > 1).then(|| x100_core::transcript::Pos(from - 1));
-    let entries = store
-        .transcripts
-        .read(agent, after, (end - from) as usize)
-        .map_err(fail)?;
-    let state = store.log.state();
-    let (mut out, stopped) = lines_back(
-        &state,
-        &entries,
-        TAIL_CHARS.saturating_sub(EARLIER.len() + 20),
-        true,
-    );
-    if !out.is_empty() {
-        out.push('\n');
-    }
-    if let Some(before) = stopped.or((from > 1).then_some(from)) {
-        let _ = write!(out, "{EARLIER}{before}]");
-    } else {
-        out.push_str("[this is the start of your transcript]");
-    }
-    Ok(out)
-}
-
-/// As many of `entries` as fit in `room` characters, counting back from the newest, oldest first
-/// and with each one's position if `numbered`, and the `before` that reads on from the first one
-/// that did not fit. A lab driver's entries, and the kinds [`entry_line`] does not show, are left
-/// out, so a transcript of a start pack alone points nowhere.
+/// Keeps the newest lines within the tail budget and the position to continue from.
 fn lines_back(
-    state: &ProjectState,
     entries: &[(x100_core::transcript::Pos, Entry)],
     room: usize,
-    numbered: bool,
 ) -> (String, Option<u64>) {
-    let lab = |d: DriverId| {
-        state
-            .driver(d)
-            .is_some_and(|r| r.driver.purpose != x100_core::driver::Purpose::Work)
-    };
     let mut lines: Vec<String> = Vec::new();
     let mut used = 0;
     let mut stopped = None;
     for (pos, entry) in entries.iter().rev() {
-        if lab(entry.driver) {
-            continue;
-        }
         let Some(line) = entry_line(entry) else {
             continue;
-        };
-        let line = if numbered {
-            format!("#{} {line}", pos.0)
-        } else {
-            line
         };
         if used + line.len() + 1 > room {
             stopped = Some(pos.0 + 1);

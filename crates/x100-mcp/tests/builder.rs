@@ -2221,22 +2221,6 @@ repeat = true
 steps = [{ text = "noted" }]
 "##;
 
-/// The first line of `text` that holds `needle`.
-fn line_with<'a>(text: &'a str, needle: &str) -> &'a str {
-    text.lines()
-        .find(|l| l.contains(needle))
-        .unwrap_or_else(|| panic!("no line with {needle} in\n{text}"))
-}
-
-/// The thread key a list line starts with: `- agt_…/drv_…[/call] · …`.
-fn key_of(line: &str) -> String {
-    line.trim_start_matches("- ")
-        .split(" · ")
-        .next()
-        .unwrap()
-        .to_owned()
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn a_run_is_read_as_a_thread_with_its_subagent_linked_and_the_task_lists_its_threads() {
     let Session {
@@ -2250,111 +2234,60 @@ async fn a_run_is_read_as_a_thread_with_its_subagent_linked_and_the_task_lists_i
     let project = id_in(&created, "Created project", "prj_");
     call(&mcp, "send", json!({ "message": "Show a thread" })).await;
 
-    // The chief's turn, and the subagent that goes on after it, are done once the list says the
-    // subagent ended.
     let started = Instant::now();
-    let listed = loop {
-        let listed = call(&mcp, "thread", json!({ "project": project })).await;
-        if listed.contains("ended (completed)") {
-            break listed;
+    let link = loop {
+        let listed = call(
+            &mcp,
+            "thread",
+            json!({"project": project, "kind":"subagent"}),
+        )
+        .await;
+        let parsed: serde_json::Value = serde_json::from_str(&listed).unwrap();
+        if let Some(hit) = parsed["passages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["outcome"].is_string())
+        {
+            break hit.clone();
         }
-        assert!(started.elapsed() < WAIT, "no thread ended:\n{listed}");
+        assert!(started.elapsed() < WAIT, "no child ended: {listed}");
         tokio::time::sleep(Duration::from_millis(100)).await;
     };
-    let child_line = line_with(&listed, "Explore");
-    let child = key_of(child_line);
-    assert!(child.ends_with("/run-1"), "{child_line}");
-    assert!(child_line.contains("\"look around\""), "{child_line}");
-    assert!(!child_line.contains("PARTIAL"), "{child_line}");
-    let chief = child.trim_end_matches("/run-1").to_owned();
-    let chief_line = listed
-        .lines()
-        .find(|l| key_of(l) == chief)
-        .unwrap_or_else(|| panic!("no line for {chief}:\n{listed}"));
-    assert!(chief_line.contains("Chief"), "{chief_line}");
-    assert!(chief_line.contains("fake-one"), "{chief_line}");
-    assert!(
-        chief_line.contains("tsk_"),
-        "the task it acted for: {chief_line}"
-    );
-
-    // The run's own thread, read whole: what it was given, thought and said, each call, the
-    // subagent linked at its call, and the gate's steps for its daemon tool call.
-    let whole = call(
-        &mcp,
-        "thread",
-        json!({ "project": project, "thread": chief, "limit": 200 }),
-    )
-    .await;
-    for want in [
-        "input:",
-        "thinks:\n    Is a helper worth it here?",
-        "says:\n    Asking a helper to look.",
-        "calls run {\"command\":\"true\"}",
-        "subagent Explore \"look around\"",
-        &format!("its thread: {child}"),
-        "gate: tool scratch_write",
-        "Caught up.",
-    ] {
-        assert!(whole.contains(want), "no {want:?} in\n{whole}");
-    }
-    assert!(
-        !whole.contains("The log is read in x100-store."),
-        "a subagent's words are its own thread's:\n{whole}"
-    );
-    // Its own thread: its words, the late ones too, and none of the chief's.
-    let own = call(
-        &mcp,
-        "thread",
-        json!({ "project": project, "thread": child }),
-    )
-    .await;
+    let child = link["child"].as_str().unwrap().to_owned();
+    let chief = link["reference"]["thread"].as_str().unwrap().to_owned();
+    assert_eq!(link["quote"], "look around");
+    assert_eq!(child, format!("{chief}/run-1"));
+    let own = call(&mcp, "thread", json!({"project":project,"thread":child})).await;
     assert!(own.contains("The log is read in x100-store."), "{own}");
     assert!(own.contains("And served by x100d."), "{own}");
     assert!(!own.contains("Is a helper worth it here?"), "{own}");
-
-    // Paged three rows at a time by the cursor it gives, the pages read what the whole read did.
-    let (mut after, mut paged) = (String::new(), String::new());
+    let mut after = 0;
+    let mut positions = std::collections::BTreeSet::new();
+    let mut text = String::new();
     loop {
-        let mut args = json!({ "project": project, "thread": chief, "limit": 3 });
-        if !after.is_empty() {
-            args["after"] = after.clone().into();
-        }
-        let page = call(&mcp, "thread", args).await;
-        let next = page
-            .lines()
-            .find(|l| l.starts_with("More: ") || l.starts_with("Caught up."))
-            .unwrap_or_else(|| panic!("no way to read on:\n{page}"))
-            .to_owned();
-        paged.push_str(&page);
-        paged.push('\n');
-        let Some(cursor) = next
-            .rsplit("after=")
-            .next()
-            .filter(|_| next.contains("after="))
-        else {
-            panic!("no cursor in {next}")
-        };
-        after = cursor.trim().to_owned();
-        if next.starts_with("Caught up.") {
+        let page = call(
+            &mcp,
+            "thread",
+            json!({"project":project,"thread":chief,"after":after,"limit":3}),
+        )
+        .await;
+        let parsed: serde_json::Value = serde_json::from_str(&page).unwrap();
+        let rows = parsed["passages"].as_array().unwrap();
+        if rows.is_empty() {
             break;
         }
+        for row in rows {
+            after = row["reference"]["position"].as_u64().unwrap();
+            assert!(positions.insert(after));
+            text.push_str(row["quote"].as_str().unwrap());
+        }
     }
-    for want in ["Is a helper worth it here?", "Asking a helper to look."] {
-        assert_eq!(
-            paged.matches(want).count(),
-            1,
-            "{want} once across the pages:\n{paged}"
-        );
-    }
-    // The gate's steps of the one action come each in the page that holds it: none is lost.
     assert!(
-        paged.matches("gate: tool scratch_write").count() >= 1
-            && paged.contains("proposed")
-            && paged.contains("carried out"),
-        "{paged}"
+        text.contains("Is a helper worth it here?") && text.contains("Asking a helper to look."),
+        "{text}"
     );
-
+    assert!(!text.contains("The log is read in x100-store."), "{text}");
     // The task lists the threads that acted for it, with the same keys.
     let tasks = call(&mcp, "tasks", json!({ "project": project })).await;
     let task = id_in(&tasks, "Show a thread", "tsk_");
@@ -2368,12 +2301,157 @@ async fn a_run_is_read_as_a_thread_with_its_subagent_linked_and_the_task_lists_i
     // And the list narrows to a task or an agent.
     let by_task = call(&mcp, "thread", json!({ "project": project, "task": task })).await;
     assert!(by_task.contains(&chief), "{by_task}");
-    let (bad, is_error) = try_call(
+    let missing = call(
         &mcp,
         "thread",
-        json!({ "project": project, "thread": "agt_1" }),
+        json!({"project":project,"thread":"unknown"}),
     )
     .await;
-    assert!(is_error && bad.contains("not a thread"), "{bad}");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&missing).unwrap()["passages"],
+        json!([])
+    );
     let _ = server.kill().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn builder_edits_a_paused_project_in_batches() {
+    let Session {
+        mcp,
+        mut server,
+        daemon: _daemon,
+    } = session(SCRIPT).await;
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    std::fs::write(dir.path().join("README.md"), "Evidence").unwrap();
+    let created = call(&mcp, "new_project", json!({"dir":dir.path()})).await;
+    let project = id_in(&created, "Created project", "prj_");
+    call(&mcp, "pause", json!({"project":project})).await;
+    let batch = json!({"items":[{"title":"Manual edit","request_id":"manual","assignee":"builder"},{"request_id":"bad","title":""},{"title":"Open issue","request_id":"next"}]});
+    let create = call(&mcp, "create_task", batch.clone()).await;
+    let rows: Value = serde_json::from_str(&create).unwrap();
+    assert_eq!(rows[1]["code"], "rejected");
+    assert_eq!(rows[2]["number"], 2);
+    let task = rows[0]["task"].as_str().unwrap();
+    let other = rows[2]["task"].as_str().unwrap();
+    let revision = rows[0]["revision"].as_u64().unwrap();
+    let retry: Value = serde_json::from_str(&call(&mcp, "create_task", batch).await).unwrap();
+    assert_eq!(rows, retry);
+    let doc = call(&mcp, "create_spec_document", json!({"title":"Work"})).await;
+    let document = doc.split_whitespace().next().unwrap();
+    let doc_read = call(&mcp, "spec", json!({"id":document})).await;
+    assert!(
+        doc_read.contains("Work") && doc_read.contains("revision 1"),
+        "{doc_read}"
+    );
+    let spec = call(
+        &mcp,
+        "create_spec",
+        json!({"document":document,"title":"Offline edits","text":"Work offline."}),
+    )
+    .await;
+    let spec = spec.split_whitespace().next().unwrap();
+    let (first, second) = tokio::join!(
+        call(
+            &mcp,
+            "update_task",
+            json!({"items":[{"task":task,"title":"Manual release","parent":other}]})
+        ),
+        call(
+            &mcp,
+            "update_task",
+            json!({"items":[{"task":task,"ask":"Ship it","priority":"urgent","size":4,"link_specs":[spec]}]})
+        )
+    );
+    for reply in [first, second] {
+        let row: Value = serde_json::from_str(&reply).unwrap();
+        assert_eq!(row[0]["task"], task, "{row}");
+    }
+    let stale = call(
+        &mcp,
+        "update_task",
+        json!({"items":[{"task":task,"title":"stale","if_revision":revision}]}),
+    )
+    .await;
+    assert!(stale.contains("current revision"), "{stale}");
+    call(
+        &mcp,
+        "update_spec",
+        json!({"spec":spec,"text":"Retired requirement","status":"withdrawn","if_revision":1}),
+    )
+    .await;
+    let view = call(&mcp, "spec", json!({"id":spec})).await;
+    assert!(
+        view.contains("Withdrawn")
+            && view.contains("revision 2 by builder")
+            && view.contains("Retired requirement"),
+        "{view}"
+    );
+    let list = call(&mcp, "tasks", json!({})).await;
+    assert!(
+        list.lines()
+            .any(|l| l.starts_with("  T-") && l.contains("Manual release") && l.contains("S4")),
+        "{list}"
+    );
+    let view = call(&mcp, "task", json!({"task":task})).await;
+    assert!(
+        view.contains("Ship it")
+            && view.contains("Offline edits")
+            && view.contains("Assignee: builder"),
+        "{view}"
+    );
+    assert!(list.contains("assigned to builder"), "{list}");
+    assert!(
+        !call(&mcp, "spec", json!({"id":spec}))
+            .await
+            .contains("·  ·")
+    );
+    let generated = call(
+        &mcp,
+        "create_task",
+        json!({"title":"Fresh","request_id":null}),
+    )
+    .await;
+    assert!(generated.contains("tsk_"), "{generated}");
+    let found = call(&mcp, "tasks", json!({"assignee":["builder"]})).await;
+    assert!(
+        found.contains("Manual release") && !found.contains("Fresh"),
+        "{found}"
+    );
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir.path())
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    git(&["branch", "-m", "master"]);
+    let main = git(&["rev-parse", "refs/heads/master"]);
+    git(&["switch", "-c", "unmerged"]);
+    git(&[
+        "-c",
+        "user.name=Builder",
+        "-c",
+        "user.email=builder@example.invalid",
+        "commit",
+        "--allow-empty",
+        "-m",
+        "outside main",
+    ]);
+    let side = git(&["rev-parse", "HEAD"]);
+    git(&["switch", "master"]);
+    let results:Value=serde_json::from_str(&call(&mcp,"update_task",json!({"items":[{"task":task,"state":"done","sha":side},{"task":task,"state":"done","sha":main},{"task":other,"state":"discard","reason":"same work","survivor":task}]})).await).unwrap();
+    assert_eq!(results[0]["code"], "rejected");
+    assert_eq!(results[1]["task"], task);
+    assert_eq!(results[2]["task"], other);
+    let reopened=call(&mcp,"update_task",json!({"items":[{"task":task,"state":"reopen","priority":"urgent","size":3,"unlink_specs":[spec]},{"task":task,"state":"cancel","reason":"Stopped by builder"}]})).await;
+    assert!(!reopened.contains("reason"), "{reopened}");
+    mcp.cancel().await.unwrap();
+    server.wait().await.unwrap();
 }

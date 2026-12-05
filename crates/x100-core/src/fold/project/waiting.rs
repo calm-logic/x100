@@ -444,7 +444,7 @@ impl ProjectState {
                 .any(|t| self.reflection_of(*t).is_none())
         };
         for a in self.agents.values() {
-            let unread = a.inbox.waiting().next().is_some();
+            let unread = a.inbox.has_waking_item();
             if !unread || a.state == AgentState::Retired || self.stop_holding(a.id).is_some() {
                 continue;
             }
@@ -470,7 +470,7 @@ impl ProjectState {
                 ceo.state,
                 AgentState::Idle | AgentState::Waiting(AgentWaiting::OnWaits)
             )
-            && ceo.inbox.is_empty()
+            && !ceo.inbox.has_waking_item()
         {
             let unread: Vec<_> = self
                 .messages
@@ -523,7 +523,7 @@ impl ProjectState {
     /// still unread, as the list shows it under "drivers failed".
     pub fn held_since(&self, agent: AgentId) -> Option<Timestamp> {
         let a = self.agents.get(&agent)?;
-        let unread = a.inbox.waiting().next().is_some();
+        let unread = a.inbox.has_waking_item();
         if !unread || a.state == AgentState::Retired || self.stop_holding(agent).is_some() {
             return None;
         }
@@ -547,7 +547,7 @@ impl ProjectState {
             return;
         };
         let budgets = Budgets::in_force(&project.settings, &project.team);
-        let mut lines = vec![BudgetReached::Project, BudgetReached::Lab];
+        let mut lines = vec![BudgetReached::Project];
         lines.extend(project.team.members().filter_map(|(id, p)| {
             matches!(p, crate::agent::Position::Lead { .. }).then_some(BudgetReached::Lead(id))
         }));
@@ -740,6 +740,5 @@ fn payer(budget: BudgetReached) -> Payer {
     match budget {
         BudgetReached::Project => Payer::Project,
         BudgetReached::Lead(lead) => Payer::Lead(lead),
-        BudgetReached::Lab => Payer::Lab,
     }
 }

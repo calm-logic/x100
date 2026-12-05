@@ -26,7 +26,16 @@ impl ProjectState {
         doc: &SpecDocument,
         ch: &mut Ch,
     ) -> Result<(), Fail> {
-        self.agent_mut(doc.author)?;
+        if let Some(author) = doc.author {
+            self.agent_mut(author)?;
+        } else if s.by != crate::party::Actor::Builder {
+            return Err((
+                Some(Record::SpecDoc(doc.id)),
+                crate::fold::Corrupt::InvalidBuilderEdit(
+                    "only the builder writes a builder document".into(),
+                ),
+            ));
+        }
         self.spec_docs.insert(
             doc.id,
             SpecDocRecord {
@@ -57,7 +66,16 @@ impl ProjectState {
         spec: &Specification,
         ch: &mut Ch,
     ) -> Result<(), Fail> {
-        self.agent_mut(spec.author)?;
+        if let Some(author) = spec.author {
+            self.agent_mut(author)?;
+        } else if s.by != crate::party::Actor::Builder {
+            return Err((
+                Some(Record::SpecEntity(spec.id)),
+                crate::fold::Corrupt::InvalidBuilderEdit(
+                    "only the builder writes a builder revision".into(),
+                ),
+            ));
+        }
         if !self.spec_docs.contains_key(&spec.doc) {
             return Err(unknown(Record::SpecDoc(spec.doc)));
         }
@@ -140,7 +158,7 @@ impl ProjectState {
         };
         if let Some(rec) = self.spec_docs.get_mut(&doc_id) {
             rec.doc.status = rev.status;
-            rec.doc.author = rev.author;
+            rec.doc.author = Some(rev.author);
             rec.doc.revision += 1;
             rec.at = s.at;
         } else {
@@ -152,7 +170,7 @@ impl ProjectState {
                         title,
                         description,
                         status: rev.status,
-                        author: rev.author,
+                        author: Some(rev.author),
                         revision: rev.revision,
                     },
                     at: s.at,
@@ -195,7 +213,7 @@ impl ProjectState {
                     rec.spec.category = section.to_owned();
                 }
                 rec.spec.order = idx as u32;
-                rec.spec.author = rev.author;
+                rec.spec.author = Some(rev.author);
                 rec.spec.revision += 1;
                 rec.at = s.at;
                 continue;
@@ -222,7 +240,7 @@ impl ProjectState {
                         subcategory: None,
                         order: idx as u32,
                         status: rev.status,
-                        author: rev.author,
+                        author: Some(rev.author),
                         revision: rev.revision,
                     },
                     at: s.at,

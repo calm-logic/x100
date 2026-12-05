@@ -75,7 +75,9 @@ fn run_order(t: &TaskRecord, times: Option<&TaskTimes>) -> (u8, u8, u64, usize) 
     };
     let started = times.and_then(|t| t.started).map_or(0, |s| s.as_millis());
     match &t.state {
-        TaskState::Done(..) | TaskState::Cancelled(..) => (0, 0, started, t.seq),
+        TaskState::PersonDone { .. } | TaskState::Done(..) | TaskState::Cancelled(..) => {
+            (0, 0, started, t.seq)
+        }
         TaskState::InProgress(_) | TaskState::InReview(..) => (1, 0, started, t.seq),
         TaskState::Pending(_) => (2, urgency, t.queued.map_or(0, |q| q.at.as_millis()), t.seq),
         TaskState::Open => (3, urgency, 0, t.seq),

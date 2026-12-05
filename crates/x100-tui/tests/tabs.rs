@@ -336,7 +336,6 @@ fn settings_change_what_the_daemon_holds_and_a_credential_value_is_never_shown()
     let s = &p.project().unwrap().settings;
     shows(&text, words::ask_me_about(s.ask_me_about));
     shows(&text, &words::money(s.budget));
-    shows(&text, &format!("{}%", s.lab_share.value()));
     // Effort ranges are the chief's to manage, so Settings shows none.
     assert!(!text.to_lowercase().contains("effort range"), "{text}");
     for h in o.run.client.state().daemon.harnesses() {

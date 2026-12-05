@@ -11,7 +11,7 @@ workspace = true
 [dependencies]
 x100-core = { path = "../x100-core" }
 # `bundled` so the SQLite version is the same on every machine and no system library is needed.
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.37", features = ["bundled", "functions"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"

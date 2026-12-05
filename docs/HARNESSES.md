@@ -27,7 +27,7 @@ M3's real runs settle the unknowns; delete each from this file once it is settle
 - **Further turns.** Write another `user` line. (docs)
 - **Session resume and prompt caching (R17, installed 2.1.322).** `--resume <session-id>` resumes a saved
   conversation on disk; `--session-id <uuid>` names one at start; `--no-session-persistence` disables disk
-  storage (used only for throwaway runs such as lab trials). `--exclude-dynamic-system-prompt-sections` moves
+  storage (used only for throwaway runs). `--exclude-dynamic-system-prompt-sections` moves
   per-machine sections (cwd, environment, memory paths, git status) out of the default system prompt into the
   first user message so workers share a cached prefix. `--betas <betas...>` passes Anthropic beta headers on
   API-key requests. (installed) `--resume <id>` finds the session by its id under any project folder of its
@@ -392,6 +392,26 @@ it, as seen on Claude Code 2.1.333 against the fake provider (no model was calle
 (`codex app-server generate-json-schema`) and `agy` 1.5.22's program and ACP traffic. Recorded sessions are in
 `crates/x100-drivers/tests/fixtures/claude-2.1.333-subagents` and `-stream-subagents`, each with the script that cleaned it.
 
+- **Subagents and x100's tools, per harness (owner's item, 2026-12-03: a run's subagents can call the x100 tools,
+  the `thread` search above all, and act with the parent run's permissions).** A native subagent holds no
+  credential of its own: it reaches the x100 server through the parent's configured endpoint and bearer, so the daemon
+  sees the parent run and applies the parent's run, task and reviewer scope to what it asks. Observed on the installed
+  versions against a scripted provider, no model called:
+  - Claude Code in a terminal (2.1.333): the `Agent` tool is offered, and a child's call to an x100 tool reached the
+    parent's server with the parent's bearer (`claude_terminal.rs`, two subagents). Enabled.
+  - Claude Code headless (2.1.333): x100 runs `--bare`, and with it the request omits `Agent` even when `--tools` names
+    it and `--agents` defines a helper. Not possible without dropping `--bare`, which would load the user's hooks and
+    plugins into a run that must be isolated. No native subagent starts; a subagent here is an x100 delegated run
+    (`delegate`), which has its own endpoint and scope. Left disabled.
+  - Codex (0.171): disabled with `[agents] enabled = false`. The RPC adapter ends the parent's turn on any
+    `turn/completed`, so a child's completion would clear the parent's turn and its spend. Enabling it needs
+    per-thread turn accounting and cancellation first. Whether a Codex child inherits the parent's MCP servers is not
+    known: it was never run. Use a delegated x100 run.
+  - Antigravity (`agy` 1.5.23): `invoke_subagent` is offered. A child type the model defines with `EnableMCPTools`
+    reached the parent's server with the parent's bearer (`antigravity.rs`). Without that flag the child has no MCP
+    tools, which the model chooses and ACP does not let x100 set. Enabled as the harness has it.
+  Only a real run with a subscription login proves a real model chooses to call a child's tool and that the login's
+  own limits hold; the fake harness proves the launch configuration and the daemon's scope.
 - **Claude Code in a terminal: subagents.** `Agent` (named `Task` before) starts a subagent, in the background by default
   (`tool_response.status: "async_launched"`, with its `agentId`), so the driver's turn can end while a subagent goes on, and
   it starts a turn of its own to hear each report back (a `<task-notification>` row, then a `Stop` hook of its own).
@@ -411,20 +431,31 @@ it, as seen on Claude Code 2.1.333 against the fake provider (no model was calle
   call) and `agent_id`; `system/task_started` has `tool_use_id`, `task_id` (the same as `agent_id`), `subagent_type`,
   `description` and `prompt`; `system/task_notification` has `status` and a `summary`; `task_progress` and `task_updated` say
   more. A turn's `result` totals the subagents' usage, and the parent starts further turns of its own, each with a `result`,
-  when subagents report. x100's own driver passes `--bare`, with which the program offers `Bash`, `Edit` and `Read` only:
-  its `Agent` call is answered "No such tool", so it starts no subagent today.
+  when subagents report. With 2.1.333, the request to a scripted provider omitted Agent even when the driver explicitly
+  supplied `--tools Bash,Edit,Read,Agent` and an x100 helper via `--agents`. The driver keeps `--bare` for
+  isolation. A headless child therefore needs its own x100 delegated run. In the terminal the native Agent
+  tool is available. With the installed CLI and a scripted provider, a child called the parent's authenticated
+  x100 MCP server and received its reply. The transcript placed both on the child thread. Subscription logins
+  have not been verified.
 - **Thinking, per adapter: what counts as shown to the user.** Claude Code (both ways): a `thinking` block's `thinking` text;
   never a `redacted_thinking` block (whose `data` is encrypted) or a block's `signature`. Codex: a `reasoning` item's
   `summary` strings; never its `content`, the raw reasoning some configurations expose. Antigravity: `agent_thought_chunk`
   text, which ACP defines as the reasoning the agent shows its client, joined into one entry per run of chunks. What is
   dropped never reaches the log, and what is kept is redacted of credential values as tool output is.
-- **Codex.** x100's config sets `[agents] enabled=false`, so no sub-agent starts. The schema names the call
+- **Codex.** x100 disables native agents. The RPC adapter handles `turn/completed` without checking the thread id.
+  A child's completion could clear the parent's active turn and release its spend. Safe native support needs
+  per-thread accounting and cancellation. Use an x100 delegated run meanwhile. The schema names the call
   (`collabAgentToolCall`, with `tool`, `prompt`, `receiverThreadIds`) and the thread of the sub-agent it starts, whose items
   would arrive tagged with their own thread id; x100 records the call and its answer only (`summary_only`) and does not read
   the child's items. Seen in the schema, not in a run.
-- **Antigravity.** `agy` offers its model an `invoke_subagent` tool, and tools to define and manage subagents, as the
-  strings in its program say. x100's ACP adapter sees no update of a child's: a subagent shows as the call and its result, which is the summary
-  (`summary_only`, told by the tool name). Not run against a model.
+- **Antigravity.** `agy` offers its model an `invoke_subagent` tool, and tools to define and manage subagents, in its
+  request to the scripted provider. x100's ACP adapter sees no update of a child's: a subagent shows as the call and its result, which is the summary
+  (`summary_only`, inferred from the tool name). ACP supplies the run's x100 endpoint and bearer on both
+  session creation and resume. ACP exposes no child-specific MCP configuration or child tool inventory. With agy
+  1.5.23 against the scripted provider, a subagent the model defined with `define_subagent` and `EnableMCPTools`
+  set called the parent's x100 MCP server with the parent run's bearer, so it acts as the parent run (a test in
+  `x100-drivers/tests/antigravity.rs`). Whether a type has MCP tools is the model's choice in its definition;
+  x100 cannot set it through ACP. A separately delegated x100 run gets its own endpoint.
 - **Terminal-only interactions.** What a program draws and asks only on its screen (a trust dialog, a menu) is in no session
   file or hook. It stays in the raw terminal, `terminal.read`, and a thread says its driver has one.
 

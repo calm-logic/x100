@@ -31,9 +31,6 @@ pub(crate) struct ProjectCtx {
     pub settings: crate::Settings,
     /// The project's job clock, which learns of a job only from `schedule` or a wake.
     jobs: Scheduler<ProjectState>,
-    /// Held while a trial runs, so the project's trials run one after another and each one's
-    /// spending is weighed against the lab's cap with nothing else spending it.
-    pub lab: tokio::sync::Mutex<()>,
     /// The tasks whose check is running or queued, so a merge is checked once at a time.
     pub checking: Mutex<std::collections::HashSet<x100_core::id::TaskId>>,
     /// The one lane landings on main are checked in, held while a landing is checked and carried
@@ -61,7 +58,6 @@ impl ProjectCtx {
             dice,
             settings,
             jobs,
-            lab: tokio::sync::Mutex::new(()),
             checking: Mutex::new(Default::default()),
             check_lane: tokio::sync::Mutex::new(()),
             ctl: std::sync::OnceLock::new(),
@@ -69,10 +65,10 @@ impl ProjectCtx {
     }
 
     /// Stops `agent`'s running turn, if it has one, without waiting for it to stop.
-    pub fn interrupt(&self, agent: x100_core::id::AgentId) {
+    pub fn interrupt(&self, agent: x100_core::id::AgentId, task: Option<x100_core::id::TaskId>) {
         if let Some(ctl) = self.ctl.get().and_then(|c| c.upgrade()) {
             let (ack, _) = tokio::sync::oneshot::channel();
-            let _ = ctl.send(crate::project::Ctl::Interrupt { agent, ack });
+            let _ = ctl.send(crate::project::Ctl::Interrupt { agent, task, ack });
         }
     }
 

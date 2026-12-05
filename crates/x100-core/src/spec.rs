@@ -13,7 +13,7 @@ pub struct SpecDocument {
     #[serde(default)]
     pub description: String,
     pub status: SpecStatus,
-    pub author: AgentId,
+    pub author: Option<AgentId>,
     /// 1 for the first revision, incremented by the daemon on each update.
     pub revision: u32,
 }
@@ -39,7 +39,7 @@ pub struct Specification {
     #[serde(default)]
     pub order: u32,
     pub status: SpecStatus,
-    pub author: AgentId,
+    pub author: Option<AgentId>,
     pub revision: u32,
 }
 
@@ -71,6 +71,7 @@ pub enum SpecKind {
 pub enum SpecStatus {
     Draft,
     Approved,
+    Withdrawn,
 }
 
 /// One revision of one spec. The log holds every revision, so the Markdown files can be written

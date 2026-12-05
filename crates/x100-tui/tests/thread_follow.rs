@@ -203,7 +203,10 @@ fn back_from_a_short_subagent_thread_is_the_place_left_in_the_long_run() {
         .wait_for("the tail is shown", |s| s.contains("late 60"));
 
     // The card is far from the end: selecting it shows it, and that is the place left.
-    assert!(o.screen.select(&Target::Subagent("toolu_x".into())));
+    assert!(
+        o.screen
+            .select(&Target::Subagent(format!("{run}:subagent:toolu_x")))
+    );
     let left = o.screen.text();
     assert!(
         left.contains("read the log") && !left.contains("late 60"),
@@ -218,26 +221,5 @@ fn back_from_a_short_subagent_thread_is_the_place_left_in_the_long_run() {
         .screen
         .wait_for("the run is shown again", |s| s.contains("read the log"));
     assert_eq!(back, left, "back is not where the run was left");
-    let _ = &o.rt;
-}
-
-#[test]
-fn the_run_shown_is_always_on_the_line_of_runs() {
-    let (w, _keys) = world(6);
-    let mut o = open(w, 60, 20);
-    // Six runs do not fit a line of sixty columns, and the one shown is on it, whichever it is.
-    let shown = o
-        .screen
-        .wait_for("the runs are listed", |s| s.contains("Runs "));
-    assert!(shown.contains("[● 6 "), "{shown}");
-    for pressed in 1..=6 {
-        o.screen.press(KeyCode::Char(']'));
-        let want = (5 + pressed) % 6 + 1;
-        let shown = o.screen.wait_for("the next run is shown", |s| {
-            s.contains(&format!("[● {want} "))
-        });
-        let line = shown.lines().find(|l| l.starts_with("Runs")).unwrap();
-        assert!(line.chars().count() <= 60, "{line}");
-    }
     let _ = &o.rt;
 }

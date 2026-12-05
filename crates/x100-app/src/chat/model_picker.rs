@@ -1140,7 +1140,7 @@ mod tests {
         Harness, HarnessKind, Login, Machine, ModelName, ModelOffer, Support, Tier,
     };
     use x100_core::id::{AgentId, HarnessId, MachineId};
-    use x100_core::money::{Money, Percent, Price, Rates};
+    use x100_core::money::{Money, Price, Rates};
     use x100_core::party::Actor;
     use x100_core::project::Settings;
     use x100_core::time::Timestamp;
@@ -1229,8 +1229,6 @@ mod tests {
         let settings = Settings {
             ask_me_about: AskMeAbout::HighRiskOnly,
             budget: Money::from_dollars(50),
-            lab_share: Percent::new(10).unwrap(),
-            trial_before_commit: false,
             remote_repo: false,
             after_merge: None,
             allowed: BTreeSet::from([claude]),

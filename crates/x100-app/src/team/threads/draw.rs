@@ -4,13 +4,12 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui::{
-    AnyElement, Context, FollowMode, FontWeight, SharedString, StyleRefinement, Window, div, list,
-    prelude::*, px,
+    AnyElement, Context, FontWeight, SharedString, StyleRefinement, Window, div, prelude::*, px,
 };
 use x100_client::thread_view::{
     self as tv, Item, Separator, SubState, call_input, call_line, call_output, first_line,
 };
-use x100_core::thread::ThreadKey;
+
 use x100_core::time::Timestamp;
 
 use super::{OPEN_CHARS, RawState, ThreadPane};
@@ -30,10 +29,16 @@ impl ThreadPane {
     fn title(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let key = self.shown_key(cx)?;
         let info = self.info(&key)?;
-        let header = self
-            .session
-            .read(cx)
-            .project(self.project, |p, d| tv::header(p, d, info))?;
+        let (header, current) = self.session.read(cx).project(self.project, |p, d| {
+            let current = p
+                .row(self.agent)
+                .and_then(|r| r.task)
+                .map(|t| t.task.title.clone());
+            (tv::header(p, d, info), current)
+        })?;
+        // The page of a worker already names its current task in a link above the thread.
+        let title = (self.chat.is_some() || current.as_ref() != Some(&header.title))
+            .then_some(header.title);
         Some(
             div()
                 .debug_selector(|| "thread-header".into())
@@ -45,7 +50,7 @@ impl ThreadPane {
                 .px(px(16.))
                 .pt(px(10.))
                 .pb(px(4.))
-                .child(
+                .children(title.map(|title| {
                     div()
                         .overflow_hidden()
                         .whitespace_nowrap()
@@ -53,8 +58,8 @@ impl ThreadPane {
                         .text_size(px(theme::TEXT))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(theme::text())
-                        .child(select::label(header.title)),
-                )
+                        .child(select::label(title))
+                }))
                 .child(
                     div()
                         .overflow_hidden()
@@ -69,32 +74,6 @@ impl ThreadPane {
     }
 
     fn bar(&self, cx: &mut Context<Self>) -> AnyElement {
-        let runs = self.runs(cx);
-        let root = self.root(cx);
-        let labels: Vec<(ThreadKey, String, bool)> = self
-            .session
-            .read(cx)
-            .project(self.project, |p, _| {
-                runs.active
-                    .iter()
-                    .chain(&runs.earlier)
-                    .map(|t| {
-                        (
-                            t.key.clone(),
-                            format!(
-                                "Run {} · {} · {}",
-                                tv::number(p, &t.key, &self.infos),
-                                tv::run_title(p, t),
-                                tv::run_state(t)
-                            ),
-                            tv::live(t),
-                        )
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        let active = labels.iter().filter(|(_, _, live)| *live).count();
-        let earlier = labels.len() - active;
         let has_terminal = self.has_terminal(cx);
         let raw_on = self.raw_on;
         div()
@@ -109,86 +88,6 @@ impl ThreadPane {
             .border_b_1()
             .border_color(theme::line())
             .text_size(px(theme::TINY))
-            .children(
-                labels
-                    .iter()
-                    .take(active)
-                    .enumerate()
-                    .map(|(i, (key, label, _))| {
-                        let on = root.as_ref() == Some(key);
-                        let key = key.clone();
-                        widgets::clickable_active(("run", i), on)
-                            .debug_selector(move || format!("run-{i}"))
-                            .flex_none()
-                            .max_w(px(320.))
-                            .px(px(9.))
-                            .py(px(4.))
-                            .rounded_full()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .when(on, |d| d.bg(theme::selected()))
-                            .on_click(
-                                cx.listener(move |this, _, _, cx| this.pick_run(key.clone(), cx)),
-                            )
-                            .child(widgets::dot(6., theme::live()))
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .text_ellipsis()
-                                    .child(select::label(label.clone())),
-                            )
-                    }),
-            )
-            // An earlier run that is the one shown keeps its chip, so which run is on screen is
-            // always said, with its number, whichever the list of earlier ones is doing.
-            .children(
-                labels
-                    .iter()
-                    .skip(active)
-                    .find(|(key, _, _)| root.as_ref() == Some(key))
-                    .map(|(_, label, _)| {
-                        div()
-                            .debug_selector(|| "run-selected".into())
-                            .flex_none()
-                            .max_w(px(320.))
-                            .px(px(9.))
-                            .py(px(4.))
-                            .rounded_full()
-                            .bg(theme::selected())
-                            .text_color(theme::text())
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .child(select::label(label.clone()))
-                    }),
-            )
-            .when(earlier > 0, |d| {
-                d.child(
-                    widgets::clickable_active("earlier-runs", self.earlier_open)
-                        .debug_selector(|| "earlier-runs".into())
-                        .flex_none()
-                        .px(px(9.))
-                        .py(px(4.))
-                        .rounded_full()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            let open = !this.earlier_open;
-                            this.set_earlier_open(open, cx);
-                        }))
-                        .child(format!(
-                            "{} earlier run{} {}",
-                            earlier,
-                            if earlier == 1 { "" } else { "s" },
-                            if self.earlier_open {
-                                "\u{25be}"
-                            } else {
-                                "\u{25b8}"
-                            }
-                        )),
-                )
-            })
             .child(div().flex_1())
             .child(
                 widgets::clickable_active("raw-terminal", raw_on)
@@ -208,63 +107,6 @@ impl ThreadPane {
             .into_any_element()
     }
 
-    fn earlier(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.earlier_open {
-            return None;
-        }
-        let runs = self.runs(cx);
-        let root = self.root(cx);
-        let rows: Vec<(ThreadKey, String)> = self
-            .session
-            .read(cx)
-            .project(self.project, |p, _| {
-                runs.earlier
-                    .iter()
-                    .map(|t| {
-                        (
-                            t.key.clone(),
-                            format!(
-                                "Run {} · {} · {}{}",
-                                tv::number(p, &t.key, &self.infos),
-                                tv::run_title(p, t),
-                                tv::run_state(t),
-                                t.started
-                                    .map(|at| format!(" · {}", x100_client::words::moment(at)))
-                                    .unwrap_or_default()
-                            ),
-                        )
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        Some(
-            div()
-                .debug_selector(|| "earlier-list".into())
-                .flex_none()
-                .w_full()
-                .flex()
-                .flex_col()
-                .px(px(12.))
-                .py(px(4.))
-                .border_b_1()
-                .border_color(theme::line())
-                .text_size(px(theme::TINY))
-                .children(rows.into_iter().enumerate().map(|(i, (key, label))| {
-                    let on = root.as_ref() == Some(&key);
-                    widgets::clickable_active(("earlier", i), on)
-                        .debug_selector(move || format!("earlier-{i}"))
-                        .px(px(6.))
-                        .py(px(4.))
-                        .rounded(px(6.))
-                        .when(on, |d| d.bg(theme::selected()))
-                        .on_click(cx.listener(move |this, _, _, cx| this.pick_run(key.clone(), cx)))
-                        .child(select::label(label))
-                }))
-                .into_any_element(),
-        )
-    }
-
-    /// The way back from a subagent's thread: each thread above it, then it.
     fn crumbs(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if self.path.is_empty() {
             return None;
@@ -399,6 +241,9 @@ impl ThreadPane {
 
     /// One item of the list.
     fn item(&mut self, i: usize, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        if i == 0 {
+            self.read_older(cx);
+        }
         let Some(shown) = self.drawn.get(i).map(|d| d.shown.clone()) else {
             return div().into_any_element();
         };
@@ -446,15 +291,64 @@ impl ThreadPane {
                 .child(select::label(text))
         };
         let body = match shown.item {
+            Item::Posted(post) => {
+                let id: SharedString = key.clone().into();
+                let parsed = crate::refs::parse(&self.session, self.project, &post.text, cx);
+                let md = if let Some((_, main)) = &self.chat {
+                    parsed.render_with_refs(&id, crate::refs::on_ref(main.clone()))
+                } else {
+                    parsed.render(&id)
+                };
+                let previews = post
+                    .files
+                    .iter()
+                    .map(|file| {
+                        let image = self.session.update(cx, |s, cx| {
+                            s.image(self.project, file.id, &file.media_type, cx)
+                        });
+                        crate::chat::attach::preview(file, image)
+                    })
+                    .collect::<Vec<_>>();
+                crate::thread::message_block(post.author == "You")
+                    .child(
+                        div()
+                            .text_size(px(theme::TINY))
+                            .text_color(theme::dim())
+                            .when(key.starts_with("report:"), |d| {
+                                d.debug_selector(|| "report-card".into())
+                            })
+                            .child(post.author),
+                    )
+                    .child(md)
+                    .children(previews)
+                    .when(post.answered, |d| d.child("Answered"))
+                    .when_some(
+                        post.question.zip(self.chat.as_ref()),
+                        |d, (id, (composer, _))| {
+                            let composer = composer.clone();
+                            // One button to each question: its id is the message's, and it keeps
+                            // its own width rather than the bubble's.
+                            let button: SharedString = format!("answer-{key}").into();
+                            d.child(
+                                div().self_start().child(
+                                    crate::glass::primary(button, "Answer")
+                                        .selector("answer")
+                                        .on_click(move |_, window, cx| {
+                                            composer.update(cx, |c, cx| {
+                                                c.answer(id, cx);
+                                                c.focus(window, cx);
+                                            })
+                                        }),
+                                ),
+                            )
+                        },
+                    )
+                    .into_any_element()
+            }
             Item::Message { text, .. } => {
                 let id: SharedString = format!("message-{key}").into();
                 let md = self.markdown(&key, &text).render(&id);
-                div()
-                    .w_full()
-                    .px(px(6.))
-                    .py(px(6.))
-                    .text_size(px(theme::TEXT))
-                    .text_color(theme::text())
+                crate::thread::message_block(false)
                     .child(md)
                     .into_any_element()
             }
@@ -501,7 +395,7 @@ impl ThreadPane {
                 let mut calls: Vec<AnyElement> = Vec::new();
                 if open {
                     for (n, t) in work.tools.iter().enumerate() {
-                        let call_key = format!("call:{}", t.call);
+                        let call_key = format!("{key}:call:{}", t.call);
                         let call_open = self.is_open(&call_key);
                         let ck = call_key.clone();
                         let failed = matches!(t.result, Some((_, true)));
@@ -629,7 +523,11 @@ impl ThreadPane {
                             .rounded(px(10.))
                             .border_1()
                             .border_color(theme::line())
-                            .on_click(cx.listener(move |this, _, _, cx| this.open_child(&call, cx)))
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| {
+                                    this.open_child_from(i, &call, cx)
+                                }),
+                            )
                             .child(
                                 div()
                                     .flex()
@@ -695,6 +593,7 @@ impl ThreadPane {
                         .child(line(tv::action_line(&a))),
                 )
                 .into_any_element(),
+            Item::RunBoundary { title: text, .. } => separator(text, theme::dim()),
             Item::Separator(at, what) => {
                 let colour = match &what {
                     Separator::TurnEnded(x100_core::transcript::TurnEnd::Failed { .. }) => {
@@ -713,7 +612,7 @@ impl ThreadPane {
     }
 
     fn thread_body(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        if self.loaded.is_none() {
+        if self.loaded.is_none() && self.drawn.is_empty() {
             return div()
                 .p(px(14.))
                 .text_size(px(theme::SMALL))
@@ -749,7 +648,11 @@ impl ThreadPane {
                     .flex_1()
                     .min_h_0()
                     .w_full()
-                    .child(list(self.list.clone(), cx.processor(Self::item)).size_full()),
+                    .child(crate::thread::thread_list(
+                        if self.chat.is_some() { "chat" } else { "agent" },
+                        self.list.clone(),
+                        cx.processor(Self::item),
+                    )),
             )
             // Scrolled up, the way back to the newest.
             .when(behind, |d| {
@@ -758,10 +661,7 @@ impl ThreadPane {
                         widgets::round_button("latest-output", "\u{2193}")
                             .debug_selector(|| "latest-output".into())
                             .bg(theme::raised())
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.list.set_follow_mode(FollowMode::Tail);
-                                cx.notify();
-                            })),
+                            .on_click(cx.listener(|this, _, _, cx| this.follow_newest(cx))),
                     ),
                 )
             })
@@ -857,7 +757,7 @@ fn text_block(text: &str, colour: gpui::Rgba) -> AnyElement {
 impl Render for ThreadPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.renders += 1;
-        self.rebuild();
+        self.rebuild(cx);
         let body = if self.raw_on {
             self.raw_body(window, cx)
         } else {
@@ -872,8 +772,12 @@ impl Render for ThreadPane {
             .bg(theme::bg())
             .overflow_hidden()
             .children(self.title(cx))
-            .child(self.bar(cx))
-            .children(self.earlier(cx))
+            .when(self.chat.is_none(), |d| d.child(self.bar(cx)))
+            .children(
+                self.history_error
+                    .clone()
+                    .map(|error| div().child(format!("Could not load earlier turns: {error}"))),
+            )
             .children(self.crumbs(cx))
             .child(body)
             .children(if self.raw_on { None } else { self.foot_row(cx) })

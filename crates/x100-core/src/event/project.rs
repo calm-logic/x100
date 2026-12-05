@@ -21,7 +21,7 @@ use crate::git::CommitId;
 use crate::harness::OneOffCall;
 use crate::id::{
     ActionId, AgentId, BranchId, CodebaseId, DriverId, EnvironmentId, EvidenceId, FileId, JobId,
-    SpecDocId, SpecId, TaskId, TrialId,
+    SpecDocId, SpecId, TaskId,
 };
 use crate::job::{Job, JobEvent, ProjectJob};
 use crate::ledger::{BudgetReached, Charge};
@@ -40,7 +40,6 @@ use crate::spec::{SpecDocument, SpecRevision, Specification};
 use crate::task::{Opening, Task, TaskEvent};
 use crate::team::TeamChanged;
 use crate::time::Timestamp;
-use crate::trial::{Trial, TrialEvent};
 
 /// An event in one project's log.
 ///
@@ -153,6 +152,17 @@ pub enum ProjectEvent {
     Charged(Charge),
     BudgetReached(BudgetReached),
 
+    /// Held for an agent's next input without changing its state or ending a wait.
+    BuilderNotice {
+        agent: AgentId,
+        item: crate::id::InboxItemId,
+        what: crate::inbox::InboxItem,
+    },
+    BuilderTaskEdited {
+        task: TaskId,
+        request_id: Option<String>,
+        fields: crate::builder_edit::IssueFields,
+    },
     TaskOpened {
         task: Task,
         opening: Opening,
@@ -268,26 +278,14 @@ pub enum ProjectEvent {
         commit: CommitId,
         pruned: bool,
     },
-    TrialProposed(Trial),
-    Trial {
-        trial: TrialId,
-        event: TrialEvent,
-    },
-    /// A skill change reached the main branch. `trial` is the committed trial that put it there,
-    /// or `None` for a change committed directly: the builder's, or reflection's with the
-    /// project's "trial before commit" setting off.
     SkillCommitted {
         skill: SkillRef,
         version: SkillVersion,
         commit: CommitId,
-        trial: Option<TrialId>,
     },
-    /// A memory compaction reached the main branch, by a committed trial or, as for a skill,
-    /// directly.
     MemoryCompacted {
         agent: AgentId,
         commit: CommitId,
-        trial: Option<TrialId>,
     },
 
     CredentialUsed(CredentialUse),

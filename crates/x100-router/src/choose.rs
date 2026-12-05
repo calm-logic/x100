@@ -11,7 +11,6 @@ use x100_core::effort::Effort;
 use x100_core::fold::{ProjectState, TaskRecord};
 use x100_core::harness::{HarnessModel, ModelChoice, ModelName, Tier};
 use x100_core::id::{AgentId, DriverId, HarnessId, MachineId, TaskId};
-use x100_core::ledger::Payer;
 use x100_core::party::Party;
 
 use crate::rank::rank;
@@ -126,11 +125,9 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
     let range = team
         .effort(need.agent)
         .ok_or_else(|| vec![Incompatible::NoEffortInRange])?;
-    let payer = match need.purpose {
-        Purpose::Work => team.payer(need.agent),
-        Purpose::Lab { .. } => Some(Payer::Lab),
-    }
-    .ok_or_else(|| vec![Incompatible::NothingAllowed])?;
+    let payer = team
+        .payer(need.agent)
+        .ok_or_else(|| vec![Incompatible::NothingAllowed])?;
     let rank = rank(world.project, need);
     let stops_at = rank.stops_at(world.daemon.settings());
     let task = need.task_in(world.project);

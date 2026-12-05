@@ -99,7 +99,7 @@ fn an_individually_written_spec_with_no_title_or_only_its_code_is_refused_at_adm
         subcategory: None,
         order: 0,
         status: SpecStatus::Draft,
-        author: f.ceo,
+        author: Some(f.ceo),
         revision: 1,
     };
     for (title, code) in [

@@ -83,7 +83,6 @@ fn cause(cause: &HandoffCause) -> String {
         HandoffCause::Takeover(TakeoverCause::Stopped(s)) => match s {
             StopReason::ReplacedByBuilder => "the builder replaced".into(),
             StopReason::DaemonRestarted => "stopped when the daemon restarted".into(),
-            StopReason::LabRunEnded => "ended with its lab run".into(),
             StopReason::StoppedByBuilder => {
                 "stopped by the builder, who has now started the work again".into()
             }

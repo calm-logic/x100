@@ -195,7 +195,7 @@ sets a check command, so none arises, and the product build's script has no rule
 run blocked, naming it (R4 round 3, 2026-11-19). The first message is the task's brief, sent as it is. The product build's script runs at "High risk
 only", answers a question with one fixed sentence ("I am away and cannot answer. Decide as you think best, say
 what you decided, and carry on."), denies held actions, approves held merges (none is held, see "The arms"), nudges a task given up or messages
-left unanswered with "Please carry on with the brief.", and leaves a lead's or the lab's budget to the chief.
+left unanswered with "Please carry on with the brief.", and leaves a lead's budget to the chief.
 Every message sent and every decision made is counted in the result with what it answered and how long that
 waited. The script holds no design hints.
 
@@ -251,7 +251,6 @@ The solo arm still differs from the x100 arms in these ways, which the report sh
 | It is one agent with no team, no tools of x100's and no chief. | Fair: it is what the arm is. x100's chief always works through a lead, so solo runs outside x100, on x100's own driver, sandbox, vault, proxy and gate rules. |
 | It works at one fixed effort, Medium, every turn. | Costs: the x100 arms choose an effort per lead within a range, and the chief's is rated from the brief, so they can spend less on easy work and more on hard; solo cannot. |
 | It keeps one conversation, on one driver, for the whole run. | Not measured, and it may cut either way: an x100 agent's turns are handed off, its driver compacted after each accepted task or retired, and the next starts from its start pack, notes and inbox; solo carries all it has seen, until its harness compacts it. |
-| No share of its budget is kept for the lab. | Fair in money: every arm has the same budget and every dollar any agent spends counts. The x100 arms may spend up to a tenth of theirs on trials in the lab, which solo has not. |
 | Its commands and its tool calls inside its sandbox are not put to the gate. | Small cost: an x100 agent's high-risk command waits for the builder and the operator's script denies it; solo's runs. Its sandbox holds only its worktree and has no way out but the proxy, where its requests are ruled as an x100 agent's are. |
 | Its work reaches the branch it is scored on with no merge: the runner commits it after each turn. | Fair: in the x100 arms no merge waits for the builder and no check command is set, so in no arm does the builder's review or a check stand between the work and its score. |
 | A host no rule names is judged with no decision model connected. | Fair, since the pilot's daemon has none connected either (the owner's decision of 2026-11-28): a read goes and a write is denied. A daemon with a decision model would have it judge such requests for the x100 arms. |

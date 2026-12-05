@@ -85,11 +85,3 @@ pub async fn reflect(
     let task = hub.orch.reflect(p.project).await.map_err(refused)?;
     Ok(x100_proto::Reflecting { task })
 }
-
-/// Every trial of the project, oldest first, with both arms' runs and scores.
-pub fn trials(hub: &Hub, p: x100_proto::ListTrials) -> Result<x100_proto::Trials, RpcError> {
-    let store = project(hub, p.project)?;
-    let mut trials: Vec<_> = store.log.with_state(|s| s.trials().cloned().collect());
-    trials.sort_by_key(|t| (t.proposed, t.trial.id));
-    Ok(x100_proto::Trials { trials })
-}

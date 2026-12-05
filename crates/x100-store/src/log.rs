@@ -296,6 +296,7 @@ impl<S: Folded> EventLog<S> {
 }
 
 enum Dir {
+    ThreadSources(Option<Seq>),
     After(Option<Seq>),
     Before(Option<Seq>),
 }
@@ -320,6 +321,11 @@ fn read<E: DeserializeOwned>(
     limit: usize,
 ) -> Result<Vec<Envelope<E>>> {
     let (sql, bound) = match dir {
+        Dir::ThreadSources(after) => (
+            "SELECT seq,at,by,event FROM events WHERE seq > ?1 AND (json_type(event,'$.message_sent') IS NOT NULL
+             OR json_type(event,'$.commented') IS NOT NULL OR json_type(event,'$.objective_set') IS NOT NULL OR json_type(event,'$.task_opened') IS NOT NULL OR json_type(event,'$.task.event') IS NOT NULL)
+             ORDER BY seq LIMIT ?2",after.map_or(0,|s|s.0) as i64
+        ),
         Dir::After(a) => (
             "SELECT seq, at, by, event FROM events WHERE seq > ?1 ORDER BY seq ASC LIMIT ?2",
             a.map_or(0, |s| s.0) as i64,
@@ -379,5 +385,25 @@ fn fold_stored<S: Folded>(conn: &Connection) -> Result<S> {
         for e in &page {
             state.apply(e).map_err(|e| Error::Corrupt(Box::new(e)))?;
         }
+    }
+}
+
+impl EventLog<ProjectState> {
+    pub(crate) fn thread_sources(
+        &self,
+        after: Option<Seq>,
+        limit: usize,
+    ) -> Result<Vec<Envelope<ProjectEvent>>> {
+        read(&self.shared().conn, Dir::ThreadSources(after), limit)
+    }
+    pub(crate) fn index_threads(&self, clean: crate::thread_index::Clean) -> Result<()> {
+        crate::thread_index::install(&self.shared().conn, clean, false)
+    }
+    pub(crate) fn matching_passages(
+        &self,
+        words: &str,
+        authorized: &crate::thread_index::Locations,
+    ) -> Result<crate::thread_index::Locations> {
+        crate::thread_index::matches(&self.shared().conn, words, authorized)
     }
 }

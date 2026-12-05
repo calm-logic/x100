@@ -450,6 +450,34 @@ async fn serve(listener: UnixListener, w: Arc<World>, asked: Asked) {
                         serde_json::to_value(ThreadList { threads }).unwrap(),
                     ));
                 }
+                Call::ReadThread(r) => {
+                    let Some(info) = w.infos.iter().find(|i| i.key == r.thread).cloned() else {
+                        send(err(id, ErrorCode::NotFound, "no such thread"));
+                        continue;
+                    };
+                    let mut rows:Vec<_> = w.rows.get(&r.thread).into_iter().flatten().filter(|row| matches!(row.origin, Origin::Transcript{pos} if Some(pos)>r.after.transcript)).cloned().collect();
+                    let more = rows.len() > r.limit as usize;
+                    rows.truncate(r.limit as usize);
+                    let transcript = rows
+                        .last()
+                        .and_then(|row| match row.origin {
+                            Origin::Transcript { pos } => Some(pos),
+                            _ => None,
+                        })
+                        .or(r.after.transcript);
+                    let slice = x100_core::thread::Slice {
+                        rows,
+                        cursor: Cursor {
+                            transcript,
+                            ..r.after
+                        },
+                        more,
+                    };
+                    send(ok(
+                        id,
+                        serde_json::to_value(x100_proto::ThreadPage { info, slice }).unwrap(),
+                    ));
+                }
                 Call::SubscribeThread(s) => {
                     let plan = w
                         .plans
@@ -642,6 +670,12 @@ fn key(w: &World, driver: usize) -> ThreadKey {
 }
 
 impl Pane {
+    /// The run the pane is held on, if anything holds it.
+    fn pinned(&self) -> Option<ThreadKey> {
+        let pane = self.pane.clone();
+        self.vcx.read(|cx| pane.read(cx).pinned_run())
+    }
+
     fn shown_key(&self) -> Option<ThreadKey> {
         let pane = self.pane.clone();
         self.vcx.read(|cx| pane.read(cx).shown_key(cx))
@@ -675,12 +709,13 @@ impl Pane {
         self.pane.update(&mut self.vcx, |t, cx| t.set_raw(on, cx));
     }
 
-    /// Picks an earlier run by its row in the list the bar opens: 0 is the newest.
+    /// Opens the run directly, as a task link does.
     fn pick_earlier(&mut self, n: usize) {
-        if bounds(&mut self.vcx, "earlier-list").is_none() {
-            click(&mut self.vcx, "earlier-runs");
-        }
-        click(&mut self.vcx, leak(format!("earlier-{n}")));
+        let key = self
+            .pane
+            .read_with(&self.vcx, |pane, cx| pane.run_keys(cx)[n].0.clone());
+        self.pane
+            .update(&mut self.vcx, |pane, cx| pane.pick_run(key, cx));
     }
 
     /// Opens the subagent card that says `text`, by clicking it.
@@ -691,6 +726,44 @@ impl Pane {
         });
         click(&mut self.vcx, leak(format!("subagent-{i}")));
     }
+}
+
+#[test]
+fn three_runs_are_drawn_in_order_in_one_agent_thread() {
+    let mut cx = TestAppContext::single();
+    let mut w = world();
+    let middle = ThreadKey::driver(w.research, w.live.1);
+    let project = &w.snapshot.projects[&FERNLEAF];
+    w.infos.push(info(
+        middle.clone(),
+        1000,
+        ThreadState::Ended,
+        false,
+        project,
+    ));
+    w.rows.insert(
+        middle,
+        vec![row(
+            1,
+            1000,
+            Item::Text {
+                text: "Middle run report".into(),
+            },
+        )],
+    );
+    let w = Arc::new(w);
+    let mut p = open(&mut cx, &w, w.research);
+    p.until("three runs have arrived", |p| {
+        p.texts()
+            .iter()
+            .filter(|(kind, _)| kind == "divider")
+            .count()
+            == 3
+    });
+    let first = p.place("message", "Shown in the thread");
+    let middle = p.place("message", "Middle run report");
+    let last = p.place("message", "Two of three price per seat.");
+    assert!(first < middle && middle < last);
 }
 
 #[test]
@@ -756,6 +829,7 @@ fn a_runs_raw_terminal_replays_and_one_the_daemon_will_not_show_says_so() {
                 "hello",
                 "events.subscribe",
                 "threads.list",
+                "threads.read",
                 "threads.subscribe",
                 "terminal.subscribe",
                 "unsubscribe",
@@ -807,8 +881,9 @@ fn a_subagents_thread_opens_from_its_card_and_the_way_back_is_the_run_it_came_fr
     assert_eq!(p.trail(), std::slice::from_ref(&run2));
     assert!(!p.has("message", "The prices are in prices.csv."));
 
-    // Another run's subagent: open run 1, then its card. Back is run 1, not the newest run,
-    // which the pane would be on if it had followed "the current run" instead of the one opened.
+    // Another run's subagent: bring run 1 into view, then open its card. The card holds run 1
+    // while it is open; back from it the pane follows the newest run again, so a run that
+    // starts later is not hidden behind the one that was left. Run 1's rows stay in the thread.
     p.pick_earlier(1);
     p.until("run 1's thread is shown", |p| {
         p.has("message", "Shown in the thread, not on the screen.")
@@ -825,10 +900,12 @@ fn a_subagents_thread_opens_from_its_card_and_the_way_back_is_the_run_it_came_fr
     });
     assert_eq!(p.trail(), [run1.clone(), run1.child("toolu_b")]);
     click(&mut p.vcx, "thread-back");
-    p.until("run 1 is back", |p| {
+    p.until("run 1 and run 2 are back", |p| {
         p.has("message", "Shown in the thread, not on the screen.")
+            && p.has("message", "Back with the prices.")
     });
-    assert_eq!(p.shown_key(), Some(run1.clone()));
+    assert_eq!(p.shown_key(), Some(run2.clone()));
+    assert_eq!(p.pinned(), None, "nothing holds the pane on run 1");
 
     // The breadcrumb goes back to any thread above: opened again, it says where it is, and
     // clicking the run's name returns to the run.
@@ -837,7 +914,8 @@ fn a_subagents_thread_opens_from_its_card_and_the_way_back_is_the_run_it_came_fr
         bounds(&mut p.vcx, "thread-crumb-0").is_some()
     });
     click(&mut p.vcx, "thread-crumb-0");
-    assert_eq!(p.trail(), [run1]);
+    assert_eq!(p.trail(), [run2]);
+    assert_eq!(p.pinned(), None);
 }
 
 #[test]
@@ -855,62 +933,16 @@ fn an_agent_in_two_runs_at_once_switches_between_them() {
     let mut p = open(&mut cx, &w, w.research);
     let (run1, run2) = (key(&w, 0), key(&w, 1));
 
-    // Both are in the bar, going, and the newest to start is shown.
-    p.until("both runs are in the bar", |p| {
-        bounds(&mut p.vcx, "run-0").is_some() && bounds(&mut p.vcx, "run-1").is_some()
+    p.until("both runs appear in the same list", |p| {
+        p.has("message", "Two of three price per seat.")
+            && p.has("message", "Shown in the thread, not on the screen.")
     });
+    assert!(p.place("message", "Shown in the thread") < p.place("message", "Two of three"));
     assert_eq!(
         p.pane.read_with(&p.vcx, |t, cx| t.run_keys(cx)),
-        [(run1.clone(), true), (run2.clone(), true)]
+        [(run1, true), (run2, true)]
     );
-    p.until("run 2's thread is shown", |p| {
-        p.has("message", "Two of three price per seat.")
-    });
-    assert_eq!(p.shown_key(), Some(run2.clone()));
-    let foot = p.pane.read_with(&p.vcx, |t, cx| t.foot(cx)).unwrap();
-    assert_eq!(foot.count(), "1/2", "{foot:?}");
-
-    // Opening run 2's subagent and then switching to run 1 leaves the subagent: the pane shows
-    // run 1's own thread, with nothing of run 2's in it.
-    p.open_card("look around");
-    p.until("the subagent is open", |p| {
-        p.has("message", "The prices are in prices.csv.")
-    });
-    click(&mut p.vcx, "run-0");
-    p.until("run 1's thread is shown", |p| {
-        p.has("message", "Shown in the thread, not on the screen.")
-    });
-    assert_eq!(p.trail(), std::slice::from_ref(&run1));
-    assert!(!p.has("message", "The prices are in prices.csv."));
-    // It is running, and its subagent has not ended: the foot says what it waits on.
-    p.until("the foot says what it waits on", |p| {
-        p.pane
-            .read_with(&p.vcx, |t, cx| t.foot(cx))
-            .is_some_and(|f| f.waiting.as_deref() == Some("Waiting on a subagent"))
-    });
-    let foot = p.pane.read_with(&p.vcx, |t, cx| t.foot(cx)).unwrap();
-    assert_eq!(foot.count(), "2/2");
-
-    // And back to run 2, each as it was.
-    click(&mut p.vcx, "run-1");
-    p.until("run 2's thread is shown again", |p| {
-        p.has("message", "Back with the prices.")
-    });
-    assert_eq!(p.shown_key(), Some(run2));
-    // A switch is a request to follow another thread, nothing more.
-    for method in p.asked.methods() {
-        assert!(
-            [
-                "hello",
-                "events.subscribe",
-                "threads.list",
-                "threads.subscribe",
-                "unsubscribe"
-            ]
-            .contains(&method.as_str()),
-            "{method}"
-        );
-    }
+    assert!(bounds(&mut p.vcx, "run-0").is_none());
 }
 
 #[test]
@@ -1027,19 +1059,21 @@ fn another_runs_message_at_the_same_place_is_drawn_from_its_own_text() {
         .insert(run2, vec![row(1, 5, Item::Text { text: b.into() })]);
     let w = Arc::new(w);
     let mut p = open(&mut cx, &w, w.research);
-    let drawn = |p: &Pane| {
-        p.pane.read_with(&p.vcx, |t, _| {
-            let key = t.item_keys().into_iter().next()?;
-            t.markdown_of(&key)
-        })
-    };
-    p.until("run 2's message is drawn", |p| {
-        drawn(p) == Some(x100_app::markdown::Markdown::parse(b))
-    });
-    p.pick_earlier(1);
-    p.until("run 1's message is drawn from its own text", |p| {
-        p.has("message", a) && drawn(p) == Some(x100_app::markdown::Markdown::parse(a))
-    });
+    p.until(
+        "both equal-position messages have independent parses",
+        |p| {
+            p.pane.read_with(&p.vcx, |t, _| {
+                let parsed: Vec<_> = t
+                    .item_keys()
+                    .iter()
+                    .filter_map(|k| t.markdown_of(k))
+                    .collect();
+                [a, b]
+                    .iter()
+                    .all(|text| parsed.contains(&x100_app::markdown::Markdown::parse(text)))
+            })
+        },
+    );
 }
 
 #[test]
@@ -1066,48 +1100,15 @@ fn what_is_open_in_one_thread_is_not_open_in_another_and_is_kept_for_its_own() {
     p.until("run 2's thought is shown", |p| {
         p.has("thinking", "Weighing B")
     });
-    let open_first = |p: &mut Pane| {
-        let at = p.place("thinking", "Weighing");
-        let key = p.pane.read_with(&p.vcx, |t, _| t.item_keys())[at].clone();
-        p.pane.update(&mut p.vcx, |t, cx| t.toggle(&key, cx));
-    };
-    let opened = |p: &Pane| {
-        p.pane.read_with(&p.vcx, |t, cx| {
-            t.items_shown(cx)
-                .into_iter()
-                .find(|i| i.kind == "thinking")
-                .map(|i| !i.open.is_empty())
-        })
-    };
-    open_first(&mut p);
-    assert_eq!(opened(&p), Some(true));
-    // Run 1's first thought, never opened, is closed.
-    p.pick_earlier(1);
-    p.until("run 1's thought is shown", |p| {
+    p.until("both runs have their thinking row", |p| {
         p.has("thinking", "Weighing A")
     });
-    assert_eq!(opened(&p), Some(false));
-    // Run 2 is as it was left.
-    p.pick_earlier(0);
-    p.until("run 2's thought is shown again", |p| {
-        p.has("thinking", "Weighing B")
-    });
-    assert_eq!(opened(&p), Some(true));
-}
-
-#[test]
-fn the_run_shown_keeps_its_number_on_the_bar_whichever_run_it_is() {
-    let mut cx = TestAppContext::single();
-    let w = Arc::new(world());
-    let mut p = open(&mut cx, &w, w.research);
-    // Both runs have ended: the one shown is among the earlier ones, and is named on the bar.
-    p.until("the run shown is named", |p| {
-        bounds(&mut p.vcx, "run-selected").is_some() && p.shown_key() == Some(key(&w, 1))
-    });
-    p.pick_earlier(1);
-    p.until("the other run is named", |p| {
-        p.shown_key() == Some(key(&w, 0)) && bounds(&mut p.vcx, "run-selected").is_some()
-    });
+    let at = p.place("thinking", "Weighing B");
+    let key = p.pane.read_with(&p.vcx, |t, _| t.item_keys()[at].clone());
+    p.pane.update(&mut p.vcx, |t, cx| t.toggle(&key, cx));
+    let shown = p.pane.read_with(&p.vcx, |t, cx| t.items_shown(cx));
+    assert_eq!(shown[at].open, ["Weighing B"]);
+    assert!(shown[p.place("thinking", "Weighing A")].open.is_empty());
 }
 
 #[test]

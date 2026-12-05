@@ -7,8 +7,7 @@
 //! driver fails and another provider's takes over, then a send-back raising the effort hands its
 //! work off on purpose. A production deploy is held and approved, an email out is held and denied.
 //! Marketing reaches its budget. A daily job delegates smoke tests once and is cancelled, and
-//! Research waits on a job of its own. Files come and go, specs are revised, and two trials run in
-//! the lab: one committed, one discarded.
+//! Research waits on a job of its own. Files come and go and specs are revised.
 //!
 //! It ends with a task in each status, the CEO waiting on a second question, Backend at work on a
 //! task sent back to it, and a dev server running in Frontend's sandbox.
@@ -33,7 +32,6 @@ use crate::event::{Envelope, ProjectEvent};
 use crate::harness::{ModelName, OneOffCall, OneOffPurpose};
 use crate::id::{
     ActionId, AgentId, CredentialRef, DriverId, FileId, JobId, MessageId, OneOffCallId, TaskId,
-    TrialId,
 };
 use crate::inbox::InboxItem;
 use crate::job::JobEvent;
@@ -82,8 +80,6 @@ pub struct Fernleaf {
     pub failed_driver: DriverId,
     pub takeover_driver: DriverId,
     pub backend_driver: DriverId,
-    pub committed_trial: TrialId,
-    pub discarded_trial: TrialId,
 }
 
 pub const START: Timestamp = Timestamp::from_millis(1_794_387_600_000);
@@ -128,8 +124,6 @@ pub fn fernleaf() -> Fernleaf {
         competitors_png,
         dc,
         dt,
-        committed_trial,
-        discarded_trial,
     } = opening(&mut b);
 
     // Backend starts Migrations, whose first merge conflicts.
@@ -486,7 +480,5 @@ pub fn fernleaf() -> Fernleaf {
         failed_driver: db,
         takeover_driver: db2,
         backend_driver: db3,
-        committed_trial,
-        discarded_trial,
     }
 }

@@ -26,7 +26,7 @@ on_both!(
     destroy_ends_everything,
     endpoints_reach_the_host,
     a_dropped_mapping_frees_its_address_inside,
-    lab_has_no_way_out,
+    a_sandbox_with_no_proxy_has_no_way_out,
     login_link_is_writable,
     real_harnesses_start,
     terminal_reaches_inside,
@@ -925,14 +925,14 @@ async fn a_dropped_mapping_frees_its_address_inside(backend: &dyn Backend) {
     sandbox.destroy().await.unwrap();
 }
 
-/// A lab sandbox, with no proxy mapped, has no way out, and nothing listens where a proxy would
+/// A sandbox with no proxy mapped, has no way out, and nothing listens where a proxy would
 /// be.
-async fn lab_has_no_way_out(backend: &dyn Backend) {
+async fn a_sandbox_with_no_proxy_has_no_way_out(backend: &dyn Backend) {
     let (proxy, _) = server("proxied").await;
     let base = scratch();
     let work = dir(base.path().join("work"));
     let sandbox = backend
-        .create(spec("lab", base.path(), &work))
+        .create(spec("no-proxy", base.path(), &work))
         .await
         .unwrap();
     let script = format!(

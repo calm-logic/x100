@@ -318,10 +318,11 @@ pub fn throughput(
                         ProjectEvent::Task { task, event: TaskEvent::Closed } if *task == id
                     );
                     match &task.state {
-                        TaskState::Done(..) if ends && closed => (!t.done
-                            && !std::mem::replace(&mut t.reflected, true))
-                        .then_some(Step::ReflectionClosed),
-                        TaskState::Done(..) if ends => {
+                        TaskState::PersonDone { .. } | TaskState::Done(..) if ends && closed => {
+                            (!t.done && !std::mem::replace(&mut t.reflected, true))
+                                .then_some(Step::ReflectionClosed)
+                        }
+                        TaskState::PersonDone { .. } | TaskState::Done(..) if ends => {
                             (!std::mem::replace(&mut t.done, true)).then_some(Step::Done)
                         }
                         TaskState::Cancelled(..) if ends => Some(Step::Cancelled),

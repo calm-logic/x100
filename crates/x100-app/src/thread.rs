@@ -11,10 +11,9 @@ use gpui::{
 };
 use x100_client::Change;
 use x100_client::roadmap::{AttachedEvidence, Entry, Thread, What, Who};
-use x100_core::appearance::Appearance;
 use x100_core::comment::Target;
 use x100_core::fold::{ProjectPart, Record};
-use x100_core::id::{AgentId, FileId, ProjectId, TaskId};
+use x100_core::id::{FileId, ProjectId, TaskId};
 use x100_core::spec::SpecKind;
 
 use crate::input::{InputEvent, TextInput};
@@ -22,7 +21,7 @@ use crate::markdown::Markdown;
 use crate::notice::{self, Outcome};
 use crate::select;
 use crate::session::{Session, SessionEvent};
-use crate::{face, glass, tasks, theme, widgets};
+use crate::{glass, tasks, theme, widgets};
 
 /// What the panel asks of the view it sits in.
 pub enum ThreadEvent {
@@ -54,7 +53,6 @@ pub struct ThreadView {
     runs: Vec<(x100_core::thread::ThreadKey, String)>,
     /// A list of the task's runs is being asked for, and whether another is wanted when it comes.
     listing: Option<bool>,
-    looks: HashMap<AgentId, Appearance>,
     list: ListState,
     parsed: HashMap<usize, Markdown>,
     input: Entity<TextInput>,
@@ -126,8 +124,7 @@ impl ThreadView {
             model: None,
             runs: Vec::new(),
             listing: None,
-            looks: HashMap::new(),
-            list: ListState::new(0, ListAlignment::Bottom, px(400.)),
+            list: new_list(),
             parsed: HashMap::new(),
             input,
             sending: None,
@@ -229,15 +226,11 @@ impl ThreadView {
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let on = self.on.clone();
-        let (now, looks) = self
+        let now = self
             .session
             .read(cx)
-            .project(self.project, |p, _| {
-                let looks = p.agents().map(|a| (a.id, a.appearance)).collect();
-                (Thread::read(p, on.clone()), looks)
-            })
-            .unwrap_or_default();
-        self.looks = looks;
+            .project(self.project, |p, _| Thread::read(p, on))
+            .flatten();
         if now == self.model {
             return;
         }
@@ -318,7 +311,13 @@ impl ThreadView {
                     .map(|ev| render_evidence(&self.session, self.project, ev, cx))
                     .collect();
                 let quote = line.as_ref().map(|l| format!("On {l}")).or(answers.clone());
-                comment(&e, quote.as_deref(), text, ev_cards, &self.looks)
+                card(&e, "commented")
+                    .children(
+                        quote.map(|text| div().text_color(theme::dim()).child(select::text(text))),
+                    )
+                    .children(text)
+                    .children(ev_cards)
+                    .into_any_element()
             }
             What::Check {
                 passed,
@@ -434,18 +433,7 @@ impl ThreadView {
 
 /// An entry that is not a comment: who did what, and when, over what it was.
 fn card(e: &Entry, did: &str) -> gpui::Div {
-    div()
-        .w_full()
-        .flex()
-        .flex_col()
-        .gap(px(5.))
-        .px(px(11.))
-        .py(px(9.))
-        .rounded(px(10.))
-        .bg(theme::raised())
-        .text_size(px(theme::TEXT))
-        .text_color(theme::body())
-        .child(byline(e, did))
+    message_block(matches!(e.who, Who::Builder)).child(byline(e, did))
 }
 
 fn byline(e: &Entry, did: &str) -> gpui::Div {
@@ -552,98 +540,6 @@ fn render_evidence(
             )
         })
         .into_any_element()
-}
-
-/// The builder's comments sit on the right, as their messages do in the chat; an agent's on the
-/// left, under its face.
-fn comment(
-    e: &Entry,
-    answers: Option<&str>,
-    text: Option<gpui::AnyElement>,
-    evidence: Vec<gpui::AnyElement>,
-    looks: &HashMap<AgentId, Appearance>,
-) -> gpui::AnyElement {
-    let quote = answers.map(|a| {
-        div()
-            .pl(px(8.))
-            .text_size(px(theme::TINY))
-            .text_color(theme::muted())
-            .whitespace_nowrap()
-            .overflow_hidden()
-            .text_ellipsis()
-            .child(select::text(a.to_owned()))
-    });
-    let bubble = div()
-        .max_w(gpui::relative(0.88))
-        .flex()
-        .flex_col()
-        .gap(px(6.))
-        .px(px(11.))
-        .py(px(8.))
-        .rounded(px(14.))
-        .text_size(px(theme::TEXT))
-        .text_color(theme::text())
-        .children(quote)
-        .children(text)
-        .children(evidence);
-    match &e.who {
-        Who::Builder => div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .items_end()
-            .gap(px(3.))
-            .child(
-                div()
-                    .text_size(px(theme::TINY))
-                    .text_color(theme::dim())
-                    .child(select::text(format!("You \u{b7} {}", e.at))),
-            )
-            .child(
-                bubble
-                    .debug_selector(|| "thread-mine".into())
-                    .rounded_br(px(4.))
-                    .bg(theme::mine()),
-            )
-            .into_any_element(),
-        Who::Agent { .. } | Who::Daemon => div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .items_start()
-            .gap(px(3.))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .text_size(px(theme::TINY))
-                    .child(match &e.who {
-                        Who::Agent { id, .. } => looks
-                            .get(id)
-                            .map_or_else(|| face::blank(16.), |l| face::face(16., *l)),
-                        _ => face::blank(16.),
-                    })
-                    .child(
-                        div()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme::text())
-                            .child(select::text(e.who.name().to_owned())),
-                    )
-                    .child(
-                        div()
-                            .text_color(theme::dim())
-                            .child(select::text(e.at.clone())),
-                    ),
-            )
-            .child(
-                bubble
-                    .debug_selector(|| "thread-theirs".into())
-                    .rounded_bl(px(4.))
-                    .bg(theme::theirs()),
-            )
-            .into_any_element(),
-    }
 }
 
 impl Render for ThreadView {
@@ -868,13 +764,14 @@ impl Render for ThreadView {
                 div()
                     .flex_1()
                     .min_h_0()
-                    .child(
-                        list(
-                            self.list.clone(),
-                            cx.processor(|this, i: usize, _, cx| this.entry(i, cx)),
-                        )
-                        .size_full(),
-                    )
+                    .child(thread_list(
+                        match self.on {
+                            Target::Spec(_) | Target::SpecItem { .. } => "spec",
+                            Target::Task(_) | Target::File(_) => "task",
+                        },
+                        self.list.clone(),
+                        cx.processor(|this, i: usize, _, cx| this.entry(i, cx)),
+                    ))
                     .when(t.entries.is_empty(), |d| {
                         d.child(
                             div()
@@ -885,55 +782,12 @@ impl Render for ThreadView {
                         )
                     }),
             )
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .flex_col()
-                    .gap(px(6.))
-                    .px(px(14.))
-                    .py(px(10.))
-                    .child(
-                        div()
-                            .flex()
-                            .items_end()
-                            .gap(px(8.))
-                            .child(
-                                div()
-                                    .id("thread-input")
-                                    .debug_selector(|| "thread-input".into())
-                                    .flex_1()
-                                    .min_w_0()
-                                    .px(px(10.))
-                                    .py(px(7.))
-                                    .rounded(px(10.))
-                                    .bg(gpui::rgb(0x18181a))
-                                    .cursor_text()
-                                    .on_click(
-                                        cx.listener(|this, _, window, cx| this.focus(window, cx)),
-                                    )
-                                    .child(self.input.clone()),
-                            )
-                            .child(
-                                glass::primary(
-                                    "thread-send",
-                                    if self.sending == Some(Outcome::Working) {
-                                        "Sending\u{2026}"
-                                    } else {
-                                        "Comment"
-                                    },
-                                )
-                                .selector("thread-send")
-                                .on_click(cx.listener(|this, _, _, cx| this.send(cx))),
-                            ),
-                    )
-                    .children(
-                        self.sending
-                            .as_ref()
-                            .filter(|o| **o != Outcome::Working)
-                            .map(notice::line),
-                    ),
-            )
+            .child(composer(
+                &self.input,
+                self.sending.as_ref(),
+                "Comment",
+                cx.listener(|this, _, _, cx| this.send(cx)),
+            ))
             .into_any_element()
     }
 }
@@ -970,4 +824,91 @@ fn preview(
             .into_any_element(),
         None => div().into_any_element(),
     }
+}
+
+pub(crate) fn composer(
+    input: &Entity<TextInput>,
+    sending: Option<&Outcome>,
+    label: &'static str,
+    send: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
+) -> gpui::Div {
+    let focus = input.clone();
+    div()
+        .flex_none()
+        .flex()
+        .flex_col()
+        .gap(px(6.))
+        .px(px(14.))
+        .py(px(10.))
+        .child(
+            div()
+                .flex()
+                .items_end()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .id("thread-input")
+                        .debug_selector(|| "thread-input".into())
+                        .flex_1()
+                        .min_w_0()
+                        .px(px(10.))
+                        .py(px(7.))
+                        .rounded(px(10.))
+                        .bg(gpui::rgb(0x18181a))
+                        .cursor_text()
+                        .on_click(move |_, window, cx| window.focus(&focus.focus_handle(cx), cx))
+                        .child(input.clone()),
+                )
+                .child(
+                    glass::primary(
+                        "thread-send",
+                        if sending == Some(&Outcome::Working) {
+                            "Sending\u{2026}"
+                        } else {
+                            label
+                        },
+                    )
+                    .selector("thread-send")
+                    .on_click(send),
+                ),
+        )
+        .children(
+            sending
+                .filter(|o| **o != Outcome::Working)
+                .map(notice::line),
+        )
+}
+
+pub(crate) fn message_block(builder: bool) -> gpui::Div {
+    div()
+        .debug_selector(|| "thread-message".into())
+        .flex()
+        .flex_col()
+        .gap(px(6.))
+        .px(px(11.))
+        .py(px(8.))
+        .rounded(px(10.))
+        .text_size(px(theme::TEXT))
+        .text_color(theme::text())
+        .when(builder, |d| d.bg(theme::mine()).self_end())
+        .when(!builder, |d| d.self_start())
+}
+
+pub(crate) fn new_list() -> ListState {
+    let list = ListState::new(0, ListAlignment::Bottom, px(600.));
+    list.set_follow_mode(gpui::FollowMode::Tail);
+    list
+}
+
+/// The scrolling list every thread is drawn in. `host` names what the thread is on, so a window
+/// that shows two threads at once can tell their lists apart: `chat`, `agent`, `task` or `spec`.
+pub(crate) fn thread_list(
+    host: &'static str,
+    state: ListState,
+    item: impl FnMut(usize, &mut Window, &mut gpui::App) -> gpui::AnyElement + 'static,
+) -> impl IntoElement {
+    div()
+        .debug_selector(move || format!("thread-list-{host}"))
+        .size_full()
+        .child(list(state, item).size_full())
 }

@@ -1,6 +1,6 @@
 //! The ledger: who pays for what, and the rule that stops work at a budget.
 //!
-//! The project has a total. Each lead has a budget inside it, and the lab has a cap inside it. A
+//! The project has a total. Each lead has a budget inside it. A
 //! lead's workers spend from that lead's budget. The CEO, and any worker the CEO runs with no lead
 //! above it, spend from the project directly.
 
@@ -19,7 +19,6 @@ use crate::team::Team;
 pub enum Payer {
     Project,
     Lead(AgentId),
-    Lab,
 }
 
 /// One entry in the ledger.
@@ -69,15 +68,12 @@ pub enum BudgetReached {
     Project,
     #[error("lead {0} has reached its budget")]
     Lead(AgentId),
-    #[error("the lab has reached its cap")]
-    Lab,
 }
 
-/// The limits in force: the project's total, each lead's budget and the lab's cap.
+/// The limits in force: the project's total and each lead's budget.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub struct Budgets {
     pub project: Money,
-    pub lab: Money,
     pub leads: BTreeMap<AgentId, Money>,
 }
 
@@ -85,7 +81,6 @@ pub struct Budgets {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub struct Spend {
     pub project: Money,
-    pub lab: Money,
     pub leads: BTreeMap<AgentId, Money>,
 }
 
@@ -95,7 +90,6 @@ impl Spend {
         match payer {
             Payer::Project => {}
             Payer::Lead(lead) => *self.leads.entry(lead).or_default() += cost,
-            Payer::Lab => self.lab += cost,
         }
     }
 
@@ -103,7 +97,6 @@ impl Spend {
         match payer {
             Payer::Project => self.project,
             Payer::Lead(lead) => self.leads.get(&lead).copied().unwrap_or_default(),
-            Payer::Lab => self.lab,
         }
     }
 }
@@ -121,7 +114,6 @@ impl Budgets {
     pub fn in_force(settings: &Settings, team: &Team) -> Budgets {
         Budgets {
             project: settings.budget,
-            lab: settings.lab_cap(),
             leads: team.lead_budgets().collect(),
         }
     }
@@ -145,7 +137,6 @@ impl Budgets {
         match payer {
             Payer::Project => self.project,
             Payer::Lead(lead) => self.leads.get(&lead).copied().unwrap_or_default(),
-            Payer::Lab => self.lab,
         }
     }
 
@@ -160,7 +151,6 @@ impl Budgets {
         let reached = match payer {
             Payer::Project => return Ok(()),
             Payer::Lead(lead) => BudgetReached::Lead(lead),
-            Payer::Lab => BudgetReached::Lab,
         };
         if spent.of(payer) >= self.of(payer) {
             Err(reached)
@@ -181,7 +171,6 @@ mod tests {
     fn budgets() -> Budgets {
         Budgets {
             project: Money::from_micros(100),
-            lab: Money::from_micros(10),
             leads: BTreeMap::from([(lead(), Money::from_micros(40))]),
         }
     }
@@ -190,11 +179,9 @@ mod tests {
     fn every_line_counts_against_the_project() {
         let mut spent = Spend::default();
         spent.charge(Payer::Lead(lead()), Money::from_micros(5));
-        spent.charge(Payer::Lab, Money::from_micros(3));
         spent.charge(Payer::Project, Money::from_micros(2));
-        assert_eq!(spent.of(Payer::Project), Money::from_micros(10));
+        assert_eq!(spent.of(Payer::Project), Money::from_micros(7));
         assert_eq!(spent.of(Payer::Lead(lead())), Money::from_micros(5));
-        assert_eq!(spent.of(Payer::Lab), Money::from_micros(3));
     }
 
     #[test]
@@ -216,20 +203,9 @@ mod tests {
     fn a_project_at_its_total_starts_nothing() {
         let mut spent = Spend::default();
         spent.charge(Payer::Project, Money::from_micros(100));
-        for payer in [Payer::Project, Payer::Lead(lead()), Payer::Lab] {
+        for payer in [Payer::Project, Payer::Lead(lead())] {
             assert_eq!(budgets().admits(&spent, payer), Err(BudgetReached::Project));
         }
-    }
-
-    #[test]
-    fn the_lab_stops_at_its_cap() {
-        let mut spent = Spend::default();
-        spent.charge(Payer::Lab, Money::from_micros(10));
-        assert_eq!(
-            budgets().admits(&spent, Payer::Lab),
-            Err(BudgetReached::Lab)
-        );
-        assert_eq!(budgets().admits(&spent, Payer::Project), Ok(()));
     }
 
     #[test]
