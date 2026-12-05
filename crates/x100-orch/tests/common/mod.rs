@@ -663,10 +663,14 @@ impl World {
 
     /// The log read back from the store folds into the state the store holds.
     pub fn assert_log_folds(&self) {
-        let folded = ProjectState::fold(&self.log()).expect("the log folds");
+        // A running driver can append between the two reads. Compare the same prefix.
+        let state = self.state();
+        let log = self.log();
+        let end = log.partition_point(|event| Some(event.seq) <= state.seq());
+        let folded = ProjectState::fold(&log[..end]).expect("the log folds");
         assert_eq!(
             folded,
-            self.state(),
+            state,
             "the stored log folds into the live state"
         );
     }
