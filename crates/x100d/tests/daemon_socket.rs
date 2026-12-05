@@ -340,6 +340,13 @@ when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "A report on" }
 repeat = true
 steps = [
   {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
+  {{ call = {{ wait = {{ task = "{{{{input:Current task}}}}", progress = {{ note = "Waiting for the check.", done = 80 }} }} }} }},
+]
+
+[[turn]]
+when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "It landed on main." }}
+repeat = true
+steps = [
   {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "The site is built." }} }} }},
 ]
 
