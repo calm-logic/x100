@@ -2311,7 +2311,12 @@ async fn builder_edits_a_paused_project_in_batches() {
     } = session(SCRIPT).await;
     let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
     std::fs::write(dir.path().join("README.md"), "Evidence").unwrap();
-    let created = call(&mcp, "new_project", json!({"dir":dir.path()})).await;
+    let created = call(
+        &mcp,
+        "new_project",
+        json!({"kind":"local","path":dir.path()}),
+    )
+    .await;
     let project = id_in(&created, "Created project", "prj_");
     call(&mcp, "pause", json!({"project":project})).await;
     let batch = json!({"items":[{"title":"Manual edit","request_id":"manual","assignee":"builder"},{"request_id":"bad","title":""},{"title":"Open issue","request_id":"next"}]});
