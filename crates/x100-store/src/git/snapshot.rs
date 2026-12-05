@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde::{Deserialize, Serialize};
 use x100_core::git::CommitId;
 
-use super::{Git, name_ok, out, run, run_raw};
+use super::{Git, out, run, run_raw};
 use crate::error::{Error, Result, io};
 
 static SERIAL: AtomicU64 = AtomicU64::new(0);
