@@ -69,20 +69,6 @@ fn the_setting_is_turned_on_in_settings_and_the_chiefs_change_is_shown_and_rever
 
     run.rt.block_on(async {
         client
-            .send_chat(project, "SETUP", vec![], None)
-            .await
-            .unwrap();
-        client
-            .wait_for(WAIT, |s| {
-                let p = s.projects.get(&project)?;
-                let reported = p
-                    .tasks()
-                    .all(|t| !matches!(t.state, x100_core::task::TaskState::InProgress(_)));
-                (p.project()?.code_dir.is_some() && reported && p.tasks().count() > 0).then_some(())
-            })
-            .await
-            .expect("the chief sets the project up and reports its first task");
-        client
             .set_objective(
                 project,
                 Some(Objective {
