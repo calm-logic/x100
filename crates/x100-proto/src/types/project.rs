@@ -542,7 +542,6 @@ pub struct CheckAgain {
     pub task: TaskId,
 }
 
-<<<<<<< HEAD
 /// Items are decoded separately so an invalid field refuses only its own item.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "TaskEditRequest")]
