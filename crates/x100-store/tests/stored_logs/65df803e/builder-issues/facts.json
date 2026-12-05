@@ -4,7 +4,7 @@
     "credentials": {},
     "events": 4,
     "harnesses": {
-      "hns_01M8ZKCGTAKFFTD7XTCT7PD4D6": {
+      "hns_01M92K9JBZQCTY8FX6S20NBZG5": {
         "kind": {
           "custom": {
             "name": "fake-anthropic"
@@ -20,14 +20,14 @@
     },
     "jobs": {},
     "machines": {
-      "mch_01M8ZKCGTAM83P5QXN0E6KD5E8": {
+      "mch_01M92K9JBZWY5RS0H3GY6GXC59": {
         "cap": 16,
         "harnesses": 1,
         "name": "local"
       }
     },
     "projects": [
-      "prj_01M8ZKCHXTMFY92KWM238ZT53W"
+      "prj_01M92K9MSZTGT2FMCTG7QSKK4N"
     ],
     "settings": {
       "accounts": [],
@@ -105,10 +105,10 @@
     }
   },
   "projects": {
-    "prj_01M8ZKCHXTMFY92KWM238ZT53W": {
+    "prj_01M92K9MSZTGT2FMCTG7QSKK4N": {
       "actions": {},
       "agents": {
-        "agt_01M8ZKCJDKAHGM7A6NBQ9095ZY": {
+        "agt_01M92K9N3HR5ZE4QHYQ7RZSVKX": {
           "cost": 0,
           "drivers": 0,
           "memories": [],
@@ -125,7 +125,7 @@
         }
       },
       "chat": [],
-      "chief": "agt_01M8ZKCJDKAHGM7A6NBQ9095ZY",
+      "chief": "agt_01M92K9N3HR5ZE4QHYQ7RZSVKX",
       "chief_rating": null,
       "code_dir": "/work/test/builder-issues",
       "drivers": {},
@@ -143,11 +143,10 @@
       "repository": null,
       "settings": {
         "allowed": [
-          "hns_01M8ZKCGTAKFFTD7XTCT7PD4D6"
+          "hns_01M92K9JBZQCTY8FX6S20NBZG5"
         ],
         "ask_me_about": "high_risk_only",
         "budget": 100000000,
-        "lab_share": 10,
         "reflection": {
           "after_accepted": true,
           "at_round_end": true,
@@ -164,14 +163,13 @@
           "build_room": null,
           "env": {},
           "show": []
-        },
-        "trial_before_commit": false
+        }
       },
       "signals": {},
       "skills": [],
       "specs": {},
       "tasks": {
-        "tsk_01M8ZKCJPF3CHHTWD2Z9F67T6R": {
+        "tsk_01M92K9N6203GTSRMPGFN6QDFD": {
           "ask": "",
           "assignee": null,
           "delegator": null,
@@ -188,8 +186,7 @@
         }
       },
       "terminals": {},
-      "transcripts": {},
-      "trials": {}
+      "transcripts": {}
     }
   }
 }
