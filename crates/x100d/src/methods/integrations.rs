@@ -521,6 +521,7 @@ async fn sync_homebox_environments(
                     purpose,
                     url,
                     status,
+                    http: state.environment(id).and_then(|env| env.http.clone()),
                 };
                 if state.environment(id) != Some(&desired) {
                     out.push((Actor::Builder, ProjectEvent::EnvironmentUpdated(desired)));

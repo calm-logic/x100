@@ -112,6 +112,7 @@ impl Endpoint {
             headers,
             body: Vec::new(),
             timeout: WITHIN,
+            environment: None,
         }
     }
 }

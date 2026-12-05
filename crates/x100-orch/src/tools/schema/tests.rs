@@ -633,6 +633,18 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
             },
         ],
         Tool::ListEnvironments => vec![ToolCall::ListEnvironments {}],
+        Tool::Environments => vec![ToolCall::Environments {}],
+        Tool::EnvHttp => vec![ToolCall::EnvHttp(Box::new(
+            x100_core::environment::http::HttpInput {
+                environment: x100_core::id::EnvironmentId::local(),
+                method: x100_core::environment::http::HttpMethod::Post,
+                path: "/api".into(),
+                headers: Default::default(),
+                query: Default::default(),
+                body: Some(json!({"name":"Fernleaf"})),
+                operation_id: None,
+            },
+        ))],
         Tool::UpsertEnvironment => vec![
             ToolCall::UpsertEnvironment {
                 id: None,
@@ -946,6 +958,9 @@ fn every_tool_refuses_arguments_of_the_wrong_shape_as_serde_does() {
             let args = arguments(&call);
             // Each argument in turn replaced by a value of a type none of them takes.
             for key in args.as_object().unwrap().keys() {
+                if tool == Tool::EnvHttp && key == "body" {
+                    continue; // Every JSON type is a valid body.
+                }
                 let mut bad = args.clone();
                 bad[key] = if args[key].is_boolean() {
                     json!("wrong")

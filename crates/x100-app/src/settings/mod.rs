@@ -6,6 +6,7 @@ mod access;
 mod credentials;
 mod daemon;
 mod decision;
+mod environments;
 mod homebox;
 mod integrations;
 mod objective;
@@ -295,6 +296,7 @@ pub struct SettingsView {
     review: Entity<ReviewPart>,
     sandboxes: Entity<SandboxesPart>,
     access: Entity<AccessPart>,
+    environments: Entity<environments::EnvironmentsPart>,
     /// The foot of the page, from the wording the terminal's Settings uses too.
     version_tag: SharedString,
     _subscription: Subscription,
@@ -330,6 +332,8 @@ impl SettingsView {
         let objective = cx.new(|cx| ObjectivePart::new(session.clone(), project, cx));
         let review = cx.new(|cx| ReviewPart::new(session.clone(), project, cx));
         let sandboxes = cx.new(|cx| SandboxesPart::new(session.clone(), project, cx));
+        let environments =
+            cx.new(|cx| environments::EnvironmentsPart::new(session.clone(), project, cx));
         let access = cx.new(|cx| AccessPart::new(session.clone(), project, cx));
         let mut view = Self {
             session,
@@ -351,6 +355,7 @@ impl SettingsView {
             review,
             sandboxes,
             access,
+            environments,
             version_tag: words::version_tag().into(),
             _subscription: subscription,
         };
@@ -1393,6 +1398,7 @@ impl Render for SettingsView {
             .child(self.sandbox.clone())
             .child(self.sandboxes.clone())
             .child(self.access.clone())
+            .child(self.environments.clone())
             .child(self.decision.clone())
             .child(self.integrations.clone())
             .child(self.credentials.clone())

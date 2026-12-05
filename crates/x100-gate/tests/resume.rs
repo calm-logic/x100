@@ -87,24 +87,31 @@ fn an_approved_command_is_allowed_once_for_that_agent_only() {
     assert!(!once.grant(&held, None), "approving twice grants once");
 
     // Not another agent, not a similar command, not an egress request.
-    assert_eq!(once.take(other, &held.request), None);
+    assert_eq!(once.take(other, None, &held.request), None);
     for near in [
         "wrangler deploy --env production ",
         "wrangler deploy",
         "WRANGLER deploy --env production",
         "wrangler deploy --env production;",
     ] {
-        assert_eq!(once.take(me, &command(me, near).request), None, "{near}");
+        assert_eq!(
+            once.take(me, None, &command(me, near).request),
+            None,
+            "{near}"
+        );
     }
-    assert_eq!(once.take(me, &egress(me, "wrangler", "POST").request), None);
+    assert_eq!(
+        once.take(me, None, &egress(me, "wrangler", "POST").request),
+        None
+    );
 
     // The exact command passes once, from whichever driver it now arrives at.
     let from_new_driver = Request::Command {
         driver: DriverId::from_u128(4_000),
         command: "wrangler deploy --env production".into(),
     };
-    assert_eq!(once.take(me, &from_new_driver), Some(held.id));
-    assert_eq!(once.take(me, &held.request), None, "used up");
+    assert_eq!(once.take(me, None, &from_new_driver), Some(held.id));
+    assert_eq!(once.take(me, None, &held.request), None, "used up");
     assert!(once.grants().is_empty());
 }
 
@@ -117,6 +124,7 @@ fn an_approved_egress_request_matches_host_and_method_exactly() {
     assert_eq!(
         once.take(
             f.backend,
+            None,
             &egress(f.backend, "api.acme.example", "PUT").request
         ),
         None
@@ -124,6 +132,7 @@ fn an_approved_egress_request_matches_host_and_method_exactly() {
     assert_eq!(
         once.take(
             f.backend,
+            None,
             &egress(f.backend, "api.acme.example:8443", "POST").request
         ),
         None
@@ -131,15 +140,16 @@ fn an_approved_egress_request_matches_host_and_method_exactly() {
     assert_eq!(
         once.take(
             f.backend,
+            None,
             &egress(f.backend, "api.acme.example", "POST").request
         ),
         Some(held.id)
     );
-    assert_eq!(once.take(f.backend, &held.request), None);
+    assert_eq!(once.take(f.backend, None, &held.request), None);
 }
 
 #[test]
-fn only_commands_and_egress_leave_a_grant() {
+fn ordinary_tool_calls_and_merges_leave_no_grant() {
     let (_, f) = fern(AskMeAbout::HighRiskOnly);
     let mut once = AllowedOnce::new();
     let read_log = tool(
@@ -165,12 +175,12 @@ fn two_approvals_allow_two_uses() {
     once.grant(&a, None);
     once.grant(&b, None);
     assert_eq!(
-        once.take(f.backend, &a.request),
+        once.take(f.backend, None, &a.request),
         Some(a.id),
         "the older grant first"
     );
-    assert_eq!(once.take(f.backend, &a.request), Some(b.id));
-    assert_eq!(once.take(f.backend, &a.request), None);
+    assert_eq!(once.take(f.backend, None, &a.request), Some(b.id));
+    assert_eq!(once.take(f.backend, None, &a.request), None);
 }
 
 #[test]
@@ -221,7 +231,11 @@ fn the_record_is_rebuilt_from_the_log() {
     let mut once = AllowedOnce::for_request(&state, agent, &approved.request);
     assert_eq!(once.grants().len(), 1);
     assert_eq!(once.grants()[0].task, Some(task));
-    assert_eq!(once.take(agent, &approved.request), Some(approved.id));
+    assert_eq!(once.take(agent, None, &approved.request), None);
+    assert_eq!(
+        once.take(agent, Some(task), &approved.request),
+        Some(approved.id)
+    );
 
     // Using a grant is the action's CarriedOut event, so after it a rebuild finds nothing.
     push(
@@ -246,7 +260,7 @@ fn an_agent_that_never_had_a_task_keeps_its_grant_through_a_rebuild() {
     let approved = egress(ceo, "api.vercel.com", "POST");
     decide(&mut state, &approved, Decision::Approved);
     let mut once = AllowedOnce::for_request(&state, ceo, &approved.request);
-    assert_eq!(once.take(ceo, &approved.request), Some(approved.id));
+    assert_eq!(once.take(ceo, None, &approved.request), Some(approved.id));
 }
 
 #[test]
@@ -393,9 +407,9 @@ fn approve_lets_the_retry_through_once_and_deny_does_not() {
         driver: DriverId::from_u128(5_000),
         command: "wrangler deploy --env production".into(),
     };
-    assert_eq!(once.take(f.backend, &retry), Some(first.id));
+    assert_eq!(once.take(f.backend, None, &retry), Some(first.id));
     assert_eq!(
-        once.take(f.backend, &retry),
+        once.take(f.backend, None, &retry),
         None,
         "the next attempt is held again"
     );
@@ -411,5 +425,5 @@ fn approve_lets_the_retry_through_once_and_deny_does_not() {
             result: None,
         }
     );
-    assert_eq!(once.take(f.backend, &second.request), None);
+    assert_eq!(once.take(f.backend, None, &second.request), None);
 }

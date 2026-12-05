@@ -996,6 +996,7 @@ fn project_events() -> Vec<ProjectEvent> {
             purpose: x100_core::environment::EnvironmentPurpose::Compute,
             url: None,
             status: x100_core::environment::EnvironmentStatus::Active,
+            http: None,
         }),
         P::EnvironmentUpdated(x100_core::environment::Environment {
             id: x100_core::id::EnvironmentId::from_u128(1),
@@ -1009,7 +1010,18 @@ fn project_events() -> Vec<ProjectEvent> {
             purpose: x100_core::environment::EnvironmentPurpose::Production,
             url: Some("https://fernleaf.example".into()),
             status: x100_core::environment::EnvironmentStatus::Active,
+            http: None,
         }),
+        P::EnvironmentHttpConfigured {
+            environment: x100_core::id::EnvironmentId::from_u128(1),
+            capability: Some(Box::new(x100_core::environment::http::HttpCapability {
+                base_url: "https://fernleaf.example".into(),
+                ..Default::default()
+            })),
+        },
+        P::EnvironmentHttpReconciled {
+            operation: ActionId::from_u128(1),
+        },
         P::EnvironmentRemoved {
             environment: x100_core::id::EnvironmentId::from_u128(1),
         },
@@ -1418,6 +1430,8 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::EnvironmentAdded(_) => "EnvironmentAdded",
         P::EnvironmentUpdated(_) => "EnvironmentUpdated",
         P::EnvironmentRemoved { .. } => "EnvironmentRemoved",
+        P::EnvironmentHttpConfigured { .. } => "EnvironmentHttpConfigured",
+        P::EnvironmentHttpReconciled { .. } => "EnvironmentHttpReconciled",
         P::EvidenceRecorded(_) => "EvidenceRecorded",
         P::EvidenceRemoved { .. } => "EvidenceRemoved",
         P::Removed { .. } => "Removed",

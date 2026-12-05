@@ -5,6 +5,13 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Environment HTTP capabilities (E1).** Project Settings and builder MCP can configure HTTP
+  operations on an environment. An active run discovers them and sends a request through the
+  daemon's vault proxy. The gate fences each operation to its grant and revision, and the task
+  records its sanitized evidence. Stage and production writes wait at the default gate level.
+  Claimed writes with an unknown outcome require reconciliation before more writes can start.
+  Configuration and evidence are additive log shapes. Existing logs fold without migration.
+
 - **Thread context, direct messages and no Trials (2026-12-03, branch `t3/agent-backend-tools`).**
   - **Decided by the owner, 2026-12-03:** Trials and the lab are gone; an agent may message its immediate manager
     and any agent below it, the chief the builder; agents search and read threads with one tool, and their

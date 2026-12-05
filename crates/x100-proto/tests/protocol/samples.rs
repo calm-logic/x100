@@ -608,6 +608,22 @@ pub fn samples() -> Vec<Sample> {
             Done {},
         ),
         s(
+            SetEnvironmentHttp {
+                project: prj,
+                environment: EnvironmentId::local(),
+                expected_revision: None,
+                capability: None,
+            },
+            Done {},
+        ),
+        s(
+            ReconcileEnvironmentHttp {
+                project: prj,
+                operation: ActionId::from_u128(1),
+            },
+            Done {},
+        ),
+        s(
             SetObjective {
                 project: prj,
                 objective: Some(x100_core::objective::Objective {

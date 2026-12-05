@@ -288,6 +288,7 @@ impl ProjectState {
                 host, method, path, ..
             } => crate::action::egress_phrase(method, host, path),
             Request::Merge { task } => format!("the merge of {}", self.title(*task)),
+            Request::EnvironmentHttp(op) => format!("the HTTP operation on {}", op.environment),
         };
         Some(self.about(
             s,

@@ -10,6 +10,10 @@ pub enum Tool {
     DeleteProject,
     Settings,
     ChangeSetting,
+    Environments,
+    SetEnvironmentHttp,
+    RemoveEnvironmentHttp,
+    ReconcileEnvironmentHttp,
     RunAfterMerge,
     DaemonSettings,
     ChangeDaemonSetting,
@@ -154,6 +158,41 @@ pub const TOOLS: &[Spec] = &[
                 the after-merge command and its last run. \
                 Each line shows the `change` that `change_setting` takes for it.",
         params: &[PROJECT],
+    },
+    Spec {
+        tool: Tool::Environments,
+        name: "environments",
+        about: "List the project's environments and their HTTP configurations. Credentials appear only as vault references.",
+        params: &[PROJECT],
+    },
+    Spec {
+        tool: Tool::SetEnvironmentHttp,
+        name: "set_environment_http",
+        about: "Add or replace an environment's HTTP capability.",
+        params: &[
+            PROJECT,
+            req("environment", Kind::Text, "The environment id."),
+            req(
+                "capability",
+                Kind::Object,
+                "HTTP configuration with base_url and optional credential vault reference, auth_header_template, allowed_paths, methods, read_endpoints, allowed_addresses, allowed_response_headers, approved_response_fields, approved_request_fields and approved_query_parameters.",
+            ),
+        ],
+    },
+    Spec {
+        tool: Tool::RemoveEnvironmentHttp,
+        name: "remove_environment_http",
+        about: "Remove an environment's HTTP capability.",
+        params: &[
+            PROJECT,
+            req("environment", Kind::Text, "The environment id."),
+        ],
+    },
+    Spec {
+        tool: Tool::ReconcileEnvironmentHttp,
+        name: "reconcile_environment_http",
+        about: "Record that you checked an unknown write upstream. This never retries the operation.",
+        params: &[PROJECT, req("operation", Kind::Text, "The operation id.")],
     },
     Spec {
         tool: Tool::ChangeSetting,

@@ -41,6 +41,10 @@ impl AllowedOnce {
     /// grant; a tool call is carried out by the daemon and a merge is done, so neither does.
     /// Approving the same action twice grants once.
     pub fn grant(&mut self, action: &Action, task: Option<TaskId>) -> bool {
+        let task = match &action.request {
+            Request::EnvironmentHttp(operation) => Some(operation.task),
+            _ => task,
+        };
         let Some(permit) = Permit::of(&action.request) else {
             return false;
         };
@@ -58,12 +62,17 @@ impl AllowedOnce {
 
     /// Lets `request` through if `agent` holds a grant for exactly it, and uses the grant up.
     /// Returns the approved action, which the caller marks carried out.
-    pub fn take(&mut self, agent: AgentId, request: &Request) -> Option<ActionId> {
+    pub fn take(
+        &mut self,
+        agent: AgentId,
+        task: Option<TaskId>,
+        request: &Request,
+    ) -> Option<ActionId> {
         let want = Permit::of(request)?;
         let at = self
             .grants
             .iter()
-            .position(|g| g.agent == agent && g.permit == want)?;
+            .position(|g| g.agent == agent && g.task == task && g.permit == want)?;
         Some(self.grants.remove(at).action)
     }
 
@@ -94,7 +103,10 @@ impl AllowedOnce {
         if record.open_tasks.is_empty() && state.ever_assigned(agent) {
             return once;
         }
-        let task = state.current_task(agent).map(|t| t.task.id);
+        let task = match request {
+            Request::EnvironmentHttp(op) => Some(op.task),
+            _ => state.current_task(agent).map(|t| t.task.id),
+        };
         once.grants = state
             .unused_approvals(agent, &permit)
             .map(|action| Grant {

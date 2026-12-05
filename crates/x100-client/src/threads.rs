@@ -345,6 +345,11 @@ fn step(s: &Step) -> String {
         Step::Approved => "approved".into(),
         Step::Denied => "denied".into(),
         Step::CarriedOut => "carried out".into(),
+        Step::EnvironmentHttp(e) => format!(
+            "environment HTTP {:?}: {}",
+            e.status,
+            serde_json::to_string(e).expect("HTTP evidence serializes")
+        ),
         Step::Failed { error } => format!("failed: {}", clip(error, 200)),
     }
 }

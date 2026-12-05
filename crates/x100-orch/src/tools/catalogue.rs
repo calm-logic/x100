@@ -68,6 +68,8 @@ pub(crate) enum Tool {
     ListCodebases,
     AddCodebase,
     ListEnvironments,
+    Environments,
+    EnvHttp,
     UpsertEnvironment,
     AddEvidence,
     ClassifyBatch,
@@ -114,7 +116,7 @@ pub(crate) const ON_MAIN: &str = "Your work is on the project's main branch now.
      inbox.";
 
 impl Tool {
-    pub const ALL: [Tool; 64] = [
+    pub const ALL: [Tool; 66] = [
         Tool::Delegate,
         Tool::Review,
         Tool::ReadMergeRequest,
@@ -175,6 +177,8 @@ impl Tool {
         Tool::ListCodebases,
         Tool::AddCodebase,
         Tool::ListEnvironments,
+        Tool::Environments,
+        Tool::EnvHttp,
         Tool::UpsertEnvironment,
         Tool::AddEvidence,
         Tool::ClassifyBatch,
@@ -243,6 +247,8 @@ impl Tool {
             ToolCall::ListCodebases {} => Tool::ListCodebases,
             ToolCall::AddCodebase { .. } => Tool::AddCodebase,
             ToolCall::ListEnvironments {} => Tool::ListEnvironments,
+            ToolCall::Environments {} => Tool::Environments,
+            ToolCall::EnvHttp(_) => Tool::EnvHttp,
             ToolCall::UpsertEnvironment { .. } => Tool::UpsertEnvironment,
             ToolCall::AddEvidence { .. } => Tool::AddEvidence,
             ToolCall::ClassifyBatch { .. } => Tool::ClassifyBatch,
@@ -318,6 +324,8 @@ impl Tool {
             Tool::ListCodebases => "list_codebases",
             Tool::AddCodebase => "add_codebase",
             Tool::ListEnvironments => "list_environments",
+            Tool::Environments => "environments",
+            Tool::EnvHttp => "env_http",
             Tool::UpsertEnvironment => "upsert_environment",
             Tool::AddEvidence => "add_evidence",
             Tool::ClassifyBatch => "classify_batch",
@@ -391,6 +399,7 @@ impl Tool {
                 | Tool::ReadSpecDoc
                 | Tool::ListCodebases
                 | Tool::ListEnvironments
+                | Tool::Environments
         )
     }
 
@@ -949,6 +958,10 @@ impl Tool {
             Tool::AddCodebase => {
                 "Managers only. Attach an additional git codebase to this project by name and \
                  path, with optional default branch and hosted repository slug."
+            }
+            Tool::Environments => "List the environment HTTP capabilities this run may use.",
+            Tool::EnvHttp => {
+                "Send an HTTP request through an environment capability. Use a leading slash and canonical path segments. Send query parameters separately and pass the body as JSON. Reuse an operation id to look up the recorded outcome. Held requests go out only after the builder approves them."
             }
             Tool::ListEnvironments => {
                 "List all local and Homebox remote environments configured for this project \

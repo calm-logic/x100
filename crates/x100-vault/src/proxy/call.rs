@@ -28,7 +28,7 @@ use tokio_rustls::TlsConnector;
 use x100_core::credential::UseOutcome;
 use x100_core::id::CredentialRef;
 
-use super::{Proxy, Shared};
+use super::{EnvironmentCall, Proxy, Shared};
 use crate::refs::{self, Decide};
 use crate::store::Denied;
 
@@ -36,11 +36,7 @@ use crate::store::Denied;
 /// integration's list of projects a few hundred kilobytes at most.
 const MAX_ANSWER: usize = 4 << 20;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CallMethod {
-    Get,
-    Post,
-}
+pub use x100_core::environment::http::HttpMethod as CallMethod;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scheme {
@@ -50,7 +46,7 @@ pub enum Scheme {
 }
 
 /// One request the daemon makes.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct DaemonCall {
     pub method: CallMethod,
     pub scheme: Scheme,
@@ -65,9 +61,17 @@ pub struct DaemonCall {
     pub body: Vec<u8>,
     /// For the whole call: connecting, sending and reading the answer.
     pub timeout: Duration,
+    pub environment: Option<EnvironmentCall>,
 }
 
 impl DaemonCall {
+    pub fn effective_port(&self) -> u16 {
+        self.port.unwrap_or(match self.scheme {
+            Scheme::Https => 443,
+            Scheme::Http => 80,
+        })
+    }
+
     /// The host, with the port when it is not the scheme's own: what a credential's scope names
     /// and what the `Host` header carries. A key for a Homebox on `127.0.0.1:7765` reaches no
     /// other service on loopback.
@@ -92,14 +96,21 @@ pub struct Called {
     /// The answer's status and its body, redacted of every value the vault knows; or why there
     /// was no answer.
     pub answer: Result<(u16, Vec<u8>), String>,
+    pub attempted: bool,
+    pub output: Option<x100_core::environment::http::HttpOutput>,
 }
 
 impl Proxy {
     /// Sends `call` to its host: over TLS, or as plain HTTP to an opened loopback port.
-    pub async fn call(&self, call: DaemonCall) -> Called {
+    pub async fn call(&self, mut call: DaemonCall) -> Called {
+        if let Some(scope) = call.environment.take() {
+            return self.call_environment(call, scope).await;
+        }
         let shared = &self.shared;
         let refused = |why: String| Called {
             used: None,
+            attempted: false,
+            output: None,
             answer: Err(why),
         };
         let plain_to = match call.scheme {
@@ -123,7 +134,7 @@ impl Proxy {
             host: call.authority(),
             used: None,
         };
-        let request = request(&call, &mut swap);
+        let request = request(&call, Some(&mut swap));
         let used = swap.used.take();
         drop(swap);
         let answer = match request {
@@ -153,6 +164,8 @@ impl Proxy {
         };
         let redactor = shared.vault.redactor();
         Called {
+            output: None,
+            attempted: true,
             used,
             answer: answer.map(|(status, body)| (status, redactor.redact(&body))),
         }
@@ -196,12 +209,18 @@ impl Proxy {
     }
 }
 
-fn request(call: &DaemonCall, swap: &mut Swap) -> Result<Request<Full<Bytes>>, String> {
+pub(super) fn request(
+    call: &DaemonCall,
+    mut swap: Option<&mut Swap>,
+) -> Result<Request<Full<Bytes>>, String> {
     let mut headers = HeaderMap::new();
     for (name, value) in &call.headers {
         let name =
             HeaderName::from_bytes(name.as_bytes()).map_err(|e| format!("header {name:?}: {e}"))?;
-        let swapped = refs::swap_all(value.as_bytes(), swap);
+        let swapped = swap.as_mut().map_or_else(
+            || value.as_bytes().to_vec(),
+            |swap| refs::swap_all(value.as_bytes(), *swap),
+        );
         let value = HeaderValue::from_bytes(&swapped)
             .map_err(|_| format!("header {name} is not a header value"))?;
         headers.append(name, value);
@@ -219,6 +238,10 @@ fn request(call: &DaemonCall, swap: &mut Swap) -> Result<Request<Full<Bytes>>, S
     let method = match call.method {
         CallMethod::Get => Method::GET,
         CallMethod::Post => Method::POST,
+        CallMethod::Head => Method::HEAD,
+        CallMethod::Put => Method::PUT,
+        CallMethod::Patch => Method::PATCH,
+        CallMethod::Delete => Method::DELETE,
     };
     if call.method == CallMethod::Post || !call.body.is_empty() {
         headers.insert(header::CONTENT_LENGTH, HeaderValue::from(call.body.len()));
@@ -275,7 +298,7 @@ async fn exchange<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
 
 /// Swaps the call's own credential, if its scope allows the host, and leaves every other
 /// reference as it is.
-struct Swap {
+pub(super) struct Swap {
     shared: Arc<Shared>,
     credential: Option<CredentialRef>,
     /// The call's authority: the host, with its port when not the scheme's own.

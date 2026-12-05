@@ -14,6 +14,7 @@
 
 mod body;
 mod call;
+mod environment;
 mod forward;
 pub(crate) mod tls;
 
@@ -34,6 +35,7 @@ use x100_core::id::{ActionId, CredentialRef};
 use crate::scope::Requester;
 use crate::{Vault, VaultError};
 pub use call::{CallMethod, Called, DaemonCall, Scheme};
+pub use environment::EnvironmentCall;
 pub use tls::{Authority, UpstreamTrust};
 
 /// Where a host in [`ProxyConfig::resolve`] is sent instead of being looked up.

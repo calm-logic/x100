@@ -288,6 +288,12 @@ methods! {
     /// repository is x100's to record: each is `rejected` here.
     ChangeProjectSetting, "projects.set", ChangeProjectSetting => Done, [NotFound, Rejected];
 
+    /// Sets an environment's HTTP capability by vault reference, or removes it with `null`.
+    SetEnvironmentHttp, "environments.set_http", SetEnvironmentHttp => Done, [NotFound, WrongState, Rejected];
+
+    /// Records that the builder checked the upstream outcome of an unknown write.
+    ReconcileEnvironmentHttp, "environments.reconcile_http", ReconcileEnvironmentHttp => Done, [NotFound, WrongState];
+
     /// Sets the project's objective, changes it, or clears it with `null`: a command the daemon
     /// runs as the builder, outside every sandbox, on a copy of the project's main branch at the
     /// end of each round, which prints its score as the last line of its output. Setting one

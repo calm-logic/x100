@@ -22,6 +22,7 @@
 //! spec, note or file name a driver sends holds one.
 
 mod carry;
+pub(crate) mod environment;
 pub(crate) mod hold;
 #[cfg(test)]
 mod tests;
@@ -93,6 +94,7 @@ pub struct Desk {
     shared: OnceLock<Weak<Shared>>,
     /// What `record_evidence` records with, set once by the daemon. Without it the tool fails.
     recorder: OnceLock<Arc<dyn x100_recorder::Record>>,
+    environment_calls: Mutex<HashMap<ActionId, environment::Pending>>,
 }
 
 /// An admitted call, counted in flight while it lives.
@@ -130,6 +132,7 @@ impl Desk {
             integrations: OnceLock::new(),
             shared: OnceLock::new(),
             recorder: OnceLock::new(),
+            environment_calls: Mutex::new(HashMap::new()),
         })
     }
 
@@ -264,6 +267,11 @@ impl Desk {
     }
 
     async fn carry(&self, ticket: &Ticket, call: ToolCall) -> Result<String, String> {
+        let call = match call {
+            ToolCall::EnvHttp(input) => return self.environment_http(ticket, *input).await,
+            ToolCall::Environments {} => return self.environments(ticket).await,
+            call => call,
+        };
         let (driver, tool) = (ticket.driver, Tool::of(&call));
         let call = crate::redact::value(&self.redactor, &call)
             .ok_or("the call could not be cleared of credential values, so it is refused")?;
@@ -464,13 +472,22 @@ impl Desk {
             let answered = self.answered.notified();
             tokio::pin!(answered);
             answered.as_mut().enable();
-            {
+            let ready = {
                 let mut passes = self.passes.lock().expect("desk lock");
                 let pass = passes.get_mut(&driver)?;
                 pass.closed = true;
-                if pass.in_flight == 0 {
-                    return pass.last;
+                (pass.in_flight == 0).then(|| (Arc::clone(&pass.ctx), pass.last))
+            };
+            if let Some((ctx, last)) = ready {
+                if !self
+                    .environment_calls
+                    .lock()
+                    .expect("environment HTTP lock")
+                    .is_empty()
+                {
+                    self.discard_environment_calls(ctx, driver).await;
                 }
+                return last;
             }
             answered.await;
         }

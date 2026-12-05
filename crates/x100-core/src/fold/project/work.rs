@@ -664,6 +664,10 @@ impl ProjectState {
                 ch.part(ProjectPart::HeldActions);
             }
             ActionEvent::Failed { error } => rec.error = Some(error.clone()),
+            ActionEvent::Refused { error } => {
+                rec.error = Some(error.clone());
+                ch.part(ProjectPart::HeldActions);
+            }
             _ => {}
         }
         ch.record(record);

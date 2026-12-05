@@ -558,6 +558,7 @@ pub fn recorded(
                 ActionEvent::Denied => "denied",
                 ActionEvent::CarriedOut => "carried out",
                 ActionEvent::Failed { .. } => "failed",
+                ActionEvent::Refused { .. } => "refused",
             }),
             ProjectEvent::RoutineEgress(r) if r.action == action => Some(match r.ended {
                 Ended::CarriedOut => "routine, carried out",

@@ -54,6 +54,7 @@ impl Shown {
         let action = &record.action;
         let task = match &action.request {
             Request::Merge { task } => state.task(*task),
+            Request::EnvironmentHttp(op) => state.task(op.task),
             _ => state.current_task(action.agent),
         };
         Some(Shown {
@@ -71,7 +72,9 @@ impl Shown {
                 id: t.task.id,
                 title: t.task.title.clone(),
             }),
-            always_held: crate::gate::always_held(kind),
+            always_held: crate::gate::always_held(kind)
+                || matches!(&action.request,
+                Request::EnvironmentHttp(op) if !op.read && op.purpose == Some(x100_core::environment::EnvironmentPurpose::Production)),
         })
     }
 }
@@ -104,6 +107,17 @@ fn title(state: &ProjectState, task: TaskId) -> String {
 fn what(state: &ProjectState, request: &Request) -> String {
     match request {
         Request::Tool { call, .. } => describe(state, call),
+        Request::EnvironmentHttp(op) => op.request.as_ref().map_or_else(
+            || format!("Environment HTTP operation on {}", op.environment),
+            |request| {
+                format!(
+                    "Send to {} ({:?})\n{}",
+                    op.environment,
+                    op.purpose,
+                    serde_json::to_string_pretty(request).expect("the request view serializes")
+                )
+            },
+        ),
         Request::Command { command, .. } => {
             format!("Run the command `{}`", shorten(command, 300))
         }
@@ -465,6 +479,8 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
             shorten(path, 160)
         ),
         T::ListEnvironments {} => "List the project's environments".to_owned(),
+        T::Environments {} => "List environments authorized for this run".into(),
+        T::EnvHttp(_) => "Send an environment HTTP request".into(),
         T::UpsertEnvironment { name, .. } => {
             format!("Update environment \"{}\"", shorten(name, 100))
         }

@@ -19,6 +19,10 @@ pub fn recover(store: &ProjectStore, clock: &dyn Clock) -> x100_store::Result<Ve
             .map(|d| (d.driver.id, d.driver.agent, d.state.clone()))
             .collect()
     });
+    let unfinished = store
+        .log
+        .with_state(|s| crate::desk::environment::recover(s, clock));
+    store.log.append_all(unfinished)?;
     let mut recovered = Vec::new();
     for (driver, agent, state) in live {
         let event = match state {

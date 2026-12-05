@@ -750,6 +750,20 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
         P::EnvironmentRemoved { environment } => {
             format!("Removed environment {}", n.environment(*environment))
         }
+        P::EnvironmentHttpConfigured {
+            environment,
+            capability,
+        } => format!(
+            "{} HTTP for {environment}",
+            if capability.is_some() {
+                "Configured"
+            } else {
+                "Removed"
+            },
+        ),
+        P::EnvironmentHttpReconciled { operation } => {
+            format!("Reconciled HTTP operation {operation}")
+        }
         P::EvidenceRecorded(ev) => format!(
             "Recorded evidence on {}: {}",
             n.task(ev.task),

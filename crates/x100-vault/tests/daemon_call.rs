@@ -96,6 +96,7 @@ fn call(rig: &Rig, host: &str) -> DaemonCall {
         ],
         body: format!("{{\"input\":\"an agent wrote {}\"}}", rig.reference).into_bytes(),
         timeout: Duration::from_secs(10),
+        environment: None,
     }
 }
 
@@ -195,6 +196,7 @@ async fn plain_http_reaches_only_an_opened_loopback_port_and_never_from_a_route(
         headers: vec![("authorization".into(), format!("Bearer {}", s.reference))],
         body: Vec::new(),
         timeout: Duration::from_secs(10),
+        environment: None,
     };
     let closed = s.proxy.call(get.clone()).await;
     assert!(closed.answer.unwrap_err().contains("loopback"));
@@ -238,4 +240,37 @@ async fn plain_http_reaches_only_an_opened_loopback_port_and_never_from_a_route(
 
     s.proxy.close_loopback(server.port);
     assert!(s.proxy.call(get).await.answer.is_err());
+}
+
+#[tokio::test]
+async fn an_environment_credential_refused_for_the_project_sends_nothing() {
+    use x100_core::driver::Purpose;
+    use x100_core::environment::http::AuthHeaderTemplate;
+    use x100_vault::EnvironmentCall;
+
+    let ca = TestCa::new();
+    let (server, got) = echo(&ca).await;
+    let rig = rig(&ca, server.port);
+    let mut request = call(&rig, DECIDER);
+    request.port = Some(server.port);
+    // The credential is daemon-only. The live project requester must be refused before sending.
+    request.environment = Some(EnvironmentCall {
+        requester: requester(Purpose::Work),
+        address: (Ipv4Addr::LOCALHOST, server.port).into(),
+        allowed_addresses: [IpAddr::V4(Ipv4Addr::LOCALHOST)].into(),
+        auth_header_template: Some(AuthHeaderTemplate {
+            name: "authorization".into(),
+            template: "Bearer {credential}".into(),
+        }),
+        allowed_response_headers: Default::default(),
+        approved_response_fields: None,
+    });
+    let called = rig.proxy.call(request).await;
+    assert_eq!(
+        called.used,
+        Some(UseOutcome::Refused(Refusal::ProjectNotAllowed))
+    );
+    assert!(!called.attempted);
+    assert!(called.answer.is_err());
+    assert!(got.lock().unwrap().is_empty());
 }

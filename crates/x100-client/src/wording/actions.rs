@@ -19,6 +19,10 @@ pub fn request(n: &Names, r: &Request) -> String {
             host, method, path, ..
         } => format!("send {}", egress_phrase(method, host, path)),
         Request::Merge { task } => format!("merge the work on {}", n.task(*task)),
+        Request::EnvironmentHttp(op) => format!(
+            "make an HTTP request on {} ({:?})",
+            op.environment, op.purpose
+        ),
     }
 }
 
@@ -149,6 +153,8 @@ fn tool(n: &Names, call: &ToolCall) -> String {
         }
         ToolCall::ListCodebases {} => "list the project's codebases".into(),
         ToolCall::AddCodebase { name, .. } => format!("add codebase {}", quote(name)),
+        ToolCall::Environments {} => "list environments available to this run".into(),
+        ToolCall::EnvHttp(_) => "make an environment HTTP request".into(),
         ToolCall::ListEnvironments {} => "list the project's environments".into(),
         ToolCall::UpsertEnvironment { name, .. } => format!("update environment {}", quote(name)),
         ToolCall::AddEvidence { task, .. } => format!("attach evidence to {}", n.task(*task)),
@@ -271,6 +277,19 @@ fn team_change_short(n: &Names, change: &x100_core::team::TeamChange) -> String 
 /// Concise detail lines explaining what a held action will actually change, shown beneath its
 /// headline so the builder can decide without guessing.
 pub fn request_details(n: &Names, r: &Request) -> Vec<String> {
+    if let Request::EnvironmentHttp(op) = r {
+        return op
+            .request
+            .as_ref()
+            .map(|request| {
+                serde_json::to_string_pretty(request)
+                    .expect("the request view serializes")
+                    .lines()
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+    }
     let Request::Tool { call, .. } = r else {
         return Vec::new();
     };
@@ -441,6 +460,7 @@ pub(super) fn action_event(n: &Names, action: ActionId, event: &ActionEvent) -> 
         A::Denied => format!("The builder denied: {what}"),
         A::CarriedOut => format!("Carried out: {what}"),
         A::Failed { error } => format!("Failed: {what}. {}", snippet(error)),
+        A::Refused { error } => format!("Refused: {what}. {}", snippet(error)),
     }
 }
 

@@ -126,6 +126,28 @@ impl App {
                             self.change(project, SettingChange::Check(Some(check)));
                         }
                     }
+                    Setting::EnvironmentHttp(environment) => {
+                        let http = p
+                            .as_ref()
+                            .and_then(|p| p.environment(environment))
+                            .and_then(|e| e.http.as_ref());
+                        let revision = http.map(|h| h.revision);
+                        let current = http.map_or_else(
+                            || r#"{"base_url":"https://","allowed_paths":["/api"]}"#.into(),
+                            |h| {
+                                serde_json::to_string(&h.config)
+                                    .expect("HTTP capability serializes")
+                            },
+                        );
+                        self.ask_with(
+                            "HTTP capability JSON (use vault references), or null to remove",
+                            Then::EnvironmentHttp {
+                                environment,
+                                revision,
+                            },
+                            &current,
+                        );
+                    }
                     Setting::ClearCheck => self.change(project, SettingChange::Check(None)),
                     Setting::Sandbox => {
                         let now = settings
@@ -292,6 +314,27 @@ impl App {
                 client.send_back(project, task, text).await?;
                 Ok("Sent back: the work goes back with your comments".into())
             }),
+            Then::EnvironmentHttp {
+                environment,
+                revision,
+            } => {
+                match serde_json::from_str::<Option<x100_core::environment::http::HttpCapability>>(
+                    &text,
+                ) {
+                    Ok(capability) => self.spawn(async move {
+                        client
+                            .request(x100_proto::SetEnvironmentHttp {
+                                project,
+                                environment,
+                                capability,
+                                expected_revision: revision,
+                            })
+                            .await?;
+                        Ok("Environment HTTP capability updated".into())
+                    }),
+                    Err(_) => self.fail("Enter a valid HTTP capability JSON object or null"),
+                }
+            }
             Then::CheckCommand if !text.is_empty() => {
                 let limit = x100_client::words::duration(x100_core::review::DEFAULT_CHECK_LIMIT);
                 self.ask_with(

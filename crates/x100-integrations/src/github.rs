@@ -264,6 +264,7 @@ pub async fn device_poll(proxy: &Proxy, client_id: &str, device_code: &str) -> P
         ],
         body: body.into_bytes(),
         timeout: Duration::from_secs(20),
+        environment: None,
     };
     let mut body = match proxy.call(call).await.answer {
         Ok((200, body)) => body,

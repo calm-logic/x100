@@ -64,6 +64,7 @@ review-again   review        an_approved_merge_made_again_on_a_moved_main_with_a
 dogfood        dogfood       a_repository_opens_as_a_project_and_a_worker_builds_tests_and_lands_a_change
 access-at      access        a_file_and_a_folder_named_with_at_are_every_agents_of_the_project_and_no_one_elses
 access-request access        a_path_written_plainly_or_wanted_by_an_agent_is_seen_only_once_the_builder_approves
+environment-http environment_http environment_operations_are_scoped_approved_disclosed_and_recovered
 "
 
 mkdir -p "$root/target/tmp"

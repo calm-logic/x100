@@ -44,6 +44,11 @@ pub(crate) fn decide(
             record.state.name()
         )));
     }
+    if let Request::EnvironmentHttp(_) = &record.action.request {
+        return shared
+            .desk
+            .decide_environment_http(ctx, &w, record, decision);
+    }
     let action = record.action;
     let clock = w.clock();
     let decided = (
@@ -174,7 +179,10 @@ pub(crate) fn unfinished(state: &ProjectState, clock: &dyn Clock) -> Events {
         let id = record.action.id;
         match &record.action.request {
             Request::Tool { .. } => {}
-            Request::Merge { .. } | Request::Command { .. } | Request::Egress { .. } => continue,
+            Request::Merge { .. }
+            | Request::Command { .. }
+            | Request::Egress { .. }
+            | Request::EnvironmentHttp(_) => continue,
         }
         out.push(gate::finished(id, Some(NOT_CARRIED_OUT.into())));
         out.push(deliver(

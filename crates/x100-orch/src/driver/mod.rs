@@ -683,7 +683,12 @@ impl Actor_ {
     /// Records one item, with the redaction every item gets before it is stored, in the thread it
     /// belongs to. An item whose source is stored already is the same item read again, and is not
     /// recorded twice.
-    async fn record(&self, item: Item, place: Place) -> Recorded {
+    async fn record(&self, mut item: Item, place: Place) -> Recorded {
+        if let Item::ToolCall { name, input, .. } = &mut item
+            && matches!(name.rsplit("__").next(), Some("env_http"))
+        {
+            *input = serde_json::json!({"request": "See the daemon's environment HTTP action"});
+        }
         let Some(item) = redact::value(&self.shared.redactor, &item) else {
             eprintln!(
                 "x100: an entry of {}'s transcript could not be cleared of credential values and is left out",

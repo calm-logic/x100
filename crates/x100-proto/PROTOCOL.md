@@ -1614,6 +1614,45 @@ Errors: not_found, rejected
 {}
 ```
 
+### `environments.set_http`
+
+Sets an environment's HTTP capability by vault reference, or removes it with `null`.
+
+Params type `SetEnvironmentHttp`, result type `Done`.
+
+Errors: not_found, wrong_state, rejected
+
+```json params
+{
+  "capability": null,
+  "environment": "env_00000000000000000000000001",
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{}
+```
+
+### `environments.reconcile_http`
+
+Records that the builder checked the upstream outcome of an unknown write.
+
+Params type `ReconcileEnvironmentHttp`, result type `Done`.
+
+Errors: not_found, wrong_state
+
+```json params
+{
+  "operation": "act_00000000000000000000000001",
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{}
+```
+
 ### `projects.set_objective`
 
 Sets the project's objective, changes it, or clears it with `null`: a command the daemon runs as the builder, outside every sandbox, on a copy of the project's main branch at the end of each round, which prints its score as the last line of its output. Setting one opens a round when none is going and gives the chief a task for it; a change to an open round's objective holds from the next round. Clearing it drops an open round. Before the project is set up, and while a round is being scored, it is `wrong_state`; an objective that fails its checks, or whose round budget is more than the project's, is `rejected`.

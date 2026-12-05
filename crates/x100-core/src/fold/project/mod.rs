@@ -232,6 +232,8 @@ pub struct ProjectState {
     /// First-class execution and deployment environments (local and Homebox remote).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) environments: BTreeMap<EnvironmentId, Environment>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub(super) reconciled_http: BTreeSet<ActionId>,
     /// First-class evidence items linked to tasks and environments.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) evidences: BTreeMap<EvidenceId, EvidenceEntry>,
@@ -396,6 +398,20 @@ impl ProjectState {
                         },
                         spec.code.as_deref().unwrap_or("BRD-1"),
                     )));
+                }
+                false
+            }
+            ProjectEvent::Action {
+                action,
+                event: crate::action::ActionEvent::Allowed | crate::action::ActionEvent::Approved,
+            } => {
+                // Integration refreshes can change an environment through the log directly.
+                // Verify the operation under the same log lock that commits its dispatch claim.
+                if let Some(record) = self.action(*action)
+                    && let crate::action::Request::EnvironmentHttp(op) = &record.action.request
+                    && let Err(why) = self.check_environment_http(op, e.at)
+                {
+                    return refuse(Corrupt::EnvironmentHttpAuthority(why));
                 }
                 false
             }
@@ -654,6 +670,11 @@ impl ProjectState {
             P::EnvironmentAdded(env) => self.environment_added(env, ch),
             P::EnvironmentUpdated(env) => self.environment_updated(env, ch),
             P::EnvironmentRemoved { environment } => self.environment_removed(*environment, ch),
+            P::EnvironmentHttpConfigured {
+                environment,
+                capability,
+            } => self.configure_http(s, *environment, capability.as_deref(), ch),
+            P::EnvironmentHttpReconciled { operation } => self.reconcile_http(s, *operation, ch),
             P::EvidenceRecorded(item) => self.evidence_item_recorded(s, item, ch),
             P::EvidenceRemoved { evidence } => self.evidence_item_removed(*evidence, ch),
         }?;

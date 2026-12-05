@@ -478,8 +478,10 @@ impl Render for Credentials {
                     .child(ui::row(
                         ("help-cred", i),
                         c.name.clone(),
-                        Some(SharedString::from(scope_words(
-                            c.vault, &c.scope, &projects,
+                        Some(SharedString::from(format!(
+                            "{}. Reference {}",
+                            scope_words(c.vault, &c.scope, &projects),
+                            reference,
                         ))),
                         div()
                             .flex()

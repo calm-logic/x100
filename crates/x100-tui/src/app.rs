@@ -131,6 +131,10 @@ pub enum Then {
     SendBack(x100_core::id::TaskId),
     /// The check command, then its time limit.
     CheckCommand,
+    EnvironmentHttp {
+        environment: x100_core::id::EnvironmentId,
+        revision: Option<x100_core::event::Seq>,
+    },
     CheckLimit {
         command: String,
     },

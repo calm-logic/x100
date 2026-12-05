@@ -470,6 +470,8 @@ pub enum ToolCall {
     },
     /// List all execution and deployment environments (local and Homebox remote) of this project.
     ListEnvironments {},
+    Environments {},
+    EnvHttp(Box<crate::environment::http::HttpInput>),
     /// Managers only. Register or update a local or Homebox environment for this project.
     UpsertEnvironment {
         #[serde(default, skip_serializing_if = "Option::is_none")]

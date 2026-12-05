@@ -60,7 +60,7 @@ impl Patterns {
 
     /// Redacts `buf` into `out` as far as the bytes seen decide it, and returns how many bytes of
     /// `buf` were used. With `last` everything is decided.
-    fn run(&self, buf: &[u8], last: bool, out: &mut Vec<u8>) -> usize {
+    fn run(&self, buf: &[u8], last: bool, mask: bool, out: &mut Vec<u8>) -> usize {
         let Some(matcher) = &self.matcher else {
             out.extend_from_slice(buf);
             return buf.len();
@@ -79,7 +79,11 @@ impl Patterns {
                 break;
             }
             out.extend_from_slice(&buf[pos..m.start()]);
-            out.extend_from_slice(self.replacement[m.pattern().as_usize()].as_bytes());
+            if mask {
+                out.extend_from_slice(b"[masked]");
+            } else {
+                out.extend_from_slice(self.replacement[m.pattern().as_usize()].as_bytes());
+            }
             pos = m.end();
         }
         if last {
@@ -139,7 +143,7 @@ impl Redactor {
     pub fn redact(&self, bytes: &[u8]) -> Vec<u8> {
         let (patterns, _) = self.0.snapshot();
         let mut out = Vec::with_capacity(bytes.len());
-        patterns.run(bytes, true, &mut out);
+        patterns.run(bytes, true, false, &mut out);
         out
     }
 
@@ -149,6 +153,22 @@ impl Redactor {
         let out = self.redact(text.as_bytes());
         String::from_utf8(out)
             .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
+    }
+
+    /// Masks a credential without disclosing its reference.
+    pub fn remask(&self, text: &str) -> String {
+        let (patterns, _) = self.0.snapshot();
+        let mut out = Vec::new();
+        patterns.run(text.as_bytes(), true, true, &mut out);
+        String::from_utf8_lossy(&out).into_owned()
+    }
+
+    /// Masks a transfer prefix and drops any final bytes that could begin a credential.
+    pub(crate) fn mask_prefix(&self, bytes: &[u8]) -> Vec<u8> {
+        let (patterns, _) = self.0.snapshot();
+        let mut out = Vec::new();
+        patterns.run(bytes, false, true, &mut out);
+        out
     }
 
     /// A stream redactor for output that arrives in chunks, such as a terminal or a response
@@ -181,7 +201,7 @@ impl RedactStream {
         }
         self.pending.extend_from_slice(chunk);
         let mut out = Vec::with_capacity(self.pending.len());
-        let used = self.patterns.run(&self.pending, false, &mut out);
+        let used = self.patterns.run(&self.pending, false, false, &mut out);
         self.pending.drain(..used);
         out
     }
@@ -189,7 +209,7 @@ impl RedactStream {
     /// Releases what was held back, at the end of the stream.
     pub fn finish(&mut self) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.pending.len());
-        self.patterns.run(&self.pending, true, &mut out);
+        self.patterns.run(&self.pending, true, false, &mut out);
         self.pending.clear();
         out
     }

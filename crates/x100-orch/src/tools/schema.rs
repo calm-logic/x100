@@ -913,7 +913,38 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 ),
             ],
         ),
-        Tool::ListEnvironments => object(&[], &[]),
+        Tool::ListEnvironments | Tool::Environments => object(&[], &[]),
+        Tool::EnvHttp => object(
+            &[
+                (
+                    "environment",
+                    json!({"type":"string","description":"Environment id from environments"}),
+                ),
+                (
+                    "method",
+                    json!({"enum":["GET","HEAD","POST","PUT","PATCH","DELETE"]}),
+                ),
+                (
+                    "path",
+                    json!({"type":"string","description":"Path under the capability base URL"}),
+                ),
+            ],
+            &[
+                (
+                    "query",
+                    json!({"type":"object","additionalProperties":{"type":"string"}}),
+                ),
+                (
+                    "headers",
+                    json!({"type":"object","additionalProperties":{"type":"string"}}),
+                ),
+                ("body", json!({"description":"JSON request body"})),
+                (
+                    "operation_id",
+                    json!({"type":"string","description":"Stable operation id for duplicate requests"}),
+                ),
+            ],
+        ),
         Tool::UpsertEnvironment => object(
             &[
                 (

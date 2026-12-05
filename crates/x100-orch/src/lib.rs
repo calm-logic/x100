@@ -37,6 +37,7 @@ mod decide;
 mod desk;
 mod driver;
 mod egress;
+mod environment_http;
 mod eval;
 mod evidence;
 mod fleet;

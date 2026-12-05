@@ -359,10 +359,125 @@ impl ProjectState {
         env: &Environment,
         ch: &mut Ch,
     ) -> Result<(), Fail> {
-        self.environments.insert(env.id, env.clone());
+        let mut next = env.clone();
+        next.http = self.environment(env.id).and_then(|old| old.http.clone());
+        self.environments.insert(env.id, next);
         ch.part(ProjectPart::Settings)
             .part(ProjectPart::Preview)
             .record(Record::Environment(env.id));
+        Ok(())
+    }
+
+    pub(super) fn configure_http(
+        &mut self,
+        s: Stamp,
+        id: EnvironmentId,
+        capability: Option<&crate::environment::http::HttpCapability>,
+        ch: &mut Ch,
+    ) -> Result<(), Fail> {
+        if s.by != crate::party::Actor::Builder {
+            return Err((
+                Some(Record::Environment(id)),
+                Corrupt::EnvironmentHttpAuthority("only the builder configures environment HTTP"),
+            ));
+        }
+        let env = self
+            .environments
+            .get_mut(&id)
+            .ok_or(unknown(Record::Environment(id)))?;
+        env.http = capability.map(|config| crate::environment::http::ConfiguredHttp {
+            revision: s.seq,
+            config: config.clone(),
+        });
+        ch.part(ProjectPart::Settings)
+            .record(Record::Environment(id));
+        Ok(())
+    }
+
+    pub(super) fn reconcile_http(
+        &mut self,
+        s: Stamp,
+        operation: crate::id::ActionId,
+        ch: &mut Ch,
+    ) -> Result<(), Fail> {
+        if s.by != crate::party::Actor::Builder {
+            return Err((
+                Some(Record::Action(operation)),
+                Corrupt::EnvironmentHttpAuthority("only the builder reconciles environment HTTP"),
+            ));
+        }
+        let ev = self
+            .http_evidence(operation)
+            .ok_or(unknown(Record::Action(operation)))?;
+        if ev.status != crate::environment::http::HttpStatus::Unknown {
+            return Err(unknown(Record::Action(operation)));
+        }
+        self.reconciled_http.insert(operation);
+        ch.part(ProjectPart::Tasks)
+            .record(Record::Action(operation));
+        Ok(())
+    }
+
+    pub fn http_evidence(
+        &self,
+        operation: crate::id::ActionId,
+    ) -> Option<&crate::environment::http::HttpEvidence> {
+        match &self
+            .evidence(crate::environment::http::HttpEvidence::id(operation))?
+            .item
+            .kind
+        {
+            EvidenceKind::EnvironmentHttp(evidence) => Some(evidence),
+            _ => None,
+        }
+    }
+
+    pub fn http_reconciled(&self, operation: crate::id::ActionId) -> bool {
+        self.reconciled_http.contains(&operation)
+    }
+
+    pub fn task_allows_environment_http(&self, actor: crate::id::AgentId, task: TaskId) -> bool {
+        !self.is_paused()
+            && self.stop_covering(task).is_none()
+            && self.stop_holding(actor).is_none()
+            && self.task(task).is_some_and(|t| {
+                matches!(&t.state, crate::task::TaskState::InProgress(a) if a.assignee == actor)
+            })
+    }
+
+    pub fn check_environment_http(
+        &self,
+        op: &crate::environment::http::HttpOperation,
+        now: crate::time::Timestamp,
+    ) -> Result<(), &'static str> {
+        if now >= op.expires {
+            return Err("the environment operation expired");
+        }
+        let run = self
+            .driver(op.run)
+            .ok_or("the operation's run grant ended")?;
+        if !run.state.is_live()
+            || run.driver.agent != op.actor
+            || run.started != op.generation
+            || run.driver.machine != op.executor
+            || run.task != Some(op.task)
+            || !self.acting_drivers(op.actor).contains(&op.run)
+            || !self.task_allows_environment_http(op.actor, op.task)
+        {
+            return Err("the operation's task or run grant ended");
+        }
+        let env = self
+            .environment(op.environment)
+            .ok_or("the environment was removed")?;
+        if !env.http_available_on(op.executor)
+            || env
+                .http
+                .as_ref()
+                .is_none_or(|http| Some(http.revision) != op.revision)
+            || Some(env.purpose) != op.purpose
+        {
+            return Err("the environment capability changed");
+        }
         Ok(())
     }
 
@@ -392,6 +507,7 @@ impl ProjectState {
             purpose: EnvironmentPurpose::Compute,
             url: None,
             status: EnvironmentStatus::Active,
+            http: None,
         });
     }
 
@@ -430,6 +546,7 @@ impl ProjectState {
                     purpose,
                     url,
                     status,
+                    http: existing.and_then(|e| e.http.clone()),
                 },
             );
         }
@@ -443,6 +560,16 @@ impl ProjectState {
         item: &EvidenceItem,
         ch: &mut Ch,
     ) -> Result<(), Fail> {
+        if let EvidenceKind::EnvironmentHttp(evidence) = &item.kind {
+            let id = evidence.operation_id;
+            if s.by != crate::party::Actor::Daemon || item.id != crate::environment::http::HttpEvidence::id(id)
+                || !self.action(id).is_some_and(|record| matches!(&record.action.request,
+                    crate::action::Request::EnvironmentHttp(op) if op.task == item.task && op.environment == item.captured_on))
+            {
+                return Err(unknown(Record::Evidence(item.id)));
+            }
+            self.trail.http_evidence(s.seq, s.at, evidence);
+        }
         if self.evidences.contains_key(&item.id) {
             return Err((Some(Record::Evidence(item.id)), Corrupt::Duplicate));
         }
@@ -476,6 +603,12 @@ impl ProjectState {
         evidence: EvidenceId,
         ch: &mut Ch,
     ) -> Result<(), Fail> {
+        if self
+            .evidence(evidence)
+            .is_some_and(|entry| matches!(entry.item.kind, EvidenceKind::EnvironmentHttp(_)))
+        {
+            return Err(unknown(Record::Evidence(evidence)));
+        }
         let removed = self
             .evidences
             .remove(&evidence)

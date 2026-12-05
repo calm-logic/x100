@@ -101,7 +101,9 @@ pub fn rule(
         | T::ReadMergeRequest { .. }
         | T::ReadSpecDoc { .. }
         | T::ListCodebases {}
-        | T::ListEnvironments {} => &rule::RECALL,
+        | T::ListEnvironments {}
+        | T::Environments {}
+        | T::EnvHttp(_) => &rule::RECALL,
         T::ClassifyBatch { .. } => &rule::CLASSIFY_BATCH,
         T::ListIntegrations {} => &rule::LIST_INTEGRATIONS,
         T::RecordEvidence { .. } => &rule::RECORD_EVIDENCE,

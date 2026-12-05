@@ -74,6 +74,18 @@ pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
         Call::GetProject(p) => out(projects::get(hub, p)),
         Call::CreateProject(p) => out(projects::create(hub, p).await),
         Call::ChangeProjectSetting(p) => out(projects::change_setting(hub, p).await),
+        Call::SetEnvironmentHttp(p) => out(hub
+            .orch
+            .set_environment_http(p.project, p.environment, p.expected_revision, p.capability)
+            .await
+            .map(|()| x100_proto::Done {})
+            .map_err(refused)),
+        Call::ReconcileEnvironmentHttp(p) => out(hub
+            .orch
+            .reconcile_environment_http(p.project, p.operation)
+            .await
+            .map(|()| x100_proto::Done {})
+            .map_err(refused)),
         Call::RenameProject(p) => out(projects::rename(hub, p).await),
         Call::ArchiveProject(p) => out(projects::archive(hub, p).await),
         Call::DeleteProject(p) => out(projects::delete(hub, p).await),

@@ -55,6 +55,9 @@ the server's own build answers again, the calls answer from it.
 | `delete_project` | Deletes a project and x100's data for it. Remote cleanup is off unless asked for. |
 | `settings` | Reads a project's settings, whether it is set up and initialized, each setting with the change that sets it, the chat pick the chief runs on, and the harness accounts with their models. |
 | `change_setting` | Changes one setting, in the protocol's `SettingChange` form. |
+| `environments` | Lists project environments, HTTP policies and vault references. |
+| `set_environment_http`, `remove_environment_http` | Configure or remove a capability on an existing environment. |
+| `reconcile_environment_http` | Record that the builder checked the upstream outcome of an unknown write. |
 | `daemon_settings` | Reads the daemon's own settings, which hold for every project: each with its value, whether it is the default and what the default is, what it does, and the `change_daemon_setting` call that changes it, in the words of the app's and the terminal's daemon page. Also the decision models connected and whether each is on, with no credential. |
 | `change_daemon_setting` | Changes one daemon setting by `name`, with `value` as it would be typed (`70`, `4`, `10m`, `50G`, an absolute path, `on`/`off`) or `reset: true` for its default, and answers with its new line. What the daemon refuses comes back in its words. `name=decision_model value="gemini off"` turns a connected decision model on or off. A switch that asks first, today `run_without_sandbox`, is never turned on by one call: see below. |
 | `release_window` | Ends a usage window's hold that x100 set wrongly, on a login (`login`, its directory) or a key's harness (`harness`), by the window's name (`window`), and says what the window held and the words it was held on. The window reads as unknown until its harness next reports it. A window that holds no work back is refused. The daemon's `harnesses.release_window`, which no agent can reach. |
@@ -84,6 +87,25 @@ the server's own build answers again, the calls answer from it.
 | `stop`, `start_again` | Stops a task or an agent, or starts stopped work again. |
 | `wait` | Waits until something new happens, up to a timeout, and reports what changed. |
 
+### Environment HTTP for agents
+
+The agent's `environments` tool returns the available HTTP capabilities for its active task without
+credential names or references. `env_http` takes `environment`, `method` and `path` plus optional
+`query` and `headers` string maps, a JSON `body` and an `operation_id`. Paths start with a slash
+and are relative to the configured base path. The daemon accepts GET, HEAD, POST, PUT, PATCH and
+DELETE when enabled. GET and POST are the default. A held reply gives the action id as the operation
+id. Approval sends the request held in memory once. Repeat the call with its id to retrieve the
+recorded status or output. To deduplicate a request whose first reply may be lost, supply a fresh
+`act_` ULID in the initial call.
+
+The builder's `set_environment_http` takes a capability object. `credential` is a vault reference
+scoped to the project and authority, including any non-default port. `auth_header_template` is an
+object with `name` and `template`, such as `{"name":"authorization","template":"Bearer {credential}"}`.
+`allowed_paths` and exact `read_endpoints` apply to the effective path including the base path.
+`allowed_addresses` is a list of explicitly granted IPs. Production requires HTTPS and defaults to
+disclosing no body fields. The builder can approve named scalar JSON fields and response headers.
+The action and the task evidence carry the sanitized request and outcome.
+
 ### A switch that asks first
 
 `change_daemon_setting` turns on a setting the app asks about before it turns it on (`Field::ask_before_on` in
@@ -97,7 +119,7 @@ as the builder's, as one from the app is: the two cannot be told apart there.
 ## What it leaves to the app
 
 - Credentials, harness sign-in and API keys, integrations, and connecting or removing a decision model, which
-  takes its key. No tool takes or shows a credential.
+  takes its key. No builder MCP tool takes or shows a credential value.
 - Methods the daemon has that no tool wraps yet: renaming and archiving a project, the objective, a lead's
   budget, an agent's effort range and looks, reverting a team change, skills, reflecting
   now, previews and deploys, taking back a path, and cancelling a job.

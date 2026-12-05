@@ -53,6 +53,7 @@ impl Trail {
             | Request::Command { driver, .. }
             | Request::Egress { driver, .. } => Home::Driver(*driver),
             Request::Merge { task } => Home::Task(*task),
+            Request::EnvironmentHttp(op) => Home::Driver(op.run),
         };
         self.home.insert(action.id, home);
         self.push(home, seq, at, action.id, Step::Proposed);
@@ -67,6 +68,24 @@ impl Trail {
     ) {
         if let Some(home) = self.home.get(&action).copied() {
             self.push(home, seq, at, action, Step::of(event));
+        }
+    }
+
+    pub(super) fn http_evidence(
+        &mut self,
+        seq: Seq,
+        at: Timestamp,
+        evidence: &crate::environment::http::HttpEvidence,
+    ) {
+        let id = evidence.operation_id;
+        if let Some(home) = self.home.get(&id).copied() {
+            self.push(
+                home,
+                seq,
+                at,
+                id,
+                Step::EnvironmentHttp(Box::new(evidence.clone())),
+            );
         }
     }
 

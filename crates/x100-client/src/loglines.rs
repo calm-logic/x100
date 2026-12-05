@@ -417,7 +417,9 @@ fn action_key(request: &Request) -> Option<ActionKey<'_>> {
         Request::Egress {
             method, host, git, ..
         } if egress_is_read(method, *git) => ActionKey::EgressRead(host),
-        Request::Egress { .. } | Request::Merge { .. } => return None,
+        Request::Egress { .. } | Request::Merge { .. } | Request::EnvironmentHttp(_) => {
+            return None;
+        }
     })
 }
 
@@ -530,7 +532,8 @@ fn made(e: &Envelope<ProjectEvent>, n: &Names) -> Made {
                 ActionEvent::Held
                 | ActionEvent::Approved
                 | ActionEvent::Denied
-                | ActionEvent::Failed { .. } => Step::NeverFolds,
+                | ActionEvent::Failed { .. }
+                | ActionEvent::Refused { .. } => Step::NeverFolds,
             },
         )),
         ProjectEvent::RoutineEgress(r) => Some((

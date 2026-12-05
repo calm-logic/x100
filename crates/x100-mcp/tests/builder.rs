@@ -275,6 +275,104 @@ async fn session(script: &str) -> Session {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_builder_adds_edits_and_removes_an_environment_http_capability() {
+    let Session {
+        daemon,
+        mut server,
+        mcp,
+    } = session(SCRIPT).await;
+    let created = call(&mcp, "new_project", json!({})).await;
+    let project = id_in(&created, "Created project", "prj_");
+    let project_id: x100_core::id::ProjectId = project.parse().unwrap();
+    let environment = x100_core::id::EnvironmentId::local();
+    let client = Client::connect(Options::new(daemon.socket(), "environment-http-test"))
+        .await
+        .unwrap();
+    let authority = "app.example.test";
+    let reference = client
+        .request(x100_proto::AddCredential {
+            name: "test reference".into(),
+            value: x100_proto::Secret::new("test-credential-for-builder-env-http"),
+            scope: x100_core::credential::CredentialScope {
+                hosts: [authority.into()].into(),
+                commands: Default::default(),
+                projects: x100_core::credential::Projects::Only([project_id].into()),
+            },
+            vault: None,
+        })
+        .await
+        .unwrap()
+        .credential;
+    let mut config = json!({
+        "base_url": format!("https://{authority}"),
+        "credential": reference,
+        "auth_header_template": {"name":"authorization","template":"Bearer {credential}"},
+        "allowed_paths": ["/api"],
+    });
+    call(
+        &mcp,
+        "set_environment_http",
+        json!({
+            "project": project, "environment": environment, "capability": config,
+        }),
+    )
+    .await;
+    client
+        .wait_for(WAIT, |s| {
+            let p = s.projects.get(&project_id)?;
+            (p.environment(environment)?.http.as_ref()?.config.credential == Some(reference))
+                .then_some(())
+        })
+        .await
+        .unwrap();
+    let listed = call(&mcp, "environments", json!({"project": project})).await;
+    assert!(listed.contains(&reference.to_string()) && listed.contains("/api"));
+    assert!(!listed.contains("test-credential-for-builder-env-http"));
+
+    config["allowed_paths"] = json!(["/v2"]);
+    call(
+        &mcp,
+        "set_environment_http",
+        json!({
+            "project": project, "environment": environment, "capability": config,
+        }),
+    )
+    .await;
+    client
+        .wait_for(WAIT, |s| {
+            let p = s.projects.get(&project_id)?;
+            let config = &p.environment(environment)?.http.as_ref()?.config;
+            (config.allowed_paths.as_deref()? == ["/v2"]).then_some(())
+        })
+        .await
+        .unwrap();
+    assert!(
+        call(&mcp, "environments", json!({"project": project}))
+            .await
+            .contains("/v2")
+    );
+
+    call(
+        &mcp,
+        "remove_environment_http",
+        json!({"project": project, "environment": environment}),
+    )
+    .await;
+    client
+        .wait_for(WAIT, |s| {
+            let p = s.projects.get(&project_id)?;
+            p.environment(environment)?.http.is_none().then_some(())
+        })
+        .await
+        .unwrap();
+    let listed = call(&mcp, "environments", json!({"project": project})).await;
+    let listed: Vec<Value> = serde_json::from_str(&listed).unwrap();
+    assert!(listed.iter().all(|env| env.get("http").is_none()));
+    mcp.cancel().await.unwrap();
+    let _ = server.wait().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_builder_runs_a_project_over_mcp() {
     let Session {
         daemon,

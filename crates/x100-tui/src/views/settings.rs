@@ -241,6 +241,24 @@ pub fn page(c: &Ctx, ig: &crate::integrations::Integrations) -> Page {
         Target::Setting(Setting::RemoteRepo),
     );
     review(&mut page, s);
+    page.blank().heading("Environment HTTP");
+    for env in c.p.environments() {
+        let base = env
+            .http
+            .as_ref()
+            .map_or("No HTTP capability", |http| &http.config.base_url);
+        page.row(
+            spans(vec![
+                span(format!("  {} · {:?}  ", env.name, env.purpose), BOLD),
+                span(base.to_owned(), DIM),
+            ]),
+            Target::Setting(Setting::EnvironmentHttp(env.id)),
+        );
+    }
+    page.styled(
+        "  Enter edits the selected capability. Use a vault reference for authentication.",
+        DIM,
+    );
     after_merge(&mut page, project);
     sandboxes(&mut page, s);
     grants(&mut page, c.p);
@@ -305,7 +323,10 @@ pub fn page(c: &Ctx, ig: &crate::integrations::Integrations) -> Page {
         page.row(
             spans(vec![
                 span(format!("  {}", cell(&cr.name, 22)), Default::default()),
-                span(format!("{vault} · {hosts} · {projects}"), DIM),
+                span(
+                    format!("{vault} · {hosts} · {projects} · {}", cr.reference),
+                    DIM,
+                ),
             ]),
             Target::Credential(cr.reference),
         );

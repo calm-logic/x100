@@ -52,6 +52,42 @@ pub async fn call(
             view::settings(p, d).ok_or_else(|| "the project is not there yet".into())
         }),
         Tool::ChangeSetting => change_setting(c, confirms, a).await,
+        Tool::Environments => {
+            let project = project(c, a)?;
+            let state = c
+                .request(x100_proto::GetProject { project })
+                .await
+                .map_err(failed)?;
+            let environments: Vec<_> = state.environments().collect();
+            serde_json::to_string_pretty(&environments).map_err(|e| e.to_string())
+        }
+        Tool::SetEnvironmentHttp | Tool::RemoveEnvironmentHttp => {
+            let project = project(c, a)?;
+            let environment = parse(a.needed("environment"))?;
+            let capability = (tool == Tool::SetEnvironmentHttp)
+                .then(|| {
+                    serde_json::from_value(a.object("capability")?)
+                        .map_err(|_| "invalid HTTP capability configuration".to_owned())
+                })
+                .transpose()?;
+            c.request(x100_proto::SetEnvironmentHttp {
+                project,
+                environment,
+                expected_revision: None,
+                capability,
+            })
+            .await
+            .map_err(failed)?;
+            Ok("Environment HTTP capability updated".into())
+        }
+        Tool::ReconcileEnvironmentHttp => {
+            let project = project(c, a)?;
+            let operation = parse(a.needed("operation"))?;
+            c.request(x100_proto::ReconcileEnvironmentHttp { project, operation })
+                .await
+                .map_err(failed)?;
+            Ok("Environment HTTP operation reconciled".into())
+        }
         Tool::RunAfterMerge => run_after_merge(c, a).await,
         Tool::DaemonSettings => Ok(c.with_state(|s| view::daemon_settings(&s.daemon))),
         Tool::ChangeDaemonSetting => change_daemon_setting(c, confirms, a).await,
@@ -121,7 +157,19 @@ pub async fn call(
                     "{} wants to {}",
                     p.agent(held.action.agent)
                         .map_or("An agent", |r| r.role.as_str()),
-                    x100_client::wording::request(&names, &held.action.request)
+                    if matches!(
+                        held.action.request,
+                        x100_core::action::Request::EnvironmentHttp(_)
+                    ) {
+                        format!(
+                            "{}\n{}",
+                            x100_client::wording::request(&names, &held.action.request),
+                            x100_client::wording::request_details(&names, &held.action.request)
+                                .join("\n")
+                        )
+                    } else {
+                        x100_client::wording::request(&names, &held.action.request)
+                    }
                 ))
             })?;
             let decision = if approve {

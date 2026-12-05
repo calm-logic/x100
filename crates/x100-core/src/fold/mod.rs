@@ -182,6 +182,8 @@ pub enum Corrupt {
     Inbox(#[from] InboxError),
     #[error(transparent)]
     Budgets(#[from] LeadsOverTotal),
+    #[error("{0}")]
+    EnvironmentHttpAuthority(&'static str),
     #[error("no such record")]
     Unknown,
     #[error("the record already exists")]

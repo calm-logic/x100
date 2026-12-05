@@ -1100,6 +1100,9 @@ pub fn evidence_kind(kind: &EvidenceKind) -> (String, Option<String>) {
             };
             ("Metric".into(), Some(detail))
         }
+        EvidenceKind::EnvironmentHttp(e) => {
+            ("Environment HTTP".into(), Some(format!("{:?}", e.status)))
+        }
         EvidenceKind::Artifact { media_type } => ("Artifact".into(), Some(media_type.clone())),
     }
 }

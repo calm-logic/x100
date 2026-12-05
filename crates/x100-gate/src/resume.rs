@@ -51,7 +51,7 @@ pub struct Resume {
 
 pub fn resume(request: &Request) -> Resume {
     match request {
-        Request::Tool { .. } => Resume {
+        Request::Tool { .. } | Request::EnvironmentHttp(_) => Resume {
             at_once: AtOnce::ToolReplyHeld,
             on_approve: Effect::RunToolCall,
             on_deny: Effect::Drop,

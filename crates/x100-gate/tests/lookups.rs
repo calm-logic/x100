@@ -319,7 +319,8 @@ impl Run {
 /// Every grant a request would find, in the order the daemon's take loop finds them.
 fn takes(mut once: AllowedOnce, agent: AgentId, request: &Request) -> Vec<ActionId> {
     let mut found = Vec::new();
-    while let Some(id) = once.take(agent, request) {
+    let task = once.grants().first().and_then(|g| g.task);
+    while let Some(id) = once.take(agent, task, request) {
         found.push(id);
     }
     found

@@ -3606,6 +3606,41 @@ including encoded forms. The wrapper's limits:
   wrapper refuses while the agent's changes touch that config.
 - This narrows the routes to a credential. It is not a second sandbox.
 
+### Environment HTTP
+
+**Decided** The builder grants a typed HTTP capability to a project environment. The capability
+revision is the sequence of its last configuration event. Its purpose governs policy even when
+the environment kind is Local. A fixed origin and optional base path contain canonical request
+segments, with the query encoded separately. Configured prefixes match on segment boundaries.
+Caller headers are limited to Accept, Accept-Language, If-Match, If-None-Match and If-Unmodified-Since.
+The proxy fixes Host, Content-Length when applicable, and Accept-Encoding. It substitutes the
+vault credential only in the daemon's approved authentication header and requires the reference to
+be scoped to the project and destination. A connection failure or injection refusal never falls
+back to an unauthenticated request.
+
+DNS resolves before approval. The chosen IP and port are pinned and checked again at connection.
+Private addresses need an exact IP grant. Plain HTTP also needs a loopback grant and a
+non-production purpose. HTTPS verifies the name against the upstream certificate. The proxy
+makes one exchange and does not follow redirects. An endpoint is a read only when its exact
+method and effective path are named as read-only and there are no caller headers, parameters or
+body. Production writes always wait for approval. Staging writes are high risk and other writes
+are low risk, so the project's Ask me about level governs them and reads.
+
+The action id is the operation id. The immutable in-memory call is sealed to its project, actor,
+task, run generation, live grant, capability revision, IP, authority, credential reference and
+effective request bytes. At dispatch, the project writer and the log admission check revalidate the grant and
+capability inside the claim transaction that records Allowed or Approved. Held operations expire after two minutes.
+The daemon never replays a claimed write. On restart the recorded outcome is unknown and the
+builder must reconcile it before another write to that environment can start. Duplicate ids
+return the recorded result to the same actor and task.
+
+The response transfer limit is 1 MiB and the displayed body limit is 16 KiB. Production passes
+only allowlisted response headers and named scalar JSON fields from a successful, complete body.
+Known vault values are masked before display truncation. SHA-256 covers the sanitized status,
+headers and body as a JSON array before display truncation. It states whether this was the whole
+output or a prefix of a transfer that hit its limit. The task's typed evidence gives the run
+thread a tool block with the request, ruling and disposition.
+
 ## Gate
 
 **proposed** Two stages. Rules first: a table from action kind and target to a risk level (delete data, deploy

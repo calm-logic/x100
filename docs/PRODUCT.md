@@ -659,6 +659,21 @@ audit; `x100 log --housekeeping` and `--raw` select the same views.
   connections between them, and a live metric per service. The website shows Cloudflare, Neon, AWS and Stripe
   as an example. Agents do the provisioning through the builder's own cloud accounts.
 
+### Environment HTTP
+
+The builder can add, edit or remove an API capability on a project environment from Settings or
+the builder's MCP. It sets the API's base URL, allowed routes and methods, and can select a vault
+credential by reference. Agents on an active task discover the capabilities they can use with
+`environments` and make requests with `env_http`. The daemon sends the request and keeps the
+credential in the vault and the proxy.
+
+The builder approves production writes from the held actions list, which shows the effective
+request with sensitive fields masked. Staging writes wait at the default gate level. A call that
+can change development is allowed at that level. Reads are identified by the API's configured
+endpoints. Production responses show only approved fields and headers. The task and its run thread
+show the operation, ruling and outcome. If the daemon stops during a write, the task records an
+unknown outcome and the builder checks what happened upstream before another write can start.
+
 ### Settings (per project)
 
 - **v1** All toggle switches across Settings use monochrome white when turned on.

@@ -5,6 +5,7 @@ use x100_core::action::Decision;
 use x100_core::appearance::Appearance;
 use x100_core::comment::Target;
 use x100_core::effort::EffortRange;
+use x100_core::event::Seq;
 use x100_core::evidence::EvidenceDraft;
 use x100_core::file::FileRef;
 use x100_core::git::CommitId;
@@ -87,6 +88,21 @@ pub struct DeleteProject {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectCreated {
     pub project: ProjectId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetEnvironmentHttp {
+    pub project: ProjectId,
+    pub environment: x100_core::id::EnvironmentId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_revision: Option<Seq>,
+    pub capability: Option<x100_core::environment::http::HttpCapability>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReconcileEnvironmentHttp {
+    pub project: ProjectId,
+    pub operation: ActionId,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

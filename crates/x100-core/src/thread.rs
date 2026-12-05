@@ -225,6 +225,7 @@ impl ActionBrief {
                 host, method, path, ..
             } => ("egress", format!("{method} {host}{path}")),
             Request::Merge { task } => ("merge", format!("merge {task}")),
+            Request::EnvironmentHttp(op) => ("tool", format!("env_http {}", op.environment)),
         };
         Self {
             kind: kind.into(),
@@ -251,6 +252,7 @@ pub enum Step {
     Denied,
     CarriedOut,
     Failed { error: String },
+    EnvironmentHttp(Box<crate::environment::http::HttpEvidence>),
 }
 
 impl Step {
@@ -265,7 +267,7 @@ impl Step {
             ActionEvent::Approved => Step::Approved,
             ActionEvent::Denied => Step::Denied,
             ActionEvent::CarriedOut => Step::CarriedOut,
-            ActionEvent::Failed { error } => Step::Failed {
+            ActionEvent::Failed { error } | ActionEvent::Refused { error } => Step::Failed {
                 error: error.clone(),
             },
         }

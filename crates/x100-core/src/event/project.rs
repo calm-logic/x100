@@ -366,6 +366,14 @@ pub enum ProjectEvent {
         environment: EnvironmentId,
     },
 
+    EnvironmentHttpConfigured {
+        environment: EnvironmentId,
+        capability: Option<Box<crate::environment::http::HttpCapability>>,
+    },
+    EnvironmentHttpReconciled {
+        operation: ActionId,
+    },
+
     /// A first-class piece of evidence captured on an environment for a task.
     EvidenceRecorded(EvidenceItem),
     EvidenceRemoved {
