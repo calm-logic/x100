@@ -696,7 +696,7 @@ steps = [{ call = { write_spec = { spec = "brd", status = "draft", body = "Busin
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { form_team = { leads = [{ role = "Dev", charter = "Does the work.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "build", ask = "Build it.", attachments = [] } }, effort = "low" } } },
-  { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "Handed to Dev." } } },
+  { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "Handed to Dev.", coverage = [{ requirement = "Hand out the work", spec = "BRD: Request", met = true, how = "Delegated the build to Dev." }] } } },
 ]
 
 [[turn]]

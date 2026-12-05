@@ -7,7 +7,7 @@ mod common;
 
 use std::time::Duration;
 
-use common::{Env, WAIT, create_project, dump};
+use common::{Env, create_project, dump};
 use x100_core::money::Money;
 use x100_core::objective::{Direction, Objective, RoundNo};
 use x100_core::signal::{SignalKind, Trigger};
