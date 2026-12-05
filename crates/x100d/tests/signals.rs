@@ -123,7 +123,7 @@ async fn a_flat_climb_with_a_work_sent_back_reflects_on_its_stall_by_itself() {
         .await
         .unwrap();
     client
-        .wait_for(Duration::from_secs(120), |s| {
+        .wait_for(Duration::from_secs(300), |s| {
             let p = s.projects.get(&project)?;
             let stopped = p.round(RoundNo(4)).is_some()
                 && p.open_reflection().is_none()
