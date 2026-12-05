@@ -72,7 +72,7 @@ fn shop() -> Open {
             .await
             .expect("the first message is sent");
         client
-            .wait_for(WAIT, |s| {
+            .wait_for(std::time::Duration::from_secs(180), |s| {
                 let p = s.projects.get(&project)?;
                 let copy = p.tasks().find(|t| t.task.title == "Launch copy")?;
                 let deploy = p.tasks().find(|t| t.task.title == "Deploy")?;

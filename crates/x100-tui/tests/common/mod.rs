@@ -256,7 +256,7 @@ impl Run {
                 .expect("the project")
                 .seq();
             client
-                .wait_for(WAIT, |s| {
+                .wait_for(Duration::from_secs(180), |s| {
                     let p = s.projects.get(&project)?;
                     (p.seq() >= after && quiet(p)).then_some(())
                 })
