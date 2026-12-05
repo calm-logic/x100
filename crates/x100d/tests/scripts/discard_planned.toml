@@ -8,7 +8,7 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A message from the builder." }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "\nPrepare the roadmap" }
 steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nKeep the roadmap current." } } },
   { call = { raise_task = { title = "Prepare the roadmap", ask = "Prepare the roadmap.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
@@ -24,7 +24,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Discard the obsolete plan" }
 steps = [
-  { call = { cancel_task = { task = "{{obsolete.task}}", reason = "The owner already answered." } } },
+  { call = { cancel_task = { task = "{{input:Obsolete task}}", reason = "The owner already answered." } } },
   { call = { search_tasks = { status = ["open"] } }, save = "after" },
   { call = { thread = { thread_kind = "task", task_state = "cancelled", query = "owner already answered" } }, save = "history" },
   { call = { message = { to = "builder", body = "After discard: {{after}}", attachments = [] } } },
