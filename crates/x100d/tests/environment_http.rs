@@ -83,6 +83,11 @@ steps = [
 ]
 
 [[turn]]
+when = { input_contains = "Current task:" }
+repeat = true
+steps = [{ call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting for the next HTTP check." } } } }]
+
+[[turn]]
 repeat = true
 steps = [{ text = "ready" }]
 "#;
@@ -268,7 +273,7 @@ async fn state(client: &Client, project: ProjectId, id: ActionId, status: Action
 }
 
 async fn evidence(client: &Client, project: ProjectId, id: ActionId) -> HttpEvidence {
-    until(client, project, "HTTP evidence", |p| {
+    until(client, project, &format!("HTTP evidence for {id}"), |p| {
         p.http_evidence(id).cloned()
     })
     .await
