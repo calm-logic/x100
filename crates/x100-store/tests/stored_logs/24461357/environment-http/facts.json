@@ -1,0 +1,582 @@
+{
+  "daemon": {
+    "cool_offs": 0,
+    "credentials": {
+      "ref_01M74XBRM0TGJ83FR6K7YV6GY7": {
+        "hosts": [
+          "127.0.0.1:42295"
+        ],
+        "name": "isolated-test-auth",
+        "replaced": false
+      }
+    },
+    "events": 5,
+    "harnesses": {
+      "hns_01M74XBRM05YKRGHP1BTF2JZZD": {
+        "kind": {
+          "custom": {
+            "name": "fake-environments"
+          }
+        },
+        "models": [
+          "fake-one"
+        ],
+        "tiers": [
+          "mid"
+        ]
+      }
+    },
+    "jobs": {},
+    "machines": {
+      "mch_01M74XBRM0SXN9R7FX2NRV73JB": {
+        "cap": 16,
+        "harnesses": 1,
+        "name": "local"
+      }
+    },
+    "projects": [
+      "prj_01M74XBRM06X7KYQYGHWP5ZD1Z"
+    ],
+    "settings": {
+      "accounts": [],
+      "build_cleanup_margin": 21474836480,
+      "build_memory_floor": 8589934592,
+      "build_output_cap": 32212254720,
+      "build_slots": 2,
+      "build_slots_dir": null,
+      "chief_and_leads_below": 97,
+      "compact_at_context": 40,
+      "cool_off": {
+        "nanos": 0,
+        "secs": 600
+      },
+      "decision_model": null,
+      "decision_threshold": 70,
+      "default_wait_deadline": {
+        "nanos": 0,
+        "secs": 86400
+      },
+      "desktop_notifications": true,
+      "disk_floor": 53687091200,
+      "github": null,
+      "homebox": null,
+      "last_turn_limit": {
+        "nanos": 0,
+        "secs": 180
+      },
+      "limit_fallback": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "memory_floor": 2147483648,
+      "minimum_repeat": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "new_work_below": 90,
+      "projects_root": null,
+      "retire_after_age": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "retire_after_tasks": 10,
+      "retire_at_context": 50,
+      "run_without_sandbox": false,
+      "sandbox_programs": [],
+      "stall_timeout": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "start_pack_share": 50,
+      "stuck_driver_after": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "stuck_queue_after": {
+        "nanos": 0,
+        "secs": 7200
+      },
+      "stuck_renudge_after": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "stuck_review_after": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "terminal_drivers_per_login": 4,
+      "turns_without_progress": 250,
+      "upgrade_wait": {
+        "nanos": 0,
+        "secs": 1200
+      }
+    }
+  },
+  "projects": {
+    "prj_01M74XBRM06X7KYQYGHWP5ZD1Z": {
+      "actions": {
+        "act_0000000000000000000000000A": {
+          "agent": "agt_01M74XBRM0BS8PD4QYXNMK4CS5",
+          "error": "no resolved address is permitted for this capability",
+          "request": "environment_http",
+          "state": "Failed"
+        },
+        "act_0000000000000000000000000B": {
+          "agent": "agt_01M74XBRM0BS8PD4QYXNMK4CS5",
+          "error": null,
+          "request": "environment_http",
+          "state": "CarriedOut"
+        },
+        "act_0000000000000000000000000C": {
+          "agent": "agt_01M74XBRM0BS8PD4QYXNMK4CS5",
+          "error": "the environment capability changed",
+          "request": "environment_http",
+          "state": "Failed"
+        },
+        "act_0000000000000000000000000D": {
+          "agent": "agt_01M74XBRM0BS8PD4QYXNMK4CS5",
+          "error": "the environment operation expired",
+          "request": "environment_http",
+          "state": "Failed"
+        },
+        "act_0000000000000000000000000E": {
+          "agent": "agt_01M74XBRM0BS8PD4QYXNMK4CS5",
+          "error": "the daemon restarted during dispatch. Reconcile the write before retrying.",
+          "request": "environment_http",
+          "state": "Failed"
+        },
+        "act_0000000000000000000000000F": {
+          "agent": "agt_01M74XBRM0BS8PD4QYXNMK4CS5",
+          "error": "an earlier write has unknown outcome and needs builder reconciliation",
+          "request": "environment_http",
+          "state": "Failed"
+        },
+        "act_0000000000000000000000000G": {
+          "agent": "agt_01M74XBRM0BS8PD4QYXNMK4CS5",
+          "error": "the run grant ended",
+          "request": "environment_http",
+          "state": "Failed"
+        },
+        "act_01M74XBRM04RT8SHMZJH1HBH5Y": {
+          "agent": "agt_01M74XBRM0BS8PD4QYXNMK4CS5",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM07FTD8XFF904ZWT6P": {
+          "agent": "agt_01M74XBRM0BS8PD4QYXNMK4CS5",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0C9YHXH48R4A1XKEZ": {
+          "agent": "agt_01M74XBRM0BS8PD4QYXNMK4CS5",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0D7TCENBMNYJ8YDS5": {
+          "agent": "agt_01M74XBRM0BS8PD4QYXNMK4CS5",
+          "error": "a caller header is invalid or reserved",
+          "request": "environment_http",
+          "state": "Failed"
+        },
+        "act_01M74XBRM0GQ20ENEX7AS65T6C": {
+          "agent": "agt_01M74XBRM0BS8PD4QYXNMK4CS5",
+          "error": null,
+          "request": "environment_http",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0GS0ZF20HZNPH3BFG": {
+          "agent": "agt_01M74XBRM0BS8PD4QYXNMK4CS5",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0KHYFAAGQ2RSMRD6N": {
+          "agent": "agt_01M74XBRM0BS8PD4QYXNMK4CS5",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0NBQ8FKR8JKY7KSPH": {
+          "agent": "agt_01M74XBRM0BS8PD4QYXNMK4CS5",
+          "error": "the HTTP path must contain canonical origin-form segments",
+          "request": "environment_http",
+          "state": "Failed"
+        },
+        "act_01M74XBRM0RMG8S7AA2054SJW1": {
+          "agent": "agt_01M74XBRM0BS8PD4QYXNMK4CS5",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0XN9S8GV72QD06Y8C": {
+          "agent": "agt_01M74XBRM0BS8PD4QYXNMK4CS5",
+          "error": "the HTTP path is outside the capability grant",
+          "request": "environment_http",
+          "state": "Failed"
+        },
+        "act_01M74XBRM0YD0FKBE0KPA211DF": {
+          "agent": "agt_01M74XBRM0BS8PD4QYXNMK4CS5",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0ZZ96YAQQ8YDKGVZH": {
+          "agent": "agt_01M74XBRM0BS8PD4QYXNMK4CS5",
+          "error": null,
+          "request": "environment_http",
+          "state": "CarriedOut"
+        },
+        "act_01M74XFES85X4DVH2GF2PD03AB": {
+          "agent": "agt_01M74XBRM0BS8PD4QYXNMK4CS5",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        }
+      },
+      "agents": {
+        "agt_01M74XBRM0BS8PD4QYXNMK4CS5": {
+          "cost": 0,
+          "drivers": 3,
+          "memories": [],
+          "open_tasks": 1,
+          "parent": null,
+          "position": "ceo",
+          "processes": [],
+          "retired": false,
+          "role": null,
+          "scratchpad": [],
+          "skills": 0,
+          "state": "Working",
+          "waits": 0
+        }
+      },
+      "chat": [
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message"
+      ],
+      "chief": "agt_01M74XBRM0BS8PD4QYXNMK4CS5",
+      "chief_rating": {
+        "effort": null,
+        "message": "msg_01M74XBRM0BJ03S43QV917MK0A",
+        "rated": "not_connected",
+        "tier": "mid"
+      },
+      "code_dir": "/work/test/projects/environment-http",
+      "drivers": {
+        "drv_01M74XBRM080WA84MW7PN1WBSC": {
+          "agent": "agt_01M74XBRM0BS8PD4QYXNMK4CS5",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M74XBRM05YKRGHP1BTF2JZZD",
+          "model": "fake-one",
+          "purpose": "work",
+          "state": "Failed",
+          "turns": 14,
+          "why": "new_task"
+        },
+        "drv_01M74XBRM0WB8STNGTBWKNZ45N": {
+          "agent": "agt_01M74XBRM0BS8PD4QYXNMK4CS5",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M74XBRM05YKRGHP1BTF2JZZD",
+          "model": "fake-one",
+          "purpose": "work",
+          "state": "Ended",
+          "turns": 1,
+          "why": "wake"
+        },
+        "drv_01M74XFES801TF065EJVCMPMPS": {
+          "agent": "agt_01M74XBRM0BS8PD4QYXNMK4CS5",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M74XBRM05YKRGHP1BTF2JZZD",
+          "model": "fake-one",
+          "purpose": "work",
+          "state": "Failed",
+          "turns": 5,
+          "why": "handoff"
+        }
+      },
+      "events": 257,
+      "files": {},
+      "grants": [],
+      "homebox": false,
+      "intent": "Verify authorized application operations.",
+      "jobs": {
+        "job_01M74XBRM004KMQ6ZB05NBHSTB": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XBRM02Z17CACKH0Y9K17W": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XBRM02ZBCM643QMCGP4N6": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XBRM03SXQF69GXHBS1RYD": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XBRM053K7NGD3NSKJ8M60": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XBRM062K1EAEKE8BGW802": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XBRM07G7T8QFDZHG5J6GB": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XBRM0DHTWRZBDDA4W3V2C": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XBRM0FYDX8761FDTN7QEE": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XBRM0RGE7MGFGBSZR27BH": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XBRM0SMRHQKVV74P9ZJDM": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XFES80G0GAKAMJNNS1NAT": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XFES86A8JYM9PF6GW941W": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XFES88S3ARDP1M4NG5DBM": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XFES8Q9CRD0R2SZJMHK2M": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XFES8RECZCH2D8QWWHC9X": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XFES8SQDTC2QQQ2GDA28N": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XFES8WJ2FS7S4RDNEP066": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        }
+      },
+      "messages": {
+        "msg_01M74XBRM01ARA025WZEYN5BNE": {
+          "attachments": 0,
+          "body": "TRY HTTP OPERATION\nEnv: env_00000000000000000000000078\nOperation: act_0000000000000000000000000B\nPath: /api/name\nName: Different",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M74XBRM09TNJ4TA8BJPYPVE0": {
+          "attachments": 0,
+          "body": "TRY HTTP OPERATION\nEnv: env_00000000000000000000000078\nOperation: act_0000000000000000000000000D\nPath: /api/name\nName: Expired",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M74XBRM0BDYXGD37FWJ15H6C": {
+          "attachments": 0,
+          "body": "TRY HTTP OPERATION\nEnv: env_00000000000000000000000078\nOperation: act_0000000000000000000000000C\nPath: /api/delete_account\nName: Different",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M74XBRM0BHF3TV92CZCZWFMC": {
+          "attachments": 0,
+          "body": "TRY HTTP OPERATION\nEnv: env_00000000000000000000000078\nOperation: act_0000000000000000000000000B\nPath: /api/name\nName: Fernleaf",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M74XBRM0BJ03S43QV917MK0A": {
+          "attachments": 0,
+          "body": "SETUP ENV HTTP",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M74XBRM0HPZESD590Y8EG8BR": {
+          "attachments": 0,
+          "body": "TRY HTTP OPERATION\nEnv: env_00000000000000000000000078\nOperation: act_0000000000000000000000000A\nPath: /api/name\nName: Fernleaf",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M74XBRM0NHMTHY6BN4FN379M": {
+          "attachments": 0,
+          "body": "TEST DEVELOPMENT REQUESTS",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M74XBRM0PJNW40N6GXZ7DB86": {
+          "attachments": 0,
+          "body": "DISCOVER HTTP",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M74XBRM0R5R4FTNXT5P05J11": {
+          "attachments": 0,
+          "body": "REGISTER API ENVIRONMENTS",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M74XFES81XYK5AQ4ME8X9DHS": {
+          "attachments": 0,
+          "body": "TRY HTTP OPERATION\nEnv: env_00000000000000000000000078\nOperation: act_0000000000000000000000000E\nPath: /api/crash\nName: Last",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M74XFES84QC64DGDGY8WCQKV": {
+          "attachments": 0,
+          "body": "TRY HTTP OPERATION\nEnv: env_00000000000000000000000078\nOperation: act_0000000000000000000000000G\nPath: /api/name\nName: After review",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M74XFES8S4AEKS5NKV6ACAMP": {
+          "attachments": 0,
+          "body": "TRY HTTP OPERATION\nEnv: env_00000000000000000000000078\nOperation: act_0000000000000000000000000F\nPath: /api/name\nName: Retry",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M74XFES8T59QVACNN1ESN2GY": {
+          "attachments": 0,
+          "body": "TRY HTTP OPERATION\nEnv: env_00000000000000000000000078\nOperation: act_0000000000000000000000000E\nPath: /api/crash\nName: Last",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M74XFES8TZR9EA7YR6VCR439": {
+          "attachments": 0,
+          "body": "TRY HTTP OPERATION\nEnv: env_00000000000000000000000078\nOperation: act_0000000000000000000000000D\nPath: /api/name\nName: Expired",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        }
+      },
+      "name": "Environment HTTP",
+      "preview": null,
+      "rating_due": false,
+      "reflections": [],
+      "repository": null,
+      "settings": {
+        "allowed": [
+          "hns_01M74XBRM05YKRGHP1BTF2JZZD"
+        ],
+        "ask_me_about": "high_risk_only",
+        "budget": 100000000,
+        "reflection": {
+          "after_accepted": true,
+          "at_round_end": true,
+          "every": "off",
+          "reshape_team": false,
+          "when_stalled": true
+        },
+        "remote_repo": false,
+        "review": {
+          "check": null,
+          "merges": null
+        },
+        "sandbox": {
+          "build_room": null,
+          "env": {},
+          "show": []
+        }
+      },
+      "signals": {
+        "steered": 13
+      },
+      "skills": [
+        {
+          "name": "executive-summary",
+          "scope": "shared"
+        }
+      ],
+      "specs": {},
+      "tasks": {
+        "tsk_01M74XBRM06C1P35WKDBJKHSZ1": {
+          "ask": "Check the environment HTTP capability.",
+          "assignee": "agt_01M74XBRM0BS8PD4QYXNMK4CS5",
+          "delegator": "builder",
+          "merged": false,
+          "outcome": null,
+          "parent": null,
+          "progress": true,
+          "raised_by": "builder",
+          "serves": "BRD",
+          "state": "InProgress",
+          "summary": null,
+          "thread": 12,
+          "title": "SETUP ENV HTTP"
+        }
+      },
+      "terminals": {},
+      "transcripts": {
+        "agt_01M74XBRM0BS8PD4QYXNMK4CS5": {
+          "driver_changed": 3,
+          "input": 20,
+          "start_pack": 3,
+          "tool_call": 24,
+          "tool_result": 24,
+          "turn_ended": 21,
+          "turn_started": 20
+        }
+      }
+    }
+  }
+}
