@@ -151,15 +151,18 @@ impl Models {
     /// `message` as the guide tells it, since the text of its turn does not reach the builder.
     fn greet(&self) {
         if let Models::Fake { provider, .. } = self {
-            provider.reply(Reply::Tool {
-                name: "mcp__x100__message".into(),
-                input: json!({
-                    "to": "builder",
-                    "body": "Hello! What would you like to build?",
-                    "attachments": [],
-                }),
-            });
-            provider.reply(Reply::Text("Said hello.".into()));
+            provider.reply_for(
+                "ROLE: Chief\n",
+                Reply::Tool {
+                    name: "mcp__x100__message".into(),
+                    input: json!({
+                        "to": "builder",
+                        "body": "Hello! What would you like to build?",
+                        "attachments": [],
+                    }),
+                },
+            );
+            provider.reply_for("ROLE: Chief\n", Reply::Text("Said hello.".into()));
         }
     }
 
@@ -179,10 +182,13 @@ impl Models {
             ),
             ("start_task", json!({"task":"{{last:\"task\":\"}}"})),
         ] {
-            provider.reply(Reply::Tool {
-                name: format!("mcp__x100__{name}"),
-                input,
-            });
+            provider.reply_for(
+                "ROLE: Chief\n",
+                Reply::Tool {
+                    name: format!("mcp__x100__{name}"),
+                    input,
+                },
+            );
         }
     }
 
@@ -268,7 +274,7 @@ impl Models {
             ),
             Reply::Text("Reflected.".into()),
         ] {
-            provider.reply(reply);
+            provider.reply_for("ROLE: Chief\n", reply);
         }
         for reply in [
             delegate(
