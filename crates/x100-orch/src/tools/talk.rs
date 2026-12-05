@@ -9,12 +9,12 @@ use x100_core::message::{Message, Route};
 use x100_core::party::{Actor, Party};
 use x100_core::task::{Progress, TaskEvent, TaskState};
 use x100_core::time::Timestamp;
-use x100_core::tool::{JobRequest, Recipient};
+use x100_core::tool::{JobRequest, Recipient, Subject};
 use x100_core::wait::Wait;
 
 use serde_json::json;
 
-use super::{At, END_THE_TURN, Plan, Refusal, who};
+use super::{At, END_THE_TURN, Plan, Refusal, observe, who};
 use crate::ids::new_id;
 use crate::settle::deliver;
 
@@ -36,12 +36,7 @@ pub(super) fn message(
             return Err(format!("there is no message {m} to reply to"));
         };
         // A reply joins the conversation it answers, so only a party to it may make one.
-        let party = match replied.message.route {
-            Route::BuilderToCeo | Route::CeoToBuilder | Route::DaemonToBuilder => at.is_ceo(),
-            Route::BuilderToAgent { to } => me == to,
-            Route::Between { from, to } => me == from || me == to,
-        };
-        if !party {
+        if !at.party_to(&replied.message.route) {
             return Err(format!(
                 "message {m} is not one you sent or received, so you cannot reply to it"
             ));
@@ -86,13 +81,29 @@ pub(super) fn message(
     })
 }
 
+impl At<'_> {
+    /// Whether the caller is a party to a message on `route`: its sender or its recipient.
+    pub(super) fn party_to(&self, route: &Route) -> bool {
+        let me = self.id();
+        match *route {
+            Route::BuilderToCeo | Route::CeoToBuilder | Route::DaemonToBuilder => self.is_ceo(),
+            Route::BuilderToAgent { to } => me == to,
+            Route::Between { from, to } => me == from || me == to,
+        }
+    }
+}
+
 pub(super) fn wait(
     at: &At,
     deadline: Option<Timestamp>,
     task: TaskId,
     progress: &Progress,
+    observe: Option<Subject>,
 ) -> Result<Plan, Refusal> {
     let me = at.id();
+    // What the caller asked to see is decided first and writes nothing: a subject it may not see
+    // refuses the whole call, and one that has happened already is answered at once.
+    let observed = observe.map(|s| observe::of(at, s)).transpose()?;
     // An agent that handed its task on to one of its own agents still waits in it, for that
     // agent's report: the task is its own again once it accepts the work.
     let handed = handed_on_by(at, task);
@@ -117,21 +128,41 @@ pub(super) fn wait(
         .into_iter()
         .collect();
     let agent = at.state.agent(me);
+    let seen = |mut reply: serde_json::Value| {
+        if let Some(o) = &observed {
+            reply["observed"] = o.state.clone();
+        }
+        reply.to_string()
+    };
+    // What the caller observes has happened already: it learns that at once. Nothing is waited
+    // for on it, and the turn goes on, since the wait was for that and it is over.
+    if let Some(o) = observed.as_ref().filter(|o| o.finished) {
+        return Ok(Plan {
+            events,
+            reply: Some(
+                json!({
+                    "over": "What you observe has happened already, so there is nothing to wait \
+                             for on it. Carry on with your task; `wait` again without `observe` \
+                             when your own work is done.",
+                    "observed": o.state,
+                })
+                .to_string(),
+            ),
+            ..Plan::default()
+        });
+    }
     // A `wait` while the agent waits already resumes that wait: a held `wait` that answered
     // "nothing yet" is called again so, and opens no second one.
     if let Some(open) = agent.and_then(|a| a.waits.values().next()) {
         return Ok(Plan {
             events,
-            reply: Some(
-                json!({
-                    "wait": open.id,
-                    "deadline": open.deadline.as_millis(),
-                    "resumed": true,
-                    // A harness that holds the call says what comes next itself, after the hold.
-                    "next": END_THE_TURN,
-                })
-                .to_string(),
-            ),
+            reply: Some(seen(json!({
+                "wait": open.id,
+                "deadline": open.deadline.as_millis(),
+                "resumed": true,
+                // A harness that holds the call says what comes next itself, after the hold.
+                "next": END_THE_TURN,
+            }))),
             ..Plan::default()
         });
     }
@@ -141,14 +172,11 @@ pub(super) fn wait(
     if agent.is_some_and(|a| a.inbox.waiting().next().is_some()) {
         return Ok(Plan {
             events,
-            reply: Some(
-                json!({
-                    "over": "Your inbox holds something new already, so there is nothing to wait \
-                             for: it comes to you now.",
-                    "next": END_THE_TURN,
-                })
-                .to_string(),
-            ),
+            reply: Some(seen(json!({
+                "over": "Your inbox holds something new already, so there is nothing to wait \
+                         for: it comes to you now.",
+                "next": END_THE_TURN,
+            }))),
             ..Plan::default()
         });
     }
@@ -162,6 +190,13 @@ pub(super) fn wait(
         deadline,
         deadline_job: new_id(at.ctx.clock, JobId::new),
     };
+    let reply = observed.is_some().then(|| {
+        seen(json!({
+            "wait": wait.id,
+            "waiting_on": "inbox",
+            "deadline": wait.deadline.as_millis(),
+        }))
+    });
     events.extend([
         (Actor::Daemon, ProjectEvent::JobScheduled(job_of(me, &wait))),
         (
@@ -174,6 +209,7 @@ pub(super) fn wait(
     ]);
     Ok(Plan {
         events,
+        reply,
         ..Plan::default()
     })
 }

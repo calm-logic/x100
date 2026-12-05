@@ -708,3 +708,81 @@ async fn a_push_however_spelled_reaches_the_gate_as_a_push() {
         );
     }
 }
+
+/// A harness's known telemetry is dropped on its own driver's route, before the gate and before
+/// anything goes out. A neighbouring request on the same route still goes to the gate and the
+/// host, and another driver's route in the same project gets no exemption: its request to the
+/// same endpoint is the gate's, and is refused here as the gate says.
+#[tokio::test]
+async fn a_harnesss_telemetry_is_dropped_on_its_own_route_and_nowhere_else() {
+    let mut s = setup();
+    let log = Log::default();
+    let server = guarded(&s.ca, ALLOWED, Arc::clone(&log)).await;
+    let ours = s
+        .proxy
+        .open_route_dropping(
+            requester(Purpose::Work),
+            &[],
+            &[],
+            &[("post", ALLOWED, "/deploy")],
+        )
+        .await
+        .unwrap();
+    let other_driver = s
+        .proxy
+        .open_route(requester(Purpose::Work), &[], &[])
+        .await
+        .unwrap();
+
+    // The exact request is dropped: answered at once, never asked, never sent.
+    let dropped = https_via(
+        &ours,
+        &s.authority,
+        ALLOWED,
+        server.port,
+        bearer(s.reference),
+    )
+    .await;
+    assert_eq!(dropped.status, 202);
+    assert_eq!(dropped.text().as_str(), "{}");
+    assert!(log.lock().unwrap().is_empty(), "nothing reached the host");
+    assert!(
+        s.admitted.asked.lock().unwrap().is_empty(),
+        "the gate was not asked"
+    );
+    let report = s.report().await;
+    assert_eq!(report.outcome, EgressOutcome::Dropped);
+    assert_eq!(report.action, None);
+    assert!(report.uses.is_empty(), "no reference was swapped");
+
+    // A neighbouring path on the same host, same route, is an ordinary request: it goes through.
+    let neighbour = Request::post("/other")
+        .header("host", ALLOWED)
+        .header("authorization", format!("Bearer {}", s.reference))
+        .body(full("{}"))
+        .unwrap();
+    let ok = https_via(&ours, &s.authority, ALLOWED, server.port, neighbour).await;
+    assert_eq!(ok.status, 200);
+    assert_eq!(s.report().await.outcome, EgressOutcome::Answered(200));
+    assert_eq!(
+        s.admitted.asked.lock().unwrap().len(),
+        1,
+        "the gate was asked of it"
+    );
+
+    // Another driver's route, same project, same endpoint: not dropped, and the gate refuses it.
+    s.admitted.refuse.lock().unwrap().push(ALLOWED.to_owned());
+    let refused = https_via(
+        &other_driver,
+        &s.authority,
+        ALLOWED,
+        server.port,
+        bearer(s.reference),
+    )
+    .await;
+    assert_eq!(
+        (refused.status, refused.text().as_str()),
+        (403, REFUSED_WHY)
+    );
+    assert_eq!(s.report().await.outcome, EgressOutcome::NotAdmitted);
+}

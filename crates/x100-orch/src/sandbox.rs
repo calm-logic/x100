@@ -611,6 +611,7 @@ impl Sandboxes {
         shown: &[Mount],
         login_hosts: &[String],
         provider: &[String],
+        telemetry: &[(&str, &str, &str)],
     ) -> Result<Placed, String> {
         let (agent, driver) = (requester.agent, requester.driver);
         if settings.run_without_sandbox {
@@ -619,7 +620,9 @@ impl Sandboxes {
                  run_without_sandbox setting allows: it can do anything you can"
             );
             let state = self.containment.dir.join("uncontained").join(short(driver));
-            let (way, env) = self.route(requester, login_hosts, provider, None).await?;
+            let (way, env) = self
+                .route(requester, login_hosts, provider, telemetry, None)
+                .await?;
             return Ok(Placed {
                 wrap: CommandWrapper::identity(),
                 expose: Expose::nothing(),
@@ -655,7 +658,7 @@ impl Sandboxes {
             .await?;
         let sandbox = &agent_box.sandbox;
         let (way, mut env) = self
-            .route(requester, login_hosts, provider, Some(sandbox))
+            .route(requester, login_hosts, provider, telemetry, Some(sandbox))
             .await?;
         env.extend(self.build_env(settings, sandbox));
         let (expose, exposed) = expose(sandbox);
@@ -766,6 +769,7 @@ impl Sandboxes {
         requester: Requester,
         login_hosts: &[String],
         provider: &[String],
+        telemetry: &[(&str, &str, &str)],
         sandbox: Option<&Sandbox>,
     ) -> Result<(Option<Way>, Vec<(String, String)>), String> {
         let Some((proxy, cert)) = &self.containment.proxy else {
@@ -774,7 +778,7 @@ impl Sandboxes {
         let hosts: Vec<&str> = login_hosts.iter().map(String::as_str).collect();
         let provider: Vec<&str> = provider.iter().map(String::as_str).collect();
         let route = proxy
-            .open_route(requester, &hosts, &provider)
+            .open_route_dropping(requester, &hosts, &provider, telemetry)
             .await
             .map_err(|e| format!("could not open a route on the proxy: {e}"))?;
         let inside = match sandbox {
@@ -829,7 +833,7 @@ impl Sandboxes {
         let logs = real_dir(sandbox.home(), Path::new("processes"))
             .map_err(|e| format!("making {}/processes: {e}", sandbox.home().display()))?;
         let log = logs.join(format!("{}.log", name.0));
-        let (way, mut env) = self.route(requester, &[], &[], Some(sandbox)).await?;
+        let (way, mut env) = self.route(requester, &[], &[], &[], Some(sandbox)).await?;
         env.extend(
             ["PATH", "LANG"]
                 .into_iter()

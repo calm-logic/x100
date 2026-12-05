@@ -24,6 +24,8 @@ pub enum Settled {
     Provider,
     /// The proxy refused the host before anything went out.
     RefusedByProxy,
+    /// A request the driver's harness makes as known telemetry, dropped before it went out.
+    TelemetryDropped,
 }
 
 /// The ruling recorded for egress x100 settled: allowed, since the gate holds nothing back from
@@ -32,6 +34,7 @@ pub fn settled(how: Settled, host: &str, method: &str, path: &str) -> Ruling {
     let row = match how {
         Settled::Provider => &rule::EGRESS_PROVIDER,
         Settled::RefusedByProxy => &rule::EGRESS_REFUSED,
+        Settled::TelemetryDropped => &rule::EGRESS_TELEMETRY,
     };
     let detail = egress_line(method, &normal_host(host), path);
     Ruling::Allow(from_rule(&Matched::because(row, detail)))

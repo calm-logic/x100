@@ -380,6 +380,11 @@ host no rule covers, and there is no rule that lets a telemetry host through: wh
   `"none"`, which 0.171 accepts (it refuses an unknown exporter by name).
 - **Antigravity**: `agy acp --disable-telemetry`, its one switch for it.
 
+What a harness sends anyway is listed by exact request in `Harness::telemetry` and dropped on that harness's drivers'
+proxy route alone, before the gate (`ARCHITECTURE.md`, "Gate"): Claude Code, `POST
+http-intake.logs.us5.datadoghq.com/api/v2/logs`; Antigravity, `POST play.googleapis.com/log`; Codex, none seen. Only
+what has been seen sent is listed, so another harness's telemetry or another site's host is held as before.
+
 The builder denied a `POST http-intake.logs.us5.datadoghq.com` on 2026-11-28 (action `act_01M8HN7ZJZ8HE73HP6MDN6DZMS`,
 12:03:56 CST). It was not a driver's: an agent ran the real `claude -p` by hand in its sandbox with a clean
 environment and none of these variables, to check a login, seconds before. Anyone who runs a harness by hand in a

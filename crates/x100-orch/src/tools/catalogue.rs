@@ -478,7 +478,9 @@ impl Tool {
                  Link new delegated tasks to specific BRD, PRD \
                  or ADD line items with `spec_links` when applicable. Returns the task's id and \
                  the assignee's id. The task goes under the one you hold, as a part of it; \
-                 holding more than one, name it as `parent`. When the whole of a task you hold \
+                 holding more than one, name it as `parent` (the refusal lists the tasks you \
+                 hold, and none is guessed). A `size` equal to the one the task has is accepted \
+                 and records nothing. When the whole of a task you hold \
                  is one worker's job and you have put no tasks under it, hand that task on \
                  instead with `task: { held }` rather than opening a single task under it: it \
                  goes to one of your own agents, never anyone else's. The report comes to your \
@@ -502,7 +504,11 @@ impl Tool {
                  the task's scope. If you cannot see the work, that is an x100 blocker to report \
                  up to the builder, never a reason to accept on the worker's word. Returns the \
                  task's id, and the landing commit or the conflict that stopped it, in which case \
-                 the task goes back to the assignee."
+                 the task goes back to the assignee. Only the delegator of the report reviews it. \
+                 Calling it on a task that is not reported yet, or already settled, tells you \
+                 where it stands and who gets what next, and records nothing; the report reaches \
+                 only its delegator's inbox. Anyone above a task in the tree can `wait` on it \
+                 with `observe`, read it and `comment` on it, but does not review it."
             }
             Tool::ReadMergeRequest => {
                 "Managers only. Read the merge request of a task you delegated, or one under it, \
@@ -531,7 +537,10 @@ impl Tool {
                  command and its result. A known limit that breaks something the ask requires is \
                  not met, not a footnote. A task with tasks under it reports what they landed, and a completed \
                  report is refused while a task delegated under it is in progress, waits for \
-                 your review or is still landing (a failed one always goes). Report failed only for a real blocker, \
+                 your review or is still landing (a failed one always goes). Reporting again the \
+                 same thing your report already says, as when an answer was lost, returns what \
+                 was recorded and does nothing twice; a different report of a task already \
+                 reported is how to `comment` instead, until it is sent back. Report failed only for a real blocker, \
                  never to put work off: tasks past what you may run at once wait in your queue \
                  and are not given to you until a slot frees. This ends your \
                  part in the turn. Returns the task's id."
@@ -555,8 +564,14 @@ impl Tool {
                  It takes no target: deal with whatever arrives, then `wait` again or `report`. \
                  If your inbox holds something already, there is nothing to wait for and it comes \
                  to you at once. Give your progress note on the task you hold, so whoever picks it \
-                 up next knows where it stands. This ends your part in the turn. Returns the \
-                 wait's id and its deadline in milliseconds since the Unix epoch."
+                 up next knows where it stands. To learn where something stands as you wait, name \
+                 it in `observe`: a task you delegated, hold or that is below one you do, a \
+                 message you sent or received, or a job you scheduled. It is read only: it \
+                 changes nothing of it, sends nothing to anyone and shows you only what you may \
+                 see. If it has happened already you are told so at once, and nothing is waited \
+                 for on it; otherwise you are told its state and what would end it, and the wait \
+                 is still on your inbox. This ends your part in the turn. Returns the wait's id \
+                 and its deadline in milliseconds since the Unix epoch."
             }
             Tool::Schedule => {
                 "Schedule a job for yourself or one of your agents: wake an agent with a note, or \
@@ -575,7 +590,11 @@ impl Tool {
                  epic or story. Put it under the task it belongs to with `parent`. Only the chief \
                  puts work at the top of the tree, linking it to one or more specific sections or \
                  line items of the project's specs via `spec_links` (or `serves`); subtasks may \
-                 also link to specific spec line items. Give it a `size` as you write it down. \
+                 also link to specific spec line items. A reference is matched exactly first, \
+                 then with case and punctuation ignored, and one that names several is listed; \
+                 one that matches nothing is kept in the ask for you to correct, and a task at \
+                 the top of the tree needs a link before the chief takes it up. Give it a \
+                 `size` as you write it down. \
                  Workers do not raise tasks. Returns the new task's id."
             }
             Tool::SearchTasks => {
@@ -643,7 +662,8 @@ impl Tool {
                  step: a driver that takes over after a failure starts from this note. Set \
                  `effort` if the task needs a different effort. Set `spec_links` to link or \
                  update the specific BRD, PRD or ADD sections and line items this task serves. \
-                 Returns the task's id."
+                 A note on a task that is reported or done goes on its thread as your comment \
+                 and changes nothing else. Returns the task's id."
             }
             Tool::ReadSpec => {
                 "Read the latest revision of one of the project's living specs (brd, prd or add), \
@@ -697,7 +717,8 @@ impl Tool {
                  preview. Tell the builder that address, never your own localhost one."
             }
             Tool::StopProcess => {
-                "Stop a process you started with `start_process`, and everything it started."
+                "Stop a process you started with `start_process`, and everything it started. \
+                 A name you have no process under is told so and nothing is stopped."
             }
             Tool::RecordEvidence => {
                 "Record a short GIF of your task's work running, as proof for whoever reviews it \
@@ -718,7 +739,10 @@ impl Tool {
                  it so someone who has lost your context can use it; quote decisions and terms \
                  word for word. `sources` are the log events it comes from, as the numbers \
                  `search_log` shows, so it can be checked against what happened. A note with the \
-                 same name is replaced. For what only helps while the work lasts, use \
+                 same name is replaced. A name that is not a note name (spaces, capitals, \
+                 punctuation) is turned into one, and the reply says which it used; it never \
+                 replaces another note, taking the next free name instead. For what only helps \
+                 while the work lasts, use \
                  `scratch_write`. Returns the note's name and the commit that holds it."
             }
             Tool::ScratchWrite => {

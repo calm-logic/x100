@@ -205,7 +205,9 @@ pub(super) fn delegate(
     // whoever gave it, which only that delegator or the builder changes; naming the size it has
     // already changes nothing, so it is accepted and nothing is recorded.
     let had = match task {
-        Delegated::Held(held) => at.state.task(*held).and_then(|t| t.size),
+        Delegated::Held(held) | Delegated::Raised(held) => {
+            at.state.task(*held).and_then(|t| t.size)
+        }
         _ => None,
     };
     if let Some(size) = size.filter(|size| had != Some(*size)) {
@@ -278,28 +280,16 @@ pub(super) fn review(at: &At, task: TaskId, verdict: &Verdict) -> Result<Plan, R
         .ok_or_else(|| format!("there is no task {task}"))?;
     let assignment = match &rec.state {
         TaskState::InReview(a, _, ReviewState::Requested) => a.clone(),
-        TaskState::InReview(a, _, ReviewState::ChangesRequested(_)) => {
-            return Err(format!(
-                "task {task} is In review with changes requested: it is {}'s turn. You review it \
-                 again when it asks for review",
-                who(at.state, Party::Agent(a.assignee))
-            ));
-        }
-        TaskState::InReview(_, _, ReviewState::Approved) => {
-            return Err(format!(
-                "task {task} is approved and x100 is merging it: there is nothing to review"
-            ));
-        }
-        other => {
-            return Err(format!(
-                "task {task} is {}: only a task In review with review requested is reviewed",
-                other.name()
-            ));
-        }
+        // Not a report to review now. Whoever may see the task is told where it stands and what
+        // happens next, and nothing is recorded: the call asked for a review that cannot happen
+        // yet, or that already has.
+        other => return early_review(at, task, other),
     };
     if assignment.delegator != Party::Agent(me) {
         return Err(format!(
-            "you did not delegate task {task}: only its delegator reviews it"
+            "you did not delegate task {task}: only its delegator reviews it ({}). Anyone above \
+             it in the tree can `wait` on it, read it and `comment` on it",
+            who(at.state, assignment.reviewer())
         ));
     }
     let mut events = vec![task_event(
@@ -378,6 +368,127 @@ pub(super) fn review(at: &At, task: TaskId, verdict: &Verdict) -> Result<Plan, R
     }
 }
 
+/// What `review` says of a task that is not In review with a report to review: where it stands
+/// and who gets what next, to the caller that reviews it or may see it. Only the task's actual
+/// reviewer is told its report will reach it; anyone else is told whose it is.
+fn early_review(at: &At, task: TaskId, state: &TaskState) -> Result<Plan, Refusal> {
+    let me = at.id();
+    let assignment = state.assignment();
+    let reviewer = assignment.map(|a| a.delegator);
+    let is_reviewer = reviewer == Some(Party::Agent(me));
+    if !is_reviewer && !at.observes_task(task) {
+        return Err(match assignment {
+            Some(_) => format!(
+                "you did not delegate task {task}: only its delegator reviews it, and it is not \
+                 in a branch you hold or delegated"
+            ),
+            None => format!("task {task} is {}: nobody reviews it", state.name()),
+        });
+    }
+    let by = |a: &Assignment| who(at.state, Party::Agent(a.assignee));
+    let next = match state {
+        TaskState::InReview(a, _, ReviewState::ChangesRequested(_)) => format!(
+            "It is In review with changes requested: it is {}'s turn, and its next report goes to {}.",
+            by(a),
+            who(at.state, a.reviewer())
+        ),
+        TaskState::InReview(_, _, ReviewState::Approved) => {
+            "It is approved and x100 is merging it: there is nothing left to review.".into()
+        }
+        TaskState::Done(..) => "It is Done: its report was accepted and its work landed.".into(),
+        TaskState::Cancelled(..) => "It was cancelled: there is nothing to review.".into(),
+        TaskState::Open => "Nobody holds it yet, so there is no report.".into(),
+        TaskState::Pending(a) | TaskState::InProgress(a) => format!(
+            "It is {} with {}: there is no report yet, and its report goes to {}.",
+            state.name(),
+            by(a),
+            who(at.state, a.reviewer())
+        ),
+        TaskState::InReview(..) => String::new(),
+    };
+    let promise = match (is_reviewer, state) {
+        (true, TaskState::Pending(_) | TaskState::InProgress(_)) => {
+            " It will reach your inbox when it comes: `wait` for it, then `review`."
+        }
+        (true, TaskState::InReview(_, _, ReviewState::ChangesRequested(_))) => {
+            " The next report will reach your inbox when it comes."
+        }
+        (false, _) => {
+            " You are not its reviewer: you can `wait` on it, read it and `comment` on it."
+        }
+        _ => "",
+    };
+    Ok(Plan {
+        reply: Some(
+            serde_json::json!({
+                "task": task,
+                "reviewed": false,
+                "state": state.name(),
+                "note": format!("{next}{promise} Nothing was recorded."),
+            })
+            .to_string(),
+        ),
+        ..Plan::default()
+    })
+}
+
+/// A `report` the caller already made of this task in this review round: an identical one
+/// returns what was recorded and does nothing more, so a retry after a lost answer makes no
+/// second merge, notification or attachment. A different one is told how to add to it. A task sent
+/// back is the assignee's again, so its next report is a new round; a failed task the chief
+/// resumes takes a fresh report.
+fn already_reported(
+    at: &At,
+    task: TaskId,
+    outcome: &AgentOutcome,
+    summary: &str,
+    coverage: &[Covered],
+) -> Option<Result<Plan, Refusal>> {
+    let rec = at.state.task(task)?;
+    let (a, report) = match &rec.state {
+        TaskState::InReview(a, r, ReviewState::Requested | ReviewState::Approved) => (a, r),
+        TaskState::Done(a, r) => (a, r),
+        _ => return None,
+    };
+    if a.assignee != at.id() {
+        return None;
+    }
+    let same_outcome = match (outcome, &report.outcome) {
+        (AgentOutcome::Completed, Outcome::Completed) => true,
+        (AgentOutcome::Failed { reason }, Outcome::Failed(TaskFailure::Assignee { reason: r })) => {
+            reason == r
+        }
+        _ => false,
+    };
+    let state = rec.state.name();
+    if same_outcome && report.summary.trim() == summary.trim() && report.coverage == coverage {
+        return Some(Ok(Plan {
+            reply: Some(
+                serde_json::json!({
+                    "task": task,
+                    "state": state,
+                    "already": "reported",
+                    "note": format!(
+                        "Task {task} is {state} with this report: it was recorded already, and \
+                         nothing was sent or merged again."
+                    ),
+                })
+                .to_string(),
+            ),
+            ..Plan::default()
+        }));
+    }
+    // The failed task the chief resumes by reporting again is not refused.
+    if failed_builder_task(at, task).is_some() {
+        return None;
+    }
+    Some(Err(format!(
+        "task {task} is {state} with the report you made: it stands for this round. To add to \
+         it, `comment` on the task thread (your delegator is told), or wait for a review; if it \
+         is sent back, report again then"
+    )))
+}
+
 /// A top-level builder task that failed into `InReview` while assigned to the caller. The builder
 /// has no `review` tool, so the chief needs to be able to resume or re-report it without getting
 /// deadlocked in `InReview`.
@@ -407,6 +518,9 @@ pub(super) fn report(
     evidence: &[EvidenceDraft],
     coverage: &[Covered],
 ) -> Result<Plan, Refusal> {
+    if let Some(done) = already_reported(at, task, outcome, summary, coverage) {
+        return done;
+    }
     let mut pre_events = Vec::new();
     let extra_files = recording_files(evidence);
     if !evidence.is_empty() {
@@ -469,6 +583,9 @@ pub(super) fn comment_and_request_review(
     let CommentTarget::Task(task) = on else {
         return Err("`request_review` is only valid when commenting on a task (`tsk_...`)".into());
     };
+    if let Some(done) = already_reported(at, *task, &AgentOutcome::Completed, body.trim(), &[]) {
+        return done;
+    }
     let delegator = match at.held_task(*task) {
         Ok(a) => a.delegator,
         Err(refusal) => match failed_builder_task(at, *task) {
@@ -845,18 +962,49 @@ pub(super) fn raise(
         return Err("a task needs a title".into());
     }
     at.files_exist(attachments)?;
-    let spec_ids = &crate::tree::resolve_spec_refs(at.state, spec_ids)?;
+    let mut named_ids = crate::tree::resolve_spec_refs(at.state, spec_ids)?;
     for cid in codebases {
         if at.state.codebase(*cid).is_none() {
             return Err(format!("there is no codebase {cid}"));
         }
     }
-    let (parent, links) = crate::tree::raised(at.state, at.id(), parent, spec_links, spec_ids)?;
+    // A reference that names a specification by its code or title is linked to it, and one that
+    // matches nothing is kept in the ask for correction instead of refusing the task.
+    let linked = crate::tree::link_specs(at.state, spec_links)?;
+    for id in &linked.ids {
+        if !named_ids.contains(id) {
+            named_ids.push(*id);
+        }
+    }
+    let spec_ids = &named_ids;
+    let (parent, links) = crate::tree::raised(
+        at.state,
+        at.id(),
+        parent,
+        &linked.parts,
+        spec_ids,
+        !linked.unresolved.is_empty(),
+    )?;
     let (serves, also_serves) = Task::split_links(links);
+    let ask = if linked.unresolved.is_empty() {
+        ask.to_owned()
+    } else {
+        let list: Vec<String> = linked
+            .unresolved
+            .iter()
+            .map(|r| format!("\"{r}\""))
+            .collect();
+        format!(
+            "{ask}\n\nSpec reference to correct: {} matched no line item or specification, so \
+             the task is not linked to it yet. Link it with `update_task` `spec_links` or \
+             `spec_ids`.",
+            list.join(", ")
+        )
+    };
     let task = Task {
         id: new_id(at.ctx.clock, TaskId::new),
         title: title.to_owned(),
-        ask: ask.to_owned(),
+        ask,
         part: part.clone(),
         raised_by: Party::Agent(at.id()),
         attachments: attachments.to_vec(),
@@ -867,6 +1015,7 @@ pub(super) fn raise(
         codebases: codebases.to_vec(),
     };
     let id = task.id;
+    let unresolved = linked.unresolved.clone();
     let mut events = vec![(
         Actor::Agent(at.id()),
         ProjectEvent::TaskOpened {
@@ -890,8 +1039,19 @@ pub(super) fn raise(
     {
         events.push(deliver(at.ctx.clock, owner, InboxItem::Raised { task: id }));
     }
+    let reply = (!unresolved.is_empty()).then(|| {
+        serde_json::json!({
+            "task": id,
+            "unresolved": unresolved,
+            "note": "The task is raised with those spec references left unlinked and noted in \
+                     its ask. Link it with `update_task` when you know the item; a task at the \
+                     top of the tree needs a link before the chief takes it up.",
+        })
+        .to_string()
+    });
     Ok(Plan {
         events,
+        reply,
         ..Plan::default()
     })
 }
@@ -945,6 +1105,22 @@ pub(super) fn start(at: &At, task: TaskId) -> Result<Plan, Refusal> {
         .state
         .task(task)
         .ok_or_else(|| format!("there is no task {task}"))?;
+    // The chief takes up the builder's work from the top of the tree: the work the chief raised
+    // there names the part of a spec it serves, which a raise that left a reference to correct
+    // did not yet.
+    if matches!(rec.state, TaskState::Open)
+        && rec.task.parent.is_none()
+        && rec.task.raised_by != Party::Builder
+        && rec.spec_links().is_empty()
+        && rec.spec_ids().is_empty()
+        && at.state.reflection_of(task).is_none()
+    {
+        return Err(format!(
+            "task {task} is at the top of the tree and not linked to a spec yet, which its \
+             raise left to correct (see its ask). Link it with `update_task` `spec_links` or \
+             `spec_ids`, then take it up"
+        ));
+    }
     match &rec.state {
         TaskState::Pending(a) if a.assignee == at.id() => {
             return Ok(Plan {
@@ -1005,6 +1181,74 @@ pub(super) fn start(at: &At, task: TaskId) -> Result<Plan, Refusal> {
     })
 }
 
+/// A progress note on a task the caller no longer holds, because it was reported or is done: it
+/// goes on the task's thread as the caller's comment, through the same path as any comment, and
+/// changes no state. Only the agents that may see the task, and no one for a task nobody was
+/// given, so a late note neither refuses nor reaches where it should not.
+fn late_note(
+    at: &At,
+    task: TaskId,
+    progress: &Progress,
+    effort: Option<Effort>,
+    relinks: bool,
+) -> Option<Result<Plan, Refusal>> {
+    let rec = at.state.task(task)?;
+    let a = rec.state.assignment()?;
+    // A failed builder task the chief may resume is told how, not given a comment.
+    if failed_builder_task(at, task).is_some() {
+        return None;
+    }
+    let mine = a.chain().any(|a| a.assignee == at.id());
+    if (!mine && !at.observes_task(task))
+        || effort.is_some()
+        || relinks
+        || matches!(
+            rec.state,
+            TaskState::Pending(_) | TaskState::InProgress(_) | TaskState::Open
+        )
+        || matches!(
+            &rec.state,
+            TaskState::InReview(_, _, ReviewState::ChangesRequested(_))
+        )
+    {
+        return None;
+    }
+    let done = progress
+        .done
+        .map_or(String::new(), |d| format!(" ({}% done)", d.value()));
+    let body = format!("Progress note{done}: {}", progress.note.trim());
+    Some(
+        crate::comments::post(
+            at.state,
+            at.ctx.clock,
+            Party::Agent(at.id()),
+            CommentTarget::Task(task),
+            &body,
+            None,
+            None,
+            &[],
+            &[],
+        )
+        .map(|(comment, _, events)| Plan {
+            events,
+            reply: Some(
+                serde_json::json!({
+                    "task": task,
+                    "state": rec.state.name(),
+                    "comment": comment,
+                    "note": format!(
+                        "Task {task} is {}: you no longer hold it, so your note went on its \
+                         thread as a comment, and nothing about the task changed.",
+                        rec.state.name()
+                    ),
+                })
+                .to_string(),
+            ),
+            ..Plan::default()
+        }),
+    )
+}
+
 pub(super) fn update(
     at: &At,
     task: TaskId,
@@ -1015,20 +1259,27 @@ pub(super) fn update(
 ) -> Result<Plan, Refusal> {
     // The agent holding the task notes its progress and may change its effort. A manager that
     // handed the task on whole, and gets it back once the work below is accepted, may relink it
-    // alone: its progress note would overwrite the holder's, so none is recorded.
+    // alone: its progress note would overwrite the holder's, so none is recorded. The agent that
+    // raised a task nobody holds yet may relink it too, to correct a reference.
+    let relinks = (spec_links.is_some() || spec_ids.is_some()) && effort.is_none();
     let (assignment, holder) = match at.held_task(task) {
-        Ok(assignment) => (assignment, true),
+        Ok(assignment) => (Some(assignment), true),
         Err(refusal) => {
-            let handed_on = at
-                .state
-                .task(task)
+            let rec = at.state.task(task);
+            let handed_on = rec
                 .and_then(|rec| rec.state.assignment())
                 .filter(|a| a.handed_on_by(at.id()));
             match handed_on {
-                Some(a) if (spec_links.is_some() || spec_ids.is_some()) && effort.is_none() => {
-                    (a.clone(), false)
+                Some(a) if relinks => (Some(a.clone()), false),
+                _ if relinks
+                    && rec.is_some_and(|r| {
+                        matches!(r.state, TaskState::Open)
+                            && (r.task.raised_by == Party::Agent(at.id()) || at.is_ceo())
+                    }) =>
+                {
+                    (None, false)
                 }
-                _ => return Err(refusal),
+                _ => return late_note(at, task, progress, effort, relinks).unwrap_or(Err(refusal)),
             }
         }
     };
@@ -1047,7 +1298,7 @@ pub(super) fn update(
             .effort(at.id())
             .ok_or("you have no effort range")?;
         let effort = range.clamp(wanted);
-        if effort != assignment.effort {
+        if assignment.as_ref().is_some_and(|a| effort != a.effort) {
             events.push(task_event(
                 Actor::Daemon,
                 task,

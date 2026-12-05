@@ -5,6 +5,70 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **x100's bookkeeping stays out of agents' way (Brief F, 2026-12-04, branch `t3/d2952792`).**
+  - **Decided by the owner, 2026-12-03:** gating and sandboxing stay for outside effects; inside x100's own records
+    reads are open, a repeat succeeds, a call in the wrong state explains, inputs are normalized and a delegator's
+    ancestors watch and comment. Astra's check (AGREE WITH CHANGES) is adopted: ancestors do not review or reassign.
+    The rules are in [ARCHITECTURE.md](ARCHITECTURE.md#delegation-the-inbox-and-waiting).
+  - **Built.**
+    - `wait` gains an optional `observe` (a task, message or job). It is read only and authorized for the subject and
+      every field returned: a task by the delegation chain, a held task above it or the team above its holders (the
+      chief sees all), a message by its parties (a reply only to a party of the reply), a job by its scheduler or the
+      agent it wakes. A subject that has happened already is answered at once with no wait opened; any other is
+      described with what would end it. The wait stays on the inbox, so the 2026-12-01 decision that `wait` takes no
+      target stands. The call writes only the caller's own progress note on its own task.
+    - Ancestors watch (`observe`), read and comment on the tasks below them. `review` stays with the direct
+      reviewer: another caller is refused, saying who reviews and what it may do. `review` on a task not yet
+      reported, approved, done or sent back explains the state to a caller that may see it and promises the report
+      only to its delegator; it records nothing, so a second accept makes no second merge.
+    - An identical `report` retry (same outcome, summary and coverage, task In review awaiting or approved, or Done)
+      returns what was recorded: no commit, comment, evidence or delivery. A different one is refused with how to
+      `comment`. A sent-back task is the assignee's again, and the chief's failed builder task still takes a fresh
+      report. An `update_task` note on a reported or done task is the caller's comment.
+    - `stop_process` on a name the caller has no process under succeeds and says so. `delegate` at a size a raised
+      task already has records nothing more (a handed-on task already did).
+    - `raise_task` spec links: a line item that matches nothing is tried as a first-class specification's id, code or
+      full title of that document, exactly and then ignoring case and punctuation, taking one match only; several are
+      listed; none raises the task with the reference kept in its ask and said in the reply. The chief cannot
+      `start_task` such a top-level task until it is linked (`update_task`, now allowed on a task nobody holds for
+      its raiser and the chief). `delegate` already inferred `parent` only from one held task, and lists them.
+    - `remember` turns a free name into a slug (or the body's first words if nothing is left), names what it used,
+      and takes the next free `-2`, `-3` name rather than overwrite another note. The index's name becomes
+      `index-note`. A valid name still replaces its note.
+    - The recording limit is 300 s (was 90 s). Measured here: a browser start and a 3-step recording took 46 to 48 s
+      of the recorder's run phase on a busy machine; 8 at once and a 30-step script were not measured to the end (the
+      first batch ended in errors other than the limit and was stopped). 300 s is the structural worst case: 30 steps
+      with waits of 5 s each is 150 s, with the start and each step's capture under load.
+    - Egress: each harness lists its known telemetry as exact method, host and path (`Harness::telemetry`); the proxy
+      route of that harness's drivers drops it before the gate with 202 `{}`, and the log records it under
+      `egress.telemetry_dropped` with a note that it was not sent. Claude Code: `POST
+      http-intake.logs.us5.datadoghq.com/api/v2/logs`; Antigravity: `POST play.googleapis.com/log`.
+  - **The OpenAI hold, traced from the code (the live logs were not read).** `api.openai.com` is exempt from the gate
+    only on routes of Codex drivers (`LOGIN_HOSTS` of the terminal harness, the API key's host for the headless
+    one, `provider_hosts` in `x100-orch/src/spec.rs`). The hold can only come from a route of another harness (a
+    Claude Code or Antigravity agent calling OpenAI, as a project's own code under test does), which is the rule, so
+    no rule changed. Which driver produced the six holds cannot be read from this checkout.
+  - **Historical failures reclassified against the base (not rerun; `blocks.py` needs the live logs).**
+    - `wait` 102: every one is a wait that named a target, which the base already refuses (2026-12-01); none can recur,
+      so the expected drop is the whole count, not from this change.
+    - `report` 15 of 63 (Done, InReview) become no-ops when identical, and explained refusals when different, which
+      still count as failures; the commit and diff failures are F2.
+    - `review` 23 of 31 (InProgress, Done) become explanations; the 2 "you did not delegate" stay refusals.
+    - `update_task` 12 wrong-state notes become comments; of the 12 "not yours", those from an ancestor become
+      comments and those from a sibling branch stay refused.
+    - `stop_process` 25 and `remember` 9 go to 0. `raise_task` 12 are raised with the reference noted. `delegate`
+      size 7 were already accepted on the base when equal; the parent cases still refuse, now listing candidates.
+    - `record_evidence` 22 limit failures drop to those over 300 s. Egress: 18 `play.googleapis.com` and Datadog
+      holds or denials stop for the harness that sends them; `api.openai.com` is unchanged.
+  - **Not built (F2, queued after F):** background evidence jobs, and recovery after an agent rewrites its branch
+    (`git diff-tree` and "could not commit" failures stay undiagnosed).
+  - **No stored shape changed:** `observe` is an optional field a call without it does not write, and the new rule row
+    is a string in a classification, so no fixture or migration is needed (`stored_logs` passes).
+  - **Not checked:** macOS; real providers; that `agy` is what sends `play.googleapis.com/log` (it is Google's usage
+    log, which Gemini-family clients use, and is listed for Antigravity by that, not seen sent here); whether real Gemini and Claude Code clients take a 202 `{}` quietly (the
+    telemetry clients were not run); the live logs; `docs/MCP.md` is the builder's tools and is unchanged, the agent
+    tools' text is in `x100-orch/src/tools/catalogue.rs`.
+
 - **Thread context, direct messages and no Trials (2026-12-03, branch `t3/agent-backend-tools`).**
   - **Decided by the owner, 2026-12-03:** Trials and the lab are gone; an agent may message its immediate manager
     and any agent below it, the chief the builder; agents search and read threads with one tool, and their

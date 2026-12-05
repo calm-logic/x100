@@ -1577,6 +1577,44 @@ fires, the agent is woken and told the wait ran out (`InboxItem::WaitEnded`); a 
 no item of its own. On attach, a wait an earlier build left open behind an arrival, or past its deadline, is
 closed (`settle::reconcile`).
 
+**decided (the owner, 2026-12-03)** Gating and sandboxing stay for anything with an effect outside x100's own
+records: the network, credentials, the shared repository, production and the builder's files. Inside x100's own
+bookkeeping (tasks, threads, waits, processes an agent started, notes, evidence) the tools stay out of an agent's way.
+In the owner's words, "keep gating and sandboxing for outside effects but open up x100 bookkeeping". Five rules
+follow, each with its limit:
+
+- Reads are open to anything the agent may see. A read grants nothing: what an agent may see is decided by who it
+  is in the tree, not by what it asks for.
+- Repeating what is already done succeeds and does nothing twice. A retry is defined by the operation and its review
+  round: an identical `report` of a task already reported returns what was recorded, with no second merge,
+  notification or attachment; a different one says how to follow up, with a `comment`. A task sent back is the
+  assignee's again, so its next report is a new round, and a failed builder task the chief resumes takes a fresh one.
+  `stop_process` on a name the caller has no process under succeeds and says so, and never says whose any other is.
+- A call in the wrong state explains what will happen instead of refusing, and records nothing: `review` on a task not
+  yet reported says where it stands and that the report will reach its delegator, and promises that to no one else;
+  an `update_task` note on a task that is reported or done becomes the caller's comment through the ordinary comment
+  path. State changes still follow the state machine.
+- Inputs are normalized and ambiguity is explicit. A `remember` name that is not a note name becomes a slug, which
+  the reply names, and never replaces another note. A spec reference is matched exactly, then with case and
+  punctuation ignored, taking a unique match only; several that match are listed, and one that matches nothing is
+  kept in the task's ask for correction. A task at the top of the tree still needs its link before the chief takes
+  it up, unless the builder raised it. `delegate` infers its `parent` only when the caller holds exactly one task,
+  and otherwise lists them.
+- A delegator has authority over its own subtree to watch and to talk, not to decide. Any ancestor of a task in the
+  tree may `wait` on it with `observe`, read it and `comment` on it; a task in a sibling branch is refused. Review
+  stays with the direct reviewer of each handoff (the outer one when a task is handed down whole), nobody reviews
+  their own work, and nobody takes over a task someone holds. Reassignment, if ever needed, is a separate
+  transition with one active holder, a recorded reason and an independent reviewer; it is not built.
+
+`wait` still takes no target and waits on the inbox. Its optional `observe` names a task, a message or a job and
+reports its state read only, to a caller allowed to see it: the caller must be on the task's delegation chain, hold a
+task it is part of, or be above those in the team (the chief sees every task); a message's party (a reply is shown
+only to a party of the reply); a job's scheduler or the agent it wakes. What the call writes is the caller's own
+progress note on its own task; it writes nothing to the subject and sends nothing to its recipient. A subject that
+has happened already is answered at once and nothing is waited for on it; any other is described with what would end
+it, and the wait is on the inbox as before. What arrives later arrives as the inbox items each agent already gets by
+its route, so seeing a task's status exposes no private reply or job result.
+
 A waiting agent has no running driver. Its driver is Warm and spends nothing. If the wait outlasts the warm
 period, the driver retires, and when the agent wakes it gets a new driver from its start pack.
 
@@ -3619,7 +3657,21 @@ alone since R7, see [Review before merge](#review-before-merge)), every request 
 (network egress), which asks before anything leaves, and a deny-list of commands enforced through a harness's
 permission hook where the provider has one. It does not ask about every shell command an agent runs inside its
 sandbox. The sandbox is what contains those. A driver's traffic to its own provider, and hosts the proxy refuses,
-are recorded and not judged. A call the tools would refuse anyway is refused before any hold.
+are recorded and not judged.
+
+**decided (the owner, 2026-12-03)** Known harness telemetry is dropped quietly, scoped to the driver that runs it.
+A harness lists the exact requests (method, host and path) it is seen to send whatever it is told, and the proxy's
+route for that harness's drivers alone drops them before the gate is asked and before anything goes out, answers 202
+with an empty JSON object so the client neither retries nor reads an error, and records the request with the row
+`egress.telemetry_dropped`, its path redacted as for any request, and a note that it was not sent. It is never held
+for the builder. Nothing is listed by whole host: Claude Code's list is `POST
+http-intake.logs.us5.datadoghq.com/api/v2/logs`, seen sent by a Claude Code run by hand without its switches
+(`HARNESSES.md`), and Antigravity's is `POST play.googleapis.com/log`. A neighbouring request to the same host, and the
+same request from a driver of another harness in the same project, go to the gate as any other. The model provider
+exemption is likewise per route: `api.openai.com` is a provider host only for Codex drivers (its login hosts, or the
+host its API key goes to), so a Claude Code or Antigravity agent that calls it, as a project's code under test does, is
+held, which is the rule and stays.
+ A call the tools would refuse anyway is refused before any hold.
 
 **proposed** A held action does not hold up a driver. The agent is told the action is held and can wait on the
 decision. On Approve:

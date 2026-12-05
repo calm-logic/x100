@@ -132,6 +132,7 @@ pub fn drain(
                 EgressOutcome::Answered(_) | EgressOutcome::Tunnelled => EgressEnd::Went,
                 EgressOutcome::HostRefused => EgressEnd::RefusedByProxy,
                 EgressOutcome::NotAdmitted => EgressEnd::NotAdmitted,
+                EgressOutcome::Dropped => EgressEnd::Dropped,
                 EgressOutcome::Failed(why) => EgressEnd::Failed(why.clone()),
             };
             let requester = report.requester;

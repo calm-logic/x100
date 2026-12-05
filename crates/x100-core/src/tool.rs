@@ -108,8 +108,15 @@ pub enum ToolCall {
     /// a progress note. A missing deadline gets the default.
     Wait {
         deadline: Option<Timestamp>,
+        /// The task the caller holds: its progress note goes here. It is never what the call
+        /// observes.
         task: TaskId,
         progress: Progress,
+        /// A task, message or job to report the state of, read only: it grants no access, writes
+        /// nothing to the subject and sends nothing to its recipient. The wait itself is still on
+        /// the inbox.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        observe: Option<Subject>,
     },
     /// For the agent itself or one of its children.
     Schedule {
@@ -568,6 +575,16 @@ pub enum Delegated {
 pub enum AgentOutcome {
     Completed,
     Failed { reason: String },
+}
+
+/// What a `wait` observes besides the inbox. Naming one reads its state for the caller, who must
+/// be allowed to see it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Subject {
+    Task(TaskId),
+    Message(MessageId),
+    Job(JobId),
 }
 
 /// Only the CEO may message the builder.

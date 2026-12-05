@@ -161,10 +161,13 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 ),
                 ("progress", progress()),
             ],
-            &[(
-                "deadline",
-                timestamp("When to give up waiting. Leave it out for the daemon's default."),
-            )],
+            &[
+                (
+                    "deadline",
+                    timestamp("When to give up waiting. Leave it out for the daemon's default."),
+                ),
+                ("observe", observed()),
+            ],
         ),
         Tool::Schedule => object(&[("when", schedule()), ("does", job_request())], &[]),
         Tool::CancelJob => object(&[("job", id(JobId::PREFIX, "A job you scheduled."))], &[]),
@@ -1345,6 +1348,27 @@ fn recipient() -> Value {
             ),
         ],
         "Who receives the message.",
+    )
+}
+
+fn observed() -> Value {
+    one_of(
+        vec![
+            variant(
+                "task",
+                id(
+                    TaskId::PREFIX,
+                    "A task you delegated, or one under a task you delegated or hold.",
+                ),
+            ),
+            variant(
+                "message",
+                id(MessageId::PREFIX, "A message you sent or received."),
+            ),
+            variant("job", id(JobId::PREFIX, "A job you scheduled.")),
+        ],
+        "Optional. Something to report the state of now, so you learn at once that it has \
+         happened. Reading it changes nothing and gives you nothing more than you may see.",
     )
 }
 

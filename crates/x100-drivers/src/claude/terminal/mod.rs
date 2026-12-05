@@ -322,6 +322,10 @@ impl Harness for ClaudeTerminal {
         LOGIN_FILES
     }
 
+    fn telemetry(&self) -> &'static [(&'static str, &'static str, &'static str)] {
+        super::TELEMETRY
+    }
+
     async fn start(&self, spec: DriverSpec) -> Result<DriverHandle, StartError> {
         check_offered(self.kind(), &self.config.models, &spec, self.supports())?;
         let login = spec.login.clone().ok_or(StartError::NoLogin)?;

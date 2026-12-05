@@ -93,6 +93,7 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
                 deadline: None,
                 task: t,
                 progress: progress(),
+                observe: None,
             },
             "tool.routine",
         ),
@@ -1153,6 +1154,10 @@ fn egress_x100_settled_is_recorded_under_its_own_rows() {
         (
             x100_gate::Settled::RefusedByProxy,
             "egress.refused_by_proxy",
+        ),
+        (
+            x100_gate::Settled::TelemetryDropped,
+            "egress.telemetry_dropped",
         ),
     ] {
         let r = x100_gate::settled(how, "API.Example.com:443", "post", "");

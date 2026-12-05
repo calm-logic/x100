@@ -93,6 +93,17 @@ impl Memory {
         format::note_name(name)
     }
 
+    /// A free name or phrase as a valid note name, or `None` if it has no letter or digit.
+    pub fn note_slug(free: &str) -> Option<NoteName> {
+        format::slug(free)
+    }
+
+    /// Whether the agent has a note of this name. A note that cannot be read counts as there, so
+    /// a name is never reused over one that could not be looked at.
+    pub fn has_note(&self, agent: AgentId, name: &NoteName) -> bool {
+        !matches!(self.note(agent, name), Err(Error::NotFound(_)))
+    }
+
     /// Merges a reflection branch of a skill or memory repository into main, and deletes the branch.
     /// `scope` names the repository: the shared skills, or an agent's.
     pub fn merge(&self, scope: SkillScope, branch: &str) -> Result<x100_core::git::CommitId> {

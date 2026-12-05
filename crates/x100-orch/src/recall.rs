@@ -79,11 +79,33 @@ pub(crate) fn run(
             note,
             body,
             sources,
+            renamed_from,
         } => {
+            // A name made from a free one never replaces another note: it takes the next free
+            // name, `-2`, `-3` and so on. A valid name is the note's own and replaces it.
+            let mut note = note.clone();
+            if renamed_from.is_some() && memory.has_note(agent, &note) {
+                let stem = note.0.trim_end_matches(".md").to_owned();
+                let free = (2..100).find_map(|n| {
+                    let room = 64 - ".md".len() - format!("-{n}").len();
+                    let stem: String = stem.chars().take(room).collect();
+                    let candidate = x100_core::memory::NoteName(format!("{stem}-{n}.md"));
+                    (!memory.has_note(agent, &candidate)).then_some(candidate)
+                });
+                note = free.ok_or("every name made from that one is taken: give it another")?;
+            }
             let (name, commit) = memory
-                .remember(agent, note, body, sources, now)
+                .remember(agent, &note, body, sources, now)
                 .map_err(fail)?;
-            let reply = json!({ "note": name, "commit": commit.0 }).to_string();
+            let mut reply = json!({ "note": name, "commit": commit.0 });
+            if let Some(asked) = renamed_from {
+                reply["asked"] = json!(asked);
+                reply["note_text"] = json!(format!(
+                    "`{asked}` is not a note name, so the note is kept as {}.",
+                    name.0
+                ));
+            }
+            let reply = reply.to_string();
             Ok(Done {
                 events: vec![ProjectEvent::MemoryWritten {
                     agent,

@@ -199,6 +199,7 @@ fn a_wait_while_waiting_resumes_the_wait_it_has() {
             note: "Still here.".into(),
             done: None,
         },
+        observe: None,
     };
     let plan = s.call(ceo, &call).expect("resumed");
     assert!(plan.reply.unwrap().contains("\"resumed\":true"));
@@ -230,6 +231,7 @@ fn a_wait_with_something_in_the_inbox_opens_none_and_is_over_at_once() {
         deadline: None,
         task: s.f.site,
         progress: progress(),
+        observe: None,
     };
     let plan = s.call(tech, &call).expect("carried out");
     assert!(
@@ -783,10 +785,11 @@ fn only_the_delegator_reviews_and_only_a_reported_task() {
         s.refused(s.f.tech, &review(in_review.task.id))
             .contains("you did not delegate")
     );
-    assert!(
-        s.refused(s.f.tech, &review(s.f.api))
-            .contains("changes requested")
-    );
+    // A task that is not reported is explained, not refused, to a caller that may see it, and
+    // nothing is recorded; one it may not see is refused.
+    let early = s.call(s.f.tech, &review(s.f.api)).unwrap();
+    assert!(early.events.is_empty() && early.merge.is_none());
+    assert!(early.reply.unwrap().contains("changes requested"));
     let send_back = ToolCall::Review {
         task: in_review.task.id,
         verdict: Verdict::SendBack {
@@ -847,6 +850,7 @@ fn only_the_assignee_reports_updates_or_waits_on_its_task() {
         deadline: None,
         task: s.f.api,
         progress: progress(),
+        observe: None,
     };
     assert!(s.refused(s.f.tech, &wait).contains("not yours"));
 }
@@ -946,7 +950,10 @@ fn a_process_is_started_once_by_name_and_stopped_only_while_it_runs() {
         port: Some(0),
     };
     assert!(s.refused(s.f.frontend, &no_port).contains("1 to 65535"));
-    assert!(s.refused(s.f.frontend, &stop).contains("no process"));
+    // Stopping what is not running is done already: it succeeds, says so, and stops nothing.
+    let nothing = s.call(s.f.frontend, &stop).unwrap();
+    assert!(nothing.process.is_none() && nothing.events.is_empty());
+    assert!(nothing.reply.unwrap().contains("nothing to stop"));
     let plan = s.call(s.f.frontend, &start("web")).unwrap();
     assert_eq!(
         plan.process,
@@ -983,6 +990,7 @@ fn a_process_is_started_once_by_name_and_stopped_only_while_it_runs() {
 
 mod coverage;
 mod evidence;
+mod forgiving;
 mod memory;
 mod reflect;
 mod reshape;
@@ -1321,7 +1329,7 @@ fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
                 coverage: Vec::new(),
             }
         )
-        .contains("waiting on its reviewer")
+        .contains("stands for this round")
     );
 }
 
@@ -1895,6 +1903,7 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
         deadline: None,
         task,
         progress: note(text),
+        observe: None,
     };
     let hand_on = |to| ToolCall::Delegate {
         to,
@@ -2077,6 +2086,7 @@ fn a_task_delegated_is_pending_and_its_delegator_told_its_place() {
             deadline: None,
             task: site,
             progress: progress(),
+            observe: None,
         },
     );
     assert!(

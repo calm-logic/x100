@@ -56,6 +56,9 @@ const LOGIN_HOSTS: &[&str] = &[
     "www.googleapis.com",
     "generativelanguage.googleapis.com",
 ];
+/// What `agy` is known to send as telemetry: Google's usage log, `POST /log` on
+/// `play.googleapis.com`. The endpoint only, since the host serves other Google clients too.
+const TELEMETRY: &[(&str, &str, &str)] = &[("POST", "play.googleapis.com", "/log")];
 /// Relative directory under `$HOME/.gemini/` that `agy` uses by default.
 const APP_DATA_DIR: &str = "antigravity-cli";
 /// The OAuth token file inside the builder's Antigravity login directory. x100 symlinks it and
@@ -327,6 +330,10 @@ impl Harness for Antigravity {
         support()
     }
 
+    fn telemetry(&self) -> &'static [(&'static str, &'static str, &'static str)] {
+        TELEMETRY
+    }
+
     fn api_key(&self) -> Option<ApiKey> {
         let host = match &self.config.base_url {
             Some(url) => url_host(url)?,
@@ -409,6 +416,10 @@ impl Harness for AntigravityLogin {
         support()
     }
 
+    fn telemetry(&self) -> &'static [(&'static str, &'static str, &'static str)] {
+        TELEMETRY
+    }
+
     fn login_hosts(&self) -> Vec<String> {
         let mut hosts: Vec<String> = LOGIN_HOSTS.iter().map(|h| (*h).to_owned()).collect();
         hosts.extend(self.config.base_url.as_deref().and_then(url_host));
@@ -469,6 +480,11 @@ impl Harness for AntigravityLogin {
 
 #[cfg(test)]
 mod quiet_tests {
+    #[test]
+    fn antigravitys_known_telemetry_is_one_exact_endpoint() {
+        assert_eq!(super::TELEMETRY, &[("POST", "play.googleapis.com", "/log")]);
+    }
+
     /// Every Antigravity driver starts `agy` with its telemetry off, its one switch for it.
     #[test]
     fn every_antigravity_driver_starts_with_its_telemetry_off() {

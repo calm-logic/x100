@@ -43,6 +43,9 @@ pub(crate) struct RouteCtx {
     pub(crate) pass_through: std::collections::BTreeSet<String>,
     /// The driver's own model provider, which the admission is not asked about.
     pub(crate) provider: std::collections::BTreeSet<String>,
+    /// Exact requests, as upper-case method, lower-case host and path, that the driver's harness
+    /// sends as telemetry and that are dropped here.
+    pub(crate) drops: Vec<(String, String, String)>,
     pub(crate) closed: watch::Receiver<()>,
 }
 
@@ -265,6 +268,18 @@ async fn forward(
     if ctx.shared.is_refused(&target.host) {
         report.finish(EgressOutcome::HostRefused);
         return plain(StatusCode::FORBIDDEN, "host refused");
+    }
+    let method = req.method().as_str().to_ascii_uppercase();
+    let host = target.host.to_ascii_lowercase();
+    if ctx
+        .drops
+        .iter()
+        .any(|(m, h, p)| *m == method && *h == host && *p == path)
+    {
+        report.finish(EgressOutcome::Dropped);
+        // Accepted, with an empty JSON body, so a client that retries a failure or reads a
+        // reply is not set off by telemetry it did not need to send.
+        return plain(StatusCode::ACCEPTED, "{}");
     }
     if !ctx.provider.contains(&target.host.to_ascii_lowercase()) {
         let Some(admission) = ctx.shared.admission.get() else {

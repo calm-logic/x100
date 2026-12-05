@@ -16,6 +16,7 @@ mod evidence;
 mod integrate;
 mod memory;
 pub(crate) mod merge_request;
+mod observe;
 mod process;
 mod reflect;
 mod schema;
@@ -414,7 +415,8 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             deadline,
             task,
             progress,
-        } => talk::wait(&at, *deadline, *task, progress),
+            observe,
+        } => talk::wait(&at, *deadline, *task, progress, *observe),
         ToolCall::Schedule { when, does } => talk::schedule(&at, *when, does),
         ToolCall::CancelJob { job } => talk::cancel(&at, *job),
         ToolCall::FormTeam { leads } => team::form(&at, leads),

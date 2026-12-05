@@ -453,6 +453,13 @@ table! {
         Low,
         "Nothing went out: the proxy refuses this host.",
     );
+    EGRESS_TELEMETRY = row(
+        "egress.telemetry_dropped",
+        "an exact request (method, host and path) that a driver's own harness is known to send as telemetry",
+        Other,
+        Low,
+        "Nothing went out: the harness's own telemetry, which x100 drops and never holds for the builder.",
+    );
     // Commands a harness's permission hook stopped. See `command` for how a command is read.
 
     CMD_ORDINARY = row(

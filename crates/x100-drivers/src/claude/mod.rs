@@ -59,6 +59,13 @@ pub(crate) const QUIET: &[(&str, &str)] = &[
     ("CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY", "1"),
     ("DISABLE_AUTOUPDATER", "1"),
 ];
+/// What Claude Code is known to send as telemetry whatever its switches say: the log intake it
+/// was seen to post to when run by hand in a sandbox without them (`docs/HARNESSES.md`). The
+/// endpoint only; the host serves Datadog's log intake for anyone's key, so no other path on it
+/// and no other site's host is listed.
+pub(crate) const TELEMETRY: &[(&str, &str, &str)] =
+    &[("POST", "http-intake.logs.us5.datadoghq.com", "/api/v2/logs")];
+
 /// What keeps a call to one of x100's tools in the turn for as long as the daemon holds it. Claude
 /// Code 2.1.332 moves a call to an MCP tool still open after about two minutes (measured: 114 s)
 /// into the background, tells the model to keep working, and later brings the answer in as a
@@ -268,6 +275,10 @@ impl Harness for ClaudeCode {
         }
     }
 
+    fn telemetry(&self) -> &'static [(&'static str, &'static str, &'static str)] {
+        TELEMETRY
+    }
+
     fn api_key(&self) -> Option<ApiKey> {
         let host = match &self.config.base_url {
             Some(url) => url_host(url)?,
@@ -419,6 +430,18 @@ mod tests {
                 Some("75")
             );
             assert_eq!(get("DISABLE_AUTO_COMPACT"), None);
+        }
+    }
+
+    /// What is dropped is exact endpoints, never a host, and only what has been seen sent.
+    #[test]
+    fn claude_codes_known_telemetry_is_an_exact_endpoint_and_nothing_wider() {
+        assert_eq!(
+            super::TELEMETRY,
+            &[("POST", "http-intake.logs.us5.datadoghq.com", "/api/v2/logs")]
+        );
+        for (method, host, path) in super::TELEMETRY {
+            assert!(!method.is_empty() && path.starts_with('/') && !host.contains('*'));
         }
     }
 

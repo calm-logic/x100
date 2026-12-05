@@ -26,6 +26,7 @@ pub(crate) fn raised(
     parent: Option<TaskId>,
     links: &[SpecPart],
     spec_ids: &[SpecId],
+    unresolved: bool,
 ) -> Result<(Option<TaskId>, Vec<SpecPart>), String> {
     if is_worker(state, by) {
         return Err(ONLY_MANAGERS_RAISE.into());
@@ -39,8 +40,10 @@ pub(crate) fn raised(
     let Some(parent) = parent else {
         return match (is_chief(state, by), links.is_empty() && spec_ids.is_empty()) {
             (false, _) => Err(not_at_the_top(state, by)),
-            (true, true) => Err(TOP_NEEDS_A_SPEC.into()),
-            (true, false) => Ok((None, links)),
+            // A reference that matched nothing is kept for correction, on the task, and the
+            // link is required when the chief takes the task up: see `top_needs_a_link`.
+            (true, true) if !unresolved => Err(TOP_NEEDS_A_SPEC.into()),
+            (true, _) => Ok((None, links)),
         };
     };
     parent_task(state, parent)?;
@@ -123,12 +126,126 @@ pub(crate) fn resolve_spec_refs(
 
 /// The part or line item of a spec as it is written now, or why it cannot be named.
 pub(crate) fn spec_part(state: &ProjectState, part: &SpecPart) -> Result<SpecPart, String> {
+    resolve_part(state, part).map_err(|e| match e {
+        PartError::NoItem(why) | PartError::Other(why) => why,
+    })
+}
+
+/// Why a spec part could not be named: nothing matched its line item (which may be a reference
+/// to a specification of its own, or one to correct), or anything else.
+enum PartError {
+    NoItem(String),
+    Other(String),
+}
+
+impl From<String> for PartError {
+    fn from(why: String) -> Self {
+        PartError::Other(why)
+    }
+}
+
+/// What `raise_task` made of the spec references it was given.
+#[derive(Debug, Default)]
+pub(crate) struct Linked {
+    pub parts: Vec<SpecPart>,
+    /// First-class specifications that a reference named by code or title.
+    pub ids: Vec<SpecId>,
+    /// References that matched nothing, kept for correction.
+    pub unresolved: Vec<String>,
+}
+
+/// The loose forms of a name, letters and digits only: `PRD 105`, `prd-105` and `PRD105` are one.
+fn squash(text: &str) -> String {
+    text.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// Resolves each spec reference of a raised task. A part that names a section or line item is
+/// resolved as it is for any link. A line item that matches nothing may be the id, the code or the
+/// full title of a specification of the named document: exact first, then the same with case and
+/// punctuation ignored, taken only when exactly one specification matches. Several that match are
+/// listed for the caller to choose from, and one that matches none is kept for correction.
+pub(crate) fn link_specs(state: &ProjectState, links: &[SpecPart]) -> Result<Linked, String> {
+    let mut out = Linked::default();
+    for part in links {
+        let why = match resolve_part(state, part) {
+            Ok(found) => {
+                if !out.parts.contains(&found) {
+                    out.parts.push(found);
+                }
+                continue;
+            }
+            Err(PartError::Other(why)) => return Err(why),
+            Err(PartError::NoItem(why)) => why,
+        };
+        let raw = part.item.as_deref().map(str::trim).unwrap_or_default();
+        let doc = x100_core::id::SpecDocId::legacy(part.spec);
+        let named: Vec<_> = state
+            .spec_entities()
+            .filter(|r| r.spec.doc == doc)
+            .collect();
+        let exact: Vec<_> = named
+            .iter()
+            .filter(|r| {
+                r.spec.id.to_string() == raw
+                    || r.spec
+                        .code
+                        .as_deref()
+                        .is_some_and(|c| c.eq_ignore_ascii_case(raw))
+            })
+            .collect();
+        let loose: Vec<_> = named
+            .iter()
+            .filter(|r| {
+                let want = squash(raw);
+                !want.is_empty()
+                    && (r.spec.code.as_deref().is_some_and(|c| squash(c) == want)
+                        || squash(&r.spec.title) == want)
+            })
+            .collect();
+        let found = if exact.is_empty() { loose } else { exact };
+        match found.as_slice() {
+            [one] => {
+                if !out.ids.contains(&one.spec.id) {
+                    out.ids.push(one.spec.id);
+                }
+            }
+            [] => {
+                out.unresolved.push(raw.to_owned());
+                let _ = why;
+            }
+            many => {
+                let choices: Vec<String> = many
+                    .iter()
+                    .map(|r| {
+                        format!(
+                            "{} ({})",
+                            r.spec.code.as_deref().unwrap_or("no code"),
+                            r.spec.id
+                        )
+                    })
+                    .collect();
+                return Err(format!(
+                    "\"{raw}\" names more than one specification in the {}: {}. Name one by \
+                     its id in `spec_ids`.",
+                    spec_name(part.spec),
+                    choices.join(", ")
+                ));
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn resolve_part(state: &ProjectState, part: &SpecPart) -> Result<SpecPart, PartError> {
     let name = spec_name(part.spec);
     let Some(spec) = state.spec(part.spec) else {
-        return Err(format!(
+        return Err(PartError::Other(format!(
             "The {name} is not written yet, so no work can serve a part of it. Write it with \
              `write_spec` first, then name the section or line item this work is for."
-        ));
+        )));
     };
     let headings = spec.spec.headings();
     let section = match part
@@ -140,11 +257,11 @@ pub(crate) fn spec_part(state: &ProjectState, part: &SpecPart) -> Result<SpecPar
         Some(s) => match spec.spec.section(s) {
             Some(found) => Some(found.to_owned()),
             None => {
-                return Err(format!(
+                return Err(PartError::Other(format!(
                     "The {name} has no section \"{s}\". Its headings are: {}. Name one of them, \
                      or revise the {name} with `write_spec` to add the part this work is for.",
                     quoted(&headings)
-                ));
+                )));
             }
         },
         None => None,
@@ -173,11 +290,11 @@ pub(crate) fn spec_part(state: &ProjectState, part: &SpecPart) -> Result<SpecPar
                         None => format!("\"{}\"", clip_item(m.text)),
                     })
                     .collect();
-                return Err(format!(
+                return Err(PartError::Other(format!(
                     "\"{raw_item}\" matches more than one line item in the {name}: {}. Give the \
                      section heading or a more specific item code or text.",
                     choices.join(", ")
-                ));
+                )));
             }
             Err(ItemLookupError::NotFound) => {
                 let available: Vec<String> = spec
@@ -199,17 +316,17 @@ pub(crate) fn spec_part(state: &ProjectState, part: &SpecPart) -> Result<SpecPar
                     None => format!("the {name}"),
                 };
                 if available.is_empty() {
-                    return Err(format!(
+                    return Err(PartError::NoItem(format!(
                         "{where_in} has no bullet or numbered line items matching \"{raw_item}\". \
                          Omit `item` to link to the section, or revise the {name} with \
                          `write_spec` to add concrete line items."
-                    ));
+                    )));
                 }
-                return Err(format!(
+                return Err(PartError::NoItem(format!(
                     "{where_in} has no line item matching \"{raw_item}\". Available items: {}. \
                      Use `read_spec` to inspect the full {name}, or revise it with `write_spec`.",
                     available.join(", ")
-                ));
+                )));
             }
         }
     }
@@ -225,11 +342,11 @@ pub(crate) fn spec_part(state: &ProjectState, part: &SpecPart) -> Result<SpecPar
             section: None,
             item: None,
         }),
-        None => Err(format!(
+        None => Err(PartError::Other(format!(
             "Name the section (or a specific line item in `item`) of the {name} this work serves. \
              Its headings are: {}.",
             quoted(&headings)
-        )),
+        ))),
     }
 }
 

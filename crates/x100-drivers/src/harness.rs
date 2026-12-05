@@ -40,6 +40,14 @@ pub trait Harness: Send + Sync {
     fn login_hosts(&self) -> Vec<String> {
         Vec::new()
     }
+    /// Exact requests, as method, host and path, that the program is known to send as its own
+    /// telemetry whatever it is told: nothing the agent or the project asked for, and nothing
+    /// that reaches the builder's work. The proxy drops them for this harness's drivers alone,
+    /// before the gate, and records that it did. Only what has been seen sent is listed, and by
+    /// endpoint, not by host.
+    fn telemetry(&self) -> &'static [(&'static str, &'static str, &'static str)] {
+        &[]
+    }
     /// The files of the builder's login directory the program reads, and rewrites in place on
     /// a token refresh, where it runs. A sandbox shows these, in a directory of the agent's own
     /// that the program takes for its login directory, and nothing else of any login. Empty for a

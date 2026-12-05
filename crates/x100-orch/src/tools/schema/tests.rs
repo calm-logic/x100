@@ -233,11 +233,19 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 deadline: Some(Timestamp::from_millis(1_794_387_600_000)),
                 task,
                 progress: progress(Some(40)),
+                observe: None,
             },
             ToolCall::Wait {
                 deadline: None,
                 task,
                 progress: progress(None),
+                observe: None,
+            },
+            ToolCall::Wait {
+                deadline: None,
+                task,
+                progress: progress(None),
+                observe: Some(x100_core::tool::Subject::Task(TaskId::from_u128(9))),
             },
         ],
         Tool::Schedule => vec![

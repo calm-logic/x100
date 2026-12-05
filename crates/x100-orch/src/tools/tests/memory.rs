@@ -29,6 +29,7 @@ fn memory_calls_plan_the_file_work_and_leave_the_events_to_it() {
             note: NoteName("auth.md".into()),
             body: "KV.".into(),
             sources: vec![Seq(1)],
+            renamed_from: None,
         })
     );
     let search = ToolCall::SearchLog {
@@ -45,10 +46,12 @@ fn memory_calls_plan_the_file_work_and_leave_the_events_to_it() {
 #[test]
 fn memory_calls_refuse_what_the_state_alone_rules_out() {
     let s = scene();
-    assert!(
-        s.refused(s.f.tech, &remember("../auth", vec![]))
-            .contains("not a note name")
-    );
+    // A name that is not a note name is turned into one, never read as a path.
+    let plan = s.call(s.f.tech, &remember("../auth", vec![])).unwrap();
+    assert!(matches!(
+        plan.memory,
+        Some(MemoryPlan::Remember { ref note, renamed_from: Some(_), .. }) if note.0 == "auth.md"
+    ));
     let past = Seq(s.state.seq().unwrap().0 + 100);
     assert!(
         s.refused(s.f.tech, &remember("auth", vec![past]))

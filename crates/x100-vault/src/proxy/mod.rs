@@ -128,6 +128,9 @@ pub enum EgressOutcome {
     HostRefused,
     /// The gate did not admit it; nothing went out.
     NotAdmitted,
+    /// A known harness telemetry request, dropped on its route before the gate or the network
+    /// saw it; nothing went out.
+    Dropped,
     /// A tunnel to a pass-through host was opened; what went through it is not known.
     Tunnelled,
     /// The request could not be completed: no connection, a certificate that did not check out,
@@ -270,6 +273,22 @@ impl Proxy {
         pass_through: &[&str],
         provider: &[&str],
     ) -> io::Result<Route> {
+        self.open_route_dropping(requester, pass_through, provider, &[])
+            .await
+    }
+
+    /// [`Proxy::open_route`] for a driver whose harness sends known telemetry. A request that
+    /// is exactly one of `drops`, a method, a host and a path, is answered at once with 202 and
+    /// nothing sent: it is dropped before the gate is asked and before anything goes out, and
+    /// reported as dropped. These belong to the one driver the route is for; another driver's
+    /// request to the same endpoint is the gate's as any other.
+    pub async fn open_route_dropping(
+        &self,
+        requester: Requester,
+        pass_through: &[&str],
+        provider: &[&str],
+        drops: &[(&str, &str, &str)],
+    ) -> io::Result<Route> {
         let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
         let addr = listener.local_addr()?;
         let mut token = [0u8; 16];
@@ -285,6 +304,16 @@ impl Proxy {
                 .map(|h| h.to_ascii_lowercase())
                 .collect(),
             provider: provider.iter().map(|h| h.to_ascii_lowercase()).collect(),
+            drops: drops
+                .iter()
+                .map(|(m, h, p)| {
+                    (
+                        m.to_ascii_uppercase(),
+                        h.to_ascii_lowercase(),
+                        (*p).to_owned(),
+                    )
+                })
+                .collect(),
             closed,
         });
         let task = tokio::spawn(forward::accept(listener, ctx));

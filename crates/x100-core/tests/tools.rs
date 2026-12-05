@@ -94,6 +94,7 @@ fn every_tool_call_round_trips_inside_an_action() {
             deadline: None,
             task: TaskId::from_u128(1),
             progress: progress.clone(),
+            observe: None,
         },
         ToolCall::Schedule {
             when: Schedule::Once { at: at(5) },

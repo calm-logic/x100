@@ -34,6 +34,10 @@ pub(crate) enum MemoryPlan {
         note: NoteName,
         body: String,
         sources: Vec<Seq>,
+        /// The free name the agent gave, when it was not a valid note name and `note` is what it
+        /// was turned into. Such a name never overwrites a note of that name: it takes the next
+        /// free one.
+        renamed_from: Option<String>,
     },
     ReadNote {
         note: NoteName,
@@ -113,10 +117,32 @@ pub(crate) fn remember(
     sources: &[Seq],
 ) -> Result<Plan, Refusal> {
     need_code_dir(at)?;
-    let note = Memory::note_name(note).map_err(|e| e.to_string())?;
     if body.trim().is_empty() {
         return Err("the note is empty".into());
     }
+    // A valid name is the note's own, and writing it again replaces it. Any other is turned into
+    // one, from the name or if that leaves nothing from the body's first words, and the reply
+    // says which was used.
+    let (note, renamed_from) = match Memory::note_name(note) {
+        Ok(valid) => (valid, None),
+        Err(invalid) => {
+            let first_words: String = body
+                .split_whitespace()
+                .take(6)
+                .collect::<Vec<_>>()
+                .join(" ");
+            let slug = Memory::note_slug(&note.0).or_else(|| Memory::note_slug(&first_words));
+            match slug {
+                Some(slug) => (slug, Some(note.0.clone())),
+                None => {
+                    return Err(format!(
+                        "{invalid}, and no name could be made from it or from the note's first \
+                         words: name it with a few words of letters or digits"
+                    ));
+                }
+            }
+        }
+    };
     let last = at.state.seq().map_or(0, |s| s.0);
     if let Some(bad) = sources.iter().find(|s| s.0 == 0 || s.0 > last) {
         return Err(format!(
@@ -128,6 +154,7 @@ pub(crate) fn remember(
         note,
         body: body.to_owned(),
         sources: sources.to_vec(),
+        renamed_from,
     }))
 }
 

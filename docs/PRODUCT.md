@@ -139,6 +139,11 @@ These are the product's behaviour, not suggestions. Other documents cite them by
     to a lead.
 12. An agent acts when work is delegated to it, a message reaches it, or a job wakes it. It can wait for any of
     these, and spends nothing while it waits.
+13. x100's own bookkeeping stays out of an agent's way (owner, 2026-12-03): gating and sandboxing are for outside
+    effects, and inside x100's records a repeated call succeeds, a call in the wrong state explains what happens
+    next, inputs are normalized, and a delegator's ancestors watch and comment on the tasks below them. They do not
+    review them: that stays with the direct reviewer of each handoff. See `ARCHITECTURE.md`, "Delegation, the inbox
+    and waiting".
 
 ## Features
 

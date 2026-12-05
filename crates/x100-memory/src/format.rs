@@ -129,6 +129,34 @@ pub(crate) fn note_name(name: &NoteName) -> Result<NoteName> {
     Ok(NoteName(full))
 }
 
+/// A free name or phrase as a note name: lower case, every run of other characters one `-`,
+/// no `-`, `.` or `_` at its ends, short enough to be a name. `None` when nothing is left, as for
+/// a name with no letter or digit. The index's own name is turned into another.
+pub(crate) fn slug(free: &str) -> Option<NoteName> {
+    let lowered = free.trim().to_lowercase();
+    let stem = lowered.strip_suffix(".md").unwrap_or(&lowered);
+    let mut out = String::new();
+    for c in stem.chars() {
+        if c.is_ascii_lowercase() || c.is_ascii_digit() {
+            out.push(c);
+        } else if !out.is_empty() && !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    let limit = crate::NAME_LIMIT - ".md".len();
+    out.truncate(limit);
+    let out = out.trim_end_matches('-').to_owned();
+    if out.is_empty() {
+        return None;
+    }
+    let out = if out.eq_ignore_ascii_case("index") {
+        "index-note".to_owned()
+    } else {
+        out
+    };
+    Some(NoteName(format!("{out}.md")))
+}
+
 /// What the index shows of one note.
 pub(crate) struct Entry {
     pub name: String,

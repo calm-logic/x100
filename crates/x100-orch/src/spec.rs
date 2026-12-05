@@ -231,6 +231,7 @@ pub(crate) async fn place(
             &ctx.sandbox_mounts(),
             &harness.login_hosts(),
             &provider_hosts(harness),
+            harness.telemetry(),
         )
         .await?;
     crate::processes_ended(ctx, vec![(agent, placed.ended.clone())]).await;

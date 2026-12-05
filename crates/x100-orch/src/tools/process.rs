@@ -74,8 +74,24 @@ pub(crate) fn start(
 }
 
 pub(crate) fn stop(at: &At, name: &ProcessName) -> Result<Plan, Refusal> {
+    // Only the caller's own processes are in view here, so a name that is not among them is a
+    // process that is not running, or one that is not the caller's: stopping it is done already.
+    // Nothing else is touched, so the answer never says whose it is.
     if !at.me.processes.contains_key(name) {
-        return Err(format!("no process named `{}` is running", name.0));
+        return Ok(Plan {
+            reply: Some(
+                serde_json::json!({
+                    "process": name.0,
+                    "stopped": false,
+                    "note": format!(
+                        "No process named `{}` is running for you: there is nothing to stop.",
+                        name.0
+                    ),
+                })
+                .to_string(),
+            ),
+            ..Plan::default()
+        });
     }
     let stopped = ProjectEvent::ProcessStopped {
         agent: at.id(),

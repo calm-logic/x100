@@ -22,8 +22,13 @@ use x100_core::evidence::Step;
 /// The page's size in the recording.
 pub const WIDTH: u32 = 1024;
 pub const HEIGHT: u32 = 640;
-/// The longest a recording may take, browser start included.
-const LIMIT: Duration = Duration::from_secs(90);
+/// The longest a recording may take, browser start included. A script has up to 30 steps, each
+/// waiting up to 3 s for its selector and a `wait` step up to 5 s, so waits alone run to 150 s;
+/// measured here, a browser start and a 3-step recording took 46 to 48 s on a busy machine, and
+/// the 90 s limit that was here ended recordings that were only slow (22 of the 43 failed
+/// `record_evidence` calls in the builder's logs). 300 s is the waits' worst case with the start and the
+/// steps' own time under load; a page that needs more is not recording something short.
+const LIMIT: Duration = Duration::from_secs(300);
 /// How long a server may take to answer its first request.
 const READY: Duration = Duration::from_secs(15);
 

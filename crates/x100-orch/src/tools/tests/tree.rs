@@ -438,7 +438,8 @@ fn tasks_at_any_level_link_to_multiple_spec_line_items_and_can_update_links() {
         ]
     );
 
-    // Unknown line item is refused with available items listed.
+    // An unknown line item does not refuse the task: it is raised with the reference kept for
+    // correction, and a top-level task cannot be taken up until it is linked.
     let bad = ToolCall::RaiseTask {
         title: "Bad link".into(),
         ask: "Do it.".into(),
@@ -455,9 +456,21 @@ fn tasks_at_any_level_link_to_multiple_spec_line_items_and_can_update_links() {
         codebases: vec![],
         size: None,
     };
-    let why = s.refused(s.f.ceo, &bad);
-    assert!(why.contains("no line item matching \"BRD-99\""), "{why}");
-    assert!(why.contains("BRD-1: Fast local checkout"), "{why}");
+    let plan = s
+        .call(s.f.ceo, &bad)
+        .expect("raised with the link left open");
+    let reply: serde_json::Value = serde_json::from_str(plan.reply.as_deref().unwrap()).unwrap();
+    assert_eq!(reply["unresolved"][0], "BRD-99", "{reply}");
+    let kept = plan
+        .events
+        .iter()
+        .find_map(|(_, e)| match e {
+            x100_core::event::ProjectEvent::TaskOpened { task, .. } => Some(task.clone()),
+            _ => None,
+        })
+        .expect("a task is opened");
+    assert!(kept.ask.contains("\"BRD-99\""), "{}", kept.ask);
+    assert!(kept.serves.is_none() && kept.spec_ids.is_empty());
 
     // Take up the epic and delegate a story linked to PRD and ADD items.
     s.state = s.folds(s.f.ceo, &ToolCall::StartTask { task: epic });

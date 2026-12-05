@@ -381,6 +381,7 @@ impl LogBuilder {
             deadline: None,
             task,
             progress: progress.clone(),
+            observe: None,
         };
         self.tool(driver, call, |b| {
             b.task_event(

@@ -63,6 +63,8 @@ impl Orchestrator {
             EgressEnd::Failed(why) => Some(why.clone()),
             EgressEnd::RefusedByProxy => Some(format!("the proxy refuses {host}")),
             EgressEnd::NotAdmitted => None,
+            // Recorded as ended without being sent, so the log's reader sees it was dropped.
+            EgressEnd::Dropped => Some(format!("not sent: {host} telemetry dropped by default")),
         };
         match (action, &end) {
             (Some(_), EgressEnd::NotAdmitted) => {}
@@ -78,6 +80,7 @@ impl Orchestrator {
             (None, _) => {
                 let how = match end {
                     EgressEnd::RefusedByProxy => x100_gate::Settled::RefusedByProxy,
+                    EgressEnd::Dropped => x100_gate::Settled::TelemetryDropped,
                     _ => x100_gate::Settled::Provider,
                 };
                 let ruling = x100_gate::settled(how, host, method, path);
@@ -121,6 +124,9 @@ pub enum EgressEnd {
     RefusedByProxy,
     /// The gate did not let it through; nothing went out.
     NotAdmitted,
+    /// Known telemetry of the driver's harness, dropped on its route; the gate was not asked and
+    /// nothing went out.
+    Dropped,
 }
 
 /// The gate, as the vault's proxy asks it.
