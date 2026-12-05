@@ -13,7 +13,7 @@ use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::{Corrupt, ProjectState};
 use x100_core::id::{ActionId, AgentId, DriverId, MessageId};
 use x100_core::message::{Message, Route};
-use x100_core::money::{Money, Percent};
+use x100_core::money::Money;
 use x100_core::party::Actor;
 use x100_core::project::Settings;
 use x100_core::time::Timestamp;
@@ -41,10 +41,10 @@ impl Log {
             settings: Settings {
                 ask_me_about: AskMeAbout::Nothing,
                 budget: Money::from_dollars(50),
-                lab_share: Percent::new(10).unwrap(),
+
                 review: Default::default(),
                 sandbox: Default::default(),
-                trial_before_commit: false,
+
                 remote_repo: false,
                 after_merge: None,
                 reflection: Default::default(),

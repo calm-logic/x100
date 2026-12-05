@@ -1,8 +1,7 @@
 //! Which work runs first when capacity is short, and how much of a usage window each kind may use.
 //!
 //! A [`Rank`] orders the queue: work in flight before new work, then the chief before the leads
-//! before the workers, then what the delegator marked urgent before normal before later, then the
-//! project's own work before the lab's. Ties go to whichever waited longer, which the caller knows.
+//! before the workers, then what the delegator marked urgent before normal before later. Ties go to whichever waited longer, which the caller knows.
 //!
 //! The rank also says where a usage window stops this work from starting: new work below the chief
 //! and the leads stops at the daemon's `new_work_below`, the chief and the leads at
@@ -11,7 +10,6 @@
 
 use x100_core::agent::Position;
 use x100_core::capacity::Priority;
-use x100_core::driver::Purpose;
 use x100_core::fold::ProjectState;
 use x100_core::money::Percent;
 use x100_core::settings::DaemonSettings;
@@ -34,8 +32,6 @@ pub struct Rank {
     pub in_flight: bool,
     pub role: Role,
     pub priority: Priority,
-    /// Project work, not a lab run.
-    pub work: bool,
 }
 
 impl Rank {
@@ -71,6 +67,5 @@ pub fn rank(project: &ProjectState, need: &Need) -> Rank {
         in_flight: need.in_flight || begun,
         role,
         priority: task.map_or(Priority::Normal, |t| t.priority),
-        work: matches!(need.purpose, Purpose::Work),
     }
 }

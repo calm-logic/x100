@@ -346,7 +346,11 @@ fn a_merge_is_reviewed_commented_on_sent_back_and_approved_in_the_terminal() {
     screen.press(KeyCode::Esc);
     // Once the page is on main, Tech reports and the chief closes the builder's task.
     screen.tui.app.set_tab(Tab::Chat);
-    screen.wait_for("the builder's task is done once its work is on main", |t| {
-        t.contains("Fernleaf site\u{201d}, done")
-    });
+    run.settle(project);
+    screen.text();
+    let chat = screen.tui.app.page(160).unwrap().plain();
+    assert!(
+        chat.contains("Chief report on Ship the Fernleaf site · Done"),
+        "{chat}"
+    );
 }

@@ -87,7 +87,8 @@ pub(crate) fn reconcile(state: &ProjectState, clock: &dyn Clock) -> Events {
             None | Some(JobState::Done | JobState::Cancelled)
         );
         let woken = state.agent(agent).is_some_and(|a| {
-            a.state != AgentState::Waiting(Waiting::OnWaits) || a.inbox.waiting().next().is_some()
+            a.state != AgentState::Waiting(Waiting::OnWaits)
+                || a.inbox.waiting().any(|id| a.inbox.wakes(id))
         });
         let end = if expired {
             WaitEnd::Expired

@@ -26,7 +26,7 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Discard the ob
 steps = [
   { call = { cancel_task = { task = "{{obsolete.task}}", reason = "The owner already answered." } } },
   { call = { search_tasks = { status = ["open"] } }, save = "after" },
-  { call = { search_log = { query = "owner already answered" } }, save = "history" },
+  { call = { thread = { thread_kind = "task", task_state = "cancelled", query = "owner already answered" } }, save = "history" },
   { call = { message = { to = "builder", body = "After discard: {{after}}", attachments = [] } } },
   { call = { message = { to = "builder", body = "Discard history: {{history}}", attachments = [] } } },
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Review the remaining plan." } } } }, save = "review" },

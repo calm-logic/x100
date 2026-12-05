@@ -1,4 +1,4 @@
-//! Messages between agents, and between the builder and the CEO, which is the chat.
+//! Project chat, builder steering and messages between agents.
 
 use serde::{Deserialize, Serialize};
 
@@ -37,7 +37,7 @@ pub struct ChatPick {
     pub model: Option<ModelName>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<Effort>,
-    /// Leads, workers and lab drivers run on `model` as well. A log written before the flag
+    /// Leads and workers run on `model` as well. A log written before the flag
     /// existed reads as off.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fix_subagents: bool,
@@ -99,12 +99,14 @@ pub fn asks_nothing(body: &str) -> bool {
     ASKS_NOTHING.iter().any(|p| flat.contains(p))
 }
 
-/// Who a message goes between. There is one chat per project, with the CEO: the builder messages
-/// only the CEO, and only the CEO messages the builder, apart from the daemon's own notices.
+/// The project chat connects the builder and chief. Steering reaches the named agent’s inbox.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Route {
     BuilderToCeo,
+    BuilderToAgent {
+        to: AgentId,
+    },
     CeoToBuilder,
     /// The daemon's notice in the chat, such as the project reaching its budget, which a CEO turn
     /// could not be paid for.

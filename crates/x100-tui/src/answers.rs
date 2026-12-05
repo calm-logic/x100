@@ -2,7 +2,6 @@
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use x100_core::action::AskMeAbout;
-use x100_core::money::Percent;
 use x100_core::project::SettingChange;
 
 use crate::app::{App, Then};
@@ -51,13 +50,6 @@ impl App {
                         self.change(project, SettingChange::AskMeAbout(next));
                     }
                     Setting::Budget => self.ask("Project budget in dollars", Then::ProjectBudget),
-                    Setting::LabShare => {
-                        self.ask("Lab share of the budget, 0 to 100", Then::LabShare)
-                    }
-                    Setting::TrialBeforeCommit => self.change(
-                        project,
-                        SettingChange::TrialBeforeCommit(!settings.trial_before_commit),
-                    ),
                     Setting::RemoteRepo => {
                         self.change(project, SettingChange::RemoteRepo(!settings.remote_repo))
                     }
@@ -183,10 +175,6 @@ impl App {
                 Some(m) => self.change(project, SettingChange::Budget(m)),
                 None => self.fail("That is not an amount of dollars"),
             },
-            Then::LabShare => match text.parse::<u8>().ok().and_then(|n| Percent::new(n).ok()) {
-                Some(p) => self.change(project, SettingChange::LabShare(p)),
-                None => self.fail("That is not a share from 0 to 100"),
-            },
             Then::LeadBudget(lead) => match parse_money(&text) {
                 Some(m) => self.spawn(async move {
                     client.set_lead_budget(project, lead, m).await?;
@@ -194,6 +182,11 @@ impl App {
                 }),
                 None => self.fail("That is not an amount of dollars"),
             },
+            Then::Steer(agent) if !text.trim().is_empty() => self.spawn(async move {
+                client.steer(project, agent, text, vec![]).await?;
+                Ok("Message sent".into())
+            }),
+            Then::Steer(_) => {}
             Then::Comment(on) if !text.is_empty() => self.spawn(async move {
                 client.comment(project, on, text, None).await?;
                 Ok("Comment left: its owner is woken to answer in the thread".into())

@@ -1,7 +1,7 @@
 //! The schema of `propose_change`'s proposal, which reflection makes.
 
 use serde_json::{Value, json};
-use x100_core::id::{AgentId, TaskId};
+use x100_core::id::AgentId;
 
 use super::{array, effort_range, id, lead_spec, money, object, one_of, skill_ref, text, variant};
 
@@ -41,50 +41,7 @@ pub(super) fn proposal() -> Value {
                 ),
             ),
         ],
-        "The change to try.",
-    );
-    let check = one_of(
-        vec![
-            variant("script", object(&[("command", text("A command."))], &[])),
-            variant("rubric", object(&[("text", text("A rubric."))], &[])),
-        ],
-        "A check.",
-    );
-    let eval_item = one_of(
-        vec![
-            variant(
-                "past_task",
-                object(
-                    &[
-                        ("task", id(TaskId::PREFIX, "An accepted task.")),
-                        ("checkpoint", text("The commit it started at.")),
-                    ],
-                    &[],
-                ),
-            ),
-            variant("check", check),
-            variant(
-                "probe",
-                object(
-                    &[
-                        ("question", text("A question.")),
-                        ("answer", text("Its answer.")),
-                    ],
-                    &[],
-                ),
-            ),
-        ],
-        "Something to run and score.",
-    );
-    let eval = object(
-        &[
-            ("items", array(eval_item, "What to run.")),
-            (
-                "runs_per_arm",
-                json!({ "type": "integer", "minimum": 0, "maximum": 255 }),
-            ),
-        ],
-        &[],
+        "The change to commit.",
     );
     let agent = |what| id(AgentId::PREFIX, what);
     let team_change = one_of(
@@ -140,8 +97,8 @@ pub(super) fn proposal() -> Value {
         "type": "object",
         "description": "What to propose.",
         "properties": {
-            "trial": object(
-                &[("change", change), ("eval", eval), ("signals", signals())],
+            "memory": object(
+                &[("change", change), ("signals", signals())],
                 &[],
             ),
             "correction": object(
@@ -171,7 +128,7 @@ pub(super) fn proposal() -> Value {
             ),
         },
         "oneOf": [
-            { "required": ["trial"] },
+            { "required": ["memory"] },
             { "required": ["correction"] },
             { "required": ["team"] },
         ],

@@ -168,6 +168,10 @@ fn the_ceo_is_drawn_like_its_leads_and_its_look_changes_from_its_page() {
         bounds(vcx, "head").is_some()
     });
     assert!(o.has(x100_app::face::selector(o.ceo_look())));
+    // A lead that is idle or not yet started is listed under the ellipsis.
+    if o.has("idle-agents".into()) {
+        click(&mut o.vcx, "idle-agents");
+    }
     for look in &leads {
         assert!(o.has(x100_app::face::selector(*look)), "{look:?}");
     }

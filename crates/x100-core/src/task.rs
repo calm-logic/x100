@@ -126,7 +126,9 @@ impl TaskState {
             // Pending work is given out but nobody works on it yet.
             TaskState::Open | TaskState::Pending(_) => Phase::Planned,
             TaskState::InProgress(_) | TaskState::InReview(..) => Phase::Active,
-            TaskState::Done(..) | TaskState::Cancelled(..) => Phase::Done,
+            TaskState::PersonDone { .. } | TaskState::Done(..) | TaskState::Cancelled(..) => {
+                Phase::Done
+            }
         }
     }
 }
@@ -420,6 +422,10 @@ impl ReviewState {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TaskState {
+    PersonDone {
+        commit: CommitId,
+        note: Option<String>,
+    },
     /// Closed without its work being taken, for the reason in the log. It keeps the assignment
     /// it had and the report it was cancelled at review with, so its history, evidence and
     /// thread still show who did what. It is finished, as Done is, and never counted as done.
@@ -453,13 +459,13 @@ impl TaskState {
             TaskState::Pending(_) => "Pending",
             TaskState::InProgress(_) => "InProgress",
             TaskState::InReview(..) => "InReview",
-            TaskState::Done(..) => "Done",
+            TaskState::PersonDone { .. } | TaskState::Done(..) => "Done",
         }
     }
 
     pub fn assignment(&self) -> Option<&Assignment> {
         match self {
-            TaskState::Open | TaskState::Cancelled(None, _) => None,
+            TaskState::PersonDone { .. } | TaskState::Open | TaskState::Cancelled(None, _) => None,
             TaskState::Cancelled(Some(a), _)
             | TaskState::Pending(a)
             | TaskState::InProgress(a)
@@ -473,7 +479,10 @@ impl TaskState {
         match self {
             TaskState::InReview(_, r, _) | TaskState::Done(_, r) => Some(r),
             TaskState::Cancelled(_, r) => r.as_ref(),
-            TaskState::Open | TaskState::Pending(_) | TaskState::InProgress(_) => None,
+            TaskState::PersonDone { .. }
+            | TaskState::Open
+            | TaskState::Pending(_)
+            | TaskState::InProgress(_) => None,
         }
     }
 
@@ -502,13 +511,21 @@ impl TaskState {
 
     /// Whether it is over: Done or Cancelled. Nothing more happens to it but a reopening.
     pub fn is_finished(&self) -> bool {
-        matches!(self, TaskState::Done(..) | TaskState::Cancelled(..))
+        matches!(
+            self,
+            TaskState::PersonDone { .. } | TaskState::Done(..) | TaskState::Cancelled(..)
+        )
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TaskEvent {
+    BuilderCompleted {
+        commit: CommitId,
+        note: Option<String>,
+    },
+    BuilderReopened,
     /// Closed for the reason given, from any status before Done: declined, a duplicate (naming
     /// the survivor), superseded. A cancel at review is [`Verdict::Discard`].
     Cancelled {
@@ -565,6 +582,8 @@ pub enum TaskEvent {
 impl TaskEvent {
     pub fn name(&self) -> &'static str {
         match self {
+            TaskEvent::BuilderCompleted { .. } => "Completed",
+            TaskEvent::BuilderReopened => "Reopened",
             TaskEvent::Delegated(_) => "Delegated",
             TaskEvent::Started => "Started",
             TaskEvent::Scheduled => "Scheduled",
@@ -644,10 +663,18 @@ pub fn next(state: &TaskState, event: &TaskEvent) -> Result<TaskState, Rejected>
         E::PrioritySet(_) | E::SizeSet { .. } | E::SpecLinksSet(_) | E::SpecIdsSet(_)
     );
     let next = match (state, event) {
+        (S::Open, E::BuilderCompleted { commit, note }) => Some(S::PersonDone {
+            commit: commit.clone(),
+            note: note.clone(),
+        }),
+        (S::PersonDone { .. } | S::Cancelled(..), E::BuilderReopened) => Some(S::Open),
         (S::Open, E::Cancelled { .. }) => Some(S::Cancelled(None, None)),
         (S::Open, E::Delegated(a)) if a.starts_at_once() => Some(S::InProgress(fresh(a))),
         (S::Open, E::Delegated(a)) => Some(S::Pending(fresh(a))),
-        (S::Open, E::SpecLinksSet(_) | E::SpecIdsSet(_) | E::SizeSet { .. }) => Some(S::Open),
+        (
+            S::Open,
+            E::PrioritySet(_) | E::SpecLinksSet(_) | E::SpecIdsSet(_) | E::SizeSet { .. },
+        ) => Some(S::Open),
         // Handing on is work of the assignee's on the task, so it starts a Pending one too.
         (S::Pending(a) | S::InProgress(a), E::Delegated(b))
             if b.delegator == Party::Agent(a.assignee) =>

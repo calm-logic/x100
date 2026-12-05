@@ -253,7 +253,6 @@
         ],
         "ask_me_about": "high_risk_only",
         "budget": 100000000,
-        "lab_share": 10,
         "reflection": {
           "after_accepted": true,
           "at_round_end": true,
@@ -270,8 +269,7 @@
           "build_room": null,
           "env": {},
           "show": []
-        },
-        "trial_before_commit": false
+        }
       },
       "signals": {},
       "skills": [
@@ -292,8 +290,7 @@
           "turn_ended": 3,
           "turn_started": 3
         }
-      },
-      "trials": {}
+      }
     }
   }
 }

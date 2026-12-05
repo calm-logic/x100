@@ -8,7 +8,7 @@ use crate::effort::{Effort, EffortRange};
 use crate::event::Seq;
 use crate::git::CommitId;
 use crate::id::AgentId;
-use crate::money::{Money, Percent};
+use crate::money::Money;
 use crate::party::{Actor, Party};
 use crate::project::Settings;
 use crate::task::{Assignment, Opening, Outcome, Report, Task, Verdict};
@@ -112,10 +112,10 @@ fn script() -> Log {
                 settings: Settings {
                     ask_me_about: AskMeAbout::MediumAndUp,
                     budget: Money::from_micros(10_000_000),
-                    lab_share: Percent::new(10).unwrap(),
+
                     review: Default::default(),
                     sandbox: Default::default(),
-                    trial_before_commit: false,
+
                     remote_repo: false,
                     after_merge: None,
                     allowed: BTreeSet::new(),

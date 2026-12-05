@@ -462,3 +462,18 @@ fn notice_sample(name: &str) -> Notice {
         other => panic!("no sample for {other}; add one"),
     }
 }
+
+#[test]
+fn the_protocol_has_no_trials_method_or_lab_setting() {
+    assert!(METHODS.iter().all(|m| m.name != "trials.list"));
+    let sample = samples()
+        .into_iter()
+        .find(|s| s.name == "projects.settings")
+        .or_else(|| samples().into_iter().find(|s| s.name == "events.subscribe"))
+        .unwrap();
+    let settings = sample.result.to_string();
+    assert!(settings.contains("ask_me_about"));
+    for removed in ["trial_before_commit", "lab_share"] {
+        assert!(!settings.contains(removed));
+    }
+}

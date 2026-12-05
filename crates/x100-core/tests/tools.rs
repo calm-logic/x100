@@ -9,6 +9,7 @@ use x100_core::file::ContentHash;
 use x100_core::id::*;
 use x100_core::inbox::InboxItem;
 use x100_core::job::{ProjectJob, ProjectRoutine, Schedule};
+use x100_core::memory::MemoryChange;
 use x100_core::memory::{NoteName, SkillName, SkillRef, SkillScope};
 use x100_core::money::{Money, Percent};
 use x100_core::process::ProcessName;
@@ -19,7 +20,6 @@ use x100_core::time::Timestamp;
 use x100_core::tool::{
     AgentOutcome, Delegated, Delegatee, JobRequest, Proposal, Recipient, ToolCall,
 };
-use x100_core::trial::{EvalSet, TrialChange};
 use x100_core::wait::WaitEnd;
 
 fn agent(n: u128) -> AgentId {
@@ -190,9 +190,8 @@ fn every_tool_call_round_trips_inside_an_action() {
             query: "staging slot".into(),
             limit: Some(5),
         },
-        ToolCall::ReadTranscript {
-            before: Some(120),
-            limit: Some(30),
+        ToolCall::Thread {
+            filter: Default::default(),
         },
         ToolCall::FormTeam {
             leads: vec![LeadSpec {
@@ -215,14 +214,10 @@ fn every_tool_call_round_trips_inside_an_action() {
             to: None,
         },
         ToolCall::ReadMemories { agent: agent(1) },
-        ToolCall::ProposeChange(Proposal::Trial {
-            change: TrialChange::CompactMemory {
+        ToolCall::ProposeChange(Proposal::Memory {
+            change: MemoryChange::CompactMemory {
                 agent: agent(1),
                 notes: vec![(NoteName("all".into()), "merged".into())],
-            },
-            eval: EvalSet {
-                items: vec![],
-                runs_per_arm: 3,
             },
             signals: Vec::new(),
         }),

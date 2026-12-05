@@ -1,49 +1,30 @@
 //! Reflection's tools, `read_log` and `propose_change`, as the folded state alone decides them:
-//! the setting chooses between committing at once and a trial, a correction cites the log, and a
+//! a correction cites the log, and a
 //! team change is the one event the builder's approval, or the chief under the project's setting,
 //! appends.
 
 use x100_core::agent::AgentState;
 use x100_core::effort::EffortRange;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
+use x100_core::memory::MemoryChange;
 use x100_core::memory::NoteName;
 use x100_core::money::Money;
 use x100_core::party::Actor;
-use x100_core::project::SettingChange;
 use x100_core::team::{LeadSpec, TeamChange, TeamStep};
 use x100_core::testing::deploy_skill;
 use x100_core::tool::{Proposal, ToolCall};
-use x100_core::trial::{EvalItem, EvalSet, TrialChange};
 
 use super::{Scene, scene};
 use crate::tools::MemoryPlan;
 
 pub(super) fn edit() -> ToolCall {
-    ToolCall::ProposeChange(Proposal::Trial {
-        change: TrialChange::EditSkill {
+    ToolCall::ProposeChange(Proposal::Memory {
+        change: MemoryChange::EditSkill {
             skill: deploy_skill(),
             body: "---\nname: deploy\ndescription: d\n---\n\nBetter.\n".into(),
         },
-        eval: EvalSet {
-            items: vec![EvalItem::Probe {
-                question: "q".into(),
-                answer: "a".into(),
-            }],
-            runs_per_arm: 3,
-        },
         signals: Vec::new(),
     })
-}
-
-fn trials_on(s: &mut Scene) {
-    let seq = s.state.seq().unwrap().0 + 1;
-    let e = Envelope {
-        seq: Seq(seq),
-        at: s.f.log.last().unwrap().at,
-        by: Actor::Builder,
-        event: ProjectEvent::SettingChanged(SettingChange::TrialBeforeCommit(true)),
-    };
-    s.state.apply(&e).unwrap();
 }
 
 #[test]
@@ -79,23 +60,14 @@ fn only_the_ceo_reflects_and_reads_within_the_log() {
 }
 
 #[test]
-fn the_setting_decides_between_committing_at_once_and_a_trial() {
-    let mut s = scene();
+fn reflection_commits_valid_edits_directly() {
+    let s = scene();
     let off = s.call(s.f.ceo, &edit()).unwrap();
-    assert!(off.trial.is_none());
     assert!(matches!(off.memory, Some(MemoryPlan::Commit { .. })));
-    trials_on(&mut s);
-    let on = s.call(s.f.ceo, &edit()).unwrap();
-    assert!(on.memory.is_none() && on.trial.is_some());
-    // Whatever the setting, a compaction must keep some note.
-    let empty = ToolCall::ProposeChange(Proposal::Trial {
-        change: TrialChange::CompactMemory {
+    let empty = ToolCall::ProposeChange(Proposal::Memory {
+        change: MemoryChange::CompactMemory {
             agent: s.f.tech,
             notes: vec![],
-        },
-        eval: EvalSet {
-            items: vec![],
-            runs_per_arm: 3,
         },
         signals: Vec::new(),
     });
@@ -103,9 +75,8 @@ fn the_setting_decides_between_committing_at_once_and_a_trial() {
 }
 
 #[test]
-fn a_correction_cites_events_in_the_log_and_is_never_a_trial() {
-    let mut s = scene();
-    trials_on(&mut s);
+fn a_correction_cites_events_in_the_log() {
+    let s = scene();
     let correct = |sources: Vec<Seq>| {
         ToolCall::ProposeChange(Proposal::Correction {
             agent: s.f.tech,
@@ -116,7 +87,6 @@ fn a_correction_cites_events_in_the_log_and_is_never_a_trial() {
         })
     };
     let plan = s.call(s.f.ceo, &correct(vec![Seq(3)])).unwrap();
-    assert!(plan.trial.is_none(), "corrections are never put on trial");
     assert_eq!(
         plan.memory,
         Some(MemoryPlan::Correct {
@@ -234,14 +204,10 @@ fn a_team_change_is_the_one_event_its_approval_appends() {
 }
 
 fn cited(signals: Vec<Seq>) -> ToolCall {
-    let ToolCall::ProposeChange(Proposal::Trial { change, eval, .. }) = edit() else {
-        unreachable!("edit is a trial")
+    let ToolCall::ProposeChange(Proposal::Memory { change, .. }) = edit() else {
+        unreachable!("expected a memory change")
     };
-    ToolCall::ProposeChange(Proposal::Trial {
-        change,
-        eval,
-        signals,
-    })
+    ToolCall::ProposeChange(Proposal::Memory { change, signals })
 }
 
 #[test]

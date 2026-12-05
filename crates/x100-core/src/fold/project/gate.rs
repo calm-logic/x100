@@ -117,7 +117,7 @@ mod tests {
     use crate::event::{Envelope, ProjectEvent, Seq};
     use crate::fold::ProjectState;
     use crate::id::{ActionId, AgentId, DriverId, TaskId};
-    use crate::money::{Money, Percent};
+    use crate::money::Money;
     use crate::party::{Actor, Party};
     use crate::project::Settings;
     use crate::task::{Assignment, Opening, Task};
@@ -205,10 +205,10 @@ mod tests {
                 settings: Settings {
                     ask_me_about: AskMeAbout::HighRiskOnly,
                     budget: Money::from_dollars(50),
-                    lab_share: Percent::new(10).expect("a percentage"),
+
                     review: Default::default(),
                     sandbox: Default::default(),
-                    trial_before_commit: false,
+
                     remote_repo: false,
                     after_merge: None,
                     reflection: Default::default(),

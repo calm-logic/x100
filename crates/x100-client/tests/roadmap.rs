@@ -24,7 +24,7 @@ use x100_core::git::CommitId;
 use x100_core::id::{AgentId, CommentId, FileId, TaskId};
 use x100_core::id::{DriverId, InboxItemId};
 use x100_core::inbox::InboxItem;
-use x100_core::money::{Money, Percent};
+use x100_core::money::Money;
 use x100_core::party::{Actor, Party};
 use x100_core::project::Settings;
 use x100_core::spec::{SpecKind, SpecPart};
@@ -77,10 +77,10 @@ impl Log {
             settings: Settings {
                 ask_me_about: AskMeAbout::MediumAndUp,
                 budget: Money::from_micros(10_000_000),
-                lab_share: Percent::new(10).unwrap(),
+
                 review: Default::default(),
                 sandbox: Default::default(),
-                trial_before_commit: false,
+
                 remote_repo: false,
                 after_merge: None,
                 allowed: BTreeSet::new(),
@@ -973,7 +973,7 @@ fn a_task_linked_to_a_first_class_spec_by_id_shows_the_spec_in_its_row() {
         title: "Architecture".into(),
         description: "Core architecture specs".into(),
         status: SpecStatus::Draft,
-        author: CHIEF,
+        author: Some(CHIEF),
         revision: 1,
     }));
     let spec = SpecId::from_u128(4002);
@@ -987,7 +987,7 @@ fn a_task_linked_to_a_first_class_spec_by_id_shows_the_spec_in_its_row() {
         subcategory: None,
         order: 0,
         status: SpecStatus::Approved,
-        author: CHIEF,
+        author: Some(CHIEF),
         revision: 1,
     }));
     let id = TaskId::from_u128(4003);
@@ -1043,7 +1043,7 @@ fn spec_rows_show_first_class_titles_and_keep_curated_items_the_document_omits()
         subcategory: None,
         order: 9,
         status: SpecStatus::Approved,
-        author: CHIEF,
+        author: Some(CHIEF),
         revision: 1,
     }));
     // The curated item has a thread, so it is listed as the document does not say it.

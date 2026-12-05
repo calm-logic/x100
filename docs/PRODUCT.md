@@ -76,8 +76,6 @@ Every client is a view onto the same daemon, so each shows the same projects, ch
 | Delegate | Give a task to a worker below you. It reports back to you. A task you hold with nothing under it can be handed on whole, with no new task opened: once you accept the work, the task is back with you to report. Handing it on, even further down, takes nobody's wait away: each delegator above is woken by the report that comes to it, and keeps its own progress note on the task. |
 | Job | Something x100 does at a set time or on a repeat: wake a worker, or delegate a task to it. |
 | Skill | A reusable, versioned instruction set a worker can load. |
-| Trial | A test the chief runs before changing how the team works: the same tasks done with and without the change, compared. |
-| Lab | The chief's private space for running trials. Nothing in it touches the project. |
 | Memory | Long-term memory: a curated note a worker keeps between tasks, which reflection and its managers look after. |
 | Scratchpad | A worker's short-term memory: a few short entries it jots as it works, which expire and which its manager can read and promote into a note. Kept apart from memory. |
 | Objective | A number the builder wants raised or lowered: a command x100 runs on the project's main branch, in a sandbox of its own, which prints a score. |
@@ -132,12 +130,7 @@ These are the product's behaviour, not suggestions. Other documents cite them by
    once the work it delegated under it is in: while a task under it is queued, in progress or waits for its
    review, a completed report is refused, naming each such task and what to do. A failed report always goes, so an agent
    can always give up.
-9. No agent messages another, the chief included: `message` is between the builder and the chief in main chat
-   only, and its schema names no other recipient. All communication between agents happens through comments on task or specification threads (alerting
-   assignees, the task's supervisor when the assignee comments, the chief on spec comments, and any `@mentioned`
-   workers) or via the initial prompt of a delegated task. The builder interacts only via main chat or comments on
-   tasks and specifications; standalone file comment threads are not created (evidence files share their task's
-   thread).
+9. An agent may message its immediate manager or any agent below it for steering and questions. The chief may also message the builder. Task and specification work stays on its thread. The owner decided this on 2026-12-03.
 10. No agent is tied to a driver or a provider. A task runs within its assignee's effort range. New leaf workers
     default to Low through High when the chief supplies no range. Manager workers inherit their parent's range
     by default. The router can choose a different harness for each task and switch providers after a failure.
@@ -212,8 +205,7 @@ Each item is tagged:
   Switching to Auto keeps the picked model while the chief's driver on it is warm; after its warm period the
   router chooses. (PRD-13, PRD-83.)
 - **v1** "Fix subagents", a checkbox at the picker's bottom left, holds every agent of the project to the picked
-  model, so a run can be made on one model alone (a Haiku-only run, say). With it on, every lead, worker and lab
-  driver runs on that model on whichever allowed harness offers it, overriding the router and a task's own list
+  model, so a run can be made on one model alone (a Haiku-only run, say). With it on, every lead and worker runs on that model on whichever allowed harness offers it, overriding the router and a task's own list
   of models, and each keeps its own effort: its range and its task's effort, at the nearest level the model
   offers when it offers none inside them. If no allowed harness offers the model, the turn waits and says so; it
   never runs on another model. On Auto the checkbox is off and disabled. The pick carries it, so it is kept with
@@ -285,42 +277,18 @@ Each item is tagged:
 
 - **v1** **decided (owner, 2026-11-28)** The chief invents any lead role it needs, each described in a short
   charter the builder can read; there is no list of roles to choose from.
-- **v1** Unified agent detail view focused on one agent at a time, starting on the chief. The focused agent's face
-  and status sit centered in the middle, with its direct subagents listed as rows below: name, current task,
-  progress, current driver (harness, model and effort), and effort range. When focused on a sub-worker, clickable
-  parent breadcrumbs starting with Chief sit at the top so the builder can move smoothly up and down the org tree.
-  While an agent is actively working, its face perimeter animates with a physics-simulated rippling wave grounded
-  to its natural outline.
-- **v1** Rows update in place. Nothing blinks when unrelated state changes.
-- **v1** Clicking any subagent focuses the detail view on that agent; clicking any breadcrumb returns to that parent.
-  The Team view has no Stop button.
-- **v1** **decided (owner, 2026-12-03)** Below the focused agent (expanded by default when the agent has no
-  subagents, or toggled and resized from the bottom thought strip) is the **thread** of its current run, in the manner
-  of a T3 Code thread. The assistant's words are plain text blocks, full width, with no bubble. The work between
-  them folds into one summary row with an icon and a chevron ("Changed 1 file and ran 1 command", "Ran 2
-  commands"), closed until opened, with a row for each call inside that opens to its input and output. Thinking is a
-  row of its own with a distinct icon, showing its first line. What reached the driver for a turn is a row of its
-  own, closed. A subagent is a bordered card: a status dot, its title and state ("Working", "Done", "Failed"), its
-  kind and model, its elapsed time and a chevron, which opens the subagent's own thread, with a breadcrumb and a
-  Back that return to the thread it came from, not to the newest run. What x100 did about an action stands where
-  it happened ("x100 · command cargo test · held for you"). A turn or a change of driver is a thin rule. The foot
-  says what the thread waits on ("Waiting on a subagent") and counts the agents active in it ("2/2"); a thread
-  whose capture is partial says so there and on the card. An agent may serve two tasks at once, each in a driver of
-  its own, so a bar over the thread lists every run that is going, for the builder to switch between, and a button
-  lists its earlier runs. A new driver is a new run, with the change marked at the top of its thread. A "Raw
-  terminal" toggle shows the terminal of a terminal-harness driver in the thread's place, for debugging and for
-  what only its screen shows, such as a prompt that no row of the session holds: it is replayed at the sizes the
-  daemon recorded and then followed live, and leaves out the program's own input box and the hint lines under it,
-  such as "bypass permissions on (shift+tab to cycle)", since nobody types there: the daemon starts every turn. A
-  "working" line above the box stays, and a program whose box is not recognised shows its whole screen. (The
-  owner's decision of 2026-11-14.) The thread follows its newest row while scrolled to the bottom; scrolled up, it
-  stays put, and a round button brings back the newest and follows it again. The terminal interface has the same,
-  in text: `h` shows the thread, `[` and `]` switch between runs, Enter opens a row or a subagent, Esc goes back
-  from a subagent's thread, and `R` shows the raw terminal. Under the thread, the agent's memories, skills and
-  trials are folded to a row each, with a count, until opened. The agent's waits and jobs show in the Log. (The
-  owner removed the table of drivers, waits, jobs and inbox from this view on 2026-11-12.) **Removed by this
-  decision:** the stream of stitched sessions, with its seam at the top, its older sessions put in above it, and its
-  "New Driver" indicator between sessions.
+- **v1 (owner, 2026-12-03)** The chief's Team page lists the active organisation, one row per agent, indented
+  under its manager. After the working and waiting agents it shows the most recently used idle agent in grey.
+  The ellipsis opens the remaining idle rows. Opening a worker or lead shows its header and full-height thread.
+  Its current task stays linked above the thread.
+- **v1** The chief chat, agent pages and task and spec discussions share thread primitives. Messages can have
+  attachments. Tool calls, thinking and linked subagent threads appear in agent conversations. Work folds to
+  a summary and each call opens to its input and output. The reader can scroll back through previous runs in
+  place. Each run starts with its reason and time. Empty completed turns take no space.
+- **v1** Memory, Skills and Events open beside the thread. Memory shows both tiers together. Events shows the
+  outcomes recorded about the agent's work. The terminal keys are `m`, `k` and `g`.
+- **v1** A worker's composer addresses the agent by default. The builder can instead post on its current task.
+  In the terminal, `i` writes to the agent, `t` opens its task and `T` writes to the task.
 - **v1** **decided (owner, 2026-12-03)** Every driver of an agent, and every subagent it starts, has a **thread**:
   what it was given, what it thought and said, each tool call with its result, the subagents it started (each a
   link to a thread of its own, joined to the call that started it), and what x100 did about its actions (the gate's
@@ -342,8 +310,7 @@ Each item is tagged:
   event that wrote it), by the desktop app, the terminal and the builder's MCP server alike. Under each section is
   its history from the log, newest first (the newest 2000 events; a note says when older ones are left out): a
   promotion is in the history of both tiers, since it leaves the scratchpad and arrives as a note, and a prune is in
-  the scratchpad's. In the app they are two sections of the agent's page, folded until opened; in the terminal, the
-  agent's memory view (`m`); over MCP, the `memory` tool.
+  the scratchpad's. The Memory pane shows both tiers in the desktop and terminal interfaces. MCP exposes them through the `memory` tool.
 - **v1 (owner, 2026-11-17)** The history of the team: every change after the chief was created, newest first,
   with when it was made, by whom (the chief forming the team, the chief by the project's setting, the builder's
   approval or the builder's revert), in which round, what it did, what prompted it and the signals behind it in
@@ -352,8 +319,6 @@ Each item is tagged:
   under the Team tab's tree.
 - **v1** The Team tab can list drivers instead of agents: every live and warm driver in the project, with its
   agent, harness, model, effort, machine, state, how full its context is, and what it has cost.
-- **v1** There is one chat per project, with the chief. The builder does not message leads or workers. A request
-  for one of them goes to the chief, which passes it on. Opening an agent in the Team tab is for watching only.
 - **later** Richer per-agent views: a live browser view for an agent driving a browser, an editor view with the
   file and line being changed.
 
@@ -383,9 +348,8 @@ Each item is tagged:
 
 - **v1** First-class specification documents (`SpecDocument`, `0..*` per project) and specifications
   (`Specification`, `0..*` per document). Each specification has a free-form `category`, an optional `subcategory`
-  (up-to-2-tier taxonomy), an explicit `order` for reordering, a revision number, a status of Draft or Approved,
-  and its own comment thread (`Target::Spec`). Only the chief creates, updates, reorders, or deletes spec
-  documents and specifications; all other workers can list, read, and comment on them (using `@mentions` when
+  (up-to-2-tier taxonomy), an explicit `order` for reordering, a revision number, a status of Draft, Approved or Withdrawn,
+  and its own comment thread (`Target::Spec`). The builder and chief can create documents and revise specifications. The chief can also reorder or delete them. Other workers list, read, and comment on them (using `@mentions` when
   needed). Whole-document BRD, PRD and ADD writes update the same records: a code identifies the existing item,
   curated titles and descriptions stay, and a rewrite cannot revive a deleted specification. Item approval and
   subcategory stay unless the chief changes them individually; an explicit Markdown heading changes category.
@@ -486,9 +450,7 @@ Each item is tagged:
   30 days or the project's whole life, the bar's length following the range. The agents' `search_tasks` and the
   builder's MCP `tasks` take the same filter (owner: "give task filter and free-form search functionality to agents
   in both MCPs"), and MCP `tasks_over_time` reads the chart's numbers.
-- **v1** Only the chief and leads raise tasks (`raise_task`). The builder does not raise tasks directly in the
-  desktop app, terminal interface or protocol; the builder communicates through the project chat or comments, and
-  the chief or leads organise the work into tasks. Workers do not raise tasks either: their own steps go to
+- **v1** The chief and leads raise tasks with `raise_task`. The builder can also create tasks directly over MCP or ask the chief through project chat. Workers do not raise tasks either: their own steps go to
   `update_task`, and bugs or follow-ups they discover go to their lead via `message`, `comment` or their `report`.
 - **v1** Use `search_tasks` with `status: ["open"]` to find a planned task's roadmap number and id, and
   `search_tasks` again to check for a duplicate before raising one: it filters by words (in the title,
@@ -1093,18 +1055,7 @@ say whether its teams climb better than a lone agent or a team that never change
   none without something new: there is no cap per reflection.
 - **v1** Reflection checks its notes against the log. A note the log shows to be wrong is corrected, with the
   events that show it.
-- **v1** Trial before commit, a project setting, off by default.
-  - Off: reflection commits its changes directly, and the builder can see and revert each one.
-  - On: the chief runs a trial first, for example the same tasks given to a lead with a skill and without it,
-    compared on checks, cost and time. It commits the change only if the trial supports it, and drops it
-    otherwise.
-  - Corrections are never put on trial.
-- **v1** The chief has a lab for trials: a private environment where it can try skills, memories and ways of
-  working against real past tasks from the project. Nothing done in the lab reaches the project's code, files
-  or accounts, and lab spend has its own cap inside the project budget.
-- **v1** Trials are visible. For each one the builder can see what was proposed, what it was tested on, how
-  each side scored, and whether it was committed or dropped. The chief runs trials in the background without
-  asking, but never out of sight.
+- **v1** Reflection commits skill changes and memory compactions directly. The builder can inspect and revert each commit.
 - **later** **decided (owner, 2026-11-28)** Skills are shared across projects, with the builder's approval per
   project: a skill one project wrote reaches another only once the builder approves it for that project. Building
   it is a later task.
@@ -1123,7 +1074,6 @@ say whether its teams climb better than a lone agent or a team that never change
     own change only at "Every decision". **decided (owner, 2026-11-28; R3 round 3)** Under the builder's pause
     and stop the chief's changes behave as built: one from a turn running when the pause landed is held for the
     builder, a revert goes through in a pause, and an agent a stop holds is not retired, folded or demoted.
-- **later** Trials of team shape: the same work run by two different teams and compared.
 
 ### Maximum performance
 
@@ -1155,9 +1105,11 @@ Product decisions only the owner can make. Technical decisions are in `ARCHITECT
 these by number.
 
 2. **What reflection may change without asking.** Answered by the owner's decision of 2026-11-17: memories and
-   skills freely (or after a trial, by "trial before commit"), and team shape only with the builder's agreement
+   skills directly, and team shape only with the builder's agreement
    unless the builder turns on "The chief reshapes the team".
 
 Questions 1 (which roles exist), 3 (sharing skills across projects) and 4 (the category's name) were decided by
 the owner on 2026-11-28 and are stated where they apply: [Team](#team), [Automatic reflection and
 evolution](#automatic-reflection-and-evolution) and [What x100 is](#what-x100-is).
+
+The builder can enter and edit tasks and specifications directly, including while a project is paused. A new task can begin with just a title. Work assigned to the builder stays with that person until the builder changes it. A completed builder assignment records its evidence on main. The chief sees each edit in its inbox at its next turn.

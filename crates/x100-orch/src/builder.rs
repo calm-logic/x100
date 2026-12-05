@@ -53,7 +53,7 @@ fn refused<T>(e: Refused) -> Decided<T> {
     (Vec::new(), Err(e))
 }
 
-fn check_attachments(state: &ProjectState, files: &[FileId]) -> Result<(), Refused> {
+pub(crate) fn check_attachments(state: &ProjectState, files: &[FileId]) -> Result<(), Refused> {
     match files.iter().find(|f| state.file(**f).is_none()) {
         Some(f) => Err(Refused::NotFound(format!("no file {f}"))),
         None => Ok(()),

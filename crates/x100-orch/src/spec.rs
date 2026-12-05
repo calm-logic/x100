@@ -125,8 +125,7 @@ pub(crate) struct SessionOpts {
     pub long_cache: bool,
 }
 
-/// `dir` is the agent's worktree, or the project's scratch directory before it has code, or a
-/// lab run's copy. `tools` is where it reaches the daemon's tools, which the desk issued it.
+/// `dir` is the agent's worktree, or the project's scratch directory before it has code. `tools` is where it reaches the daemon's tools, which the desk issued it.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build(
     shared: &Shared,

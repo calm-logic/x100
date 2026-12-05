@@ -273,10 +273,10 @@ fn the_chiefs_first_driver_after_its_rating_says_its_tier_and_why() {
                 settings: Settings {
                     ask_me_about: x100_core::action::AskMeAbout::HighRiskOnly,
                     budget: Money::from_dollars(50),
-                    lab_share: Percent::new(10).unwrap(),
+
                     review: Default::default(),
                     sandbox: Default::default(),
-                    trial_before_commit: false,
+
                     remote_repo: false,
                     after_merge: None,
                     reflection: Default::default(),
@@ -424,7 +424,7 @@ fn a_driver_stopped_on_a_spent_account_names_the_account_why_and_until_when() {
     use x100_core::effort::{Effort, EffortRange};
     use x100_core::harness::ProviderFailure;
     use x100_core::id::AgentId;
-    use x100_core::money::{Money, Percent};
+    use x100_core::money::Money;
     use x100_core::project::Settings;
     use x100_core::testing::{LogBuilder, START, opus};
 
@@ -444,10 +444,10 @@ fn a_driver_stopped_on_a_spent_account_names_the_account_why_and_until_when() {
                 settings: Settings {
                     ask_me_about: x100_core::action::AskMeAbout::HighRiskOnly,
                     budget: Money::from_dollars(50),
-                    lab_share: Percent::new(10).unwrap(),
+
                     review: Default::default(),
                     sandbox: Default::default(),
-                    trial_before_commit: false,
+
                     remote_repo: false,
                     after_merge: None,
                     reflection: Default::default(),
@@ -518,7 +518,7 @@ fn the_log_says_what_chose_each_drivers_model_and_when_the_pick_changes() {
     use x100_core::harness::ModelName;
     use x100_core::id::AgentId;
     use x100_core::message::ChatPick;
-    use x100_core::money::{Money, Percent};
+    use x100_core::money::Money;
     use x100_core::project::Settings;
     use x100_core::testing::{LogBuilder, START, opus};
 
@@ -536,10 +536,10 @@ fn the_log_says_what_chose_each_drivers_model_and_when_the_pick_changes() {
             settings: Settings {
                 ask_me_about: x100_core::action::AskMeAbout::HighRiskOnly,
                 budget: Money::from_dollars(50),
-                lab_share: Percent::new(10).unwrap(),
+
                 review: Default::default(),
                 sandbox: Default::default(),
-                trial_before_commit: false,
+
                 remote_repo: false,
                 after_merge: None,
                 reflection: Default::default(),

@@ -1,6 +1,5 @@
 //! Reflection: when it starts ([`start`]), what it is given ([`given`]), and the file and log work
-//! of its calls that need no lab: reading the log, correcting a note, and committing a change
-//! straight to main when the project does not trial changes. Each call returns the events it
+//! of its calls to read the log, correct notes and commit changes to main. Each call returns the events it
 //! caused and what the chief reads. Everything in the repositories goes through `x100-memory`.
 
 mod given;
@@ -10,9 +9,9 @@ pub(crate) use start::{at_score, reflect, schedule_job, scheduled, started};
 
 use x100_core::event::{ProjectEvent, Seq};
 use x100_core::id::AgentId;
+use x100_core::memory::MemoryChange;
 use x100_core::memory::NoteName;
 use x100_core::time::Timestamp;
-use x100_core::trial::TrialChange;
 use x100_memory::{Memory, Target};
 use x100_store::ProjectStore;
 
@@ -73,7 +72,7 @@ fn failed(e: x100_memory::Error) -> String {
     e.to_string()
 }
 
-/// Rewrites a note the log shows to be wrong, as one commit on main. It is never put on trial.
+/// Rewrites a note the log shows to be wrong, as one commit on main.
 pub(crate) fn correct(
     memory: &Memory,
     agent: AgentId,
@@ -107,12 +106,12 @@ pub(crate) fn correct(
 /// commit once it is found to leave the memory smaller with an index that lists every note.
 pub(crate) fn commit(
     memory: &Memory,
-    change: &TrialChange,
+    change: &MemoryChange,
     now: Timestamp,
 ) -> Result<Done, String> {
     match change {
-        TrialChange::EditSkill { skill, body } | TrialChange::NewSkill { skill, body } => {
-            let new = matches!(change, TrialChange::NewSkill { .. });
+        MemoryChange::EditSkill { skill, body } | MemoryChange::NewSkill { skill, body } => {
+            let new = matches!(change, MemoryChange::NewSkill { .. });
             skill_exists(memory, skill, new)?;
             let message = format!("skill {}: reflection's change", skill.name.0);
             let (version, commit) = memory
@@ -128,14 +127,13 @@ pub(crate) fn commit(
                     skill: skill.clone(),
                     version,
                     commit,
-                    trial: None,
                 }],
                 reply,
             })
         }
-        TrialChange::CompactMemory { agent, notes } => {
+        MemoryChange::CompactMemory { agent, notes } => {
             let changes = memory.compaction(*agent, notes).map_err(failed)?;
-            let branch = format!("trial/direct-{}", now.as_millis());
+            let branch = format!("reflection/compact-{}", now.as_millis());
             let target = Target::Branch(branch.clone());
             let message = "reflection's compaction";
             memory
@@ -145,7 +143,7 @@ pub(crate) fn commit(
                 memory.size_on(*agent, &Target::Main).map_err(failed)?,
                 memory.size_on(*agent, &target).map_err(failed)?,
             );
-            if let Err(why) = x100_lab::rule::compaction(size(sizes.0), size(sizes.1)) {
+            if let Err(why) = check_compaction(sizes.0, sizes.1) {
                 memory
                     .discard(x100_core::memory::SkillScope::Agent(*agent), &branch)
                     .map_err(failed)?;
@@ -161,7 +159,6 @@ pub(crate) fn commit(
                 events: vec![ProjectEvent::MemoryCompacted {
                     agent: *agent,
                     commit,
-                    trial: None,
                 }],
                 reply,
             })
@@ -189,10 +186,33 @@ pub(crate) fn skill_exists(
     }
 }
 
-/// The measure the rule for compactions reads.
-pub(crate) fn size(s: x100_memory::Size) -> x100_lab::rule::MemorySize {
-    x100_lab::rule::MemorySize {
-        bytes: s.bytes,
-        unlisted: s.unlisted,
+fn check_compaction(before: x100_memory::Size, after: x100_memory::Size) -> Result<(), String> {
+    if after.bytes >= before.bytes {
+        return Err(format!(
+            "the compaction leaves the memory at {} bytes, and it was {}: a compaction must \
+             make it smaller",
+            after.bytes, before.bytes
+        ));
     }
+    if after.unlisted > 0 {
+        return Err(format!(
+            "after the compaction the index is over its limit: {} notes would not be listed",
+            after.unlisted
+        ));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_compaction_must_make_the_memory_smaller_and_fit_its_index() {
+    let size = |bytes, unlisted| x100_memory::Size {
+        bytes,
+        unlisted,
+        notes: 4,
+    };
+    assert!(check_compaction(size(1000, 3), size(600, 0)).is_ok());
+    assert!(check_compaction(size(1000, 0), size(1000, 0)).is_err());
+    assert!(check_compaction(size(1000, 0), size(1200, 0)).is_err());
+    let over = check_compaction(size(9000, 10), size(8000, 2)).unwrap_err();
+    assert!(over.contains("over its limit"), "{over}");
 }

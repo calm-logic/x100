@@ -309,21 +309,7 @@ pub fn spec_status(status: SpecStatus) -> &'static str {
     match status {
         SpecStatus::Draft => "Draft",
         SpecStatus::Approved => "Approved",
-    }
-}
-
-/// Where a trial stands, in the app's reflection view and the terminal's: a dropped trial is
-/// "Dropped", as the Log says.
-pub fn trial_state(state: x100_core::trial::TrialState) -> &'static str {
-    use x100_core::trial::{TrialState as S, Verdict};
-    match state {
-        S::Proposed => "Proposed",
-        S::Running => "Running",
-        S::Scored(Verdict::Supports) => "Scored: supports the change",
-        S::Scored(Verdict::DoesNotSupport) => "Scored: does not support the change",
-        S::Committed => "Committed",
-        S::Discarded => "Dropped",
-        S::Stopped => "Stopped",
+        SpecStatus::Withdrawn => "Withdrawn",
     }
 }
 

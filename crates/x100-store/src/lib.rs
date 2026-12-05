@@ -19,6 +19,8 @@ pub mod git;
 mod log;
 mod project;
 pub mod terminal;
+mod thread_index;
+pub mod thread_search;
 pub mod transcript;
 
 pub use error::{Error, Result};

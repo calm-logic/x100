@@ -45,7 +45,6 @@ pub(crate) fn ensure_shared(ctx: &crate::ctx::ProjectCtx) {
                             skill: s.skill,
                             version: s.version,
                             commit: s.commit,
-                            trial: None,
                         },
                     )
                 })
@@ -214,10 +213,6 @@ pub(crate) fn run(
             })
         }
         MemoryPlan::ReadLog { from, to } => crate::reflect::read_log(store, *from, *to),
-        MemoryPlan::ReadTranscript { before, limit } => Ok(Done {
-            events: Vec::new(),
-            reply: crate::pack::read_transcript(store, agent, *before, *limit)?,
-        }),
         MemoryPlan::Correct {
             agent: whose,
             note,
@@ -282,6 +277,15 @@ fn search_log(store: &ProjectStore, query: &str, limit: usize) -> Result<Vec<Hit
         let more = page.len() == PAGE;
         before = Some(last);
         for e in page {
+            if !matches!(
+                &e.event,
+                ProjectEvent::Created { .. }
+                    | ProjectEvent::Renamed(_)
+                    | ProjectEvent::ObjectiveSet { .. }
+                    | ProjectEvent::Round { .. }
+            ) {
+                continue;
+            }
             let Some((kind, text)) = readable(&e.event) else {
                 continue;
             };
@@ -357,6 +361,9 @@ fn by(state: &x100_core::fold::ProjectState, e: &Envelope<ProjectEvent>) -> Stri
             Route::BuilderToCeo => "from the builder to the chief".into(),
             Route::CeoToBuilder => "from the chief to the builder".into(),
             Route::DaemonToBuilder => "from the daemon to the builder".into(),
+            Route::BuilderToAgent { to } => {
+                format!("from the builder to {}", who(state, Party::Agent(to)))
+            }
             Route::Between { from, to } => format!(
                 "from {} to {}",
                 who(state, Party::Agent(from)),

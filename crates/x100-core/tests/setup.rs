@@ -8,7 +8,7 @@ use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::{Corrupt, ProjectPart, ProjectState};
 use x100_core::id::{AgentId, MessageId};
 use x100_core::message::{Message, Route};
-use x100_core::money::{Money, Percent};
+use x100_core::money::Money;
 use x100_core::party::Actor;
 use x100_core::project::{Identity, Settings};
 use x100_core::time::Timestamp;
@@ -24,10 +24,10 @@ fn created() -> ProjectEvent {
         settings: Settings {
             ask_me_about: AskMeAbout::HighRiskOnly,
             budget: Money::from_dollars(50),
-            lab_share: Percent::new(10).unwrap(),
+
             review: Default::default(),
             sandbox: Default::default(),
-            trial_before_commit: false,
+
             remote_repo: false,
             after_merge: None,
             reflection: Default::default(),

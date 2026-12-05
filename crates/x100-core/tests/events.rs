@@ -49,7 +49,6 @@ use x100_core::spec::{SpecKind, SpecPart, SpecRevision, SpecStatus};
 use x100_core::task::{Assignment, Opening, Outcome, Report, Task, TaskEvent, TaskFailure};
 use x100_core::time::Timestamp;
 use x100_core::tool::{Delegated, Delegatee, ToolCall};
-use x100_core::trial::{Arm, Check, EvalItem, EvalSet, RunScore, Trial, TrialChange, TrialEvent};
 use x100_core::wait::Wait;
 
 fn agent(n: u128) -> AgentId {
@@ -83,10 +82,10 @@ fn project_events() -> Vec<ProjectEvent> {
     let settings = Settings {
         ask_me_about: AskMeAbout::HighRiskOnly,
         budget: Money::from_dollars(50),
-        lab_share: Percent::new(10).unwrap(),
+
         review: Default::default(),
         sandbox: Default::default(),
-        trial_before_commit: false,
+
         remote_repo: false,
         after_merge: None,
         reflection: Default::default(),
@@ -398,6 +397,36 @@ fn project_events() -> Vec<ProjectEvent> {
             basis: CostBasis::Listed,
         }),
         P::BudgetReached(BudgetReached::Project),
+        P::BuilderNotice {
+            agent: AgentId::from_u128(2),
+            item: InboxItemId::from_u128(3),
+            what: InboxItem::Raised {
+                task: TaskId::from_u128(5),
+            },
+        },
+        P::BuilderNotice {
+            agent: agent(1),
+            item: InboxItemId::from_u128(4),
+            what: InboxItem::BuilderDocument {
+                document: x100_core::id::SpecDocId::from_u128(1),
+            },
+        },
+        P::Task {
+            task: TaskId::from_u128(1),
+            event: TaskEvent::BuilderCompleted {
+                commit: x100_core::git::CommitId("a".repeat(40)),
+                note: None,
+            },
+        },
+        P::Task {
+            task: TaskId::from_u128(1),
+            event: TaskEvent::BuilderReopened,
+        },
+        P::BuilderTaskEdited {
+            task: TaskId::from_u128(5),
+            request_id: Some("issue-123".into()),
+            fields: Default::default(),
+        },
         P::TaskOpened {
             task: Task {
                 id: TaskId::from_u128(1),
@@ -666,54 +695,14 @@ fn project_events() -> Vec<ProjectEvent> {
             commit: commit(),
             pruned: true,
         },
-        P::TrialProposed(Trial {
-            id: TrialId::from_u128(1),
-            change: TrialChange::EditSkill {
-                skill: skill(),
-                body: "Do it this way.".into(),
-            },
-            eval: EvalSet {
-                items: vec![
-                    EvalItem::PastTask {
-                        task: TaskId::from_u128(1),
-                        checkpoint: commit(),
-                    },
-                    EvalItem::Check(Check::Rubric {
-                        text: "Is it clear?".into(),
-                    }),
-                    EvalItem::Probe {
-                        question: "Which database?".into(),
-                        answer: "Postgres".into(),
-                    },
-                ],
-                runs_per_arm: 3,
-            },
-            branch: "trial/1".into(),
-        }),
-        P::Trial {
-            trial: TrialId::from_u128(1),
-            event: TrialEvent::RunFinished(RunScore {
-                arm: Arm::Baseline,
-                run: 1,
-                checks_passed: 2,
-                checks_total: 3,
-                tool_errors: 1,
-                turns: 5,
-                duration: Duration::from_secs(40),
-                cost: Money::from_micros(900),
-                judged: Some(70),
-            }),
-        },
         P::SkillCommitted {
             skill: skill(),
             version: SkillVersion(3),
             commit: commit(),
-            trial: Some(TrialId::from_u128(1)),
         },
         P::MemoryCompacted {
             agent: agent(1),
             commit: commit(),
-            trial: Some(TrialId::from_u128(2)),
         },
         P::CredentialUsed(CredentialUse {
             credential: CredentialRef::from_u128(1),
@@ -963,7 +952,7 @@ fn project_events() -> Vec<ProjectEvent> {
             title: "Product Requirements".into(),
             description: "Core waitlist flow.".into(),
             status: SpecStatus::Draft,
-            author: agent(0),
+            author: Some(agent(0)),
             revision: 1,
         }),
         P::SpecDocumentRemoved {
@@ -979,7 +968,7 @@ fn project_events() -> Vec<ProjectEvent> {
             subcategory: Some("Waitlist".into()),
             order: 0,
             status: SpecStatus::Draft,
-            author: agent(0),
+            author: Some(agent(0)),
             revision: 1,
         }),
         P::SpecificationRemoved {
@@ -1399,6 +1388,8 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::ChiefRated(_) => "ChiefRated",
         P::Charged(_) => "Charged",
         P::BudgetReached(_) => "BudgetReached",
+        P::BuilderNotice { .. } => "BuilderNotice",
+        P::BuilderTaskEdited { .. } => "BuilderTaskEdited",
         P::TaskOpened { .. } => "TaskOpened",
         P::Task { .. } => "Task",
         P::Commented(_) => "Commented",
@@ -1425,8 +1416,6 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::ScratchUpdated { .. } => "ScratchUpdated",
         P::ScratchPruned { .. } => "ScratchPruned",
         P::ScratchPromoted { .. } => "ScratchPromoted",
-        P::TrialProposed(_) => "TrialProposed",
-        P::Trial { .. } => "Trial",
         P::SkillCommitted { .. } => "SkillCommitted",
         P::MemoryCompacted { .. } => "MemoryCompacted",
         P::CredentialUsed(_) => "CredentialUsed",

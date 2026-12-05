@@ -9,7 +9,7 @@ use x100_core::fold::{Corrupt, ProjectState};
 use x100_core::harness::{HarnessModel, ModelName};
 use x100_core::id::{AgentId, HarnessId, MessageId, TaskId};
 use x100_core::message::{Message, Route};
-use x100_core::money::{Money, Percent};
+use x100_core::money::Money;
 use x100_core::party::Actor;
 use x100_core::project::Settings;
 use x100_core::rating::{ChiefRating, Rated, Rates};
@@ -29,10 +29,10 @@ fn created() -> LogBuilder {
             settings: Settings {
                 ask_me_about: x100_core::action::AskMeAbout::HighRiskOnly,
                 budget: Money::from_dollars(50),
-                lab_share: Percent::new(10).unwrap(),
+
                 review: Default::default(),
                 sandbox: Default::default(),
-                trial_before_commit: false,
+
                 remote_repo: false,
                 after_merge: None,
                 reflection: Default::default(),

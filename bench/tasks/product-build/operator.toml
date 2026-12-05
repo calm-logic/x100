@@ -15,7 +15,6 @@ merge = "approve"
 # The builder's task given up, or the builder's messages left unanswered: one fixed nudge.
 gave_up = { answer = "Please carry on with the brief." }
 unanswered = { answer = "Please carry on with the brief." }
-# A lead's budget or the lab's cap reached is the chief's to manage.
+# A lead's budget reached is the chief's to manage.
 lead_budget = "leave"
-lab_budget = "leave"
 # Anything else that waits for the builder blocks the run.

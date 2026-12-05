@@ -166,12 +166,10 @@ fn payer(s: &ProjectState, agent: AgentId) -> Result<Payer, String> {
     let line = match payer {
         Payer::Project => Some(&budget.project),
         Payer::Lead(lead) => budget.leads.get(&lead),
-        Payer::Lab => Some(&budget.lab),
     };
     if line.is_none_or(|l| l.stopped) {
         return Err(match payer {
             Payer::Lead(_) => "the lead's budget is spent, so it was not asked".into(),
-            Payer::Lab => "the lab's budget is spent, so it was not asked".into(),
             Payer::Project => "the project's budget is spent, so it was not asked".into(),
         });
     }

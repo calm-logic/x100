@@ -172,6 +172,22 @@ pub async fn list_threads(hub: &Hub, p: ListThreads) -> Result<ThreadList, RpcEr
     Ok(ThreadList { threads })
 }
 
+pub async fn search_threads(
+    hub: &Hub,
+    p: x100_proto::SearchThreads,
+) -> Result<x100_proto::ThreadMatches, RpcError> {
+    let store = project(hub, p.project)?;
+    let redactor = hub.vault.redactor();
+    let passages = blocking(move || {
+        store.search_threads(x100_store::thread_search::Reader::Builder, &p.filter, |s| {
+            redactor.redact_str(s)
+        })
+    })
+    .await
+    .map_err(|e| store_error(&e))?;
+    Ok(x100_proto::ThreadMatches { passages })
+}
+
 pub async fn read_thread(hub: &Hub, p: ReadThread) -> Result<ThreadPage, RpcError> {
     let store = project(hub, p.project)?;
     blocking(move || {

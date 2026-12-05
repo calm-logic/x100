@@ -1,10 +1,4 @@
-//! "No turn starts once the budget that pays for it is reached, so spend passes a budget by at most
-//! the turns already running", and the charge part of "nothing a lab driver does reaches the
-//! project": no charge outside the lab's cap.
-//!
-//! Three drivers run turns at once: the CEO's, paid by the project; a worker's under a lead, paid
-//! by the lead; and a lab driver, paid by the lab. Each turn's cost is only known when it ends. A
-//! turn may start only when the real driver machine and the real budget check both allow it.
+//! A turn starts only when its driver and the budget that pays for it permit it.
 
 use std::collections::BTreeMap;
 
@@ -21,7 +15,7 @@ type Admits = fn(&Budgets, &Spend, Payer) -> Result<(), BudgetReached>;
 const PAYERS: [Payer; 3] = [
     Payer::Project,
     Payer::Lead(AgentId::from_u128(1)),
-    Payer::Lab,
+    Payer::Project,
 ];
 const COSTS: [u64; 2] = [1, 3];
 const MAX_COST: u64 = 3;
@@ -32,7 +26,6 @@ fn budgets() -> Budgets {
     // workers.
     Budgets {
         project: Money::from_micros(6),
-        lab: Money::from_micros(2),
         leads: BTreeMap::from([(AgentId::from_u128(1), Money::from_micros(8))]),
     }
 }
@@ -121,15 +114,8 @@ impl Model for Spending {
                         < budgets().project.micros() + MAX_COST * PAYERS.len() as u64
                 },
             ),
-            Property::always(
-                "no lab charge passes the lab's cap by more than one turn",
-                |_, s: &State| s.spent.lab.micros() < budgets().lab.micros() + MAX_COST,
-            ),
             Property::sometimes("the project reaches its total", |_, s: &State| {
                 s.spent.project >= budgets().project
-            }),
-            Property::sometimes("the lab reaches its cap", |_, s: &State| {
-                s.spent.lab >= budgets().lab
             }),
         ]
     }

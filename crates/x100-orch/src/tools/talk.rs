@@ -31,10 +31,21 @@ pub(super) fn message(
     }
     let me = at.id();
     at.files_exist(attachments)?;
-    if let Some(m) = in_reply_to
-        && at.state.message(m).is_none()
-    {
-        return Err(format!("there is no message {m} to reply to"));
+    if let Some(m) = in_reply_to {
+        let Some(replied) = at.state.message(m) else {
+            return Err(format!("there is no message {m} to reply to"));
+        };
+        // A reply joins the conversation it answers, so only a party to it may make one.
+        let party = match replied.message.route {
+            Route::BuilderToCeo | Route::CeoToBuilder | Route::DaemonToBuilder => at.is_ceo(),
+            Route::BuilderToAgent { to } => me == to,
+            Route::Between { from, to } => me == from || me == to,
+        };
+        if !party {
+            return Err(format!(
+                "message {m} is not one you sent or received, so you cannot reply to it"
+            ));
+        }
     }
     let route = match to {
         Recipient::Builder if at.is_ceo() => Route::CeoToBuilder,
@@ -45,13 +56,13 @@ pub(super) fn message(
                     .into(),
             );
         }
-        Recipient::Agent(_) => {
-            return Err(
-                "agents never message each other, the chief included: write on the thread of the \
-                 task or spec it is about with `comment` (an @mention wakes them), hand work down \
-                 with `delegate`, or answer a report with `review`"
-                    .into(),
-            );
+        Recipient::Agent(to) => {
+            at.live_agent(to)?;
+            let team = &at.project.team;
+            if to == me || !(team.parent(me) == Some(to) || team.is_within(to, me)) {
+                return Err("message your immediate manager or an agent below you".into());
+            }
+            Route::Between { from: me, to }
         }
     };
     let id = new_id(at.ctx.clock, MessageId::new);
@@ -127,7 +138,7 @@ pub(super) fn wait(
     // What reached the inbox already, and waits for a turn, is what a wait would wake on: there
     // is nothing to wait for. A harness that holds the call gives it in this turn; any other
     // gives it in the next.
-    if agent.is_some_and(|a| a.inbox.waiting().next().is_some()) {
+    if agent.is_some_and(|a| a.inbox.has_waking_item()) {
         return Ok(Plan {
             events,
             reply: Some(

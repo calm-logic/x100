@@ -75,7 +75,7 @@ pub fn rule(
                 Err(why) => Matched::because(&rule::TEAM_CHANGE, why),
             };
         }
-        T::ProposeChange(Proposal::Trial { .. } | Proposal::Correction { .. }) => &rule::ROUTINE,
+        T::ProposeChange(Proposal::Memory { .. } | Proposal::Correction { .. }) => &rule::ROUTINE,
         T::SetEffort { agent, range } => {
             let raised = state
                 .project()
@@ -93,7 +93,7 @@ pub fn rule(
         | T::ReadNote { .. }
         | T::SearchNotes { .. }
         | T::SearchLog { .. }
-        | T::ReadTranscript { .. }
+        | T::Thread { .. }
         | T::ListSecrets {}
         | T::ListSpecDocs {}
         | T::SearchTasks { .. }

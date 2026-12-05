@@ -41,7 +41,6 @@ pub fn incompatible(n: &Names, why: &Incompatible) -> String {
         Incompatible::Budget(b) => match b {
             BudgetReached::Project => "the project is at its budget".into(),
             BudgetReached::Lead(lead) => format!("{} is at its budget", n.agent(*lead)),
-            BudgetReached::Lab => "the lab is at its cap".into(),
         },
         Incompatible::Allowance {
             account,
@@ -180,7 +179,6 @@ pub(crate) fn stop_reason(s: StopReason) -> &'static str {
     match s {
         StopReason::ReplacedByBuilder => "the builder replaced it",
         StopReason::DaemonRestarted => "the daemon restarted",
-        StopReason::LabRunEnded => "the lab run ended",
         StopReason::StoppedByBuilder => "the builder stopped its work",
         StopReason::AccessTakenBack => "the builder took back a path its sandbox showed",
     }
@@ -282,7 +280,6 @@ pub(super) fn one_off(n: &Names, c: &OneOffCall) -> String {
         OneOffPurpose::Classify { action } => {
             format!("Asked {by} to classify {}", n.action(action))
         }
-        OneOffPurpose::Judge { .. } => format!("Asked {by} to judge a trial"),
         OneOffPurpose::Rate { .. } => format!("Asked {by} how hard the builder's first message is"),
         OneOffPurpose::RateTask { task } => {
             format!("Asked {by} how hard the builder's task {} is", n.task(task))

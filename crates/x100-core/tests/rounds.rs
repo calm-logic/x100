@@ -10,7 +10,7 @@ use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::{Corrupt, ProjectState};
 use x100_core::id::{AgentId, OneOffCallId};
 use x100_core::ledger::{Charge, ChargeSource, CostBasis, Payer};
-use x100_core::money::{Money, Percent, Usage};
+use x100_core::money::{Money, Usage};
 use x100_core::objective::{
     Direction, EvalFailure, EvalOutcome, Objective, Round, RoundEnd, RoundEvent, RoundNo,
     RoundState, Score, Scored,
@@ -43,10 +43,10 @@ fn start() -> Vec<ProjectEvent> {
             settings: Settings {
                 ask_me_about: AskMeAbout::HighRiskOnly,
                 budget: Money::from_dollars(50),
-                lab_share: Percent::new(10).unwrap(),
+
                 review: Default::default(),
                 sandbox: Default::default(),
-                trial_before_commit: false,
+
                 remote_repo: false,
                 after_merge: None,
                 reflection: Default::default(),

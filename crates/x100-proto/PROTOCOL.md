@@ -208,7 +208,6 @@ Errors: rejected
             ],
             "ask_me_about": "high_risk_only",
             "budget": 50000000,
-            "lab_share": 10,
             "reflection": {
               "after_accepted": false,
               "at_round_end": false,
@@ -225,8 +224,7 @@ Errors: rejected
               "build_room": null,
               "env": {},
               "show": []
-            },
-            "trial_before_commit": false
+            }
           },
           "team": {
             "ceo": "agt_01M74XBRM00000000000000001",
@@ -253,14 +251,12 @@ Errors: rejected
         "skills": [],
         "specs": {},
         "spend": {
-          "lab": 0,
           "leads": {},
           "project": 0
         },
         "stops": [],
         "tasks": {},
         "team_history": [],
-        "trials": {},
         "usage": {
           "cache_read": 0,
           "cache_write_long": 0,
@@ -336,7 +332,6 @@ Errors: not_found
             ],
             "ask_me_about": "high_risk_only",
             "budget": 50000000,
-            "lab_share": 10,
             "reflection": {
               "after_accepted": false,
               "at_round_end": false,
@@ -353,8 +348,7 @@ Errors: not_found
               "build_room": null,
               "env": {},
               "show": []
-            },
-            "trial_before_commit": false
+            }
           }
         }
       },
@@ -492,6 +486,27 @@ Errors: not_found
       "terminal": false
     }
   ]
+}
+```
+
+### `threads.search`
+
+Searches thread passages or reads a bounded window around a typed reference.
+
+Params type `SearchThreads`, result type `ThreadMatches`.
+
+Errors: not_found
+
+```json params
+{
+  "filter": {},
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{
+  "passages": []
 }
 ```
 
@@ -936,7 +951,7 @@ Errors: not_found, wrong_state
 ```json params
 {
   "account": {
-    "login": "/home/builder/.claude"
+    "login": "/home/ada/.claude"
   },
   "window": "7-day"
 }
@@ -944,9 +959,9 @@ Errors: not_found, wrong_state
 
 ```json result
 {
-  "used": 100,
+  "limit": "Waiting for driver: Login 7-day usage limit 100%, resets Dec 1, 1am",
   "resets_at": 1796101200000,
-  "limit": "Waiting for driver: Login 7-day usage limit 100%, resets Dec 1, 1am"
+  "used": 100
 }
 ```
 
@@ -1342,7 +1357,7 @@ Errors: none
 
 ### `projects.get`
 
-One project's state as a one-off read. A task's `state` is `open`, `cancelled` with the assignment it had (or `null`) and the report it was cancelled at review with (or `null`), or one of `pending`, `in_progress`, `in_review` and `done` with its assignment; `in_review` also carries its report and its review state, `requested`, `approved` or `changes_requested` with why (`reviewer`, `builder`, `check`, `conflict` or `rebase`). Statuses only move forward. `pending` is assigned and not started by its assignee; such a task has `queued` (`seq`, `at`) for when it was assigned, `scheduled` once x100 started its assignee on it, and its assignee's record lists it under `queued`; each is left out when empty. A task reassigned has `reassigned_from`.
+One project's state as a one-off read.
 
 Params type `GetProject`, result type `x100_core::fold::ProjectState`.
 
@@ -1433,7 +1448,6 @@ Errors: not_found
       ],
       "ask_me_about": "high_risk_only",
       "budget": 50000000,
-      "lab_share": 10,
       "reflection": {
         "after_accepted": false,
         "at_round_end": false,
@@ -1450,8 +1464,7 @@ Errors: not_found
         "build_room": null,
         "env": {},
         "show": []
-      },
-      "trial_before_commit": false
+      }
     },
     "team": {
       "ceo": "agt_01M74XBRM00000000000000001",
@@ -1478,14 +1491,12 @@ Errors: not_found
   "skills": [],
   "specs": {},
   "spend": {
-    "lab": 0,
     "leads": {},
     "project": 0
   },
   "stops": [],
   "tasks": {},
   "team_history": [],
-  "trials": {},
   "usage": {
     "cache_read": 0,
     "cache_write_long": 0,
@@ -1516,7 +1527,6 @@ Errors: rejected, unavailable
     ],
     "ask_me_about": "high_risk_only",
     "budget": 50000000,
-    "lab_share": 10,
     "reflection": {
       "after_accepted": false,
       "at_round_end": false,
@@ -1533,8 +1543,7 @@ Errors: rejected, unavailable
       "build_room": null,
       "env": {},
       "show": []
-    },
-    "trial_before_commit": false
+    }
   }
 }
 ```
@@ -1605,7 +1614,7 @@ Errors: not_found, wrong_state, rejected, unavailable
 
 ### `projects.set`
 
-Changes a project setting: Ask me about, the total budget, the lab's share, whether a harness account is allowed (and with it every model it offers), which merges wait for the builder's review, or the check command that must pass before a merge, with which merges it gates, or the command run after x100 merges into main (`rejected` if either fails its checks). Turning one off hands the work of drivers using it on. The Homebox link is changed with `projects.link_homebox` and `.unlink_homebox`, and the repository is x100's to record: each is `rejected` here.
+Changes a project setting: Ask me about, the total budget, whether a harness and model are allowed, which merges wait for the builder's review, or the check command that must pass before a merge, with which merges it gates, or the command run after x100 merges into main (`rejected` if either fails its checks). Turning one off hands the work of drivers using it on. The Homebox link is changed with `projects.link_homebox` and `.unlink_homebox`, and the repository is x100's to record: each is `rejected` here.
 
 Params type `ChangeProjectSetting`, result type `Done`.
 
@@ -1841,7 +1850,7 @@ Errors: not_found, wrong_state
 
 ### `projects.stop`
 
-The builder stops a task with its whole branch of the tree, or an agent with every task it holds. Every driver working under it ends at once, its work stays on its branch and in its worktree, and the task's delegator is told. Answered once those drivers have ended. A stopped task holds no room of its worker's, so x100 starts the worker on its next Pending task; a stopped agent is started on nothing until it is started again. A Pending task is not started, so it cannot be stopped itself.
+The builder stops a task with its whole branch of the tree, or an agent with every task it holds. Every driver working under it ends at once, its work stays on its branch and in its worktree, and the task's delegator is told. Answered once those drivers have ended.
 
 Params type `StopWork`, result type `Done`.
 
@@ -2076,9 +2085,141 @@ Errors: not_found, wrong_state, rejected
 {}
 ```
 
+### `tasks.update`
+
+Patch named fields in order. Each item has its own result. A stale if_revision refuses the patch and reports the current revision.
+
+Errors: not_found, wrong_state, rejected
+
+```json params
+{
+  "items": [
+    {
+      "task": "tsk_01M74XBRM00000000000000005",
+      "ask": "Save edits."
+    }
+  ],
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+[
+  {
+    "task": "tsk_01M74XBRM00000000000000005",
+    "number": 1,
+    "revision": 10
+  }
+]
+```
+
+### `specs.create_document`
+
+Create a document for first-class specifications.
+
+Errors: not_found, wrong_state, rejected
+
+```json params
+{"project":"prj_01M74XBRM00000000000000001","title":"Release","description":""}
+```
+
+```json result
+{"id":"sdc_01M74XBRM0000000000000000D","title":"Release","description":"","status":"draft","author":null,"revision":1}
+```
+
+### `specs.create`
+
+Write an individual specification in a document as the builder.
+
+Errors: not_found, wrong_state, rejected
+
+```json params
+{
+  "document": "sdc_01M74XBRM0000000000000000D",
+  "section": null,
+  "title": "Save edits",
+  "text": "Persist each edit.",
+  "status": null,
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{
+  "id": "spc_01M74XBRM0000000000000000C",
+  "doc": "sdc_01M74XBRM0000000000000000D",
+  "title": "Save edits",
+  "body": "Persist each edit.",
+  "category": "",
+  "order": 0,
+  "status": "draft",
+  "author": null,
+  "revision": 1
+}
+```
+
+### `specs.update`
+
+Write the next revision from the current specification and the named fields.
+
+Errors: not_found, wrong_state, rejected
+
+```json params
+{
+  "spec": "spc_01M74XBRM0000000000000000C",
+  "if_revision": 1,
+  "title": null,
+  "text": null,
+  "status": "withdrawn",
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{
+  "id": "spc_01M74XBRM0000000000000000C",
+  "doc": "sdc_01M74XBRM0000000000000000D",
+  "title": "Save edits",
+  "body": "Persist each edit.",
+  "category": "",
+  "order": 0,
+  "status": "withdrawn",
+  "author": null,
+  "revision": 2
+}
+```
+
+### `tasks.create`
+
+Create raised tasks. Reuse a request_id to retrieve the existing task on retry.
+
+Errors: not_found, wrong_state, rejected
+
+```json params
+{
+  "items": [
+    {
+      "request_id": "edit-001",
+      "title": "Save edits"
+    }
+  ],
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+[
+  {
+    "task": "tsk_01M74XBRM00000000000000005",
+    "number": 1,
+    "revision": 8
+  }
+]
+```
+
 ### `tasks.set_size`
 
-The builder sets or changes a task's size, 1 to 5, and says why: the change is an event by the builder and shows in the task's timeline. A size outside 1 to 5 is `invalid_params`; an empty reason, or the size the task already has, is `rejected`; a task that is Done or Cancelled is `wrong_state`. The agents change a size with their `set_task_size` tool, and only a task's delegator may.
+The builder sets or changes a task's size, 1 to 5, and says why: the change is an event by the builder and shows in the task's timeline. A size outside 1 to 5 is `invalid_params`; an empty reason, or the size the task already has, is `rejected`; a task that is Done or Discarded is `wrong_state`. The agents change a size with their `set_task_size` tool, and only a task's delegator may.
 
 Params type `ChangeTaskSize`, result type `Done`.
 
@@ -2490,6 +2631,26 @@ Errors: not_found, wrong_state
 {}
 ```
 
+### `agents.steer`
+
+Sends a builder message to the named agent through its inbox. The chief is spoken to in the project's chat, so a message to it is the same as `chat.send`.
+
+Params type `SteerAgent`, result type `Done`.
+
+Errors: not_found, rejected
+
+```json params
+{
+  "agent": "agt_01M74XBRM00000000000000002",
+  "body": "Check the new copy.",
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{}
+```
+
 ### `agents.inbox`
 
 What has been delivered to an agent and not yet handled. Among the items, `turn_failed` tells an agent that a turn of its own failed after its driver started, with the driver's failure in the daemon's own words and the items that turn held, which wait again; and `could_not_start` tells a delegator that a driver for the agent it gave a task could not start, with the failure; and `stuck` is the watchdog's word to a manager of work under it stuck past the daemon's thresholds, each piece with since when, most urgent first.
@@ -2706,26 +2867,6 @@ Errors: not_found, rejected, wrong_state
 }
 ```
 
-### `trials.list`
-
-Reflection's trials, oldest first, with both arms' runs and scores, the verdict, and why one was discarded or stopped.
-
-Params type `ListTrials`, result type `Trials`.
-
-Errors: not_found
-
-```json params
-{
-  "project": "prj_01M74XBRM00000000000000001"
-}
-```
-
-```json result
-{
-  "trials": []
-}
-```
-
 ## Notifications
 
 ### `events.event`
@@ -2862,7 +3003,7 @@ The client subscribes with no cursor. The result carries the snapshot: the daemo
 ```
 
 ```json daemon
-{"id":2,"jsonrpc":"2.0","result":{"snapshot":{"daemon":{"allowances":[],"blocked":{},"cool_offs":[],"credentials":{},"harnesses":{},"jobs":{},"machines":{},"projects":{},"seq":null,"settings":{"accounts":[],"build_cleanup_margin":21474836480,"build_memory_floor":8589934592,"build_output_cap":32212254720,"build_slots":2,"build_slots_dir":null,"chief_and_leads_below":97,"compact_at_context":40,"cool_off":{"nanos":0,"secs":600},"decision_model":null,"decision_threshold":70,"default_wait_deadline":{"nanos":0,"secs":86400},"desktop_notifications":true,"disk_floor":53687091200,"github":null,"gitlab":false,"homebox":null,"last_turn_limit":{"nanos":0,"secs":180},"limit_fallback":{"nanos":0,"secs":3600},"memory_floor":2147483648,"minimum_repeat":{"nanos":0,"secs":300},"new_work_below":90,"projects_root":null,"retire_after_age":{"nanos":0,"secs":14400},"retire_after_tasks":10,"retire_at_context":50,"run_without_sandbox":false,"sandbox_programs":[],"stall_timeout":{"nanos":0,"secs":300},"start_pack_share":50,"stuck_driver_after":{"nanos":0,"secs":3600},"stuck_queue_after":{"nanos":0,"secs":7200},"stuck_renudge_after":{"nanos":0,"secs":14400},"stuck_review_after":{"nanos":0,"secs":3600},"terminal_drivers_per_login":4,"turns_without_progress":3,"upgrade_wait":{"nanos":0,"secs":1200}}},"projects":{"prj_01M74XBRM00000000000000001":{"access":{"denied":{},"grants":{}},"actions":{},"agents":{"agt_01M74XBRM00000000000000001":{"appearance":{"hue":null,"outline":"circle"},"charter":"Own Fernleaf's launch, from brief to a live site.","drivers":[],"id":"agt_01M74XBRM00000000000000001","inbox":{"items":{}},"items":{},"joined":1794387601000,"memories":{},"open_tasks":[],"processes":{},"role":"Chief","skills":[],"spent":{"cost":0,"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}},"state":"planned","waits":{}}},"budgets_reached":[],"chat":[],"chief_range_set":false,"driver_wait_overdue":{},"driver_wait_since":{},"drivers":{},"environments":{"env_00000000000000000000000001":{"id":"env_00000000000000000000000001","kind":{"local":{}},"name":"Local","purpose":"compute","status":"active"}},"failures_in_row":{},"files":{},"first_message":"awaited","jobs":{},"messages":{},"project":{"ceo":"agt_01M74XBRM00000000000000001","code_dir":null,"created":1794387601000,"homebox":null,"identity":{"intent":"","name":"Fernleaf"},"objective":null,"paused":null,"preview":null,"repository":null,"settings":{"allowed":["hns_00000000000000000000000002","hns_00000000000000000000000003"],"ask_me_about":"high_risk_only","budget":50000000,"lab_share":10,"reflection":{"after_accepted":false,"at_round_end":false,"every":"off","reshape_team":false,"when_stalled":false},"remote_repo":false,"review":{"check":null,"merges":null},"sandbox":{"build_room":null,"env":{},"show":[]},"trial_before_commit":false},"team":{"ceo":"agt_01M74XBRM00000000000000001","members":{"agt_01M74XBRM00000000000000001":{"position":{"ceo":{"effort":{"max":"max","min":"low"}}},"retired":false}}}},"reflections":[],"reminded":[],"rounds":{},"seq":1,"signals":[],"skills":[],"specs":{},"spend":{"lab":0,"leads":{},"project":0},"stops":[],"tasks":{},"team_history":[],"trials":{},"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}}}},"subscription":1}}
+{"jsonrpc":"2.0","id":2,"result":{"snapshot":{"daemon":{"allowances":[],"blocked":{},"cool_offs":[],"credentials":{},"harnesses":{},"jobs":{},"machines":{},"projects":{},"seq":null,"settings":{"accounts":[],"build_cleanup_margin":21474836480,"build_memory_floor":8589934592,"build_output_cap":32212254720,"build_slots":2,"build_slots_dir":null,"chief_and_leads_below":97,"compact_at_context":40,"cool_off":{"nanos":0,"secs":600},"decision_model":null,"decision_threshold":70,"default_wait_deadline":{"nanos":0,"secs":86400},"desktop_notifications":true,"disk_floor":53687091200,"github":null,"homebox":null,"last_turn_limit":{"nanos":0,"secs":180},"limit_fallback":{"nanos":0,"secs":3600},"memory_floor":2147483648,"minimum_repeat":{"nanos":0,"secs":300},"new_work_below":90,"projects_root":null,"retire_after_age":{"nanos":0,"secs":14400},"retire_after_tasks":10,"retire_at_context":50,"run_without_sandbox":false,"sandbox_programs":[],"stall_timeout":{"nanos":0,"secs":300},"start_pack_share":50,"stuck_driver_after":{"nanos":0,"secs":3600},"stuck_queue_after":{"nanos":0,"secs":7200},"stuck_renudge_after":{"nanos":0,"secs":14400},"stuck_review_after":{"nanos":0,"secs":3600},"terminal_drivers_per_login":4,"turns_without_progress":3,"upgrade_wait":{"nanos":0,"secs":1200},"gitlab":false}},"projects":{"prj_01M74XBRM00000000000000001":{"access":{"denied":{},"grants":{}},"actions":{},"agents":{"agt_01M74XBRM00000000000000001":{"appearance":{"hue":null,"outline":"circle"},"charter":"Own Fernleaf's launch, from brief to a live site.","drivers":[],"id":"agt_01M74XBRM00000000000000001","inbox":{"items":{}},"items":{},"joined":1794387601000,"memories":{},"open_tasks":[],"processes":{},"role":"Chief","skills":[],"spent":{"cost":0,"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}},"state":"planned","waits":{}}},"budgets_reached":[],"chat":[],"chief_range_set":false,"driver_wait_overdue":{},"driver_wait_since":{},"drivers":{},"environments":{"env_00000000000000000000000001":{"id":"env_00000000000000000000000001","kind":{"local":{}},"name":"Local","purpose":"compute","status":"active"}},"failures_in_row":{},"files":{},"first_message":"awaited","jobs":{},"messages":{},"project":{"ceo":"agt_01M74XBRM00000000000000001","code_dir":null,"created":1794387601000,"homebox":null,"identity":null,"objective":null,"paused":null,"preview":null,"repository":null,"settings":{"allowed":["hns_00000000000000000000000002","hns_00000000000000000000000003"],"ask_me_about":"high_risk_only","budget":50000000,"reflection":{"after_accepted":false,"at_round_end":false,"every":"off","reshape_team":false,"when_stalled":false},"remote_repo":false,"review":{"check":null,"merges":null},"sandbox":{"build_room":null,"env":{},"show":[]}},"team":{"ceo":"agt_01M74XBRM00000000000000001","members":{"agt_01M74XBRM00000000000000001":{"position":{"ceo":{"effort":{"max":"max","min":"low"}}},"retired":false}}}},"reflections":[],"reminded":[],"rounds":{},"seq":1,"signals":[],"skills":[],"specs":{},"spend":{"leads":{},"project":0},"stops":[],"tasks":{},"team_history":[],"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}}}},"subscription":1}}
 ```
 
 Every event after the snapshot follows as a notification, in order, once. The next two events of the project's log are 2 and 3.

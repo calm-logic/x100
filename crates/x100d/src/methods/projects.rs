@@ -73,6 +73,7 @@ pub async fn create(hub: &Hub, p: CreateProject) -> Result<ProjectCreated, RpcEr
     let (name, code_dir) = creation::prepare(hub, p.source).await.map_err(rejected)?;
     let clock = Arc::clone(&hub.clock);
     let id = new_id(&*clock, ProjectId::new);
+    let clean = hub.vault.redactor();
     let directory = project_dir(&hub.config.data_dir, id);
     let daemon_log = hub.log.clone();
     let store = blocking(move || {
@@ -87,6 +88,7 @@ pub async fn create(hub: &Hub, p: CreateProject) -> Result<ProjectCreated, RpcEr
         let persist = || {
             let (store, opened) = open_store(&directory, &code_dir, Arc::clone(&clock))
                 .map_err(rejected)?;
+            store.index_threads(move |s| clean.redact_str(s)).map_err(|e| rejected(e.to_string()))?;
             store.log.append_all(vec![
                 (Actor::Builder, ProjectEvent::Created {
                     name,

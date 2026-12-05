@@ -397,14 +397,8 @@ fn project_facts(s: &ProjectState) -> Map<String, Value> {
             "cost": d.spent.cost,
         })))),
         "tasks": keyed(s.tasks().map(|t| {
-            let (assignment, report) = match &t.state {
-                x100_core::task::TaskState::Open => (None, None),
-                x100_core::task::TaskState::Cancelled(a, r) => (a.as_ref(), r.as_ref()),
-                x100_core::task::TaskState::Pending(a)
-                | x100_core::task::TaskState::InProgress(a) => (Some(a), None),
-                x100_core::task::TaskState::InReview(a, r, _)
-                | x100_core::task::TaskState::Done(a, r) => (Some(a), Some(r)),
-            };
+            let assignment = t.state.assignment();
+            let report = t.state.report();
             (t.task.id.to_string(), json!({
                 "title": t.task.title,
                 "ask": t.task.ask,
@@ -455,12 +449,6 @@ fn project_facts(s: &ProjectState) -> Map<String, Value> {
         "files": keyed(s.files().map(|f| (f.file.id.to_string(), json!({
             "name": f.file.name,
             "size": f.file.size,
-        })))),
-        "trials": keyed(s.trials().map(|t| (t.trial.id.to_string(), json!({
-            "change": name(&t.trial.change),
-            "state": t.state.name(),
-            "runs": t.runs.len(),
-            "committed": t.commit.is_some(),
         })))),
         "skills": s.skills().iter().map(|k| serde_json::to_value(&k.skill).unwrap()).collect::<Vec<_>>(),
         // Derived by the fold, never stored: a fixture from a build that had them pins what later
@@ -623,7 +611,6 @@ fn is_record_map(at: &str) -> bool {
             | "actions"
             | "specs"
             | "files"
-            | "trials"
             | "machines"
             | "harnesses"
             | "credentials"

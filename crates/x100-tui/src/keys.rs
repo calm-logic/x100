@@ -268,6 +268,21 @@ impl App {
             KeyCode::End => isize::MAX / 2,
             _ => return false,
         };
+        if delta < 0 {
+            self.read_older_run();
+        }
+        // End goes to the newest, which a run picked from a task was holding the thread off.
+        if key.code == KeyCode::End
+            && self.project_ui().is_some_and(|ui| {
+                ui.tab == Tab::Team
+                    && ui
+                        .agent
+                        .as_ref()
+                        .is_some_and(|a| a.mode == AgentMode::Thread)
+            })
+        {
+            self.thread_act(|t, p, d| t.follow_newest(p, d));
+        }
         let width = self.body.0 as usize;
         let Some(page) = self.page(width) else {
             return false;
@@ -288,8 +303,33 @@ impl App {
         true
     }
 
+    fn read_older_run(&mut self) {
+        if self.project_ui().is_some_and(|ui| ui.tab == Tab::Chat) {
+            let client = self.client.clone();
+            if let Some(ui) = self.project_ui_mut()
+                && let Some(thread) = &mut ui.chief_thread
+                && let Some(p) = client.project(ui.id)
+            {
+                thread.read_older(&p);
+            }
+            return;
+        }
+        if self.project_ui().is_some_and(|ui| {
+            ui.tab == Tab::Team
+                && ui
+                    .agent
+                    .as_ref()
+                    .is_some_and(|a| a.mode == AgentMode::Thread)
+        }) {
+            self.thread_act(|thread, project, _| thread.read_older(project));
+        }
+    }
+
     /// Scrolls the page: down is towards newer lines in a tab that follows its end.
     pub fn scroll(&mut self, delta: isize) {
+        if delta < 0 {
+            self.read_older_run();
+        }
         let Some(ui) = self.project_ui_mut() else {
             return;
         };
@@ -311,14 +351,26 @@ impl App {
             return;
         };
         match key.code {
+            KeyCode::Enter if ui.input.is_empty() && ui.attachments.is_empty() => {
+                self.open_thread_row()
+            }
             KeyCode::Enter if !key.modifiers.contains(KeyModifiers::ALT) => self.send_chat(),
             KeyCode::Char('a') if ctrl => self.ask("File to attach (a path)", Then::AttachPath),
+            KeyCode::Esc
+                if ui.chief_thread.as_ref().is_some_and(|t| !t.path.is_empty())
+                    && ui.input.is_empty() =>
+            {
+                self.thread_act(|t, p, d| {
+                    t.back(p, d);
+                })
+            }
             KeyCode::Esc => {
                 ui.input.clear();
                 ui.attachments.clear();
             }
-            KeyCode::Up if ui.input.is_empty() => self.scroll(-1),
-            KeyCode::Down if ui.input.is_empty() => self.scroll(1),
+            KeyCode::Up | KeyCode::Down if ui.input.is_empty() => {
+                self.navigate(key);
+            }
             _ => {
                 ui.input.key(key);
             }
@@ -668,27 +720,35 @@ impl App {
                 });
             }
             (Some(_), KeyCode::Esc) => self.close_agent(),
-            (Some(a), KeyCode::Enter) if a.mode == AgentMode::Thread => match self.selected() {
-                Some(Target::Subagent(call)) => {
-                    self.thread_act(move |t, p, d| t.open_child(&call, p, d))
-                }
-                Some(Target::Fold(key)) => {
+            (Some(a), KeyCode::Enter) if a.mode == AgentMode::Thread => self.open_thread_row(),
+            (Some(a), KeyCode::Char('R')) if a.mode == AgentMode::Thread => {
+                self.thread_act(|t, p, d| t.toggle_raw(p, d));
+            }
+            (Some(a), KeyCode::Enter) if a.mode == AgentMode::Children => match self.selected() {
+                Some(Target::Agent(id)) => self.open_agent(id),
+                Some(Target::IdleAgents) => {
                     if let Some(a) = self.project_ui_mut().and_then(|u| u.agent.as_mut()) {
-                        a.thread.toggle(&key);
+                        a.idle_expanded = !a.idle_expanded;
                     }
                 }
                 _ => {}
             },
-            (Some(a), KeyCode::Char(c @ ('[' | ']'))) if a.mode == AgentMode::Thread => {
-                let by = if c == '[' { -1 } else { 1 };
-                self.thread_act(move |t, p, d| t.step_run(by, p, d));
+            (Some(a), KeyCode::Char('i')) if a.mode == AgentMode::Thread => {
+                self.ask("Message this agent", Then::Steer(a.id))
             }
-            (Some(a), KeyCode::Char('R')) if a.mode == AgentMode::Thread => {
-                self.thread_act(|t, p, d| t.toggle_raw(p, d));
-            }
-            (Some(a), KeyCode::Enter) if a.mode == AgentMode::Children => {
-                if let Some(Target::Agent(id)) = self.selected() {
-                    self.open_agent(id);
+            (Some(a), KeyCode::Char(key @ ('t' | 'T'))) if a.mode == AgentMode::Thread => {
+                if let Some(task) = self
+                    .client
+                    .project(ui.id)
+                    .and_then(|p| p.row(a.id)?.task.map(|t| t.task.id))
+                {
+                    let on = x100_core::comment::Target::Task(task);
+                    if key == 'T' {
+                        self.ask_comment(on);
+                    } else {
+                        self.set_tab(Tab::Tasks);
+                        self.open_thread(on);
+                    }
                 }
             }
             (Some(a), KeyCode::Char('r')) => {
@@ -716,12 +776,19 @@ impl App {
                     'w' => AgentMode::Waits,
                     'm' => AgentMode::Memories,
                     'k' => AgentMode::Skills,
-                    't' => AgentMode::Trials,
-                    'g' => AgentMode::Signals,
+                    'g' => AgentMode::Events,
                     _ => return,
                 };
                 self.set_mode(mode);
             }
+            _ => {}
+        }
+    }
+
+    fn open_thread_row(&mut self) {
+        match self.selected() {
+            Some(Target::Subagent(call)) => self.thread_act(|t, p, d| t.open_child(&call, p, d)),
+            Some(Target::Fold(key)) => self.thread_act(|t, _, _| t.toggle(&key)),
             _ => {}
         }
     }
@@ -736,10 +803,15 @@ impl App {
             return;
         };
         let id = ui.id;
-        let Some(a) = ui.agent.as_mut() else { return };
+        let thread = if ui.tab == Tab::Chat {
+            ui.chief_thread.as_mut()
+        } else {
+            ui.agent.as_mut().map(|a| &mut a.thread)
+        };
+        let Some(thread) = thread else { return };
         client.with_state(|s| {
             if let Some(p) = s.projects.get(&id) {
-                f(&mut a.thread, p, &s.daemon);
+                f(thread, p, &s.daemon);
             }
         });
     }
@@ -765,10 +837,11 @@ impl App {
         }
         let runs = client
             .project(project)
-            .is_some_and(|p| p.children(id).is_empty());
+            .is_some_and(|p| p.project().is_some_and(|project| project.ceo != id));
         ui.agent = Some(AgentUi {
             id,
             chosen: false,
+            idle_expanded: false,
             mode: if runs {
                 AgentMode::Thread
             } else {

@@ -1,5 +1,5 @@
 //! One git repository: `main`, which is what agents load from and which is checked out for people
-//! to read, and branches named `trial/...` for changes on trial, made without touching the
+//! to read, and branches named `reflection/...` for changes being prepared, made without touching the
 //! checkout.
 //!
 //! A change to `main` is written into the checkout and committed with `git commit --only` on the
@@ -31,7 +31,7 @@ static WRITING: Mutex<()> = Mutex::new(());
 pub enum Target {
     /// The main branch, which agents load from.
     Main,
-    /// A branch for a change on trial. It must start `trial/`.
+    /// A branch for a change being prepared. It must start `reflection/`.
     Branch(String),
 }
 
@@ -78,7 +78,7 @@ impl Repo {
     }
 
     fn branch_ref(branch: &str) -> Result<String> {
-        let ok = branch.strip_prefix("trial/").is_some_and(|rest| {
+        let ok = branch.strip_prefix("reflection/").is_some_and(|rest| {
             !rest.is_empty()
                 && !rest.contains("..")
                 && !rest.ends_with(['/', '.'])
@@ -88,7 +88,7 @@ impl Repo {
         });
         if !ok {
             return Err(Error::Invalid(format!(
-                "`{branch}` is not a trial branch: it starts `trial/`, then letters, digits, `.`, `_`, `-` or `/`"
+                "`{branch}` is not a reflection branch: it starts `reflection/`, then letters, digits, `.`, `_`, `-` or `/`"
             )));
         }
         Ok(format!("refs/heads/{branch}"))
@@ -115,7 +115,7 @@ impl Repo {
             .then(|| CommitId(String::from_utf8_lossy(&o.stdout).trim().to_owned())))
     }
 
-    /// `target`, or main where this repository has no such branch: a change on trial lives in
+    /// `target`, or main where this repository has no such branch: a change being prepared lives in
     /// one repository, and the others are read as they are.
     pub fn or_main(&self, target: &Target) -> Result<Target> {
         Ok(match target {
@@ -124,14 +124,14 @@ impl Repo {
         })
     }
 
-    /// The names of the trial branches.
+    /// The names of the reflection branches.
     pub fn branches(&self) -> Result<Vec<String>> {
         let text = out(
             &self.dir,
             &[
                 "for-each-ref",
                 "--format=%(refname:short)",
-                "refs/heads/trial/",
+                "refs/heads/reflection/",
             ],
         )?;
         Ok(text.lines().map(str::to_owned).collect())
@@ -385,7 +385,7 @@ impl Repo {
         ))
     }
 
-    /// Merges a trial branch into main and deletes it. A merge that conflicts is undone and the
+    /// Merges a reflection branch into main and deletes it. A merge that conflicts is undone and the
     /// branch kept.
     pub fn merge(&self, branch: &str) -> Result<CommitId> {
         let _one = WRITING.lock().unwrap_or_else(|e| e.into_inner());
@@ -416,7 +416,7 @@ impl Repo {
         self.main_tip()
     }
 
-    /// Deletes a trial branch, which is how a change on trial is dropped.
+    /// Deletes a reflection branch, which is how a change being prepared is dropped.
     pub fn discard(&self, branch: &str) -> Result<()> {
         let _one = WRITING.lock().unwrap_or_else(|e| e.into_inner());
         let rev = Self::branch_ref(branch)?;

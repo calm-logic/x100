@@ -10,7 +10,7 @@ use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, TaskId};
 use x100_core::job::{JobEvent, ProjectJob, ProjectRoutine, Schedule};
-use x100_core::money::{Money, Percent};
+use x100_core::money::Money;
 use x100_core::objective::{
     Direction, EvalOutcome, Objective, Round, RoundEnd, RoundEvent, RoundNo, Score, Scored,
 };
@@ -52,10 +52,10 @@ fn scene(reflection: ReflectionSettings) -> Scene {
             settings: Settings {
                 ask_me_about: AskMeAbout::HighRiskOnly,
                 budget: Money::from_dollars(50),
-                lab_share: Percent::new(10).unwrap(),
+
                 review: Default::default(),
                 sandbox: Default::default(),
-                trial_before_commit: false,
+
                 remote_repo: false,
                 after_merge: None,
                 reflection,

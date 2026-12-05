@@ -13,7 +13,7 @@ use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::{Corrupt, ProjectState};
 use x100_core::id::{AgentId, CommentId, TaskId};
-use x100_core::money::{Money, Percent};
+use x100_core::money::Money;
 use x100_core::party::{Actor, Party};
 use x100_core::project::Settings;
 use x100_core::size::Size;
@@ -52,10 +52,10 @@ impl Log {
             settings: Settings {
                 ask_me_about: AskMeAbout::MediumAndUp,
                 budget: Money::from_micros(10_000_000),
-                lab_share: Percent::new(10).unwrap(),
+
                 review: Default::default(),
                 sandbox: Default::default(),
-                trial_before_commit: false,
+
                 remote_repo: false,
                 after_merge: None,
                 allowed: BTreeSet::new(),

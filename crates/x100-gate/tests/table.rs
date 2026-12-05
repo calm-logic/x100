@@ -255,9 +255,8 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
             "tool.recall",
         ),
         (
-            ToolCall::ReadTranscript {
-                before: None,
-                limit: None,
+            ToolCall::Thread {
+                filter: Default::default(),
             },
             "tool.recall",
         ),
@@ -321,14 +320,10 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
             "tool.routine",
         ),
         (
-            ToolCall::ProposeChange(Proposal::Trial {
-                change: x100_core::trial::TrialChange::CompactMemory {
+            ToolCall::ProposeChange(Proposal::Memory {
+                change: x100_core::memory::MemoryChange::CompactMemory {
                     agent: f.tech,
                     notes: vec![(x100_core::memory::NoteName("n".into()), "b".into())],
-                },
-                eval: x100_core::trial::EvalSet {
-                    items: vec![],
-                    runs_per_arm: 3,
                 },
                 signals: Vec::new(),
             }),
@@ -568,7 +563,7 @@ fn variant_index(call: &ToolCall) -> usize {
         ToolCall::SetBudget { .. } => 18,
         ToolCall::ReadLog { .. } => 19,
         ToolCall::ReadMemories { .. } => 20,
-        ToolCall::ProposeChange(Proposal::Trial { .. }) => 21,
+        ToolCall::ProposeChange(Proposal::Memory { .. }) => 21,
         ToolCall::ProposeChange(Proposal::Team { .. }) => 28,
         ToolCall::ProposeChange(Proposal::Correction { .. }) => 29,
         ToolCall::ListIntegrations {} => 22,
@@ -608,7 +603,7 @@ fn variant_index(call: &ToolCall) -> usize {
         ToolCall::ScratchPrune { .. } => 59,
         ToolCall::Promote { .. } => 60,
         ToolCall::SetTaskSize { .. } => 61,
-        ToolCall::ReadTranscript { .. } => 62,
+        ToolCall::Thread { .. } => 62,
         ToolCall::ReassignTask { .. } => 63,
         ToolCall::ReadMergeRequest { .. } => 64,
     }
@@ -1148,33 +1143,12 @@ fn egress_x100_settled_is_recorded_under_its_own_rows() {
             x100_gate::Settled::RefusedByProxy,
             "egress.refused_by_proxy",
         ),
-        (x100_gate::Settled::LabRead, "egress.lab.read"),
-        (x100_gate::Settled::LabWrite, "egress.lab.write"),
     ] {
         let r = x100_gate::settled(how, "API.Example.com:443", "post", "");
         assert!(!r.is_held());
         assert_eq!(rule_of(&r).as_deref(), Some(id));
         assert!(r.classification().why.contains("POST api.example.com"));
         assert!(rule::ALL.iter().any(|row| row.id == id));
-    }
-}
-
-/// A lab driver's request is settled by its method alone: it may read, and never write.
-#[test]
-fn a_lab_drivers_request_reads_or_is_a_refused_write() {
-    for m in ["GET", "head", "OPTIONS"] {
-        assert_eq!(
-            x100_gate::Settled::lab(m, None),
-            x100_gate::Settled::LabRead,
-            "{m}"
-        );
-    }
-    for m in ["POST", "put", "PATCH", "DELETE", "PROPFIND"] {
-        assert_eq!(
-            x100_gate::Settled::lab(m, None),
-            x100_gate::Settled::LabWrite,
-            "{m}"
-        );
     }
 }
 

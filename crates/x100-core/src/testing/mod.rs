@@ -29,7 +29,7 @@ use crate::harness::HarnessModel;
 use crate::id::{ActionId, AgentId, DriverId, InboxItemId, JobId, TaskId, Ulid, WaitId};
 use crate::inbox::InboxItem;
 use crate::job::{Job, JobEvent, ProjectJob, ProjectRoutine, Schedule};
-use crate::ledger::{Charge, ChargeSource, CostBasis, Payer};
+use crate::ledger::{Charge, ChargeSource, CostBasis};
 use crate::money::{Money, Percent, Usage};
 use crate::party::Actor;
 use crate::task::{Progress, TaskEvent};
@@ -234,19 +234,14 @@ impl LogBuilder {
     pub fn turn(&mut self, driver: DriverId, cost: u64, work: impl FnOnce(&mut Self)) {
         let record = self.state.driver(driver).expect("a known driver");
         let agent = record.driver.agent;
-        let lab = record.driver.purpose != Purpose::Work;
         let turns = u64::from(record.turns) + 1;
-        let given = if lab {
-            Vec::new()
-        } else {
+        let given = {
             let a = self.state.agent(agent).expect("a known agent");
             a.inbox.waiting().collect()
         };
         self.driver_event(driver, DriverEvent::TurnStarted { given });
         work(self);
-        let payer = if lab {
-            Payer::Lab
-        } else {
+        let payer = {
             let team = &self.state.project().expect("created").team;
             team.payer(agent).expect("on the team")
         };

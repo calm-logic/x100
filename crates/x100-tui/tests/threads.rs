@@ -1,7 +1,6 @@
 //! Threads in the terminal interface, against a real daemon running a script on which one worker
 //! serves two tasks at once, each in a driver of its own: the runs it is in, a subagent's thread
-//! opened from its card with the way back to the run it came from, and a switch from one run to
-//! the other.
+//! opened from its card, and messages to the worker and its current task.
 //!
 //! **Decided by the owner, 2026-12-03:** an agent's work is read as a thread, not as a terminal.
 
@@ -178,119 +177,89 @@ impl Open {
             .map_or(0, |a| a.thread.path.len())
     }
 
-    /// Switches runs with `key` until the screen holds `text`, at most twice round.
-    fn on_the_run_saying(&mut self, text: &str) -> String {
-        for key in [']', '[', ']'] {
-            let shown = self
-                .screen
-                .wait_for("the thread is drawn", |s| s.contains("Runs "));
-            if shown.contains(text) {
-                return shown;
+    fn load_history(&mut self) {
+        self.screen
+            .wait_for("the newest run is drawn", |s| s.contains("under way."));
+        self.screen.press(KeyCode::PageUp);
+        self.screen.wait_for("the older run is loaded", |s| {
+            s.contains("Strategy A") || s.contains("Strategy B")
+        });
+        let until = std::time::Instant::now() + WAIT;
+        loop {
+            self.screen.text();
+            let ui = self.screen.tui.app.project_ui().unwrap();
+            if ui.agent.as_ref().unwrap().thread.infos().iter().any(|i| {
+                ui.agent
+                    .as_ref()
+                    .unwrap()
+                    .thread
+                    .prior_view(&i.key)
+                    .is_some_and(|v| !v.blocks.is_empty())
+            }) {
+                break;
             }
-            self.screen.press(KeyCode::Char(key));
-            let shown = self.screen.text();
-            if shown.contains(text) {
-                return shown;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(100));
-            let shown = self.screen.text();
-            if shown.contains(text) {
-                return shown;
-            }
+            assert!(
+                std::time::Instant::now() < until,
+                "the earlier run did not arrive"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        panic!("no run says {text:?}:\n{}", self.screen.text());
     }
 }
 
 #[test]
-fn an_agent_in_two_runs_at_once_switches_between_them() {
+fn two_runs_share_one_thread_and_an_earlier_card_opens_its_own_child() {
     let mut o = started();
-    o.open_down_to(&["Tech", "Optimizer"]);
-    let ui = o.screen.tui.app.project_ui().unwrap();
-    assert_eq!(ui.agent.as_ref().unwrap().id, o.optimizer);
-    assert_eq!(ui.agent.as_ref().unwrap().mode, AgentMode::Thread);
-
-    // Both runs are in the header, both going; one is shown.
-    let first = o.screen.wait_for("both runs are in the header", |s| {
-        s.contains("● 1 ") && s.contains("● 2 ")
-    });
-    assert!(
-        first.contains("Strategy A") && first.contains("Strategy B"),
-        "{first}"
+    o.open_down_to(&["Optimizer"]);
+    o.load_history();
+    let agent = &o
+        .screen
+        .tui
+        .app
+        .project_ui()
+        .unwrap()
+        .agent
+        .as_ref()
+        .unwrap();
+    assert_eq!(agent.id, o.optimizer);
+    assert_eq!(agent.mode, AgentMode::Thread);
+    let project = o.run.caught_up(o.project);
+    let page = o.screen.tui.app.page(120).unwrap().plain();
+    let a = page.find("Strategy A is under way.").unwrap();
+    let b = page.find("Strategy B is under way.").unwrap();
+    let infos = agent.thread.infos();
+    let a_key = infos
+        .iter()
+        .find(|i| i.key.call.as_ref().is_some_and(|call| call == "toolu_a"))
+        .unwrap()
+        .key
+        .parent();
+    let b_key = infos
+        .iter()
+        .find(|i| i.key.call.as_ref().is_some_and(|call| call == "toolu_b"))
+        .unwrap()
+        .key
+        .parent();
+    assert_eq!(
+        a < b,
+        infos.iter().position(|i| i.key == a_key) < infos.iter().position(|i| i.key == b_key)
     );
-
-    // Each run's thread is its own task's.
-    let a = o.on_the_run_saying("Strategy A is under way.");
-    capture("thread-run-a", &a);
-    assert!(!a.contains("Strategy B is under way."), "{a}");
-    assert!(a.contains("Weighing index scans against a hash."), "{a}");
-    // Its subagent is a card with the state it ended in; the foot says nothing is waited on.
-    assert!(a.contains("look at the index · Done"), "{a}");
-    o.screen.press(KeyCode::Char(']'));
-    let b = o.screen.wait_for("the other run is shown", |s| {
-        s.contains("Strategy B is under way.")
-    });
-    assert!(!b.contains("Strategy A is under way."), "{b}");
-    assert!(!b.contains("look at the index"), "{b}");
-    capture("thread-run-b", &b);
-    o.screen.press(KeyCode::Char('['));
-    o.screen.wait_for("the first run is shown again", |s| {
-        s.contains("Strategy A is under way.")
-    });
-}
-
-#[test]
-fn a_subagents_thread_opens_from_its_card_and_escape_returns_to_the_run_it_came_from() {
-    let mut o = started();
-    o.open_down_to(&["Tech", "Optimizer"]);
-    // Which run the view opens on is the newest going. The subagent opened is the other run's, so
-    // that going back to "the current run" and going back to the run it came from differ.
-    let first = o.screen.wait_for("both runs are in the header", |s| {
-        s.contains("● 1 ") && s.contains("● 2 ")
-    });
-    let (run, card, child) = if first.contains("[● 1 ") {
-        (
-            "Strategy B is under way.",
-            "look at the hash",
-            "The hash is on the email column.",
-        )
-    } else {
-        (
-            "Strategy A is under way.",
-            "look at the index",
-            "The index is on the id column.",
-        )
-    };
-    let call = if card.ends_with("hash") {
-        "toolu_b"
-    } else {
-        "toolu_a"
-    };
-    let other = o.on_the_run_saying(run);
-    assert!(other.contains(card), "{other}");
+    assert!(!o.screen.text().contains("Runs "));
+    capture("agent-thread", &o.screen.text());
     assert_eq!(o.path(), 0);
-
-    assert!(o.screen.select(&Target::Subagent(call.into())));
+    assert!(
+        o.screen
+            .select(&Target::Subagent(format!("{a_key}:subagent:toolu_a")))
+    );
     o.screen.press(KeyCode::Enter);
-    let shown = o
-        .screen
-        .wait_for("the subagent's thread is shown", |s| s.contains(child));
-    capture("thread-subagent", &shown);
-    // Where it is: under its run, with the way back said, and nothing of the run's own thread.
-    assert!(shown.contains(&format!("Subagent · {card}")), "{shown}");
-    assert!(shown.contains("Esc goes back"), "{shown}");
-    assert!(!shown.contains(run), "{shown}");
+    let child = o.screen.wait_for("the selected subagent opens", |s| {
+        s.contains("The index is on the id column.")
+    });
+    capture("thread-subagent", &child);
     assert_eq!(o.path(), 1);
-
-    // Esc is the thread that started it, and that run, not the one the view opened on.
     o.screen.press(KeyCode::Esc);
-    let back = o
-        .screen
-        .wait_for("the run is shown again", |s| s.contains(run));
     assert_eq!(o.path(), 0);
-    assert!(!back.contains(child), "{back}");
-    // One more Esc is the page of the agent's team, as it was before the thread.
-    o.screen.press(KeyCode::Esc);
+    // Back on the run nothing holds the view there: a later run is not hidden behind it.
     assert!(
         o.screen
             .tui
@@ -299,6 +268,42 @@ fn a_subagents_thread_opens_from_its_card_and_escape_returns_to_the_run_it_came_
             .unwrap()
             .agent
             .as_ref()
-            .is_none_or(|a| a.id != o.optimizer),
+            .unwrap()
+            .thread
+            .pinned_run()
+            .is_none()
     );
+    for (key, name, marker) in [
+        ('m', "agent-memory", "LONG-TERM MEMORY"),
+        ('k', "agent-skills", "SHARED SKILLS"),
+        ('g', "agent-events", "events"),
+    ] {
+        o.screen.press(KeyCode::Char(key));
+        let text = o.screen.wait_for(name, |s| s.contains(marker));
+        capture(name, &text);
+    }
+    o.screen.press(KeyCode::Char('h'));
+    o.screen.press(KeyCode::Char('T'));
+    o.screen.type_text("Review the current strategy");
+    o.screen.press(KeyCode::Enter);
+    o.screen.press(KeyCode::Char('t'));
+    o.screen
+        .wait_for("the current task received its comment", |s| {
+            s.contains("Review the current strategy")
+        });
+    o.screen.tui.app.set_tab(Tab::Team);
+    o.screen.tui.app.open_agent(o.optimizer);
+    o.screen.press(KeyCode::Char('i'));
+    o.screen.type_text("Prioritize the index scan");
+    o.screen.press(KeyCode::Enter);
+    o.screen
+        .wait_for("the agent thread received the steering message", |s| {
+            s.contains("Prioritize the index scan")
+        });
+    let chief = project.project().unwrap().ceo;
+    o.screen.tui.app.open_agent(chief);
+    let table = o
+        .screen
+        .wait_for("chief table", |s| s.contains("Optimizer"));
+    capture("agent-chief", &table);
 }

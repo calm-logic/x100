@@ -16,6 +16,7 @@ use crate::id::{
     TaskId,
 };
 use crate::job::Schedule;
+use crate::memory::MemoryChange;
 use crate::memory::{NoteName, SkillRef};
 use crate::money::Money;
 use crate::process::ProcessName;
@@ -25,7 +26,6 @@ use crate::spec::{SpecKind, SpecPart, SpecStatus};
 use crate::task::{Covered, Progress, Verdict};
 use crate::team::{LeadSpec, TeamChange};
 use crate::time::Timestamp;
-use crate::trial::{EvalSet, TrialChange};
 
 /// A first-class specification as an agent names it: its id (`spc_...`) or its code (`PRD-105`).
 /// The daemon resolves it against the project's specs when the call is planned, so the task stores
@@ -308,13 +308,10 @@ pub enum ToolCall {
         #[serde(default)]
         limit: Option<u32>,
     },
-    /// Read back the calling agent's own transcript: the entries before position `before`, or up
-    /// to its end, at most `limit` of them. No agent reads another's.
-    ReadTranscript {
-        #[serde(default)]
-        before: Option<u64>,
-        #[serde(default)]
-        limit: Option<u32>,
+    /// Search or read passages available to this run.
+    Thread {
+        #[serde(flatten)]
+        filter: Box<crate::thread_search::Query>,
     },
     /// The CEO only. The first team needs no approval.
     FormTeam {
@@ -585,19 +582,15 @@ pub enum JobRequest {
     },
 }
 
-/// What reflection proposes. A skill or memory change goes on trial when the project's "trial
-/// before commit" setting is on, and is committed directly when it is off. A correction is
-/// never put on trial. A team change goes to the builder as a held action, with the telemetry
-/// that prompted it.
+/// Reflection commits memory changes directly and presents team changes with their telemetry.
 ///
 /// Each cites in `signals` the events of the signals that prompted it, so the builder can see why.
 /// A proposal stored before signals existed cites none.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Proposal {
-    Trial {
-        change: TrialChange,
-        eval: EvalSet,
+    Memory {
+        change: MemoryChange,
         #[serde(default)]
         signals: Vec<Seq>,
     },
@@ -656,7 +649,7 @@ impl Proposal {
     /// The events of the signals it cites.
     pub fn signals(&self) -> &[Seq] {
         match self {
-            Proposal::Trial { signals, .. }
+            Proposal::Memory { signals, .. }
             | Proposal::Correction { signals, .. }
             | Proposal::Team { signals, .. } => signals,
         }

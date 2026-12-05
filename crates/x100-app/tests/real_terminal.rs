@@ -21,7 +21,7 @@ use alacritty_terminal::vte::ansi::Processor;
 use gpui::{TestAppContext, prelude::*};
 use serde_json::json;
 use x100_app::session::Session;
-use x100_app::team::TeamView;
+use x100_app::team::ThreadPane;
 use x100_app::term::{Size, screen_text};
 use x100_client::{Client, Options};
 use x100_core::action::AskMeAbout;
@@ -29,7 +29,7 @@ use x100_core::agent::{AgentState, Waiting};
 use x100_core::driver::DriverState;
 use x100_core::harness::HarnessKind;
 use x100_core::id::{DriverId, ProjectId};
-use x100_core::money::{Money, Percent};
+use x100_core::money::Money;
 use x100_core::project::{SettingChange, Settings};
 use x100_core::settings::DaemonSetting;
 use x100_core::task::TaskState;
@@ -152,7 +152,7 @@ fn the_ceos_view_shows_its_terminal_drivers_screen_as_recorded() {
     let client = rt.block_on(Client::connect(options)).unwrap();
 
     // The chief writes and reports the requested BRD on Claude Code's terminal.
-    let (project, driver) = rt.block_on(async {
+    let (project, ceo, driver) = rt.block_on(async {
         client
             .request(SetDaemonSetting {
                 setting: DaemonSetting::TurnsWithoutProgress(1),
@@ -162,10 +162,10 @@ fn the_ceos_view_shows_its_terminal_drivers_screen_as_recorded() {
         let settings = Settings {
             ask_me_about: AskMeAbout::HighRiskOnly,
             budget: Money::from_dollars(5),
-            lab_share: Percent::new(10).unwrap(),
+
             review: Default::default(),
             sandbox: Default::default(),
-            trial_before_commit: false,
+
             remote_repo: false,
             after_merge: None,
             reflection: Default::default(),
@@ -252,29 +252,25 @@ fn the_ceos_view_shows_its_terminal_drivers_screen_as_recorded() {
             })
             .await
             .unwrap();
-        (project, driver)
+        (project, ceo, driver)
     });
 
-    // Opening the project's Team tab opens the CEO, who has no agents under it yet, on what it
-    // is working in.
+    // The chief chat uses the same thread pane as the worker pages.
     let session_client = client.clone();
-    let (team, vcx) = cx.add_window_view(move |_, cx| {
+    let (pane, vcx) = cx.add_window_view(move |_, cx| {
         let session =
             cx.new(|cx| Session::with_notifier(session_client, std::sync::Arc::new(|_, _| {}), cx));
-        TeamView::new(session, project, cx)
+        ThreadPane::new(session, project, ceo, cx)
     });
     let mut vcx = vcx.clone();
     let until = Instant::now() + PATIENCE;
     let (shown, want) = loop {
         vcx.run_until_parked();
         std::thread::sleep(Duration::from_millis(5));
-        let pane = vcx.read(|cx| team.read(cx).threads());
-        if let Some(pane) = &pane
-            && !vcx.read(|cx| pane.read(cx).raw_on())
-        {
+        if !vcx.read(|cx| pane.read(cx).raw_on()) {
             pane.update(&mut vcx, |p, cx| p.set_raw(true, cx));
         }
-        let shown = pane.and_then(|p| vcx.read(|cx| p.read(cx).raw_shown(cx)));
+        let shown = vcx.read(|cx| pane.read(cx).raw_shown(cx));
         let chunks = rt.block_on(read_all(&client, project, driver));
         let want = bare_replay(&chunks);
         // The worktree driver's screen, the newest run's.
@@ -300,11 +296,6 @@ fn the_ceos_view_shows_its_terminal_drivers_screen_as_recorded() {
         want[painted.len()..].iter().any(|l| l.starts_with('❯')),
         "the prompt is among the rows left out: {want:#?}"
     );
-    assert!(
-        vcx.read(|cx| team.read(cx).reflection().is_some()),
-        "an agent's page shows its memories and skills"
-    );
-
     let attempts = provider.proxy_attempts();
     assert!(
         attempts.iter().all(|a| a == "api.anthropic.com:443"),

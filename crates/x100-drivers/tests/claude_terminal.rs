@@ -625,6 +625,10 @@ async fn two_subagents(s: &Setup) {
                 name: "Bash".into(),
                 input: json!({ "command": "echo CHILD-BASH", "description": "echo" }),
             },
+            Block::Tool {
+                name: "mcp__x100__ping".into(),
+                input: json!({"msg":"child A"}),
+            },
         ]),
     );
     s.provider.reply_to_first(
@@ -646,7 +650,9 @@ async fn claude_in_a_terminal_joins_each_subagent_to_the_call_that_spawned_it() 
     use x100_core::transcript::{SubEnd, SubEvent};
     let Some(s) = setup().await else { return };
     two_subagents(&s).await;
-    let mut w = s.start(s.spec(9)).await;
+    let mut spec = s.spec(9);
+    spec.tools = Some(endpoint(&s.provider.mcp_url()));
+    let mut w = s.start(spec).await;
     w.handle.turn("Spawn two helpers.").await.unwrap();
     let mut seen = w.until_end().await;
     // The slow child outlives the turn: what it does is read on until both have ended.
@@ -728,6 +734,18 @@ async fn claude_in_a_terminal_joins_each_subagent_to_the_call_that_spawned_it() 
     assert!(
         of_a.iter()
             .any(|o| matches!(o, DriverOutput::ToolCall { name, .. } if name == "Bash"))
+    );
+    assert!(
+        of_a.iter()
+            .any(|o| matches!(o,DriverOutput::ToolCall{name,..} if name=="mcp__x100__ping"))
+    );
+    assert!(of_a.iter().any(|o|matches!(o,DriverOutput::ToolResult{output,is_error:false,..} if output.contains("pong"))));
+    assert!(
+        s.provider
+            .mcp_calls()
+            .iter()
+            .any(|c| c.method == "tools/call"
+                && c.authorization.as_deref() == Some("Bearer drv-token-123"))
     );
     assert!(of_a.iter().any(
         |o| matches!(o, DriverOutput::ToolResult { output, .. } if output.contains("CHILD-BASH"))

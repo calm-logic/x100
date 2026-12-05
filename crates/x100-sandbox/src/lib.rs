@@ -80,7 +80,7 @@ pub struct SandboxSpec {
     ///
     /// The sandbox sets no proxy variables: each driver's proxy URL carries a token of its own,
     /// so the caller maps the proxy's address and gives the URL in the command's environment. A
-    /// sandbox given no proxy, as a lab's, has no way out at all.
+    /// sandbox given no proxy has no way out at all.
     pub endpoints: Vec<SocketAddr>,
     /// The machine's own network, loopback included, with no proxy: only for an objective's eval
     /// whose builder turned it on. Every agent's sandbox has it off. With it on, endpoints are

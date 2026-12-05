@@ -85,10 +85,10 @@ impl Run {
         let settings = Settings {
             ask_me_about: AskMeAbout::HighRiskOnly,
             budget: Money::from_dollars(50),
-            lab_share: Percent::new(10).unwrap(),
+
             review: Default::default(),
             sandbox: Default::default(),
-            trial_before_commit: false,
+
             remote_repo: false,
             after_merge: None,
             reflection: Default::default(),
@@ -504,10 +504,10 @@ async fn twenty_agents_run_a_scripted_project_to_the_end_within_the_caps() {
     let settings = Settings {
         ask_me_about: AskMeAbout::HighRiskOnly,
         budget: Money::from_dollars(50),
-        lab_share: Percent::new(10).unwrap(),
+
         review: Default::default(),
         sandbox: Default::default(),
-        trial_before_commit: false,
+
         remote_repo: false,
         after_merge: None,
         reflection: Default::default(),
@@ -806,10 +806,10 @@ async fn a_reset_that_fell_due_while_the_daemon_was_stopped_fires_when_it_starts
     let settings = Settings {
         ask_me_about: AskMeAbout::HighRiskOnly,
         budget: Money::from_dollars(50),
-        lab_share: Percent::new(10).unwrap(),
+
         review: Default::default(),
         sandbox: Default::default(),
-        trial_before_commit: false,
+
         remote_repo: false,
         after_merge: None,
         reflection: Default::default(),
