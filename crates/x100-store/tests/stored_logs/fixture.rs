@@ -226,20 +226,24 @@ fn projects(dir: &Path) -> Vec<String> {
 pub fn restore(fixture: &Path, data: &Path) {
     let lines = |file: PathBuf| std::fs::read_to_string(file).unwrap_or_default();
     drop(open_daemon_log(data, clock()).expect("a new daemon log"));
-    let conn = Connection::open(data.join("daemon.sqlite")).unwrap();
+    let mut conn = Connection::open(data.join("daemon.sqlite")).unwrap();
+    let rows = conn.transaction().unwrap();
     for line in lines(fixture.join("daemon.jsonl")).lines() {
-        Table::Events.insert(&conn, line);
+        Table::Events.insert(&rows, line);
     }
+    rows.commit().unwrap();
     for project in projects(fixture) {
         let dir = data.join("projects").join(&project);
         drop(ProjectStore::open(&dir, clock()).expect("a new project store"));
-        let conn = Connection::open(x100_store::database_path(&dir)).unwrap();
+        let mut conn = Connection::open(x100_store::database_path(&dir)).unwrap();
+        let rows = conn.transaction().unwrap();
         for table in PROJECT_TABLES {
             let from = fixture.join("projects").join(&project).join(table.file());
             for line in lines(from).lines() {
-                table.insert(&conn, line);
+                table.insert(&rows, line);
             }
         }
+        rows.commit().unwrap();
     }
 }
 
