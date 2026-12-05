@@ -12,9 +12,9 @@ use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::Seq;
 use x100_core::evidence::{Step, Target};
 use x100_core::file::ContentHash;
-use x100_core::git::CommitId;
 use x100_core::id::{AgentId, CommentId, FileId, JobId, MessageId, TaskId};
 use x100_core::job::{Interval, Schedule};
+use x100_core::memory::MemoryChange;
 use x100_core::memory::{NoteName, SkillName, SkillRef, SkillScope};
 use x100_core::money::{Money, Percent};
 use x100_core::process::ProcessName;
@@ -27,7 +27,6 @@ use x100_core::time::Timestamp;
 use x100_core::tool::{
     AgentOutcome, Delegated, Delegatee, JobRequest, Proposal, Recipient, ToolCall,
 };
-use x100_core::trial::{Check, EvalItem, EvalSet, TrialChange};
 
 use super::schema;
 use crate::tools::Tool;
@@ -811,16 +810,9 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 limit: None,
             },
         ],
-        Tool::ReadTranscript => vec![
-            ToolCall::ReadTranscript {
-                before: Some(40),
-                limit: Some(10),
-            },
-            ToolCall::ReadTranscript {
-                before: None,
-                limit: None,
-            },
-        ],
+        Tool::Thread => vec![ToolCall::Thread {
+            filter: Default::default(),
+        }],
         Tool::FormTeam => vec![ToolCall::FormTeam {
             leads: vec![lead(), lead()],
         }],
@@ -844,51 +836,24 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
         ],
         Tool::ReadMemories => vec![ToolCall::ReadMemories { agent: agent(2) }],
         Tool::ProposeChange => vec![
-            ToolCall::ProposeChange(Proposal::Trial {
-                change: TrialChange::EditSkill {
+            ToolCall::ProposeChange(Proposal::Memory {
+                change: MemoryChange::EditSkill {
                     skill: skill(SkillScope::Shared),
                     body: "Steps.".into(),
                 },
-                eval: EvalSet {
-                    items: vec![
-                        EvalItem::PastTask {
-                            task,
-                            checkpoint: CommitId("0123abcd".into()),
-                        },
-                        EvalItem::Check(Check::Script {
-                            command: "cargo test".into(),
-                        }),
-                        EvalItem::Check(Check::Rubric {
-                            text: "Clear.".into(),
-                        }),
-                        EvalItem::Probe {
-                            question: "Which port?".into(),
-                            answer: "5173".into(),
-                        },
-                    ],
-                    runs_per_arm: 3,
-                },
                 signals: Vec::new(),
             }),
-            ToolCall::ProposeChange(Proposal::Trial {
-                change: TrialChange::NewSkill {
+            ToolCall::ProposeChange(Proposal::Memory {
+                change: MemoryChange::NewSkill {
                     skill: skill(SkillScope::Agent(agent(9))),
                     body: "Steps.".into(),
                 },
-                eval: EvalSet {
-                    items: vec![],
-                    runs_per_arm: 1,
-                },
                 signals: Vec::new(),
             }),
-            ToolCall::ProposeChange(Proposal::Trial {
-                change: TrialChange::CompactMemory {
+            ToolCall::ProposeChange(Proposal::Memory {
+                change: MemoryChange::CompactMemory {
                     agent: agent(2),
                     notes: vec![(NoteName("stack".into()), "Vite.".into())],
-                },
-                eval: EvalSet {
-                    items: vec![],
-                    runs_per_arm: 1,
                 },
                 signals: Vec::new(),
             }),
@@ -1037,11 +1002,11 @@ fn every_tool_accepts_a_client_injected_top_level_wrapper_property() {
 }
 
 #[test]
-fn message_names_no_agent_only_the_builder() {
+fn message_accepts_an_agent_or_the_builder() {
     let valid = validator(Tool::Message);
     let to = |to: Value| json!({ "to": to, "body": "Hello.", "attachments": [] });
     assert!(valid.is_valid(&to(json!("builder"))));
-    assert!(!valid.is_valid(&to(json!({ "agent": agent(2).to_string() }))));
+    assert!(valid.is_valid(&to(json!({ "agent": agent(2).to_string() }))));
 }
 
 #[test]
@@ -1213,4 +1178,17 @@ fn a_size_outside_one_to_five_is_refused_with_the_scale_and_the_schema_gives_the
         let required = schema(tool)["required"].clone();
         assert!(!required.to_string().contains("size"), "{}", tool.name());
     }
+}
+
+#[test]
+fn reflection_has_no_trial_variant_or_tool() {
+    assert!(Tool::named("trial").is_none());
+    let shape = schema(Tool::ProposeChange).to_string();
+    assert!(shape.contains("memory"));
+    assert!(!shape.contains("\"trial\""));
+    assert!(
+        Tool::ProposeChange
+            .parse(json!({"trial":{"change":{},"eval":{}}}))
+            .is_err()
+    );
 }

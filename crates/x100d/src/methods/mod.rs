@@ -11,6 +11,7 @@ mod harnesses;
 mod integrations;
 mod projects;
 mod shelf;
+mod steer;
 
 pub(crate) use daemon::terminal_of;
 pub(crate) use harnesses::without as harness_without;
@@ -63,6 +64,7 @@ pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
         Call::TaskThroughput(p) => out(daemon::task_throughput(hub, p).await),
         Call::ReadTranscript(p) => out(daemon::read_transcript(hub, p).await),
         Call::ListThreads(p) => out(daemon::list_threads(hub, p).await),
+        Call::SearchThreads(p) => out(daemon::search_threads(hub, p).await),
         Call::ReadThread(p) => out(daemon::read_thread(hub, p).await),
         Call::ReadTerminal(p) => out(daemon::read_terminal(hub, p).await),
         Call::GetDaemon(_) => out(Ok(hub.log.state())),
@@ -113,6 +115,7 @@ pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
         Call::RemoveFile(p) => out(files::remove(hub, p).await),
         Call::CancelJob(p) => out(agents::cancel_job(hub, p).await),
         Call::DecideAction(p) => out(agents::decide(hub, p).await),
+        Call::SteerAgent(p) => out(steer::send(hub, p).await),
         Call::ReadInbox(p) => out(agents::inbox(hub, p)),
         Call::ReadWaits(p) => out(agents::waits(hub, p)),
         Call::ReadStartPack(p) => out(agents::start_pack(hub, p)),
@@ -152,7 +155,6 @@ pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
         Call::ListSkills(p) => out(shelf::skills(hub, p).await),
         Call::WriteSkill(p) => out(shelf::write_skill(hub, p).await),
         Call::Reflect(p) => out(shelf::reflect(hub, p).await),
-        Call::ListTrials(p) => out(shelf::trials(hub, p)),
         Call::Hello(_)
         | Call::Subscribe(_)
         | Call::Unsubscribe(_)

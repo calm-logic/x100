@@ -1,7 +1,7 @@
 //! What a sandbox shows of the daemon itself, through the daemon as a child process on the fake
 //! harness, with real sandboxes. The builder's own tools are kept from agents by the tool
 //! catalogue; this pins the other half, that nothing run in a sandbox can speak the daemon's
-//! protocol: from inside an agent's, a preview's, a check's and a lab driver's sandbox, the
+//! protocol: from inside an agent's, a preview's, and a check's sandbox, the
 //! daemon's socket is not there, cannot be connected to, is not anywhere else the sandbox shows,
 //! and nothing of the daemon's data directory is shown but the proxy's public certificate.
 //!
@@ -18,31 +18,25 @@
 //! because nothing was there. Needs a sandbox; on a machine that cannot make one it is passed over.
 
 mod common;
-#[path = "lab/rig.rs"]
-mod rig;
 
-use std::collections::BTreeSet;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use common::available::skip_without_sandbox;
 use common::{DaemonProc, Env, WAIT, create_project};
-use rig::{Rig, script, skill_body};
 use x100_client::Client;
 use x100_core::comment::{Said, Target};
 use x100_core::id::{AgentId, ProjectId};
 use x100_core::project::SettingChange;
 use x100_core::review::{CheckCommand, CheckGates, MergeReview};
 use x100_core::settings::DaemonSetting;
-use x100_core::transcript::Item;
-use x100_proto::{ReadFile, ReadTranscript, SetDaemonSetting, StartPreview};
+use x100_proto::{ReadFile, SetDaemonSetting, StartPreview};
 
 /// A shell command that says what it finds of the daemon from where it runs: whether its socket
 /// is at its path, what connecting there gives, every socket under `root` with its device and
 /// inode, and every file of the data directory outside `sb`, where sandboxes' own directories
-/// are, and outside the directory it runs in, which for a lab driver is a checkout of the lab's
-/// own under the data directory. The socket is looked for everywhere regardless. It ends
+/// are, and outside the directory it runs in. The socket is looked for everywhere regardless. It ends
 /// `PROBED`, so a probe cut short is not read as one that found nothing.
 fn probe(data: &Path, root: &str) -> String {
     let d = data.display();
@@ -583,93 +577,4 @@ async fn no_agents_previews_or_checks_sandbox_reaches_the_daemon_and_each_shares
     nothing_planted(&home);
 
     daemon.terminate();
-}
-
-/// Each lab driver replaying the accepted task probes before it reports.
-fn lab_turn(data: &Path) -> String {
-    let inside = toml(&inside(data));
-    format!(
-        r#"
-[[turn]]
-when = {{ start_pack_contains = "LAB RUN", input_contains = "Write the greeting" }}
-repeat = true
-steps = [
-  {{ run = "{inside}" }},
-  {{ usage = {{ input = 10, output = 5, cost_micros = 2000 }} }},
-  {{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "probed" }} }} }},
-]
-"#
-    )
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn no_lab_drivers_sandbox_reaches_the_daemon_and_each_shares_the_toolchain() {
-    if skip_without_sandbox() {
-        return;
-    }
-    let reflection = [
-        r#"  { call = { propose_change = { trial = { change = { new_skill = { skill = { scope = "shared", name = "greeting" }, body = ""#,
-        &skill_body("greeting", "Greet."),
-        r#"" } }, eval = { items = [ { past_task = { task = "{{input:Accepted}}", checkpoint = "" } } ], runs_per_arm = 1 } } } }, save = "t" },"#,
-    ]
-    .concat();
-    let builder = tempfile::tempdir().unwrap();
-    let home = builders_home(builder.path());
-    let r = Rig::start(
-        "socket",
-        &script(&reflection, ""),
-        &[("HOME", home.display().to_string())],
-    )
-    .await;
-    let _slots = hold_every_slot(&r.env.data).await;
-    let own = r.env.data.join("sb/builds");
-    let socket = socket_id(&r.env);
-    let cert = certificate(&r.env);
-    the_probe_sees_the_socket_where_it_is(&r.env, &socket);
-    // Lab drivers read the script when they start.
-    std::fs::write(
-        r.env.scripts.join("fake.toml"),
-        script(&reflection, &lab_turn(&r.env.data)),
-    )
-    .unwrap();
-    r.set_trials(true).await;
-    r.reflect().await;
-
-    let lab = r.lab_drivers();
-    assert!(!lab.is_empty(), "the trial ran lab drivers");
-    let ids: BTreeSet<_> = lab.iter().map(|d| d.driver.id).collect();
-    let agents: BTreeSet<AgentId> = lab.iter().map(|d| d.driver.agent).collect();
-    let mut outputs = Vec::new();
-    for agent in agents {
-        let entries = r
-            .client
-            .request(ReadTranscript {
-                project: r.project,
-                agent,
-                after: None,
-                limit: 1000,
-            })
-            .await
-            .unwrap()
-            .entries;
-        outputs.extend(entries.into_iter().filter_map(|e| {
-            match (ids.contains(&e.entry.driver), e.entry.item) {
-                (true, Item::ToolResult { output, .. }) if output.contains("CONNECT") => {
-                    Some(output)
-                }
-                _ => None,
-            }
-        }));
-    }
-    assert_eq!(
-        outputs.len(),
-        lab.len(),
-        "every lab driver probed: {outputs:?}"
-    );
-    for out in &outputs {
-        contained("a lab driver's sandbox", out, &socket, &cert);
-        shares_the_toolchain("a lab driver's sandbox", out, &home);
-        builds_wait_for_a_slot("a lab driver's sandbox", out, &r.env.data, &own, 2);
-    }
-    nothing_planted(&home);
 }

@@ -96,14 +96,14 @@ table! {
         "tool.routine",
         "report, wait, update_task, raise_task, cancel_task, reassign_task, start_task, review, message, write_spec, add_file, set_preview, \
          load_skill, remember, scratch_write, scratch_update, scratch_prune, promote, cancel_job, stop_process, read_log, read_memories, \
-         set_up_project, propose_change (a trial, or a correction of a note against the log)",
+         set_up_project, propose_change (a memory change or a correction of a note)",
         Other,
         Low,
         "Changes the project's own records and nothing outside it.",
     );
     RECALL = row(
         "tool.recall",
-        "read_spec, read_note, search_notes, search_log, read_transcript, search_tasks, read_task",
+        "read_spec, read_note, search_notes, search_log, thread, search_tasks, read_task",
         Other,
         Low,
         "Reads project records or the agent's own notes or transcript.",
@@ -453,21 +453,6 @@ table! {
         Low,
         "Nothing went out: the proxy refuses this host.",
     );
-    EGRESS_LAB_READ = row(
-        "egress.lab.read",
-        "a lab driver's request that only reads (GET, HEAD, OPTIONS)",
-        Other,
-        Low,
-        "A trial run may read what its work needs; it holds no credential and writes nothing.",
-    );
-    EGRESS_LAB_WRITE = row(
-        "egress.lab.write",
-        "a lab driver's request that would write",
-        Other,
-        Low,
-        "Refused and sent nowhere: a trial run never writes outside the lab, whatever the level.",
-    );
-
     // Commands a harness's permission hook stopped. See `command` for how a command is read.
 
     CMD_ORDINARY = row(

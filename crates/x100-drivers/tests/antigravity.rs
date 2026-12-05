@@ -101,6 +101,56 @@ fn text_joined(outputs: &[DriverOutput]) -> String {
 }
 
 #[tokio::test]
+async fn antigravity_exposes_the_parent_run_mcp_to_a_native_child() {
+    let Some(s) = setup().await else { return };
+    let mut spec = s.spec(1);
+    spec.tools = Some(endpoint(&s.provider.mcp_url()));
+    let mut handle = s.start(spec).await;
+    // A subagent type has MCP tools only when its definition asks for them, so the model's own
+    // definition decides what a child reaches; x100 cannot grant it through ACP.
+    s.provider.reply(Reply::Tool {
+        name: "define_subagent".into(),
+        input: json!({"Name":"reader","Description":"Reads","SystemPrompt":"Read.","EnableMCPTools":true}),
+    });
+    s.provider.reply(Reply::Tool {
+        name: "invoke_subagent".into(),
+        input: json!({"TypeName":"reader","Role":"Test Reader","Prompt":"CHILD-MCP-CHECK"}),
+    });
+    s.provider.reply(Reply::Text("Parent done".into()));
+    s.provider.reply_to_first(
+        "CHILD-MCP-CHECK",
+        Reply::Tool {
+            name: "mcp_x100_ping".into(),
+            input: json!({"msg":"child probe","toolSummary":"Ping daemon"}),
+        },
+    );
+    s.provider
+        .reply_to_first("CHILD-MCP-CHECK", Reply::Text("Child done".into()));
+    handle.turn("Launch the test reader.").await.unwrap();
+    let outputs = until_end(&mut handle).await;
+    let mut called = false;
+    for _ in 0..50 {
+        if s.provider.mcp_calls().iter().any(|call| {
+            call.method == "tools/call"
+                && call.authorization.as_deref() == Some("Bearer drv-token-123")
+        }) {
+            called = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let feedback: Vec<_> = outputs
+        .iter()
+        .filter_map(|o| match o {
+            DriverOutput::ToolResult { output, .. } => Some(output),
+            _ => None,
+        })
+        .collect();
+    assert!(called, "child MCP call missing: {feedback:?}");
+    s.assert_nothing_left_the_machine();
+}
+
+#[tokio::test]
 async fn antigravity_edits_a_file_reports_usage_calls_mcp_and_keeps_context() {
     let Some(s) = setup().await else { return };
     let file = s.work.join("hello.txt");
@@ -198,12 +248,16 @@ async fn antigravity_edits_a_file_reports_usage_calls_mcp_and_keeps_context() {
     );
 
     // Discover the exact MCP tool name exposed to the model so the second turn calls it.
-    let mcp_tool_name = requests[0].body["tools"]
+    let offered = requests[0].body["tools"]
         .as_array()
         .into_iter()
         .flatten()
         .flat_map(|t| t["functionDeclarations"].as_array().into_iter().flatten())
         .filter_map(|d| d["name"].as_str())
+        .collect::<Vec<_>>();
+    assert!(offered.contains(&"invoke_subagent"));
+    let mcp_tool_name = offered
+        .into_iter()
         .find(|name| name.contains("ping"))
         .expect("x100 ping MCP tool is declared to the model")
         .to_owned();

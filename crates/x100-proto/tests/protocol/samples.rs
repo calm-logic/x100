@@ -119,10 +119,10 @@ pub fn settings() -> Settings {
     Settings {
         ask_me_about: AskMeAbout::HighRiskOnly,
         budget: Money::from_dollars(50),
-        lab_share: Percent::new(10).unwrap(),
+
         review: Default::default(),
         sandbox: Default::default(),
-        trial_before_commit: false,
+
         remote_repo: false,
         after_merge: None,
         reflection: Default::default(),
@@ -272,6 +272,13 @@ pub fn samples() -> Vec<Sample> {
             ThreadList {
                 threads: vec![thread_info(false), thread_info(true)],
             },
+        ),
+        s(
+            SearchThreads {
+                project: prj,
+                filter: Default::default(),
+            },
+            ThreadMatches { passages: vec![] },
         ),
         s(
             ReadThread {
@@ -1013,6 +1020,15 @@ pub fn samples() -> Vec<Sample> {
             Done {},
         ),
         s(
+            SteerAgent {
+                project: prj,
+                agent: agt,
+                body: "Check the new copy.".into(),
+                attachments: vec![],
+            },
+            Done {},
+        ),
+        s(
             ReadInbox {
                 project: prj,
                 agent: agt,
@@ -1110,7 +1126,6 @@ pub fn samples() -> Vec<Sample> {
                 commit: CommitId("4b825dc642cb6eb9a060e54bf8d69288fbee4904".into()),
             },
         ),
-        s(ListTrials { project: prj }, Trials { trials: vec![] }),
     ]
 }
 

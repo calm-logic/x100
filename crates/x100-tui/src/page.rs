@@ -15,6 +15,7 @@ pub const BAD: Style = Style::new().fg(Color::Red);
 /// What a selectable line stands for, and so what a key acts on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
+    IdleAgents,
     Agent(AgentId),
     Driver(DriverId),
     Task(TaskId),
@@ -59,8 +60,6 @@ pub enum Target {
 pub enum Setting {
     AskMeAbout,
     Budget,
-    LabShare,
-    TrialBeforeCommit,
     /// Remote GitHub repository sync (auto-pull and push; creates private repo on first enable).
     RemoteRepo,
     /// Whether the chief applies its reflections' team changes itself.

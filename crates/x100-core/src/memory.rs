@@ -32,3 +32,20 @@ pub struct SkillRef {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct SkillVersion(pub u32);
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoryChange {
+    EditSkill {
+        skill: SkillRef,
+        body: String,
+    },
+    NewSkill {
+        skill: SkillRef,
+        body: String,
+    },
+    CompactMemory {
+        agent: AgentId,
+        notes: Vec<(NoteName, String)>,
+    },
+}

@@ -224,7 +224,7 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
         InboxItem::Message { message } => match state.message(*message) {
             Some(m) => {
                 let from = match m.message.route {
-                    Route::BuilderToCeo => Party::Builder,
+                    Route::BuilderToCeo | Route::BuilderToAgent { .. } => Party::Builder,
                     Route::Between { from, .. } => Party::Agent(from),
                     Route::CeoToBuilder | Route::DaemonToBuilder => Party::Builder,
                 };

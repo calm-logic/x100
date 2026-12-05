@@ -8,7 +8,7 @@ use crate::fold::records::{AgentRecord, DriverRecord, RunningProcess, Spent};
 use crate::fold::{Corrupt, Fail, Record, on, unknown};
 use crate::id::{AgentId, DriverId, MessageId};
 use crate::inbox::InboxItem;
-use crate::ledger::{Charge, ChargeSource, Payer};
+use crate::ledger::{Charge, ChargeSource};
 use crate::machine::{MachineKind, Rejected};
 use crate::process::{Exposed, Process, ProcessName};
 use crate::team::{TeamError, TeamOp};
@@ -249,8 +249,6 @@ impl ProjectState {
         let rec = self.drivers.get(&id).ok_or(unknown(record))?;
         let next = driver::next(&rec.state, event).map_err(on(record))?;
         let agent = rec.driver.agent;
-        // A lab driver runs an arm of a trial, not the agent's work, so the agent's inbox is not
-        // its business.
         if rec.driver.purpose == Purpose::Work {
             let a = self.agent_mut(agent)?;
             match event {
@@ -316,11 +314,9 @@ impl ProjectState {
                 .ok_or(unknown(Record::Driver(driver)))?;
             d.spent.add(c.cost, c.usage);
             let task = d.task;
-            if c.payer != Payer::Lab {
-                self.agent_mut(agent)?.spent.add(c.cost, c.usage);
-                if let Some(t) = task.and_then(|t| self.tasks.get_mut(&t)) {
-                    t.spent += c.cost;
-                }
+            self.agent_mut(agent)?.spent.add(c.cost, c.usage);
+            if let Some(t) = task.and_then(|t| self.tasks.get_mut(&t)) {
+                t.spent += c.cost;
             }
             ch.part(ProjectPart::Team)
                 .record(Record::Driver(driver))

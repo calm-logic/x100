@@ -2,9 +2,9 @@
 //! machines, the folds of both logs into what each tab shows, and the `Clock` trait with a fake
 //! clock for tests. No I/O and no async runtime.
 //!
-//! The seven machines are pure functions `next(&State, &Event) -> Result<State, Rejected>`:
+//! The six machines are pure functions `next(&State, &Event) -> Result<State, Rejected>`:
 //! [`agent::next`], [`driver::next`], [`job::next`], [`action::next`], [`task::next`],
-//! [`trial::next`] and [`objective::next`] for a round.
+//! [`objective::next`] for a round.
 
 pub mod access;
 pub mod action;
@@ -59,10 +59,10 @@ pub mod terminal;
 #[cfg(feature = "testing")]
 pub mod testing;
 pub mod thread;
+pub mod thread_search;
 pub mod time;
 pub mod tool;
 pub mod transcript;
-pub mod trial;
 pub mod wait;
 
 #[cfg(test)]

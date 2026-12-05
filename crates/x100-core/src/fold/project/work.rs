@@ -1,5 +1,4 @@
-//! Events about the work: tasks, messages, jobs, actions, specs, files, memories, skills and
-//! trials.
+//! Events about the work: tasks, messages, jobs, actions, specs, files, memories and skills.
 
 use std::collections::BTreeMap;
 
@@ -10,11 +9,11 @@ use crate::comment::{Said, ThreadEntry};
 use crate::file::FileRef;
 use crate::fold::records::{
     ActionRecord, Answer, ChatEntry, ChatItem, FileRecord, JobRecord, LoadedSkill, MessageRecord,
-    Queueing, SkillRecord, SpecRecord, TaskRecord, TrialRecord,
+    Queueing, SkillRecord, SpecRecord, TaskRecord,
 };
 use crate::fold::{Corrupt, Fail, Record, on, unknown};
 use crate::git::CommitId;
-use crate::id::{ActionId, AgentId, FileId, JobId, MessageId, TaskId, TrialId};
+use crate::id::{ActionId, AgentId, FileId, JobId, MessageId, TaskId};
 use crate::job::{self, Job, JobEvent, ProjectJob};
 use crate::memory::{NoteName, SkillRef, SkillScope, SkillVersion};
 use crate::message::Route;
@@ -25,7 +24,6 @@ use crate::size::SizeChange;
 use crate::spec::SpecRevision;
 use crate::task::{self, Opening, Task, TaskEvent, TaskState, Verdict};
 use crate::time::Timestamp;
-use crate::trial::{self, Trial, TrialEvent, TrialState};
 
 impl ProjectState {
     pub(super) fn job_scheduled(
@@ -192,62 +190,17 @@ impl ProjectState {
         Ok(())
     }
 
-    pub(super) fn trial_proposed(&mut self, s: Stamp, t: &Trial, ch: &mut Ch) -> Result<(), Fail> {
-        if self.trials.contains_key(&t.id) {
-            return Err((Some(Record::Trial(t.id)), Corrupt::Duplicate));
-        }
-        self.trials.insert(
-            t.id,
-            TrialRecord {
-                trial: t.clone(),
-                state: TrialState::INITIAL,
-                proposed: s.at,
-                runs: Vec::new(),
-                commit: None,
-                why: None,
-            },
-        );
-        ch.part(ProjectPart::Team).record(Record::Trial(t.id));
-        Ok(())
-    }
-
-    pub(super) fn trial_event(
-        &mut self,
-        trial: &TrialId,
-        event: &TrialEvent,
-        ch: &mut Ch,
-    ) -> Result<(), Fail> {
-        let id = Record::Trial(*trial);
-        let rec = self.trials.get_mut(trial).ok_or(unknown(id))?;
-        rec.state = trial::next(&rec.state, event).map_err(on(id))?;
-        match event {
-            TrialEvent::RunFinished(score) => rec.runs.push(score.clone()),
-            TrialEvent::Committed { commit } => rec.commit = Some(commit.clone()),
-            TrialEvent::Discarded { why } | TrialEvent::Stopped { why } => {
-                rec.why = Some(why.clone())
-            }
-            _ => {}
-        }
-        ch.part(ProjectPart::Team).record(id);
-        Ok(())
-    }
-
     pub(super) fn skill_committed(
         &mut self,
         skill: &SkillRef,
         version: &SkillVersion,
         commit: &CommitId,
-        trial: &Option<TrialId>,
         ch: &mut Ch,
     ) -> Result<(), Fail> {
-        if let Some(trial) = trial {
-            self.committed_trial(*trial)?;
-        }
         let record = SkillRecord {
             skill: skill.clone(),
             version: *version,
             commit: commit.clone(),
-            trial: *trial,
         };
         if let SkillScope::Agent(owner) = skill.scope {
             self.agent_mut(owner)?;
@@ -257,29 +210,15 @@ impl ProjectState {
             Err(i) => self.skills.insert(i, record),
         }
         let part = ch.part(ProjectPart::Team);
-        if let Some(trial) = trial {
-            part.record(Record::Trial(*trial));
-        }
         if let SkillScope::Agent(owner) = skill.scope {
             part.record(Record::Agent(owner));
         }
         Ok(())
     }
 
-    pub(super) fn memory_compacted(
-        &mut self,
-        agent: &AgentId,
-        trial: &Option<TrialId>,
-        ch: &mut Ch,
-    ) -> Result<(), Fail> {
-        if let Some(trial) = trial {
-            self.committed_trial(*trial)?;
-        }
+    pub(super) fn memory_compacted(&mut self, agent: &AgentId, ch: &mut Ch) -> Result<(), Fail> {
         self.agent_mut(*agent)?;
         let part = ch.part(ProjectPart::Team);
-        if let Some(trial) = trial {
-            part.record(Record::Trial(*trial));
-        }
         part.record(Record::Agent(*agent));
         Ok(())
     }
@@ -715,6 +654,9 @@ impl ProjectState {
         if self.messages.contains_key(&m.id) {
             return Err((Some(record), Corrupt::Duplicate));
         }
+        if let Route::BuilderToAgent { to } = m.route {
+            self.agent_mut(to)?;
+        }
         if let Route::Between { from, to } = m.route {
             self.agent_mut(from)?;
             self.agent_mut(to)?;
@@ -739,7 +681,10 @@ impl ProjectState {
         if m.route == Route::CeoToBuilder {
             self.builder_answered(ch);
         }
-        if !matches!(m.route, Route::Between { .. }) {
+        if !matches!(
+            m.route,
+            Route::Between { .. } | Route::BuilderToAgent { .. }
+        ) {
             self.chat.push(ChatEntry {
                 seq: s.seq,
                 at: s.at,
@@ -825,15 +770,6 @@ impl ProjectState {
                 };
                 ch.record(Record::Message(*id));
             }
-        }
-    }
-
-    pub(super) fn committed_trial(&self, trial: TrialId) -> Result<(), Fail> {
-        let record = Record::Trial(trial);
-        match self.trials.get(&trial) {
-            None => Err(unknown(record)),
-            Some(t) if t.state == TrialState::Committed => Ok(()),
-            Some(_) => Err((Some(record), Corrupt::TrialNotCommitted)),
         }
     }
 }

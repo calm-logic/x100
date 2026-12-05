@@ -420,7 +420,7 @@ fn static_system_prompt_puts_shared_project_prefix_first_and_keeps_volatile_stat
 fn imported_folder_start_pack_tells_chief_to_inspect_repo_and_write_project_specs() {
     use x100_core::action::AskMeAbout;
     use x100_core::effort::EffortRange;
-    use x100_core::money::{Money, Percent};
+    use x100_core::money::Money;
     use x100_core::project::Settings;
 
     let ceo = AgentId::from_u128(1);
@@ -433,10 +433,10 @@ fn imported_folder_start_pack_tells_chief_to_inspect_repo_and_write_project_spec
             settings: Settings {
                 ask_me_about: AskMeAbout::HighRiskOnly,
                 budget: Money::from_dollars(50),
-                lab_share: Percent::new(10).unwrap(),
+
                 review: Default::default(),
                 sandbox: Default::default(),
-                trial_before_commit: false,
+
                 remote_repo: false,
                 after_merge: None,
                 reflection: Default::default(),

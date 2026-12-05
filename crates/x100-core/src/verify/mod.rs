@@ -14,7 +14,6 @@ mod budget;
 mod job;
 mod takeover;
 mod team;
-mod trial;
 mod wait;
 
 use std::fmt::Debug;

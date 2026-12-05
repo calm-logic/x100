@@ -408,7 +408,6 @@ pub(crate) fn charged(
                     ),
                 ));
             }
-            BudgetReached::Lab => {}
         }
     }
     out
@@ -668,7 +667,6 @@ fn reasons(state: &ProjectState, daemon: &DaemonState, why: &[Incompatible]) -> 
                 "{} has reached its budget",
                 who(state, x100_core::party::Party::Agent(*lead))
             ),
-            Incompatible::Budget(BudgetReached::Lab) => "the lab has reached its cap".into(),
             Incompatible::Allowance {
                 account,
                 window,

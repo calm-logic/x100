@@ -42,6 +42,7 @@ pub(super) enum Done {
 
 /// What carrying out a call may use besides the project.
 pub(super) struct Using {
+    pub redactor: x100_vault::Redactor,
     pub sandboxes: Option<Arc<Sandboxes>>,
     pub integrations: Option<Arc<Integrations>>,
     pub settings: DaemonSettings,
@@ -358,6 +359,21 @@ pub(super) fn execute(
             Err(e) => return fail(head, e),
         }
     }
+    if let Some(query) = &plan.thread {
+        let task = w.read(|s| s.driver(driver).and_then(|d| d.task));
+        let reader = x100_store::thread_search::Reader::Run {
+            agent,
+            driver,
+            task,
+        };
+        match ctx
+            .store
+            .search_threads(reader, query, |s| using.redactor.redact_str(s))
+        {
+            Ok(rows) => reply_override = Some(serde_json::json!(rows).to_string()),
+            Err(e) => return fail(head, e.to_string()),
+        }
+    }
     if let Some(memory) = &plan.memory {
         let Some(code_dir) = w.read(|s| s.project().and_then(|p| p.code_dir.clone())) else {
             return fail(
@@ -388,30 +404,6 @@ pub(super) fn execute(
             job,
             tell,
         );
-        return Ok(Done::Reply(reply));
-    }
-    if let Some(trial) = &plan.trial {
-        let Some(shared) = using.shared.clone() else {
-            return fail(head, "this daemon has no lab".into());
-        };
-        let proposed = match crate::lab::propose(ctx, w, trial, agent) {
-            Ok(p) => p,
-            Err(e) => return fail(head, e),
-        };
-        head.extend(proposed.events);
-        let reply = proposed.reply;
-        match proposed.trial {
-            // The action stays open until the trial is done; then it ends, and the agent is told.
-            Some(trial) => {
-                append(w, head)?;
-                crate::lab::start(shared, Arc::clone(ctx), action.clone(), trial, tell);
-            }
-            None => {
-                head.push(gate::finished(action.id, None));
-                head.extend(told(Ok(&reply)));
-                append(w, head)?;
-            }
-        }
         return Ok(Done::Reply(reply));
     }
     if let Some(reply) = plan.reply {

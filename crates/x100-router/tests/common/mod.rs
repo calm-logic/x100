@@ -18,7 +18,7 @@ use x100_core::harness::{
 use x100_core::id::{AgentId, DriverId, HarnessId, JobId, MachineId, OneOffCallId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::ledger::{Charge, ChargeSource, CostBasis, Payer};
-use x100_core::money::{Money, Percent, Price, Rates};
+use x100_core::money::{Money, Price, Rates};
 use x100_core::party::{Actor, Party};
 use x100_core::project::Settings;
 use x100_core::settings::DaemonSetting;
@@ -212,10 +212,10 @@ impl Project {
                 settings: Settings {
                     ask_me_about: x100_core::action::AskMeAbout::HighRiskOnly,
                     budget: total,
-                    lab_share: Percent::new(10).unwrap(),
+
                     review: Default::default(),
                     sandbox: Default::default(),
-                    trial_before_commit: false,
+
                     remote_repo: false,
                     after_merge: None,
                     reflection: Default::default(),

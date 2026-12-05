@@ -122,7 +122,7 @@ impl Pick {
 
 /// What the builder's chat pick, which the project keeps until the builder picks something else
 /// or Auto, holds `agent`'s work to. The chief runs on the whole pick. While subagents are fixed
-/// to it, every other agent, and every lab driver, runs on its model alone: each keeps its own
+/// to it, every other agent, runs on its model alone: each keeps its own
 /// effort, since the range and the task's effort are what its delegator set for the work.
 pub fn pick_for(project: &ProjectState, agent: AgentId, purpose: Purpose) -> Pick {
     let Some(p) = project.project() else {
@@ -236,7 +236,6 @@ impl<'a> Ask<'a> {
         let view = world.project.budget();
         let spend = view.map(|v| Spend {
             project: v.project.spent,
-            lab: v.lab.spent,
             leads: v.leads.iter().map(|(id, l)| (*id, l.spent)).collect(),
         });
         Ask {

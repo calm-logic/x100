@@ -442,16 +442,6 @@ pub struct Skills {
     pub skills: Vec<SkillInfo>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ListTrials {
-    pub project: ProjectId,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Trials {
-    pub trials: Vec<x100_core::fold::TrialRecord>,
-}
-
 /// A page of a task's merge, from 0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReadMergeDiff {
@@ -552,6 +542,7 @@ pub struct CheckAgain {
     pub task: TaskId,
 }
 
+<<<<<<< HEAD
 /// Items are decoded separately so an invalid field refuses only its own item.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "TaskEditRequest")]
@@ -631,4 +622,13 @@ impl TaskEditRequest {
         };
         Ok((self.project, items))
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SteerAgent {
+    pub project: ProjectId,
+    pub agent: AgentId,
+    pub body: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<FileId>,
 }

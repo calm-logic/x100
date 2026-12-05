@@ -12,7 +12,7 @@ use x100_core::event::{Envelope, ProjectEvent};
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::id::{
     ActionId, AgentId, BranchId, CodebaseId, DriverId, EnvironmentId, EvidenceId, FileId, JobId,
-    SpecDocId, SpecId, TaskId, TrialId,
+    SpecDocId, SpecId, TaskId,
 };
 use x100_core::inbox::InboxItem;
 use x100_core::job::{JobEvent, ProjectJob, ProjectRoutine, Schedule};
@@ -24,7 +24,6 @@ use x100_core::project::SettingChange;
 use x100_core::task::{Opening, Outcome, TaskEvent, Verdict};
 use x100_core::team::TeamChanged;
 use x100_core::time::Timestamp;
-use x100_core::trial::{TrialChange, TrialEvent, Verdict as TrialVerdict};
 use x100_core::wait::WaitEnd;
 
 mod actions;
@@ -106,7 +105,6 @@ impl Names<'_> {
         match payer {
             Payer::Project => "the project's budget".into(),
             Payer::Lead(lead) => format!("{}'s budget", self.agent(lead)),
-            Payer::Lab => "the lab's budget".into(),
         }
     }
 
@@ -390,7 +388,6 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
                     Some(tier) => format!("Chose {tier}: {what}{why}{chosen}"),
                     None => format!("Chose {what}{why}{chosen}"),
                 },
-                Purpose::Lab { .. } => format!("Started a lab run on {what}"),
             }
         }
         P::Driver { driver, event } => driver_event(n, *driver, event),
@@ -464,7 +461,6 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
         P::BudgetReached(b) => match b {
             BudgetReached::Project => "The project reached its budget".into(),
             BudgetReached::Lead(lead) => format!("{} reached its budget", n.agent(*lead)),
-            BudgetReached::Lab => "The lab reached its cap".into(),
         },
         P::BuilderNotice { agent, .. } => format!("Builder notified {}", n.agent(*agent)),
         P::BuilderTaskEdited { task, .. } => format!("Builder edited {}", n.task(*task)),
@@ -551,7 +547,8 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             x100_core::message::Route::DaemonToBuilder => {
                 format!("Told the builder: {}", snippet(&m.body))
             }
-            x100_core::message::Route::Between { to, .. } => {
+            x100_core::message::Route::Between { to, .. }
+            | x100_core::message::Route::BuilderToAgent { to } => {
                 format!("Wrote to {}: {}", n.agent(to), snippet(&m.body))
             }
         },
@@ -647,24 +644,11 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             skill.name.0,
             version.0
         ),
-        P::TrialProposed(t) => format!("Proposed a trial: {}", trial_change(n, &t.change)),
-        P::Trial { trial, event } => trial_event(n, *trial, event),
-        P::SkillCommitted {
-            skill,
-            version,
-            trial,
-            ..
-        } => format!(
-            "Committed version {} of the skill {}{}",
-            version.0,
-            skill.name.0,
-            if trial.is_some() { "" } else { " directly" }
+        P::SkillCommitted { skill, version, .. } => format!(
+            "Committed version {} of the skill {}",
+            version.0, skill.name.0
         ),
-        P::MemoryCompacted { agent, trial, .. } => format!(
-            "Compacted {}'s memory{}",
-            n.agent(*agent),
-            if trial.is_some() { "" } else { " directly" }
-        ),
+        P::MemoryCompacted { agent, .. } => format!("Compacted {}'s memory", n.agent(*agent)),
         P::ObjectiveSet { objective, .. } => format!(
             "Set the objective: {}, {}, scored in rounds of {}",
             quote(&objective.command),
@@ -876,15 +860,6 @@ fn setting(n: &Names, change: &SettingChange) -> String {
         }
         SettingChange::Budget(total) => {
             format!("Set the project budget to {}", words::money(*total))
-        }
-        SettingChange::LabShare(share) => {
-            format!("Set the lab's share of the budget to {}%", share.value())
-        }
-        SettingChange::TrialBeforeCommit(true) => {
-            "Turned on trial before commit: reflection's changes are tried in the lab first".into()
-        }
-        SettingChange::TrialBeforeCommit(false) => {
-            "Turned off trial before commit: reflection's changes are committed directly".into()
         }
         SettingChange::Allow { harness, allowed } => format!(
             "{} {}",
@@ -1310,42 +1285,6 @@ pub fn job(n: &Names, does: &ProjectJob) -> String {
                 n.agent(*agent)
             )
         }
-    }
-}
-
-fn trial_change(n: &Names, change: &TrialChange) -> String {
-    match change {
-        TrialChange::EditSkill { skill, .. } => format!("a change to the skill {}", skill.name.0),
-        TrialChange::NewSkill { skill, .. } => format!("a new skill, {}", skill.name.0),
-        TrialChange::CompactMemory { agent, .. } => {
-            format!("compacting {}'s memory", n.agent(*agent))
-        }
-    }
-}
-
-fn trial_event(n: &Names, trial: TrialId, event: &TrialEvent) -> String {
-    let about = n
-        .project
-        .trial(trial)
-        .map_or_else(|| "a trial".into(), |t| trial_change(n, &t.trial.change));
-    match event {
-        TrialEvent::Started => format!("Started the trial of {about}"),
-        TrialEvent::RunFinished(r) => format!(
-            "A {} run of the trial of {about} passed {} of {} checks",
-            match r.arm {
-                x100_core::trial::Arm::Baseline => "baseline",
-                x100_core::trial::Arm::Changed => "changed",
-            },
-            r.checks_passed,
-            r.checks_total
-        ),
-        TrialEvent::Scored(TrialVerdict::Supports) => format!("The trial of {about} supports it"),
-        TrialEvent::Scored(TrialVerdict::DoesNotSupport) => {
-            format!("The trial of {about} does not support it")
-        }
-        TrialEvent::Committed { .. } => format!("Committed {about}, which the trial supported"),
-        TrialEvent::Discarded { why } => format!("Dropped {about}: {why}"),
-        TrialEvent::Stopped { why } => format!("Stopped the trial of {about}: {why}"),
     }
 }
 

@@ -9,7 +9,6 @@ use crate::decision::DecisionProvider;
 use crate::effort::Effort;
 use crate::id::{
     ActionId, AgentId, CredentialRef, HarnessId, MachineId, MessageId, OneOffCallId, TaskId,
-    TrialId,
 };
 use crate::money::Price;
 use crate::time::Timestamp;
@@ -348,8 +347,6 @@ pub struct CoolOff {
 pub enum OneOffPurpose {
     /// The gate's classifier, for an action the rules do not cover.
     Classify { action: ActionId },
-    /// The lab's judge, scoring one run of a trial against a rubric.
-    Judge { trial: TrialId },
     /// Rating the builder's first message for difficulty, which picks the chief's tier and
     /// effort. Charged to the project.
     Rate { message: MessageId },

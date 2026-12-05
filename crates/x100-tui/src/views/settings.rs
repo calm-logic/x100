@@ -4,7 +4,6 @@
 
 use x100_client::words;
 use x100_core::credential::Projects;
-use x100_core::trial::{Arm, TrialChange};
 
 use super::Ctx;
 use crate::page::{BOLD, DIM, GOOD, Page, Setting, Target, WARN, cell, span, spans};
@@ -228,20 +227,6 @@ pub fn page(c: &Ctx, ig: &crate::integrations::Integrations) -> Page {
         ]),
         Target::Setting(Setting::Budget),
     );
-    page.row(
-        spans(vec![
-            span(cell("  Lab share of the budget", 28), Default::default()),
-            span(format!("{}%", s.lab_share.value()), BOLD),
-        ]),
-        Target::Setting(Setting::LabShare),
-    );
-    page.row(
-        spans(vec![
-            span(cell("  Trial before commit", 28), Default::default()),
-            span(if s.trial_before_commit { "On" } else { "Off" }, BOLD),
-        ]),
-        Target::Setting(Setting::TrialBeforeCommit),
-    );
     let remote_val = match (s.remote_repo, &project.repository) {
         (true, Some(repo)) => format!("On ({repo}, auto-pull & push)"),
         (true, None) => "On (auto-pull & push)".to_owned(),
@@ -419,37 +404,6 @@ pub fn page(c: &Ctx, ig: &crate::integrations::Integrations) -> Page {
         },
         DIM,
     );
-    let mut trials: Vec<_> = c.p.trials().collect();
-    trials.sort_by_key(|t| (t.proposed, t.trial.id));
-    if trials.is_empty() {
-        page.text("  No trials yet.");
-    }
-    for t in trials {
-        page.text(format!(
-            "  {} · {}",
-            trial_change(c, &t.trial.change),
-            trial_state(t.state)
-        ));
-        let score = |arm: Arm| {
-            let runs: Vec<_> = t.runs.iter().filter(|r| r.arm == arm).collect();
-            if runs.is_empty() {
-                return "no runs".to_owned();
-            }
-            let passed: u32 = runs.iter().map(|r| r.checks_passed).sum();
-            let total: u32 = runs.iter().map(|r| r.checks_total).sum();
-            format!("{passed}/{total} checks, {} runs", runs.len())
-        };
-        if !t.runs.is_empty() {
-            page.text(format!(
-                "      without: {} · with: {}",
-                score(Arm::Baseline),
-                score(Arm::Changed)
-            ));
-        }
-        if let Some(why) = &t.why {
-            page.paragraph(why, "      ", c.width);
-        }
-    }
     super::integrations::section(&mut page, c, ig);
     page.blank().styled(words::version_tag(), DIM);
     page
@@ -504,15 +458,3 @@ fn objective(page: &mut Page, c: &Ctx) {
         page.styled(format!("  {l}"), DIM);
     }
 }
-
-pub fn trial_change(c: &Ctx, change: &TrialChange) -> String {
-    match change {
-        TrialChange::EditSkill { skill, .. } => format!("a change to the skill {}", skill.name.0),
-        TrialChange::NewSkill { skill, .. } => format!("a new skill, {}", skill.name.0),
-        TrialChange::CompactMemory { agent, .. } => {
-            format!("compacting {}'s memory", super::role(c.p, *agent))
-        }
-    }
-}
-
-pub use words::trial_state;

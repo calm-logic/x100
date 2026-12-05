@@ -16,7 +16,7 @@ use x100_core::fold::{Corrupt, ProjectState, TaskOutcome};
 use x100_core::git::CommitId;
 use x100_core::harness::ModelName;
 use x100_core::id::{AgentId, DriverId, HarnessId, MachineId, TaskId};
-use x100_core::money::{Money, Percent};
+use x100_core::money::Money;
 use x100_core::party::{Actor, Party};
 use x100_core::project::Settings;
 use x100_core::size::{MEANINGS, Size, SizeChange};
@@ -149,10 +149,10 @@ fn project() -> Log {
             settings: Settings {
                 ask_me_about: AskMeAbout::MediumAndUp,
                 budget: Money::from_micros(10_000_000),
-                lab_share: Percent::new(10).unwrap(),
+
                 review: Default::default(),
                 sandbox: Default::default(),
-                trial_before_commit: false,
+
                 remote_repo: false,
                 after_merge: None,
                 allowed: BTreeSet::new(),

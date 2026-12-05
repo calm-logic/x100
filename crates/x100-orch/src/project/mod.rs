@@ -12,7 +12,7 @@
 //!
 //! Agents queued for capacity are tried first when anything frees, in the order of their
 //! [`x100_router::Rank`]: work in flight, then the chief, the leads and the workers, then what is
-//! marked urgent, then the project's work before the lab's, and the longest waiting first. Room is
+//! marked urgent, then the longest waiting first. Room is
 //! taken one start at a time, so a reset that frees a window starts queued work in that order up
 //! to the caps, not all at once.
 //!
@@ -465,7 +465,6 @@ impl Loop {
         self.commit(move |s, clock| {
             let mut events = settle::reconcile(s, clock);
             events.extend(crate::decide::unfinished(s, clock));
-            events.extend(crate::lab::unfinished(s));
             events.extend(crate::reflect::schedule_job(s, clock));
             events.extend(crate::tools::setup::remind_to_initialize(s, clock));
             // Promotions a daemon stopped before it appended them.

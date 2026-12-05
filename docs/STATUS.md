@@ -5,6 +5,38 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Thread context, direct messages and no Trials (2026-12-03, branch `t3/agent-backend-tools`).**
+  - **Decided by the owner, 2026-12-03:** Trials and the lab are gone; an agent may message its immediate manager
+    and any agent below it, the chief the builder; agents search and read threads with one tool, and their
+    subagents reach it too. Reflection commits corrections, skill changes and compacted notes directly.
+  - **Built.** The MCP `thread` tool and `threads.search` return bounded passages with author, time and position
+    over an FTS5 index, scoped to the authenticated run (cut 1c, see ARCHITECTURE). A run reads its own agent's
+    drivers on its task and landed work of others, never another agent's transcript. A manager's direct message
+    steers a busy worker inside its turn. Subagent access per harness is in HARNESSES.
+  - **Migration, run by the builder before restarting:** stop the daemon, then
+    `scripts/migrate-remove-trials.py DATA_DIRECTORY X100_FOLD_CHECK`, with the check built from this commit. It
+    refuses, changing nothing, while a copy `store.sqlite.pre-remove-trials` of an earlier attempt is there, and
+    puts every project back if the check does not fold them all. Delete the script in the next change.
+  - **Checked on read-only `.backup` copies of the live data, 2026-12-04:** the base build's fold and this build's
+    fold after the migration print the same 488 lines (events, tasks per status, every agent's threads); this build
+    without the migration refuses the x100 project at row 7339. The migration rewrote 2, 73, 2, 2 and 2 rows
+    in the five projects (settings fields, trial references on skill commits, and `read_transcript` calls). Run
+    again, it rewrites none.
+  - **Not checked:** macOS; a real model choosing to call a child's tool; Codex children (disabled).
+  - **Checks this session:** clippy `-D warnings` and `fmt --check` clean. The full workspace test run is left to
+    landing. Targeted runs passed apart from known flaky `x100-bench` endings and `x100-mcp`
+    `a_daemon_gone_or_of_another_build_is_never_answered_from_the_last_snapshot`.
+
+- **Agent pages and conversations (2026-12-03).** The chief page shows the working hierarchy and recent idle
+  agent. Each worker and lead opens on its conversation. The desktop's Memory, Skills and Events buttons
+  open a side pane. The desktop and terminal use the shared thread model for run dividers, folded work and
+  builder messages. The builder can steer a worker through its inbox or post on its current task.
+  Repaired after an independent review: a subagent or run link no longer holds the thread on one run, the
+  runs followed together are let go when they end, a message the builder sent comes before the turn it set
+  off at the same millisecond, a composer pointed at a task the agent left sends steering, steering the chief
+  is a message in the project chat, a link to a run of the chief opens its thread with a way back to the table,
+  and what is open in a thread stays open when another run starts.
+
 - **Threads, cut 1b: the views (2026-12-03, branch `feat/threads-1b` from d169f315).** **Decided by the owner,
   2026-12-03:** agents and subagents are shown as threads, not as terminals, in the manner of a T3 Code thread (the
   owner's reference screenshot: plain assistant blocks, work folded into one summary row, thinking as a row of its
@@ -13,9 +45,9 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   (`x100-tui/src/thread.rs`, `views/thread.rs`), both on one set of items and words (`x100_client::thread_view`):
   messages, thinking, what the driver was given, work folded to a summary row that opens to a row for each call and
   then to its input and output, subagent cards that open their own thread with a way back to the run they came from,
-  x100's actions inline, thin rules for a turn or a change of driver, and a foot with the active count. An agent in two
-  runs at once has both in a selector (a bar in the app; `[` and `]` in the terminal interface); earlier runs are a
-  click or a key away. The raw terminal is a toggle (`Raw terminal` in the app, `R` in the terminal interface), for a
+  x100's actions inline, thin rules for a turn or a change of driver, and a foot with the active count. (Since the agent pages
+  change of 2026-12-03 an agent has one seamless thread of every run, with a divider between runs, and no run
+  selector.) The raw terminal is a toggle (`Raw terminal` in the app, `R` in the terminal interface), for a
   terminal-harness run only: it is replayed and followed as before, without the program's input box, and is where a
   prompt that no row of the session holds is found. A task's discussion lists the runs that acted for it, each opening
   its thread. **Removed:** the stacked live-output sessions with their seam, their New Driver banner and the log
@@ -1898,17 +1930,8 @@ In the order they were accepted.
   while a skill change is only on a trial branch gets main's skill, and one started after the write to main gets
   the new one. The app's agent page shows notes and skills from the daemon. What an agent read is no longer lost
   on retiring, provided it remembered it.
-- **M14, the lab, trials and reflection.** The orchestrator's run: 621 tests, 0 failed, 13 ignored, clippy and fmt
-  clean, nothing left running. `x100d/tests/lab.rs` and `lab_isolation.rs`, daemon as a child process on the fake
-  harness, fake clock and seed 7. Setting off: Reflect now's correction, skill edit and compaction are each a
-  commit and an event with no trial, and no lab driver starts. Setting on: a skill that helps is committed and one
-  that does not is dropped, with every run's score in `trials.list`, and the project's code, refs, file store and
-  non-lab ledger lines are byte for byte unchanged. A compaction commits only when it is smaller, fits the index
-  and answers every probe. A trial that would pass the lab's cap is stopped at the cap, and a team change is held
-  with its telemetry shown. Each lab driver is contained: a read carries the credential's reference and never its
-  value, a POST gets 403 and never reaches the server, and going around the proxy reaches nothing. A trial cut off
-  by the daemon stopping is Stopped on restart and its branch deleted. In the app: the Trial before commit switch,
-  Reflect now and its refusal, and the chief's page listing trials.
+- **Reflection.** Corrections, skill edits and compaction commit directly. A compaction must reduce the stored text
+  and fit the index. The daemon integration test exercises all three changes on a fake harness.
 - **M9, handoff.** The orchestrator's run: 633 tests, 0 failed, 15 ignored, clippy and fmt clean.
   `x100d/tests/handoff*.rs`, daemon as a child process, the fake harness posing as two providers, fake clock. A
   driver killed mid-task is taken over by the other provider's, which finishes: the worktree keeps the first
@@ -4638,11 +4661,6 @@ One line each, kept because each changed something.
   documentation is the most complete. Jev has the lowest list price, but its access is unclear and a paper reports
   it following an option's name over its description. The threshold stays 0.7 by default as a daemon setting.
   Built: valid from 50 to 95, in Settings under Decision model.
-- **2026-11-12. Trials are a toggle, off by default.** After Anthropic's post on agent memory, reflection commits
-  its changes directly unless the project's "trial before commit" setting is on. Corrections of notes against the
-  log are never put on trial. This changed the decided line in ARCHITECTURE's "Evals, trials and the lab",
-  PRODUCT's reflection features and M14's check. Built in M13 and M14. The memory design also gained log search,
-  notes that cite events, a bounded index and recorded reads, all proposed.
 - **2026-11-12. Push to the remote** after each accepted milestone. Allowed.
 - **2026-11-12. Local subscriptions.** x100 must run the builder's local agents on their own subscriptions, as
   Orca, herdr and T3 Code do, each in a dedicated terminal reachable from the Team tab by drilldown. This replaced

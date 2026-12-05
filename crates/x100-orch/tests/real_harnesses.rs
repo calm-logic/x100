@@ -24,7 +24,7 @@ use x100_core::fold::ProjectState;
 use x100_core::harness::{HarnessKind, ModelOffer, Support};
 use x100_core::harness::{HarnessModel, ModelName};
 use x100_core::id::{AgentId, DriverId, HarnessId, ProjectId, TaskId};
-use x100_core::money::{Money, Percent};
+use x100_core::money::Money;
 use x100_core::party::Actor;
 use x100_core::project::{SettingChange, Settings as ProjectSettings};
 use x100_core::settings::DaemonSettings;
@@ -106,10 +106,10 @@ impl Run {
             settings: ProjectSettings {
                 ask_me_about: x100_core::action::AskMeAbout::HighRiskOnly,
                 budget: Money::from_dollars(5),
-                lab_share: Percent::new(10).unwrap(),
+
                 review: Default::default(),
                 sandbox: Default::default(),
-                trial_before_commit: false,
+
                 remote_repo: false,
                 after_merge: None,
                 reflection: Default::default(),

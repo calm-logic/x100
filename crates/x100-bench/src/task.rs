@@ -248,7 +248,6 @@ pub enum Waits {
     GaveUp,
     Unanswered,
     LeadBudget,
-    LabBudget,
     NoDriver,
     WaitedTooLong,
     DriversFailed,

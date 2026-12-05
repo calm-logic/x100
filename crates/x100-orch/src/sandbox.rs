@@ -927,101 +927,6 @@ impl Sandboxes {
         }
     }
 
-    /// Places one lab run's driver in a fresh sandbox of its own over `dir`, the run's throwaway
-    /// copy, made now and destroyed by [`Sandboxes::end_lab`]. Its route on the proxy is a lab
-    /// driver's: no credential is given to it, and the gate lets it read but never write. Where
-    /// no sandbox can be made it runs as work drivers do then: only if the builder turned on
-    /// `run_without_sandbox`, uncontained.
-    #[allow(clippy::too_many_arguments)]
-    pub async fn place_lab(
-        &self,
-        settings: &DaemonSettings,
-        requester: Requester,
-        dir: &Path,
-        tools: Option<SocketAddr>,
-        login: Option<Login>,
-        shown: &[Mount],
-        login_hosts: &[String],
-        provider: &[String],
-    ) -> Result<LabBox, String> {
-        let driver = requester.driver;
-        if settings.run_without_sandbox {
-            eprintln!(
-                "x100: lab driver {driver} runs without a sandbox, as the daemon's \
-                 run_without_sandbox setting allows"
-            );
-            let (way, env) = self.route(requester, login_hosts, provider, None).await?;
-            return Ok(LabBox {
-                placed: Placed {
-                    wrap: CommandWrapper::identity(),
-                    expose: Expose::nothing(),
-                    state: dir.with_extension("state"),
-                    tmp: None,
-                    env,
-                    contained: false,
-                    login: login.map(|l| LoginPlace::same(l.dir)),
-                    toolchain: None,
-                    ended: Vec::new(),
-                    _way: way,
-                    _exposed: Arc::default(),
-                },
-                sandbox: None,
-                name: String::new(),
-            });
-        }
-        let backend = self.containment.backend.as_ref().map_err(|why| {
-            format!("no sandbox can be made on this machine ({why}), so the lab cannot run")
-        })?;
-        let name = format!("{}-lab-{}", self.containment.tag, short(driver));
-        let lab_dir = self.containment.dir.join(format!("lab-{}", short(driver)));
-        let (mut paths, login_place) = login_view(&self.containment.dir, login.as_ref(), &lab_dir)
-            .map_err(|e| format!("the lab's sandbox could not be made: {e}"))?;
-        if let Some((_, cert)) = &self.containment.proxy {
-            paths.push(Mount::read_only(cert));
-        }
-        paths.extend(shown.iter().cloned());
-        let programs = self.programs_with(settings);
-        let spec = SandboxSpec {
-            dir: lab_dir,
-            name: name.clone(),
-            worktree: dir.to_path_buf(),
-            programs,
-            paths,
-            endpoints: tools.into_iter().collect(),
-            network: false,
-        };
-        let sandbox = backend
-            .create(spec)
-            .await
-            .map_err(|e| format!("the lab's sandbox could not be made: {e}"))?;
-        if let Err(e) = self.registry.record_named(&key(&name), sandbox.anchor()) {
-            eprintln!("x100: could not write down sandbox {name}'s process: {e}");
-        }
-        let (way, mut env) = self
-            .route(requester, login_hosts, provider, Some(&sandbox))
-            .await?;
-        env.extend(self.build_env(settings, &sandbox));
-        let (expose, exposed) = expose(&sandbox);
-        let placed = Placed {
-            wrap: sandbox.wrap(),
-            expose,
-            state: driver_dir(sandbox.home(), driver)?,
-            tmp: Some(sandbox.tmp()),
-            env,
-            contained: true,
-            login: login_place,
-            toolchain: self.toolchain_in(settings, &sandbox).note(),
-            ended: Vec::new(),
-            _way: way,
-            _exposed: exposed,
-        };
-        Ok(LabBox {
-            placed,
-            sandbox: Some(sandbox),
-            name,
-        })
-    }
-
     /// A sandbox of its own for one run of the objective's eval, made fresh: `run_in` (the
     /// directory the command starts in) inside `checkout` (the copy of main) read-write, the
     /// hidden files read-only, the programs agents have read-only, a home and a `/tmp` of its own,
@@ -1090,22 +995,6 @@ impl Sandboxes {
             name,
             registry: Arc::clone(&self.registry),
         })
-    }
-
-    /// Destroys a lab run's sandbox, with everything still running in it, and closes its route.
-    pub async fn end_lab(&self, lab: LabBox) {
-        let LabBox {
-            placed,
-            sandbox,
-            name,
-        } = lab;
-        drop(placed);
-        if let Some(sandbox) = sandbox {
-            if let Err(e) = sandbox.destroy().await {
-                eprintln!("x100: a lab sandbox could not be removed: {e}");
-            }
-            let _ = self.registry.forget_named(&key(&name));
-        }
     }
 
     /// Starts a project-level preview server over `code_dir` (the project's main branch). Uses a
@@ -1421,23 +1310,6 @@ pub(crate) struct StartedPreview {
     pub log: PathBuf,
     pub exposed: Exposed,
     pub exit: tokio::sync::oneshot::Receiver<Option<i32>>,
-}
-
-/// One lab run's place: its driver's, and the sandbox made for it alone.
-pub(crate) struct LabBox {
-    pub placed: Placed,
-    sandbox: Option<Sandbox>,
-    name: String,
-}
-
-impl LabBox {
-    /// `script` as a command run inside the run's sandbox, in its working directory.
-    pub fn command(&self, script: &str) -> CommandLine {
-        self.placed.wrap.apply(CommandLine {
-            program: "/bin/sh".into(),
-            args: vec!["-c".into(), script.into()],
-        })
-    }
 }
 
 /// One run of the objective's eval: how its command is run, and the sandbox made for it alone,

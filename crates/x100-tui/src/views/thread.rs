@@ -20,80 +20,8 @@ use crate::thread::{ScreenState, ThreadUi};
 /// The lines above the page for a thread: the runs the agent is in, and the way back from a
 /// subagent's thread.
 pub fn header(c: &Ctx, t: &ThreadUi) -> Vec<Line<'static>> {
-    let runs = t.runs(c.p);
     let root = t.root(c.p);
     let mut out = Vec::new();
-    if runs.active.is_empty() && runs.earlier.is_empty() {
-        return out;
-    }
-    let chips: Vec<(String, ratatui::style::Style)> = runs
-        .active
-        .iter()
-        .chain(&runs.earlier)
-        .map(|info| {
-            let on = root.as_ref() == Some(&info.key);
-            let live = tv::live(info);
-            let text = format!(
-                "{} {} {} ({})",
-                if live { "●" } else { "○" },
-                tv::number(c.p, &info.key, t.infos()),
-                clip(&tv::run_title(c.p, info), 28),
-                tv::run_state(info)
-            );
-            let style = match (on, live) {
-                (true, _) => crate::page::BOLD,
-                (false, true) => GOOD,
-                (false, false) => DIM,
-            };
-            (
-                if on {
-                    format!("[{text}]")
-                } else {
-                    format!(" {text} ")
-                },
-                style,
-            )
-        })
-        .collect();
-    let at = runs
-        .active
-        .iter()
-        .chain(&runs.earlier)
-        .position(|i| root.as_ref() == Some(&i.key))
-        .unwrap_or(0);
-    // As many runs as the line holds, around the one shown, which is always among them.
-    let room = c.width.saturating_sub("Runs ".len() + 4);
-    let width = |i: usize| chips[i].0.chars().count();
-    let (mut from, mut to) = (at, at);
-    let mut used = width(at);
-    loop {
-        let more = to + 1 < chips.len() && used + width(to + 1) <= room;
-        if more {
-            to += 1;
-            used += width(to);
-        }
-        let before = from > 0 && used + width(from - 1) <= room;
-        if before {
-            from -= 1;
-            used += width(from);
-        }
-        if !more && !before {
-            break;
-        }
-    }
-    let mut parts = vec![span("Runs ", DIM)];
-    if from > 0 {
-        parts.push(span("‹ ", DIM));
-    }
-    parts.extend(
-        chips[from..=to]
-            .iter()
-            .map(|(text, style)| span(text.clone(), *style)),
-    );
-    if to + 1 < chips.len() {
-        parts.push(span(" ›", DIM));
-    }
-    out.push(spans(parts));
     if let Some(why) = t.follow_notice() {
         out.push(spans(vec![span(
             clip(
@@ -148,6 +76,10 @@ fn now() -> Timestamp {
 
 /// The page of the thread shown, or of its run's raw terminal.
 pub fn page(c: &Ctx, t: &ThreadUi) -> Page {
+    timeline(c, t, false)
+}
+
+pub(super) fn timeline(c: &Ctx, t: &ThreadUi, chief_chat: bool) -> Page {
     let mut page = Page::new();
     // A paged-up view is held to the thread it was paging, the raw terminal being another page.
     page.anchor = t
@@ -158,13 +90,40 @@ pub fn page(c: &Ctx, t: &ThreadUi) -> Page {
         return page;
     }
     let (Some(key), Some(view)) = (t.shown_key(c.p), t.view()) else {
-        page.styled("No driver has worked for this agent yet.", DIM);
+        for row in tv::with_posts(vec![], c.p, t.agent, chief_chat) {
+            item(&mut page, c, t, &row, false);
+        }
+        if page.items.is_empty() && !chief_chat {
+            page.styled("No driver has worked for this agent yet.", DIM);
+        }
         return page;
     };
     let info = t.info(&key);
     let live = info.is_some_and(tv::live);
-    for shown in tv::items(view) {
-        item(&mut page, c, t, &shown, live);
+    if key.is_child() {
+        for shown in tv::items(view) {
+            item(&mut page, c, t, &shown, live);
+        }
+    } else {
+        if let Some(reason) = &t.history_error {
+            page.styled(format!("Could not load earlier turns: {reason}"), WARN);
+        }
+        let mut rows = Vec::new();
+        let mut older_unread = false;
+        for run in t.infos() {
+            let run_view = if run.key == key {
+                Some(view)
+            } else {
+                t.prior_view(&run.key)
+            };
+            older_unread |= run_view.is_none() && !run.key.is_child() && tv::is_work(c.p, &run.key);
+            if let Some(run_view) = run_view {
+                rows.extend(tv::run_items(c.p, run, run_view));
+            }
+        }
+        for shown in tv::with_posts_from(rows, c.p, t.agent, chief_chat, older_unread) {
+            item(&mut page, c, t, &shown, live);
+        }
     }
     if let Some(info) = info {
         let foot = tv::foot(info, view);
@@ -239,7 +198,7 @@ fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool) {
     match &shown.item {
         Item::Message { text, .. } => {
             page.blank();
-            page.paragraph(text, "", w);
+            message_block(page, "Agent", ACCENT, text, "", w);
         }
         Item::Input { text, .. } => {
             open_row(
@@ -306,7 +265,7 @@ fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool) {
             );
             if open {
                 for call in &work.tools {
-                    let key = format!("call:{}", call.call);
+                    let key = format!("{}:call:{}", shown.key, call.call);
                     let call_open = t.is_open(&key);
                     let failed = matches!(call.result, Some((_, true)));
                     open_row(
@@ -357,7 +316,7 @@ fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool) {
                     span(format!(" · {}", tv::sub_elapsed(sub, now())), DIM),
                     span(" ›", DIM),
                 ]),
-                Target::Subagent(sub.call.clone()),
+                Target::Subagent(shown.key.clone()),
             );
             let what = [sub.kind.clone(), sub.model.clone()]
                 .into_iter()
@@ -380,6 +339,20 @@ fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool) {
         Item::Action(a) => {
             page.styled(clip(&format!("◆ {}", tv::action_line(a)), w), DIM);
         }
+        Item::Posted(msg) => {
+            let tag = if msg.question.is_some() {
+                "  (asks you)"
+            } else {
+                ""
+            };
+            message_block(page, &msg.author, ACCENT, &msg.text, tag, w);
+            for file in &msg.files {
+                page.text(format!("[{}]", file.name));
+            }
+        }
+        Item::RunBoundary { title, .. } => {
+            page.styled(clip(&format!("── {title} ──"), w), DIM);
+        }
         Item::Separator(at, what) => {
             let style = match what {
                 Separator::TurnEnded(x100_core::transcript::TurnEnd::Failed { .. }) => BAD,
@@ -395,6 +368,43 @@ fn item(page: &mut Page, c: &Ctx, t: &ThreadUi, shown: &Shown, live: bool) {
                 ),
                 DIM,
             );
+        }
+    }
+}
+
+pub(super) fn message_block(
+    page: &mut Page,
+    who: &str,
+    style: ratatui::style::Style,
+    body: &str,
+    tag: &str,
+    width: usize,
+) {
+    if who.chars().count() > 6 || body.is_empty() {
+        page.line(spans(vec![
+            span(who.to_owned(), style),
+            span(tag.to_owned(), WARN),
+        ]));
+        if !body.is_empty() {
+            page.paragraph(body, "  ", width);
+        }
+        return;
+    }
+    let mut first = true;
+    for line in crate::page::wrap(body, width.saturating_sub(7).max(10)) {
+        if first {
+            let mut parts = vec![
+                span(format!("{who:<6}"), style),
+                span(" ", Default::default()),
+                span(line, Default::default()),
+            ];
+            if !tag.is_empty() {
+                parts.push(span(tag.to_owned(), WARN));
+            }
+            page.line(spans(parts));
+            first = false;
+        } else {
+            page.text(format!("       {line}"));
         }
     }
 }

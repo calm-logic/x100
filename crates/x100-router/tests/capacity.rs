@@ -14,7 +14,7 @@ use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{DaemonEvent, Envelope, ProjectEvent, Seq};
 use x100_core::fold::DaemonState;
 use x100_core::harness::Login;
-use x100_core::id::{AgentId, JobId, TaskId, TrialId};
+use x100_core::id::{AgentId, JobId, TaskId};
 use x100_core::job::{DaemonJob, Job, Schedule};
 use x100_core::money::{Money, Percent};
 use x100_core::objective::{Direction, Objective, Round, RoundEnd, RoundEvent, RoundNo};
@@ -22,7 +22,6 @@ use x100_core::party::{Actor, Party};
 use x100_core::task::{Progress, TaskEvent};
 use x100_core::testing::START;
 use x100_core::time::Timestamp;
-use x100_core::trial::Arm;
 use x100_router::{Choice, Decision, Need, Rank, Role, choose, heard, rank, spent, window_reset};
 
 const LOGIN: &str = "/home/builder/.claude";
@@ -366,18 +365,6 @@ fn the_queue_goes_in_flight_first_then_by_place_then_by_mark() {
     let lead = rank(t.p.state(), &need(t.p.lead));
     let chief = rank(t.p.state(), &need(t.p.ceo));
     assert!(chief > lead && lead > worker(&t));
-    let lab = rank(
-        t.p.state(),
-        &Need {
-            purpose: Purpose::Lab {
-                trial: TrialId::from_u128(1),
-                arm: Arm::Changed,
-                run: 1,
-            },
-            ..need(WORKER)
-        },
-    );
-    assert!(worker(&t) > lab, "project work before the lab's");
     let normal = worker(&t);
     t.p.b.push(
         Actor::Agent(t.p.lead),
@@ -401,7 +388,6 @@ fn the_queue_goes_in_flight_first_then_by_place_then_by_mark() {
             in_flight: true,
             role: Role::Worker,
             priority: Priority::Urgent,
-            work: true,
         }
     );
     assert!(resuming > chief, "work in flight before anything new");
@@ -662,7 +648,6 @@ fn a_reflection_held_alone_queues_as_the_chiefs_work_and_waits_out_a_rounds_end(
             in_flight: false,
             role: Role::Chief,
             priority: Priority::Normal,
-            work: true,
         }
     );
     let installed = installed();

@@ -547,7 +547,7 @@ impl ProjectState {
             return;
         };
         let budgets = Budgets::in_force(&project.settings, &project.team);
-        let mut lines = vec![BudgetReached::Project, BudgetReached::Lab];
+        let mut lines = vec![BudgetReached::Project];
         lines.extend(project.team.members().filter_map(|(id, p)| {
             matches!(p, crate::agent::Position::Lead { .. }).then_some(BudgetReached::Lead(id))
         }));
@@ -740,6 +740,5 @@ fn payer(budget: BudgetReached) -> Payer {
     match budget {
         BudgetReached::Project => Payer::Project,
         BudgetReached::Lead(lead) => Payer::Lead(lead),
-        BudgetReached::Lab => Payer::Lab,
     }
 }

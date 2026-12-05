@@ -9,7 +9,7 @@
 //! to it. A host nobody has approved is not ruled: the classifier is asked, and its answer cannot
 //! go below the floor given here.
 
-use x100_core::action::{GitService, Risk, egress_is_read, egress_line, normal_host};
+use x100_core::action::{GitService, Risk, egress_line, normal_host};
 use x100_core::fold::ProjectState;
 
 pub use x100_core::action::http_is_read as is_read;
@@ -24,23 +24,6 @@ pub enum Settled {
     Provider,
     /// The proxy refused the host before anything went out.
     RefusedByProxy,
-    /// A lab driver's read, which goes out without the gate's judging, since a lab driver holds
-    /// no credential.
-    LabRead,
-    /// A lab driver's write, refused before anything goes out.
-    LabWrite,
-}
-
-impl Settled {
-    /// How a lab driver's request is settled: a read, a git fetch among them, goes; a write does
-    /// not.
-    pub fn lab(method: &str, git: Option<GitService>) -> Settled {
-        if egress_is_read(method, git) {
-            Settled::LabRead
-        } else {
-            Settled::LabWrite
-        }
-    }
 }
 
 /// The ruling recorded for egress x100 settled: allowed, since the gate holds nothing back from
@@ -49,8 +32,6 @@ pub fn settled(how: Settled, host: &str, method: &str, path: &str) -> Ruling {
     let row = match how {
         Settled::Provider => &rule::EGRESS_PROVIDER,
         Settled::RefusedByProxy => &rule::EGRESS_REFUSED,
-        Settled::LabRead => &rule::EGRESS_LAB_READ,
-        Settled::LabWrite => &rule::EGRESS_LAB_WRITE,
     };
     let detail = egress_line(method, &normal_host(host), path);
     Ruling::Allow(from_rule(&Matched::because(row, detail)))

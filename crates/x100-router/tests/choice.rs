@@ -12,12 +12,11 @@ use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::ProjectEvent;
 use x100_core::harness::Login;
 use x100_core::harness::{HarnessModel, ModelName};
-use x100_core::id::{HarnessId, TrialId};
+use x100_core::id::HarnessId;
 use x100_core::ledger::{BudgetReached, Payer};
 use x100_core::money::Money;
 use x100_core::party::{Actor, Party};
 use x100_core::testing::START;
-use x100_core::trial::Arm;
 use x100_router::{Compact, Decision, Ending, Need, choose, slot};
 
 use Effort::*;
@@ -32,7 +31,6 @@ struct Setup {
     total: u64,
     lead_spent: u64,
     project_spent: u64,
-    lab_spent: u64,
     cooling: Vec<HarnessModel>,
     /// Models whose drivers already failed on the task.
     avoid: Vec<HarnessModel>,
@@ -43,7 +41,6 @@ struct Setup {
     cheap_login: Option<(u32, u32)>,
     /// The lead's warm driver: its model, effort and context used.
     warm: Option<(HarnessModel, Effort, u64)>,
-    lab: bool,
     /// The builder narrows the range after the warm driver started.
     narrow_to: Option<(Effort, Effort)>,
     /// A task the warm driver carried was accepted since it last compacted.
@@ -76,14 +73,12 @@ fn base() -> Setup {
         total: 50,
         lead_spent: 0,
         project_spent: 0,
-        lab_spent: 0,
         cooling: vec![],
         avoid: vec![],
         cap: 8,
         occupied: 0,
         cheap_login: None,
         warm: None,
-        lab: false,
         narrow_to: None,
         accepted: false,
         compacted: false,
@@ -145,9 +140,6 @@ fn run(s: &Setup) -> Expect {
     if s.project_spent > 0 {
         p.spend(Payer::Project, s.project_spent);
     }
-    if s.lab_spent > 0 {
-        p.spend(Payer::Lab, s.lab_spent);
-    }
     let login = s.cheap_login.map(|(cap, _)| (CHEAP_LOGIN, cap));
     let mut daemon = daemon_on_login(s.cap, &s.cooling, s.compaction, login);
     if let Some(window) = s.dear_window {
@@ -192,15 +184,7 @@ fn run(s: &Setup) -> Expect {
     let need = Need {
         agent: p.lead,
         task: None,
-        purpose: if s.lab {
-            Purpose::Lab {
-                trial: TrialId::from_u128(1),
-                arm: Arm::Changed,
-                run: 1,
-            }
-        } else {
-            Purpose::Work
-        },
+        purpose: Purpose::Work,
         warm,
         avoid: s.avoid.iter().cloned().collect(),
         in_flight: false,
@@ -444,16 +428,6 @@ fn the_choice_follows_the_table() {
                 ..base()
             },
             Expect::Waits(vec![budget(BudgetReached::Project)]),
-        ),
-        (
-            "a lab driver stops at the lab's cap",
-            // The lab's cap is a tenth of the total: five dollars of fifty.
-            Setup {
-                lab: true,
-                lab_spent: 5_000_000,
-                ..base()
-            },
-            Expect::Waits(vec![budget(BudgetReached::Lab)]),
         ),
         (
             "a compatible warm driver is reused",

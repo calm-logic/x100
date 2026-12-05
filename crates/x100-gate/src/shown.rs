@@ -301,7 +301,7 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
         T::SearchLog { query, .. } => {
             format!("Search the project's log for \"{}\"", shorten(query, 120))
         }
-        T::ReadTranscript { .. } => "Read back its own transcript".to_owned(),
+        T::Thread { .. } => "Read thread evidence".to_owned(),
         T::FormTeam { leads } => {
             let roles: Vec<&str> = leads.iter().map(|l| l.role.as_str()).collect();
             format!(
@@ -325,7 +325,7 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
         }
         T::ReadLog { .. } => "Read the project's log".to_owned(),
         T::ReadMemories { agent: a } => format!("Read {}'s memories", agent(state, *a)),
-        T::ProposeChange(Proposal::Trial { .. }) => "Propose a trial of a skill or memory".into(),
+        T::ProposeChange(Proposal::Memory { .. }) => "Propose a skill or memory change".into(),
         T::ProposeChange(Proposal::Correction { agent: a, note, .. }) => format!(
             "Correct {}'s note {} against the log",
             agent(state, *a),

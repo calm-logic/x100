@@ -62,7 +62,7 @@ fn endpoint(w: &World, driver: DriverId) -> ToolEndpoint {
 }
 
 /// Tools offered to the chief alone.
-const CEO_ONLY: [&str; 18] = [
+const CEO_ONLY: [&str; 17] = [
     "read_log",
     "propose_change",
     "form_team",
@@ -76,7 +76,6 @@ const CEO_ONLY: [&str; 18] = [
     "upsert_spec",
     "delete_spec",
     "reorder_specs",
-    "message",
     "list_integrations",
     "link_project",
     "upsert_homebox",
@@ -200,7 +199,7 @@ async fn two_drivers_reach_their_own_tools_over_http_at_once() {
     assert_eq!(ceo_names.len(), 64, "every tool is offered to the CEO");
     // Memory in both tiers is every agent's, and a lead is a manager, so it promotes too.
     for name in [
-        "read_transcript",
+        "thread",
         "read_memories",
         "scratch_write",
         "scratch_update",

@@ -12,7 +12,7 @@ use x100_core::action::AskMeAbout;
 use x100_core::effort::EffortRange;
 use x100_core::event::ProjectEvent;
 use x100_core::id::{AgentId, DriverId, Ulid};
-use x100_core::money::{Money, Percent};
+use x100_core::money::Money;
 use x100_core::party::Actor;
 use x100_core::project::Settings;
 use x100_core::time::{Clock, Timestamp};
@@ -45,10 +45,10 @@ fn main() {
             settings: Settings {
                 ask_me_about: AskMeAbout::Nothing,
                 budget: Money::from_dollars(10),
-                lab_share: Percent::new(10).expect("a percentage"),
+
                 review: Default::default(),
                 sandbox: Default::default(),
-                trial_before_commit: false,
+
                 remote_repo: false,
                 after_merge: None,
                 reflection: Default::default(),

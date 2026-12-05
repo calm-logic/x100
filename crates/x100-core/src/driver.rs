@@ -10,13 +10,12 @@ use serde::{Deserialize, Serialize};
 use crate::capacity::{Account, ByteCount};
 use crate::effort::Effort;
 use crate::harness::{Blocked, HarnessModel, Login, ModelName, ProviderFailure};
-use crate::id::{ActionId, AgentId, DriverId, HarnessId, InboxItemId, MachineId, TaskId, TrialId};
+use crate::id::{ActionId, AgentId, DriverId, HarnessId, InboxItemId, MachineId, TaskId};
 use crate::ledger::BudgetReached;
 use crate::machine::{MachineKind, Rejected};
 use crate::money::Percent;
 use crate::objective::RoundNo;
 use crate::time::Timestamp;
-use crate::trial::Arm;
 
 /// After this many driver failures in a row, with no turn completed between them, the agent is
 /// held: no driver is started for it until something new reaches it or a backoff passes. Its task
@@ -103,13 +102,11 @@ pub enum View {
     Headless,
 }
 
-/// A lab driver runs one arm of a trial in a throwaway sandbox. It does not act for its agent: its
-/// calls never reach the project, so "one driver acts for an agent" counts work drivers only.
+/// The work for which the driver was opened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Purpose {
     Work,
-    Lab { trial: TrialId, arm: Arm, run: u8 },
 }
 
 /// Why a driver is starting. Every start rebuilds context from the start pack; this says what the
@@ -341,7 +338,6 @@ pub enum StopReason {
     ReplacedByBuilder,
     /// It was warm when the daemon restarted.
     DaemonRestarted,
-    LabRunEnded,
     /// The builder stopped its work: a task above it, its agent, or everything.
     StoppedByBuilder,
     /// The builder took back a path its sandbox showed while it was in a turn. Its agent goes on

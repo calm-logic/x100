@@ -19,10 +19,9 @@ use x100_core::id::{
 use x100_core::message::{ChatPick, Route};
 use x100_core::project::SettingChange;
 use x100_core::task_search::{self, TaskFilter};
-use x100_core::thread::ThreadKey;
 use x100_core::transcript::Pos;
 use x100_proto::{
-    ListThreads, PauseProject, ReadThread, ReadTranscript, ResumeProject, SendChat, Snapshot,
+    ListThreads, PauseProject, ReadTranscript, ResumeProject, SearchThreads, SendChat, Snapshot,
     StartWorkAgain, StopWork,
 };
 
@@ -826,63 +825,36 @@ async fn task(c: &Client, a: &Args) -> Result<String, String> {
     Ok(text)
 }
 
-/// The threads of a project, an agent or a task; or one thread, a page at a time.
 async fn thread(c: &Client, a: &Args) -> Result<String, String> {
     let project = project(c, a)?;
-    let role = |agent: AgentId| {
-        read(c, a, |p, _| {
-            Ok(p.agent(agent)
-                .map_or_else(|| agent.to_string(), |r| r.role.clone()))
-        })
-        .unwrap_or_else(|_| agent.to_string())
-    };
-    let Some(key) = a.text("thread") else {
-        let agent = a.text("agent").map(parse::<AgentId>).transpose()?;
-        let task = a
-            .text("task")
-            .map(|t| read(c, a, |p, _| task_id(p, t)))
-            .transpose()?;
-        let listed = c
-            .request(ListThreads {
-                project,
-                agent,
-                task,
-            })
-            .await
-            .map_err(failed)?;
-        return Ok(format!(
-            "Threads, oldest first. Read one with `thread` thread=<key>.\n{}",
-            x100_client::threads::list(&listed.threads, &role)
-        ));
-    };
-    let key: ThreadKey = key.parse().map_err(|e: String| e)?;
-    let after = match a.text("after") {
-        Some(text) => x100_client::threads::parse_cursor(text)?,
-        None => Default::default(),
-    };
-    let limit = a.number("limit").unwrap_or(60).clamp(1, 200) as u32;
-    let page = c
-        .request(ReadThread {
-            project,
-            thread: key,
-            after,
-            limit,
-        })
+    let mut args = a.given(&[
+        "query",
+        "thread_kind",
+        "kind",
+        "thread",
+        "agent",
+        "role",
+        "task",
+        "task_state",
+        "landed",
+        "author",
+        "since",
+        "until",
+        "around",
+        "after",
+        "before",
+        "limit",
+    ]);
+    if args.contains_key("around") {
+        args.insert("around".into(), a.object("around")?);
+    }
+    let filter =
+        serde_json::from_value(serde_json::Value::Object(args)).map_err(|e| e.to_string())?;
+    let result = c
+        .request(SearchThreads { project, filter })
         .await
         .map_err(failed)?;
-    let show = if a.flag("full").unwrap_or(false) {
-        x100_client::threads::Show::FULL
-    } else {
-        x100_client::threads::Show::BRIEF
-    };
-    Ok(x100_client::threads::page(
-        &page.info,
-        page.slice.rows,
-        page.slice.cursor,
-        page.slice.more,
-        show,
-        &role,
-    ))
+    serde_json::to_string(&result).map_err(|e| e.to_string())
 }
 
 async fn activity(c: &Client, a: &Args) -> Result<String, String> {

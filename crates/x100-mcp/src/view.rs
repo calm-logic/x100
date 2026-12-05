@@ -965,12 +965,6 @@ pub fn settings(p: &ProjectState, d: &DaemonState) -> Option<String> {
     );
     let _ = writeln!(
         out,
-        "Lab share: {}%  change {{\"lab_share\": {}}}",
-        json(&s.lab_share),
-        json(&s.lab_share)
-    );
-    let _ = writeln!(
-        out,
         "Merges that wait for you: {}  change {{\"merge_review\": {}}}",
         words::merge_review(s.review.merges),
         json(&s.review.merges)
@@ -1018,12 +1012,6 @@ pub fn settings(p: &ProjectState, d: &DaemonState) -> Option<String> {
         "Remote repository sync: {}  change {{\"remote_repo\": {}}}",
         if s.remote_repo { "on" } else { "off" },
         s.remote_repo
-    );
-    let _ = writeln!(
-        out,
-        "Trial before commit: {}  change {{\"trial_before_commit\": {}}}",
-        if s.trial_before_commit { "on" } else { "off" },
-        s.trial_before_commit
     );
     let _ = writeln!(
         out,

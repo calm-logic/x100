@@ -365,7 +365,6 @@ fn waits(kind: &WaitingKind) -> Option<Waits> {
         WaitingKind::Budget { budget, .. } => match budget {
             BudgetReached::Project => return None,
             BudgetReached::Lead(_) => Waits::LeadBudget,
-            BudgetReached::Lab => Waits::LabBudget,
         },
         WaitingKind::Stuck { why, .. } => match why {
             Stuck::NoDriver(_) => Waits::NoDriver,

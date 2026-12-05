@@ -9059,13 +9059,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "x100-lab"
-version = "0.1.0-dev"
-dependencies = [
- "x100-core",
-]
-
-[[package]]
 name = "x100-mcp"
 version = "0.1.0-dev"
 dependencies = [
@@ -9118,7 +9111,6 @@ dependencies = [
  "x100-gate",
  "x100-integrations",
  "x100-jobs",
- "x100-lab",
  "x100-memory",
  "x100-recorder",
  "x100-router",

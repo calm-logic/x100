@@ -364,3 +364,30 @@ fn decode(
     }
     Ok(out)
 }
+
+impl Transcripts {
+    pub(crate) fn thread_sources(
+        &self,
+        agent: AgentId,
+        run: Option<DriverId>,
+        after: Option<Pos>,
+        limit: usize,
+    ) -> Result<Vec<(Pos, Entry)>> {
+        let g = self.lock();
+        let sql=format!("SELECT pos,entry FROM transcript WHERE agent=?1 AND pos>?2 AND (?3 IS NULL OR {DRIVER}=?3)
+          AND {KIND} IN ('text','thinking','input','tool_call','subagent','usage') ORDER BY pos LIMIT ?4");
+        let mut stmt = g.conn.prepare_cached(&sql)?;
+        decode(stmt.query_map(
+            params![
+                agent.to_string(),
+                after.map_or(0, |p| p.0),
+                run.map(|d| d.to_string()),
+                limit
+            ],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?)
+    }
+    pub(crate) fn index_threads(&self, clean: crate::thread_index::Clean) -> Result<()> {
+        crate::thread_index::install(&self.lock().conn, clean, true)
+    }
+}

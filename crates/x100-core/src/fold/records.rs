@@ -16,9 +16,7 @@ use crate::event::Seq;
 use crate::evidence::EvidenceItem;
 use crate::file::FileRef;
 use crate::git::CommitId;
-use crate::id::{
-    ActionId, AgentId, DriverId, InboxItemId, MessageId, SpecId, TaskId, TrialId, WaitId,
-};
+use crate::id::{ActionId, AgentId, DriverId, InboxItemId, MessageId, SpecId, TaskId, WaitId};
 use crate::inbox::{Inbox, InboxItem};
 use crate::job::{Job, JobState};
 use crate::memory::{NoteName, SkillRef, SkillVersion};
@@ -33,7 +31,6 @@ use crate::size::{Size, SizeChange};
 use crate::spec::{SpecDocument, SpecRevision, Specification};
 use crate::task::{Progress, Report, Task, TaskState};
 use crate::time::Timestamp;
-use crate::trial::{RunScore, Trial, TrialState};
 use crate::wait::Wait;
 
 /// Money and tokens spent.
@@ -81,7 +78,7 @@ pub struct AgentRecord {
     /// order they are promoted in is [`crate::fold::ProjectState::queue`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub queued: Vec<TaskId>,
-    /// Every driver it has had, the first one first. Lab drivers included.
+    /// Every driver it has had, the first one first.
     pub drivers: Vec<DriverId>,
     /// Each memory note and the commit that last wrote it.
     pub memories: BTreeMap<NoteName, CommitId>,
@@ -95,7 +92,7 @@ pub struct AgentRecord {
     /// the daemon measured it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub build_output: Option<BuildOutput>,
-    /// What its work drivers cost. Lab runs are on the lab's line, not here.
+    /// What its work drivers cost.
     pub spent: Spent,
     /// Maximum number of concurrent tasks (and parallel driving agents/sandboxes) this worker
     /// may run at once. Defaults to 1.
@@ -220,7 +217,7 @@ pub struct TaskRecord {
     /// The effort stated when it was delegated, before any change.
     #[serde(default)]
     pub stated: Option<Effort>,
-    /// What its assignee's turns on it cost. Lab runs are not counted.
+    /// What its assignee's turns on it cost.
     #[serde(default)]
     pub spent: Money,
     /// The latest merge action proposed for it.
@@ -443,24 +440,10 @@ pub struct FileRecord {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TrialRecord {
-    pub trial: Trial,
-    pub state: TrialState,
-    pub proposed: Timestamp,
-    /// Every run of both arms, in the order they finished.
-    pub runs: Vec<RunScore>,
-    pub commit: Option<CommitId>,
-    /// Why it was discarded or stopped.
-    pub why: Option<String>,
-}
-
-/// A skill change that reached the main branch, with the trial that put it there if one did.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkillRecord {
     pub skill: SkillRef,
     pub version: SkillVersion,
     pub commit: CommitId,
-    pub trial: Option<TrialId>,
 }
 
 /// A reflection the chief was given: why it started, what it covered, and what it proposed.

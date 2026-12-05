@@ -32,6 +32,7 @@ use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, DriverId, InboxItemId, TaskId};
 use x100_core::inbox::InboxItem;
+use x100_core::message::Route;
 use x100_core::party::{Actor, Party};
 
 use super::{Desk, Ticket, fence};
@@ -343,9 +344,21 @@ fn stops(s: &ProjectState, item: Option<&InboxItem>) -> bool {
     })
 }
 
-/// A comment on one of the agent's tasks by its supervisor or the builder: what the agent is
-/// steered with while it works.
+/// What the agent is steered with while it works: a comment on one of its tasks by its supervisor
+/// or the builder, a direct steer from the builder, or a direct message from an agent above it in
+/// its own branch.
 fn is_steer(s: &ProjectState, agent: AgentId, item: Option<&InboxItem>) -> bool {
+    if let Some(InboxItem::Message { message }) = item {
+        return s.message(*message).is_some_and(|m| match m.message.route {
+            Route::BuilderToAgent { to } => to == agent,
+            Route::Between { from, to } => {
+                to == agent
+                    && s.project()
+                        .is_some_and(|p| p.team.is_within(agent, from) && from != agent)
+            }
+            _ => false,
+        });
+    }
     let Some(InboxItem::Comment { on, comment }) = item else {
         return false;
     };

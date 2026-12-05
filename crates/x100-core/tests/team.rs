@@ -6,7 +6,7 @@ use x100_core::agent::Position;
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::id::AgentId;
 use x100_core::ledger::{Budgets, LeadsOverTotal, Payer};
-use x100_core::money::{Money, Percent};
+use x100_core::money::Money;
 use x100_core::project::Settings;
 use x100_core::team::{Team, TeamError, TeamOp};
 
@@ -211,10 +211,10 @@ fn settings(total: u64) -> Settings {
     Settings {
         ask_me_about: AskMeAbout::HighRiskOnly,
         budget: Money::from_dollars(total),
-        lab_share: Percent::new(10).unwrap(),
+
         review: Default::default(),
         sandbox: Default::default(),
-        trial_before_commit: false,
+
         remote_repo: false,
         after_merge: None,
         reflection: Default::default(),
