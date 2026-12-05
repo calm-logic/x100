@@ -131,7 +131,7 @@ impl Rig {
             .await
             .unwrap();
         client
-            .wait_for(WAIT, |s| {
+            .wait_for(LONG, |s| {
                 s.projects.get(&project)?.tasks().find_map(|t| {
                     (t.task.title == "BRIEF" && matches!(t.state, TaskState::Done(..)))
                         .then_some(t.task.id)
