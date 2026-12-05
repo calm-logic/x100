@@ -21,10 +21,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     over an FTS5 index, scoped to the authenticated run (cut 1c, see ARCHITECTURE). A run reads its own agent's
     drivers on its task and landed work of others, never another agent's transcript. A manager's direct message
     steers a busy worker inside its turn. Subagent access per harness is in HARNESSES.
-  - **Migration, run by the builder before restarting:** stop the daemon, then
-    `scripts/migrate-remove-trials.py DATA_DIRECTORY X100_FOLD_CHECK`, with the check built from this commit. It
-    refuses, changing nothing, while a copy `store.sqlite.pre-remove-trials` of an earlier attempt is there, and
-    puts every project back if the check does not fold them all. Delete the script in the next change.
+  - The builder ran the Trials migration before this change. Its one-off script has been retired.
   - **Checked on read-only `.backup` copies of the live data, 2026-12-04:** the base build's fold and this build's
     fold after the migration print the same 488 lines (events, tasks per status, every agent's threads); this build
     without the migration refuses the x100 project at row 7339. The migration rewrote 2, 73, 2, 2 and 2 rows
