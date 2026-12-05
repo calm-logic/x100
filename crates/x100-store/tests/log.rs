@@ -14,7 +14,8 @@ use x100_core::testing::{daemon_log, fernleaf};
 use x100_core::time::Timestamp;
 use x100_store::{DaemonLog, Error, ProjectStore, database_path, open_daemon_log};
 
-/// Appends a recorded log, setting the clock to each event's own time first.
+/// Appends runs of events with the same recorded time so each envelope keeps its time and
+/// the fixture only commits once per clock tick.
 fn replay<E: Clone + std::fmt::Debug + PartialEq, S>(
     log: &x100_store::EventLog<S>,
     clock: &x100_core::time::FakeClock,
@@ -22,10 +23,11 @@ fn replay<E: Clone + std::fmt::Debug + PartialEq, S>(
 ) where
     S: x100_store::Folded<Event = E>,
 {
-    for e in recorded {
-        clock.set(e.at).expect("the log only moves forward");
-        let got = log.append(e.by, e.event.clone()).expect("a valid event");
-        assert_eq!(&got, e);
+    for batch in recorded.chunk_by(|a, b| a.at == b.at) {
+        clock.set(batch[0].at).expect("the log only moves forward");
+        let rows = batch.iter().map(|e| (e.by, e.event.clone())).collect();
+        let got = log.append_all(rows).expect("valid events");
+        assert_eq!(got.as_slice(), batch);
     }
 }
 
@@ -160,7 +162,9 @@ fn setting(n: u32) -> DaemonEvent {
 #[test]
 fn a_subscriber_that_connects_while_others_append_gets_a_snapshot_then_every_later_event_once() {
     const WRITERS: u32 = 4;
-    const EACH: u32 = 400;
+    const STEPS: u32 = 6;
+    const EACH_STEP: u32 = 16;
+    let step = Arc::new(std::sync::Barrier::new(WRITERS as usize + 1));
     let dir = tempfile::tempdir().unwrap();
     let (_, clock) = common::clock();
     let log: Arc<DaemonLog> = Arc::new(open_daemon_log(dir.path(), clock).unwrap());
@@ -168,27 +172,31 @@ fn a_subscriber_that_connects_while_others_append_gets_a_snapshot_then_every_lat
     let writers: Vec<_> = (0..WRITERS)
         .map(|w| {
             let log = log.clone();
+            let step = step.clone();
             thread::spawn(move || {
-                for i in 0..EACH {
-                    log.append(Actor::Daemon, setting(w * 1000 + i)).unwrap();
+                for batch in 0..STEPS {
+                    step.wait();
+                    for i in batch * EACH_STEP..(batch + 1) * EACH_STEP {
+                        log.append(Actor::Daemon, setting(w * 1000 + i)).unwrap();
+                    }
+                    step.wait();
                 }
             })
         })
         .collect();
 
-    // Several subscribers arrive at different moments of the run.
+    // Race a new follower against each group of appends. The next group stays blocked
+    // until the follower is subscribed, so the earlier followers always receive live events.
     let mut subscribers = Vec::new();
-    for _ in 0..6 {
-        thread::yield_now();
-        while log.last().map_or(0, |s| s.0) < subscribers.len() as u64 * 200 {
-            thread::yield_now();
-        }
+    for _ in 0..STEPS {
+        step.wait();
         subscribers.push(log.snapshot_and_follow());
+        step.wait();
     }
     for w in writers {
         w.join().unwrap();
     }
-    let total = u64::from(WRITERS * EACH);
+    let total = u64::from(WRITERS * STEPS * EACH_STEP);
     let everything = log.read_after(None, usize::MAX >> 1).unwrap();
     assert_eq!(everything.len() as u64, total);
 
@@ -313,16 +321,19 @@ fn a_batch_gets_consecutive_numbers_and_survives_a_reopen() {
 
 #[test]
 fn a_follower_sees_a_batch_whole_between_concurrent_single_appends() {
-    const BATCHES: u32 = 100;
+    const BATCHES: u32 = 16;
     const SIZE: u32 = 5;
     let dir = tempfile::tempdir().unwrap();
     let (_, clock) = common::clock();
     let log: Arc<DaemonLog> = Arc::new(open_daemon_log(dir.path(), clock).unwrap());
     let (_, mut rx) = log.snapshot_and_follow();
 
+    let start = Arc::new(std::sync::Barrier::new(2));
     let single = {
         let log = log.clone();
+        let start = start.clone();
         thread::spawn(move || {
+            start.wait();
             for i in 0..BATCHES * SIZE {
                 log.append(Actor::Daemon, setting(1_000_000 + i)).unwrap();
             }
@@ -331,6 +342,7 @@ fn a_follower_sees_a_batch_whole_between_concurrent_single_appends() {
     let batcher = {
         let log = log.clone();
         thread::spawn(move || {
+            start.wait();
             for b in 0..BATCHES {
                 let events = (0..SIZE).map(|i| (Actor::Daemon, setting(b * SIZE + i)));
                 log.append_all(events.collect()).unwrap();

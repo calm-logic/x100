@@ -146,7 +146,7 @@ fn score(v: f64) -> Score {
     Score::new(v).unwrap()
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn three_rounds_are_scored_with_their_spend_and_the_best_score_rises() {
     let w = World::new(Setup::new(CLIMB)).await;
     w.orch
@@ -232,7 +232,7 @@ async fn three_rounds_are_scored_with_their_spend_and_the_best_score_rises() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_round_at_its_budget_ends_and_no_turn_starts_until_it_is_scored() {
     let w = World::new(Setup::new(CLIMB)).await;
     // The chief's first turn and Tech's first take round 1 past this.
@@ -331,7 +331,7 @@ async fn a_round_at_its_budget_ends_and_no_turn_starts_until_it_is_scored() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_command_reads_its_hidden_files_and_only_its_marked_lines_are_public() {
     let w = World::new(Setup::new(CLIMB)).await;
     let o = objective("cat score.txt; cat \"$X100_HIDDEN/suite\"; echo 7");
@@ -356,7 +356,7 @@ async fn the_command_reads_its_hidden_files_and_only_its_marked_lines_are_public
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_change_to_the_working_tree_during_the_eval_does_not_change_the_score() {
     let w = World::new(Setup::new(CLIMB)).await;
     w.orch
@@ -395,7 +395,7 @@ async fn a_change_to_the_working_tree_during_the_eval_does_not_change_the_score(
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_eval_past_its_time_limit_is_stopped_and_records_no_score() {
     let w = World::new(Setup::new(CLIMB)).await;
     let o = Objective {
@@ -418,7 +418,7 @@ async fn an_eval_past_its_time_limit_is_stopped_and_records_no_score() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_objective_is_checked_and_clearing_it_drops_the_open_round() {
     let w = World::new(Setup::new(CLIMB)).await;
     let refused = w
@@ -452,7 +452,7 @@ async fn the_objective_is_checked_and_clearing_it_drops_the_open_round() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_directory_that_leads_out_of_main_through_a_link_is_refused() {
     let w = World::new(Setup::new(CLIMB)).await;
     let dir = w.project_dir();
@@ -489,7 +489,7 @@ async fn a_directory_that_leads_out_of_main_through_a_link_is_refused() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_objective_is_not_changed_or_cleared_while_a_round_is_scored() {
     let w = World::new(Setup::new(CLIMB)).await;
     w.orch
@@ -559,7 +559,7 @@ fn bests(scores: &[x100_core::objective::Scored]) -> Vec<Option<f64>> {
     scores.iter().map(|s| s.best.map(Score::get)).collect()
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_round_that_scores_below_the_best_keeps_the_earlier_best_everywhere() {
     let w = World::new(Setup::new(CLIMB)).await;
     // 10, then 30, then 20.
@@ -592,7 +592,7 @@ async fn a_round_that_scores_below_the_best_keeps_the_earlier_best_everywhere() 
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn rounds_whose_eval_fails_keep_the_earlier_best_and_add_no_score_to_the_curve() {
     let w = World::new(Setup::new(CLIMB)).await;
     // 10, then no number, then past the time limit.
@@ -629,7 +629,7 @@ async fn rounds_whose_eval_fails_keep_the_earlier_best_and_add_no_score_to_the_c
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn with_lower_better_a_higher_later_score_does_not_replace_the_best() {
     let w = World::new(Setup::new(CLIMB)).await;
     // 10, then 30, then 20, where lower is better.
@@ -649,7 +649,7 @@ async fn with_lower_better_a_higher_later_score_does_not_replace_the_best() {
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_eval_time_and_the_spend_recorded_are_what_the_clock_and_the_ledger_say() {
     let w = World::new(Setup::new(CLIMB)).await;
     w.orch

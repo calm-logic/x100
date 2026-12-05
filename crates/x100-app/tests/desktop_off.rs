@@ -36,6 +36,15 @@ fn main() {
         std::thread::sleep(Duration::from_secs(3));
         return;
     }
+    // Nextest discovers custom harness tests with the libtest list arguments.
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    if args.iter().any(|arg| arg == "--ignored") {
+        return;
+    }
+    if args.iter().any(|arg| arg == "--list") {
+        println!("desktop_off: test");
+        return;
+    }
     if !cfg!(target_os = "linux") {
         println!("SKIPPED desktop_off: needs Linux, whose session bus it tests");
         return;

@@ -107,15 +107,13 @@ fn a_recorded_page_shows_in_files_as_evidence_of_its_task() {
     });
     let brief = run
         .rt
-        .block_on(client.wait_for(WAIT, |s| {
-            let p = s.projects.get(&project)?;
+        .block_on(until(&client, project, "the builder's task is done", |p| {
             p.tasks()
                 .find(|t| {
                     t.task.raised_by == Party::Builder && matches!(t.state, TaskState::Done(..))
                 })
                 .map(|t| t.task.id)
-        }))
-        .unwrap_or_else(|_| panic!("the builder's task is done: {}", dump(&client, project)));
+        }));
 
     let state = client.project(project).unwrap();
     let task = state

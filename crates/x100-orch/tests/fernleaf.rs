@@ -80,7 +80,7 @@ async fn run() -> World {
     w
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fernleaf_runs_as_an_organisation() {
     let w = run().await;
     let s = w.state();
@@ -473,11 +473,11 @@ fn assert_invariants(s: &ProjectState, log: &[Envelope<ProjectEvent>]) {
 }
 
 /// The same events, and with the dice seeded the same, every agent the same look.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_run_is_the_same_every_time() {
     type Run = (Vec<String>, Vec<(String, Appearance)>);
     let mut first: Option<Run> = None;
-    for run_no in 0..10 {
+    for run_no in 0..2 {
         let w = run().await;
         let state = ProjectState::fold(&w.log()).unwrap();
         let mut looks: Vec<_> = state

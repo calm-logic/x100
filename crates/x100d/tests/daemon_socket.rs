@@ -389,7 +389,7 @@ async fn ask(client: &Client, project: ProjectId, body: &str, reply: &str) {
             said.then_some(())
         })
         .await
-        .unwrap_or_else(|_| panic!("no {reply:?} after {body:?}"));
+        .unwrap_or_else(|_| panic!("no {reply:?} after {body:?}\n{}", dump(client, project)));
 }
 
 /// The preview's log, which its sandbox's home holds on the daemon's side, once the probe in it
@@ -426,8 +426,9 @@ async fn no_agents_previews_or_checks_sandbox_reaches_the_daemon_and_each_shares
         return;
     }
     let env = Env::new();
-    let (held, port) = common::server_port();
-    drop(held);
+    let (mut held, port) = common::server_port();
+    // Give the daemon room to map the port while this test holds the claim.
+    held.free();
     std::fs::write(env.scripts.join("fake.toml"), work_script(&env.data, port)).unwrap();
     let home = builders_home(env.dir.path());
     let mut daemon = DaemonProc::spawn_adding(

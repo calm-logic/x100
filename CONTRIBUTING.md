@@ -55,10 +55,16 @@ Follow [Getting started](README.md#getting-started) in the README: rustup, a few
 
   ```sh
   cargo build --workspace
-  cargo test --workspace
+  scripts/test.sh
   cargo clippy --workspace --all-targets -- -D warnings
   cargo fmt --check
   ```
+
+  Install the pinned runner with `cargo install cargo-nextest --locked --version 0.9.152`.
+  The script runs the default profile and the workspace doctests. Use `scripts/test.sh bench`
+  after the workspace build for the end-to-end benchmark, or `scripts/test.sh ci` to run the
+  benchmark and Docker contract together. On Linux, the script starts a systemd user scope and
+  uses `TMPDIR=/tmp`. See [AGENTS.md](AGENTS.md) for targeted runs and prerequisite skips.
 
 - **Keep pull requests focused.** One change per pull request is easier to review and to revert.
 

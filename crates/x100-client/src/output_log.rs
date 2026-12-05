@@ -1,7 +1,7 @@
 //! The words for an agent's drivers: what each was, why it started and why it ended. A thread
 //! says these where its driver changes, and the Team view beside it.
 
-use x100_core::driver::{Driver, DriverState, EndReason, HandoffCause, StartReason, TakeoverCause};
+use x100_core::driver::{Driver, DriverState, EndReason, StartReason};
 use x100_core::fold::{DaemonState, ProjectState};
 
 use crate::wording::{failure, planned, retired, stop_reason};
@@ -26,17 +26,6 @@ pub fn ended(state: &DriverState) -> Option<String> {
         DriverState::Failed(f) => format!("failed, {}", failure(f)),
         _ => return None,
     })
-}
-
-/// Why the old driver went, as the new one records it.
-pub fn handoff_cause(cause: &HandoffCause) -> String {
-    match cause {
-        HandoffCause::Takeover(TakeoverCause::Failed(f)) => format!("failed, {}", failure(f)),
-        HandoffCause::Takeover(TakeoverCause::Stopped(s)) => {
-            format!("stopped, {}", stop_reason(*s))
-        }
-        HandoffCause::Planned(p) => format!("handed off, {}", planned(*p)),
-    }
 }
 
 /// What a driver was started for.

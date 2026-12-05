@@ -5,6 +5,16 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Test runner.** Install `cargo-nextest` 0.9.152 and build the workspace before testing.
+  `scripts/test.sh` runs the default profile and workspace doctests. On Linux it uses a systemd
+  user scope and `TMPDIR=/tmp`. `scripts/test.sh bench` plays the end-to-end benchmark and
+  `scripts/test.sh ci` runs the benchmark and Docker contract. CI uses separate default and
+  integration jobs on Linux and macOS. The runner names slow tests and the report lists each
+  prerequisite bypass and subtracts it from the checked pass count.
+  The same 33 warmed tests, including a sandboxed Cargo build and test, took 97 seconds at
+  four nextest slots and 100 seconds at eight on the Linux/WSL2 builder. Both passed.
+  The default starts four tests at a time.
+
 - **Build G, ordinary Git in the sandbox (2026-12-03).** Agents can use stash, local branches and tags, rebase,
   reset, and scratch worktrees against private Git metadata. The sandbox sees project objects and upstream
   branches read-only. The daemon imports only validated commits on the assigned branch and resolves
@@ -20,10 +30,8 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     over an FTS5 index, scoped to the authenticated run (cut 1c, see ARCHITECTURE). A run reads its own agent's
     drivers on its task and landed work of others, never another agent's transcript. A manager's direct message
     steers a busy worker inside its turn. Subagent access per harness is in HARNESSES.
-  - **Migration, run by the builder before restarting:** stop the daemon, then
-    `scripts/migrate-remove-trials.py DATA_DIRECTORY X100_FOLD_CHECK`, with the check built from this commit. It
-    refuses, changing nothing, while a copy `store.sqlite.pre-remove-trials` of an earlier attempt is there, and
-    puts every project back if the check does not fold them all. Delete the script in the next change.
+  - **Migration completed by the builder on 2026-12-04.** The builder stopped the daemon,
+    migrated the files and checked the fold before restarting.
   - **Checked on read-only `.backup` copies of the live data, 2026-12-04:** the base build's fold and this build's
     fold after the migration print the same 488 lines (events, tasks per status, every agent's threads); this build
     without the migration refuses the x100 project at row 7339. The migration rewrote 2, 73, 2, 2 and 2 rows
@@ -70,7 +78,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   harness) and text captures of the terminal interface (`crates/x100-tui/screens/thread-*.txt` and
   `agent-thread.txt`, written by the tests when `X100_SCREENS` names a folder). Not verified on macOS; no real
   provider was called. `x100-fold-check --threads`, built from this commit, on read-only backups of the live data
-  (migrated first by `scripts/migrate-issue-statuses.py` on the copy): the daemon's log and all five projects fold,
+  (with the one-off issue-status migration applied to the copy): the daemon's log and all five projects fold,
   and 40 agents' 99,102 transcript entries read through the thread model as 563 historical threads, each read whole.
   `cargo test --workspace --no-fail-fast` on this machine: 1,878 passed, 19 ignored, 4 failed: x100-tui `reshape`
   `the_setting_is_turned_on_in_settings_and_the_chiefs_change_is_shown_and_reverted` (it fails the same way on
@@ -204,7 +212,7 @@ for the session that orchestrates it. The full running log, run by run, is in `g
     `endings` `a_run_past_its_wall_clock_limit_ends_there` and x100d `terminal`
     `a_brief_runs_on_codexs_terminal…` and `a_codex_terminal_driver_left_by_a_killed_daemon…` failed under the
     full run and passed alone, in their whole files. Copies of the builder's four live projects, migrated with
-    `scripts/migrate-issue-statuses.py` as this landing branch has it, fold under this build exactly as under
+    the one-off issue-status migration, fold under this build exactly as under
     3f5826d8 (`x100-fold-check --tasks`, every task's status the same).
   - Not checked: real harnesses (no provider calls), so the copy and resume of real Claude Code, Codex and
     Antigravity session files in a real sandbox; the in-process tests run without a sandbox, where every
@@ -215,9 +223,9 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   accept ProgressNoted`); x100 (event 7290) and File Converter (event 709) were refused too. A task handed on
   whole is Done at its first merge now, but older logs go on after it: the lead reports up, the chief accepts,
   merges follow at each level, and some tasks were sent back, handed on again and merged once more.
-  `scripts/migrate-issue-statuses.py` now rewrites each row about a task once the new fold has it Done: what an
+  The one-off migration rewrote each row about a task once the new fold had it Done: what an
   agent said (reports, send-back notes, discard reasons) is its comment on the task; everything else is
-  `removed`, with the row kept whole in its text. ARCHITECTURE.md "The migration" says which is which.
+  `removed`, with the row kept whole in its text. The task lifecycle in ARCHITECTURE.md describes the resulting rows.
   - `x100-fold-check` (x100-store) opens a data directory as the daemon does and folds every project. The script
     takes it as its second argument and runs it after rewriting; if any project does not fold, it puts back the
     logs it rewrote and says NOT DONE.
