@@ -873,24 +873,36 @@ async fn a_reset_that_fell_due_while_the_daemon_was_stopped_fires_when_it_starts
         })
         .await
         .expect("the queue drains after the restart");
-    let log = match client
-        .request(ReadLog {
-            log: LogId::Daemon,
-            page: Page::OldestFirst {
-                after: None,
-                limit: 10_000,
-            },
-        })
-        .await
-        .unwrap()
-    {
-        LogPage::Daemon { events } => events,
-        LogPage::Project { .. } => unreachable!(),
+    // The queue can drain from the window's own state before the job that records the reset has
+    // appended it, so the log is read until the event is in it, not once.
+    let until = std::time::Instant::now() + RUN;
+    let reset = loop {
+        let log = match client
+            .request(ReadLog {
+                log: LogId::Daemon,
+                page: Page::OldestFirst {
+                    after: None,
+                    limit: 10_000,
+                },
+            })
+            .await
+            .unwrap()
+        {
+            LogPage::Daemon { events } => events,
+            LogPage::Project { .. } => unreachable!(),
+        };
+        if let Some(found) = log
+            .into_iter()
+            .find(|e| matches!(&e.event, x100_core::event::DaemonEvent::WindowReset { .. }))
+        {
+            break found;
+        }
+        assert!(
+            std::time::Instant::now() < until,
+            "the overdue reset job fired and recorded the reset"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
     };
-    let reset = log
-        .iter()
-        .find(|e| matches!(&e.event, x100_core::event::DaemonEvent::WindowReset { .. }))
-        .expect("the overdue reset job fired and recorded the reset");
     assert!(reset.at >= resets);
 }
 
