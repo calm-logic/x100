@@ -1,10 +1,13 @@
-const GLOBS: [char; 3] = ['*', '?', '['];
+const GLOBS: [char; 4] = ['*', '?', '[', '{'];
 
 pub fn path_problem(path: &str) -> Option<&'static str> {
-    if path.is_empty() || path.len() > 512 {
-        return Some("a path is 1 to 512 characters");
+    if path.trim().is_empty() || path.len() > 512 {
+        return Some("a path is 1 to 512 non-whitespace characters");
     }
-    if path.starts_with('/') || path.contains('\\') || path.contains('\0') {
+    if path.chars().any(char::is_control) {
+        return Some("a path cannot contain control characters");
+    }
+    if path.starts_with('/') || path.contains('\\') {
         return Some("a path is relative to the checkout and uses `/`");
     }
     if path.split('/').any(|part| part == "..") {

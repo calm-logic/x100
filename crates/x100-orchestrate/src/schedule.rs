@@ -43,6 +43,7 @@ pub struct Claimed {
 enum Blocker {
     Concurrency(u32),
     Class(String, u32),
+    Reserved(u32, Vec<String>),
 }
 
 impl Blocker {
@@ -50,21 +51,25 @@ impl Blocker {
         match self {
             Blocker::Concurrency(cap) => format!("max_concurrent {cap} is reached"),
             Blocker::Class(class, cap) => format!("class `{class}` is at its limit {cap}"),
+            Blocker::Reserved(count, nodes) => {
+                let word = if *count == 1 { "slot" } else { "slots" };
+                format!(
+                    "{count} {word} reserved for imminent critical-path nodes ({})",
+                    nodes.join(", ")
+                )
+            }
         }
     }
 }
 
-pub fn usage(checked: &Checked, state: &State) -> Usage {
+pub fn usage(state: &State) -> Usage {
     let mut usage = Usage::default();
-    for (id, node_state) in &state.nodes {
+    for node_state in state.nodes.values() {
         if !node_state.status.holds_capacity() {
             continue;
         }
         usage.running += 1;
-        let Some(&i) = checked.graph.index.get(id) else {
-            continue;
-        };
-        for class in &checked.plan.nodes[i].resources {
+        for class in &node_state.resources {
             *usage.used.entry(class.clone()).or_default() += 1;
         }
     }
@@ -82,12 +87,7 @@ fn waiting_for(checked: &Checked, state: &State, i: usize) -> Vec<String> {
 
 pub fn is_ready(checked: &Checked, state: &State, i: usize) -> bool {
     let id = &checked.plan.nodes[i].id;
-    let startable = match state.status_of(id) {
-        Status::Pending => true,
-        Status::Failed => state.failures_of(id) < checked.plan.limits.max_attempts,
-        _ => false,
-    };
-    startable && waiting_for(checked, state, i).is_empty()
+    startable(checked, state, id) && waiting_for(checked, state, i).is_empty()
 }
 
 pub fn why_not_ready(checked: &Checked, state: &State, i: usize) -> String {
@@ -126,9 +126,85 @@ pub fn ready_in_order(checked: &Checked, state: &State) -> Vec<usize> {
     ready
 }
 
-fn fit(checked: &Checked, usage: &Usage, node: &Node, reserve: u32) -> Result<(), Blocker> {
+fn startable(checked: &Checked, state: &State, id: &str) -> bool {
+    match state.status_of(id) {
+        Status::Pending => true,
+        Status::Failed => state.failures_of(id) < checked.plan.limits.max_attempts,
+        _ => false,
+    }
+}
+
+fn imminent_reservation(
+    checked: &Checked,
+    state: &State,
+    usage: &Usage,
+    candidate_bottom: u32,
+) -> (u32, Vec<String>) {
     let limits = &checked.plan.limits;
-    if usage.running + reserve + 1 > limits.max_concurrent {
+    let mut best: (u32, Vec<String>) = (0, Vec::new());
+    for (r_idx, running_node) in checked.plan.nodes.iter().enumerate() {
+        let Some(entry) = state.nodes.get(&running_node.id) else {
+            continue;
+        };
+        if !entry.status.holds_capacity() {
+            continue;
+        }
+        let mut unlocked: Vec<usize> = checked.graph.succs[r_idx]
+            .iter()
+            .copied()
+            .filter(|&u| {
+                let u_node = &checked.plan.nodes[u];
+                startable(checked, state, &u_node.id)
+                    && checked.graph.bottom[u] > candidate_bottom
+                    && checked.graph.preds[u].iter().all(|&p| {
+                        p == r_idx || state.status_of(&checked.plan.nodes[p].id) == Status::Done
+                    })
+            })
+            .collect();
+        if unlocked.len() < 2 {
+            continue;
+        }
+        unlocked.sort_by_key(|&u| priority(checked, u));
+        let mut after_used = usage.used.clone();
+        for class in &entry.resources {
+            if let Some(count) = after_used.get_mut(class) {
+                *count = count.saturating_sub(1);
+            }
+        }
+        let mut names = Vec::new();
+        for u in unlocked {
+            if names.len() as u32 >= limits.max_concurrent {
+                break;
+            }
+            let u_node = &checked.plan.nodes[u];
+            let fits_classes = u_node
+                .resources
+                .iter()
+                .all(|c| after_used.get(c).copied().unwrap_or(0) < limits.classes[c]);
+            if fits_classes {
+                for c in &u_node.resources {
+                    *after_used.entry(c.clone()).or_default() += 1;
+                }
+                names.push(u_node.id.clone());
+            }
+        }
+        let extra = (names.len() as u32).saturating_sub(1);
+        if extra > best.0 {
+            best = (extra, names);
+        }
+    }
+    best
+}
+
+fn fit(
+    checked: &Checked,
+    usage: &Usage,
+    node: &Node,
+    reserve: u32,
+    reserved_for: &[String],
+) -> Result<(), Blocker> {
+    let limits = &checked.plan.limits;
+    if usage.running + 1 > limits.max_concurrent {
         return Err(Blocker::Concurrency(limits.max_concurrent));
     }
     for class in &node.resources {
@@ -136,6 +212,9 @@ fn fit(checked: &Checked, usage: &Usage, node: &Node, reserve: u32) -> Result<()
         if usage.used.get(class).copied().unwrap_or(0) + 1 > cap {
             return Err(Blocker::Class(class.clone(), cap));
         }
+    }
+    if reserve > 0 && usage.running + reserve + 1 > limits.max_concurrent {
+        return Err(Blocker::Reserved(reserve, reserved_for.to_vec()));
     }
     Ok(())
 }
@@ -156,6 +235,7 @@ fn take(checked: &Checked, state: &mut State, usage: &mut Usage, i: usize, now: 
     entry.attempt = Some(attempt.clone());
     entry.handle = None;
     entry.reason = None;
+    entry.resources = node.resources.clone();
     entry.claimed_at = now;
     entry.elapsed_min = None;
     Claim {
@@ -196,26 +276,24 @@ pub fn claim(
             vec![i]
         }
     };
-    let mut usage = usage(checked, state);
+    let mut usage = usage(state);
     let mut out = Claimed {
         claimed: Vec::new(),
         held_back: Vec::new(),
     };
-    let mut reserve = 0;
     for i in candidates {
         let node = &checked.plan.nodes[i];
-        let reserved = if only.is_some() { 0 } else { reserve };
-        match fit(checked, &usage, node, reserved) {
+        let (reserve, reserved_for) = if only.is_some() {
+            (0, Vec::new())
+        } else {
+            imminent_reservation(checked, state, &usage, checked.graph.bottom[i])
+        };
+        match fit(checked, &usage, node, reserve, &reserved_for) {
             Ok(()) => out.claimed.push(take(checked, state, &mut usage, i, now)),
-            Err(blocker) => {
-                if matches!(blocker, Blocker::Class(..)) {
-                    reserve = 1;
-                }
-                out.held_back.push(HeldBack {
-                    id: node.id.clone(),
-                    why: blocker.message(),
-                });
-            }
+            Err(blocker) => out.held_back.push(HeldBack {
+                id: node.id.clone(),
+                why: blocker.message(),
+            }),
         }
     }
     if let (Some(id), Some(held)) = (only, out.held_back.first()) {

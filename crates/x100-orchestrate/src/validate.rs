@@ -4,6 +4,8 @@ use crate::graph::Graph;
 use crate::owns;
 use crate::plan::{Kind, Node, Plan};
 
+pub const MAX_MINUTES: u32 = 10_080;
+
 pub fn skill_name_ok(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 64
@@ -24,6 +26,20 @@ pub fn problems(plan: &Plan, graph: &Graph) -> Vec<String> {
     sinks(plan, graph, &mut out);
     overlaps(plan, graph, &mut out);
     out
+}
+
+fn check_routing(
+    prefix: &str,
+    model: &Option<String>,
+    effort: &Option<String>,
+    harness: &Option<String>,
+    report: &mut impl FnMut(String),
+) {
+    for (field, value) in [("model", model), ("effort", effort), ("harness", harness)] {
+        if value.as_deref().is_some_and(|v| v.trim().is_empty()) {
+            report(format!("{prefix}{field} is empty"));
+        }
+    }
 }
 
 fn header(plan: &Plan, out: &mut Vec<String>) {
@@ -56,6 +72,13 @@ fn header(plan: &Plan, out: &mut Vec<String>) {
     {
         out.push("cache.key_fields holds an empty name".to_owned());
     }
+    check_routing(
+        "defaults.",
+        &plan.defaults.model,
+        &plan.defaults.effort,
+        &plan.defaults.harness,
+        &mut |msg| out.push(msg),
+    );
 }
 
 fn node_problems(plan: &Plan, graph: &Graph, i: usize, node: &Node, out: &mut Vec<String>) {
@@ -67,8 +90,11 @@ fn node_problems(plan: &Plan, graph: &Graph, i: usize, node: &Node, out: &mut Ve
     if node.accept.cmd.trim().is_empty() {
         bad("accept.cmd is empty".into());
     }
-    if node.est_min == 0 {
-        bad("est_min must be at least 1".into());
+    if node.est_min == 0 || node.est_min > MAX_MINUTES {
+        bad(format!("est_min must be between 1 and {MAX_MINUTES}"));
+    }
+    if node.budget_min > MAX_MINUTES {
+        bad(format!("budget_min must be at most {MAX_MINUTES}"));
     }
     if node.budget_min < node.est_min {
         bad(format!(
@@ -100,15 +126,7 @@ fn node_problems(plan: &Plan, graph: &Graph, i: usize, node: &Node, out: &mut Ve
             bad(format!("`{name}` is not a skill name"));
         }
     }
-    for (field, value) in [
-        ("model", &node.model),
-        ("effort", &node.effort),
-        ("harness", &node.harness),
-    ] {
-        if value.as_deref().is_some_and(|v| v.trim().is_empty()) {
-            bad(format!("{field} is empty"));
-        }
-    }
+    check_routing("", &node.model, &node.effort, &node.harness, &mut bad);
     if node.kind == Kind::Integrate && node.after.is_empty() {
         bad("an integrate node joins branches, so it must come after some".into());
     }
@@ -118,6 +136,9 @@ fn node_problems(plan: &Plan, graph: &Graph, i: usize, node: &Node, out: &mut Ve
 
 fn reuse(graph: &Graph, i: usize, node: &Node, bad: &mut impl FnMut(String)) {
     let Some(reuse) = node.reuse.as_deref() else {
+        if node.kind == Kind::Review {
+            bad("a review node must set `reuse: fresh`".into());
+        }
         return;
     };
     if node.kind == Kind::Review && reuse != "fresh" {

@@ -9,6 +9,7 @@ pub struct Graph {
     pub index: BTreeMap<String, usize>,
     pub preds: Vec<Vec<usize>>,
     pub succs: Vec<Vec<usize>>,
+    pub order: Vec<usize>,
     pub bottom: Vec<u32>,
     ancestors: Vec<BTreeSet<usize>>,
 }
@@ -93,12 +94,13 @@ impl Graph {
         let mut bottom = vec![0u32; nodes.len()];
         for &i in order.iter().rev() {
             let downstream = succs[i].iter().map(|&s| bottom[s]).max().unwrap_or(0);
-            bottom[i] = nodes[i].est_min + downstream;
+            bottom[i] = nodes[i].est_min.saturating_add(downstream);
         }
         Ok(Graph {
             index,
             preds,
             succs,
+            order,
             bottom,
             ancestors,
         })

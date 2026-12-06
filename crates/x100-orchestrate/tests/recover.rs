@@ -59,11 +59,34 @@ fn a_crash_after_the_launch_before_the_handle_is_recorded_adopts_the_child_inste
     rig.go(&["launched", "contract", &attempt, "task-7"]);
     assert_eq!(rig.state_of("contract"), "running");
     assert_eq!(rig.node("contract")["handle"], "task-7");
+    assert!(rig.node("contract")["reason"].is_null());
     assert!(rig.claimed(&["claim"]).is_empty());
+
+    assert!(
+        rig.refused(&["launched", "contract", &attempt, "task-8"])
+            .contains("already running")
+    );
+    assert_eq!(rig.node("contract")["handle"], "task-7");
 
     rig.go(&["mark", "contract", &attempt, "done"]);
     assert_eq!(rig.state_of("contract"), "done");
     assert_eq!(rig.attempt_of("contract"), attempt);
+}
+
+#[test]
+fn launched_refuses_an_empty_handle() {
+    let rig = Rig::with(PLAN);
+    let first = rig.claimed(&["claim"]);
+    let attempt = &first[0].1;
+    assert!(
+        rig.refused(&["launched", "contract", attempt, ""])
+            .contains("handle")
+    );
+    assert!(
+        rig.refused(&["launched", "contract", attempt, "   "])
+            .contains("handle")
+    );
+    assert_eq!(rig.state_of("contract"), "claimed");
 }
 
 #[test]
@@ -170,6 +193,135 @@ fn reconcile_lists_attempts_of_nodes_a_re_plan_dropped() {
     assert_eq!(found[0]["in_plan"], false);
     assert_eq!(found[0]["attempt"], first[0].1.as_str());
     assert_eq!(rig.json(&["status"])["not_in_plan"][0], "contract");
+}
+
+#[test]
+fn a_dropped_node_keeps_its_per_class_capacity_until_reconciled() {
+    let first_plan = small_plan(
+        4,
+        "light: 4, build: 1",
+        2,
+        &[
+            Spec {
+                id: "old-build",
+                after: &[],
+                resources: &["build"],
+                est: 10,
+            },
+            Spec {
+                id: "end",
+                after: &["old-build"],
+                resources: &["light"],
+                est: 1,
+            },
+        ],
+    );
+    let rig = Rig::with(&first_plan);
+    let claimed = rig.claimed(&["claim"]);
+    assert_eq!(claimed[0].0, "old-build");
+    let attempt = claimed[0].1.clone();
+    rig.go(&["launched", "old-build", &attempt, "task-build"]);
+
+    let replanned = small_plan(
+        4,
+        "light: 4, build: 1",
+        2,
+        &[
+            Spec {
+                id: "new-build",
+                after: &[],
+                resources: &["build"],
+                est: 10,
+            },
+            Spec {
+                id: "end",
+                after: &["new-build"],
+                resources: &["light"],
+                est: 1,
+            },
+        ],
+    );
+    rig.write(&replanned);
+    assert!(rig.refused(&["claim"]).contains("attempts are outstanding"));
+    rig.json(&["replan"]);
+
+    let status = rig.json(&["status"]);
+    assert_eq!(status["running"], 1);
+    assert_eq!(status["used"]["build"], 1);
+    let held = rig.json(&["claim"]);
+    assert!(held["claimed"].as_array().unwrap().is_empty());
+    assert_eq!(held["held_back"][0]["id"], "new-build");
+    assert!(
+        held["held_back"][0]["why"]
+            .as_str()
+            .unwrap()
+            .contains("`build`"),
+        "{held}"
+    );
+
+    rig.go(&["release", "old-build", &attempt, "cancelled on replan"]);
+    let next = rig.claimed(&["claim"]);
+    assert_eq!(next[0].0, "new-build");
+}
+
+#[test]
+fn a_new_plan_is_refused_with_outstanding_attempts_and_clears_old_state_once_settled() {
+    let rig = Rig::with(PLAN);
+    let first = rig.json(&["validate"]);
+    assert_eq!(first["plan_id"], "p1");
+    assert!(first["plan_digest"].as_str().unwrap().len() == 64);
+
+    let claimed = rig.claimed(&["claim"]);
+    let attempt = claimed[0].1.clone();
+    assert!(x100_orchestrate::has_outstanding(rig.path()).unwrap());
+
+    let second_plan = PLAN.replace("Define shared API schema and types", "Define v2 API schema");
+    rig.write(&second_plan);
+    assert!(
+        rig.refused(&["validate"])
+            .contains("attempts are outstanding")
+    );
+    assert!(rig.refused(&["claim"]).contains("attempts are outstanding"));
+    assert!(rig.refused(&["reset"]).contains("attempts are outstanding"));
+
+    rig.go(&["mark", "contract", &attempt, "done"]);
+    assert!(!x100_orchestrate::has_outstanding(rig.path()).unwrap());
+
+    let second = rig.json(&["validate"]);
+    assert_eq!(second["plan_id"], "p2");
+    assert_eq!(second["archived_plan"], "p1");
+    assert!(rig.path().join("archive/p1.state.json").is_file());
+    assert_eq!(rig.state_of("contract"), "pending");
+    let fresh = rig.claimed(&["claim"]);
+    assert_eq!(fresh[0].0, "contract");
+    assert_ne!(fresh[0].1, attempt);
+
+    rig.go(&["mark", "contract", &fresh[0].1, "failed", "broken"]);
+    let reset = rig.json(&["reset"]);
+    assert_eq!(reset["plan_id"], "p3");
+    assert_eq!(reset["archived_plan"], "p2");
+    assert!(rig.path().join("archive/p2.state.json").is_file());
+    assert_eq!(rig.state_of("contract"), "pending");
+    assert_eq!(rig.node("contract")["failures"], 0);
+}
+
+#[test]
+fn replan_keeps_done_nodes_and_updates_the_plan_digest() {
+    let rig = Rig::with(PLAN);
+    let first = rig.claimed(&["claim"]);
+    rig.go(&["mark", "contract", &first[0].1, "done"]);
+
+    let updated = PLAN.replace(
+        "Implement endpoint and targeted tests",
+        "Implement v2 endpoint and targeted tests",
+    );
+    rig.write(&updated);
+    let replanned = rig.json(&["replan"]);
+    assert_eq!(replanned["plan_id"], "p1");
+    assert_eq!(replanned["kept_done"], 1);
+    assert_eq!(rig.state_of("contract"), "done");
+    let next = rig.claimed(&["claim"]);
+    assert_eq!(next[0].0, "backend");
 }
 
 #[test]

@@ -173,8 +173,12 @@ pub fn skill_asset_mounts(data_dir: &Path) -> Result<Vec<Mount>, Error> {
 
 pub const ORCHESTRATION_AT: &str = "/x100/orchestration";
 
-pub fn orchestration_mount(data_dir: &Path, run: &str) -> Result<Mount, Error> {
-    let host = data_dir.join("orchestration").join(run);
+pub fn orchestration_dir(project_dir: &Path, run: &str) -> PathBuf {
+    project_dir.join("orchestration").join(run)
+}
+
+pub fn orchestration_mount(project_dir: &Path, run: &str) -> Result<Mount, Error> {
+    let host = orchestration_dir(project_dir, run);
     std::fs::create_dir_all(&host).map_err(io(format!("making {}", host.display())))?;
     Ok(Mount::bound(host, ORCHESTRATION_AT, Access::ReadWrite))
 }

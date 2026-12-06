@@ -13,10 +13,12 @@ pub const DEFAULT_DIR: &str = "/x100/orchestration";
 const USAGE: &str = "usage: x100-orchestrate [--dir DIR] COMMAND\n\
     path\n\
     validate\n\
+    replan\n\
+    reset\n\
     claim [ID]\n\
     brief ID ATTEMPT\n\
     launched ID ATTEMPT HANDLE\n\
-    mark ID ATTEMPT done|failed|blocked [REASON...]\n\
+    mark ID ATTEMPT done|failed|env-failed|blocked [REASON...]\n\
     uncertain ID ATTEMPT [REASON...]\n\
     release ID ATTEMPT [REASON...]\n\
     reconcile\n\
@@ -79,6 +81,8 @@ pub fn run(args: &[String], now: u64) -> Result<String, Failure> {
     match (command.as_str(), words.as_slice()) {
         ("path", []) => Ok(store.plan_path().display().to_string()),
         ("validate", []) => validate(&store),
+        ("replan", []) => replan(&store),
+        ("reset", []) => reset(&store),
         ("status", []) => status(&store),
         ("reconcile", []) => reconcile(&store),
         ("claim", []) => claim(&store, now, None),
@@ -89,7 +93,9 @@ pub fn run(args: &[String], now: u64) -> Result<String, Failure> {
         }
         ("mark", [id, attempt, outcome, why @ ..]) => {
             let outcome = Outcome::named(outcome).ok_or_else(|| {
-                Failure::Usage(format!("`{outcome}` is not done, failed or blocked"))
+                Failure::Usage(format!(
+                    "`{outcome}` is not done, failed, env-failed or blocked"
+                ))
             })?;
             let why = reason(&owned(why));
             change(&store, |s| {
@@ -114,11 +120,61 @@ fn owned(words: &[&str]) -> Vec<String> {
 
 fn validate(store: &Store) -> Result<String, Failure> {
     let checked = plan_of(store)?;
+    let (plan_id, archived_plan) = store
+        .change(|state| {
+            let archived = store.sync_plan(state, &checked.digest)?;
+            Ok((state.plan_id.clone(), archived))
+        })
+        .map_err(refused)?;
     let critical = checked.graph.bottom.iter().max().copied().unwrap_or(0);
     json(&serde_json::json!({
         "ok": true,
+        "plan_id": plan_id,
+        "plan_digest": checked.digest,
+        "archived_plan": archived_plan,
         "nodes": checked.plan.nodes.len(),
         "critical_path_min": critical,
+    }))
+}
+
+fn replan(store: &Store) -> Result<String, Failure> {
+    let checked = plan_of(store)?;
+    let (plan_id, kept_done, outstanding) = store
+        .change(|state| {
+            store.replan(state, &checked.digest);
+            let kept_done = checked
+                .plan
+                .nodes
+                .iter()
+                .filter(|n| state.status_of(&n.id) == crate::state::Status::Done)
+                .count();
+            let outstanding = state.outstanding().len();
+            Ok((state.plan_id.clone(), kept_done, outstanding))
+        })
+        .map_err(refused)?;
+    let critical = checked.graph.bottom.iter().max().copied().unwrap_or(0);
+    json(&serde_json::json!({
+        "ok": true,
+        "plan_id": plan_id,
+        "plan_digest": checked.digest,
+        "nodes": checked.plan.nodes.len(),
+        "critical_path_min": critical,
+        "kept_done": kept_done,
+        "outstanding": outstanding,
+    }))
+}
+
+fn reset(store: &Store) -> Result<String, Failure> {
+    let (plan_id, archived_plan) = store
+        .change(|state| {
+            let archived = store.reset(state)?;
+            Ok((state.plan_id.clone(), archived))
+        })
+        .map_err(refused)?;
+    json(&serde_json::json!({
+        "ok": true,
+        "plan_id": plan_id,
+        "archived_plan": archived_plan,
     }))
 }
 
@@ -132,7 +188,10 @@ fn status(store: &Store) -> Result<String, Failure> {
 fn claim(store: &Store, now: u64, only: Option<&str>) -> Result<String, Failure> {
     let checked = plan_of(store)?;
     let claimed = store
-        .change(|state| schedule::claim(&checked, state, now, only))
+        .change(|state| {
+            store.sync_plan(state, &checked.digest)?;
+            schedule::claim(&checked, state, now, only)
+        })
         .map_err(refused)?;
     json(&claimed)
 }

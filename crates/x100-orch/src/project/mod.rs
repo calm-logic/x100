@@ -519,16 +519,24 @@ impl Loop {
                         ProjectEvent::Driver { driver, event: DriverEvent::Failed(_) } => {
                             self.failed_at.insert(*driver, event.seq.0);
                         }
-                        ProjectEvent::Task { task, event: TaskEvent::Reviewed(Verdict::Accept) }
-                            if matches!(event.by, Actor::Agent(_)) =>
-                        {
-                            self.reviewed.insert(*task);
+                        ProjectEvent::Task { task, event: TaskEvent::Reviewed(Verdict::Accept) } => {
+                            if matches!(event.by, Actor::Agent(_)) {
+                                self.reviewed.insert(*task);
+                            }
+                            self.sweep().await;
                         }
                         ProjectEvent::Task { task, event: TaskEvent::Merged { .. } } => {
                             if self.reviewed.remove(task) {
                                 self.accepted(*task);
                             }
                             self.after_merge().await;
+                            self.sweep().await;
+                        }
+                        ProjectEvent::Task {
+                            event: TaskEvent::Cancelled { .. } | TaskEvent::Reviewed(Verdict::Discard { .. }),
+                            ..
+                        } => {
+                            self.sweep().await;
                         }
                         ProjectEvent::AfterMergeFinished { .. }
                         | ProjectEvent::SettingChanged(SettingChange::AfterMerge(_)) => {

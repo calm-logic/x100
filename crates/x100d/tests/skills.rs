@@ -443,6 +443,22 @@ async fn without_a_helper_the_orchestration_skills_say_it_is_missing() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn deleting_a_project_removes_its_orchestration_directory() {
+    let r = rig("orch-cleanup").await;
+    let orch_dir = x100_sandbox::orchestration_dir(&r.project_dir(), "lead");
+    std::fs::create_dir_all(&orch_dir).unwrap();
+    std::fs::write(orch_dir.join("orchestration.yml"), "version: 1\n").unwrap();
+    assert!(orch_dir.is_dir());
+
+    r.client
+        .delete_project(r.project, false, false)
+        .await
+        .unwrap();
+    assert!(!orch_dir.exists());
+    assert!(!r.project_dir().exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn start_pack_lists_on_demand_skills_within_limit_and_has_no_memory_sections() {
     let r = rig("pack").await;
     r.client

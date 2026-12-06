@@ -7,6 +7,7 @@ use crate::state::{NodeState, State, Status};
 pub enum Outcome {
     Done,
     Failed,
+    EnvFailed,
     Blocked,
 }
 
@@ -15,6 +16,7 @@ impl Outcome {
         match word {
             "done" => Some(Outcome::Done),
             "failed" => Some(Outcome::Failed),
+            "env-failed" => Some(Outcome::EnvFailed),
             "blocked" => Some(Outcome::Blocked),
             _ => None,
         }
@@ -28,6 +30,7 @@ pub struct Outstanding {
     pub status: Status,
     pub handle: Option<String>,
     pub reason: Option<String>,
+    pub resources: Vec<String>,
     pub in_plan: bool,
 }
 
@@ -60,9 +63,19 @@ fn current<'s>(
 }
 
 pub fn launched(state: &mut State, id: &str, attempt: &str, handle: &str) -> Result<(), String> {
+    if handle.trim().is_empty() {
+        return Err("handle cannot be empty".to_owned());
+    }
     let entry = current(state, id, attempt, &OPEN)?;
+    if entry.status == Status::Running {
+        return Err(format!(
+            "attempt {attempt} of `{id}` is already running with handle `{}`",
+            entry.handle.as_deref().unwrap_or("")
+        ));
+    }
     entry.status = Status::Running;
     entry.handle = Some(handle.to_owned());
+    entry.reason = None;
     Ok(())
 }
 
@@ -89,11 +102,16 @@ pub fn mark(
     let entry = current(state, id, attempt, &OPEN)?;
     entry.elapsed_min = Some(now.saturating_sub(entry.claimed_at).div_ceil(60));
     entry.reason = reason;
+    entry.resources.clear();
     entry.status = match outcome {
         Outcome::Done => Status::Done,
         Outcome::Blocked => Status::Blocked,
         Outcome::Failed => {
             entry.failures += 1;
+            Status::Failed
+        }
+        Outcome::EnvFailed => {
+            entry.env_failures += 1;
             Status::Failed
         }
     };
@@ -120,6 +138,7 @@ pub fn release(
     entry.status = Status::Pending;
     entry.handle = None;
     entry.reason = reason;
+    entry.resources.clear();
     Ok(())
 }
 
@@ -142,6 +161,7 @@ pub fn reconcile(checked: &Checked, state: &mut State) -> Vec<Outstanding> {
             status: entry.status,
             handle: entry.handle.clone(),
             reason: entry.reason.clone(),
+            resources: entry.resources.clone(),
             in_plan: checked.graph.index.contains_key(id),
         });
     }

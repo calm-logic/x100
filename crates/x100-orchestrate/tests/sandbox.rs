@@ -69,9 +69,16 @@ fn stdout(out: &Output) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_owned()
 }
 
-async fn open(base: &Path, data_dir: &Path, work: &Path, name: &str) -> Sandbox {
+async fn open(
+    base: &Path,
+    data_dir: &Path,
+    project_dir: &Path,
+    work: &Path,
+    name: &str,
+    run: &str,
+) -> Sandbox {
     let mut paths = x100_sandbox::skill_asset_mounts(data_dir).unwrap();
-    paths.push(x100_sandbox::orchestration_mount(data_dir, "run-1").unwrap());
+    paths.push(x100_sandbox::orchestration_mount(project_dir, run).unwrap());
     let spec = SandboxSpec {
         name: format!("orch-{}-{name}", std::process::id()),
         dir: base.join(format!("sandbox-{name}")),
@@ -94,6 +101,7 @@ async fn an_agent_finds_and_runs_the_helper_at_its_path_and_cannot_write_to_it()
     }
     let base = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
     let data_dir = base.path().join("data");
+    let project_dir = data_dir.join("projects/prj-1");
     let work = base.path().join("work");
     std::fs::create_dir_all(&work).unwrap();
     let planted = work.join(".x100/skills/orchestrate");
@@ -101,7 +109,15 @@ async fn an_agent_finds_and_runs_the_helper_at_its_path_and_cannot_write_to_it()
     std::fs::write(planted.join(HELPER_FILE), b"#!/bin/sh\necho planted\n").unwrap();
     install_helper(&data_dir, Some(Path::new(HELPER))).unwrap();
 
-    let sandbox = open(base.path(), &data_dir, &work, "first").await;
+    let sandbox = open(
+        base.path(),
+        &data_dir,
+        &project_dir,
+        &work,
+        "first",
+        "run-1",
+    )
+    .await;
 
     let shipped = std::fs::read(HELPER).unwrap();
     let seen = run_in(&sandbox, &format!("cat {AT}")).await;
@@ -162,10 +178,10 @@ async fn an_agent_finds_and_runs_the_helper_at_its_path_and_cannot_write_to_it()
         .unwrap()
         .to_owned();
 
-    let state_on_host = data_dir.join("orchestration/run-1/state.json");
+    let state_on_host = project_dir.join("orchestration/run-1/state.json");
     assert!(
         state_on_host.is_file(),
-        "the state is kept outside the sandbox and the worktree"
+        "the state is kept under the project directory and outside the worktree"
     );
     assert!(
         std::fs::read_dir(&work)
@@ -178,7 +194,15 @@ async fn an_agent_finds_and_runs_the_helper_at_its_path_and_cannot_write_to_it()
     sandbox.destroy().await.unwrap();
     assert!(state_on_host.is_file(), "the state outlives the sandbox");
 
-    let again = open(base.path(), &data_dir, &work, "second").await;
+    let again = open(
+        base.path(),
+        &data_dir,
+        &project_dir,
+        &work,
+        "second",
+        "run-1",
+    )
+    .await;
     let found = run_in(&again, &format!("{AT} reconcile")).await;
     assert!(found.status.success(), "{}", text(&found));
     let outstanding: serde_json::Value = serde_json::from_slice(&found.stdout).unwrap();
@@ -192,4 +216,97 @@ async fn an_agent_finds_and_runs_the_helper_at_its_path_and_cannot_write_to_it()
         text(&repeat)
     );
     again.destroy().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_second_run_cannot_read_or_write_the_first_runs_plan() {
+    if available::unusable("bubblewrap", available::bubblewrap_works()) {
+        return;
+    }
+    let base = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let data_dir = base.path().join("data");
+    let project_dir = data_dir.join("projects/prj-1");
+    let work = base.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    install_helper(&data_dir, Some(Path::new(HELPER))).unwrap();
+
+    let run1 = open(
+        base.path(),
+        &data_dir,
+        &project_dir,
+        &work,
+        "iso-1",
+        "run-1",
+    )
+    .await;
+    let example = common::PLAN;
+    let write1 = run_in(
+        &run1,
+        &format!("cat > /x100/orchestration/orchestration.yml <<'PLAN_END'\n{example}PLAN_END\n"),
+    )
+    .await;
+    assert!(write1.status.success(), "{}", text(&write1));
+    let claim1 = run_in(&run1, &format!("{AT} claim")).await;
+    assert!(claim1.status.success(), "{}", text(&claim1));
+
+    let run1_dir = x100_sandbox::orchestration_dir(&project_dir, "run-1");
+    let run1_plan_before = std::fs::read_to_string(run1_dir.join("orchestration.yml")).unwrap();
+    let run1_state_before = std::fs::read_to_string(run1_dir.join("state.json")).unwrap();
+
+    let run2 = open(
+        base.path(),
+        &data_dir,
+        &project_dir,
+        &work,
+        "iso-2",
+        "run-2",
+    )
+    .await;
+    let own_empty = run_in(
+        &run2,
+        "test ! -e /x100/orchestration/orchestration.yml && test ! -e /x100/orchestration/state.json",
+    )
+    .await;
+    assert!(own_empty.status.success(), "{}", text(&own_empty));
+
+    let read_host = run_in(
+        &run2,
+        &format!("cat {}", run1_dir.join("orchestration.yml").display()),
+    )
+    .await;
+    assert!(!read_host.status.success(), "{}", text(&read_host));
+
+    let read_state = run_in(
+        &run2,
+        &format!("cat {}", run1_dir.join("state.json").display()),
+    )
+    .await;
+    assert!(!read_state.status.success(), "{}", text(&read_state));
+
+    let write_host = run_in(
+        &run2,
+        &format!("echo hacked > {}", run1_dir.join("pwned").display()),
+    )
+    .await;
+    assert!(!write_host.status.success(), "{}", text(&write_host));
+
+    let write2 = run_in(
+        &run2,
+        "echo 'other' > /x100/orchestration/orchestration.yml",
+    )
+    .await;
+    assert!(write2.status.success(), "{}", text(&write2));
+
+    assert_eq!(
+        std::fs::read_to_string(run1_dir.join("orchestration.yml")).unwrap(),
+        run1_plan_before
+    );
+    assert_eq!(
+        std::fs::read_to_string(run1_dir.join("state.json")).unwrap(),
+        run1_state_before
+    );
+    assert!(!run1_dir.join("pwned").exists());
+
+    run2.destroy().await.unwrap();
+    run1.destroy().await.unwrap();
 }

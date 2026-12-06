@@ -19,6 +19,7 @@ test = false
 x100-core = { path = "../x100-core" }
 x100-store = { path = "../x100-store" }
 x100-skills = { path = "../x100-skills" }
+x100-orchestrate = { path = "../x100-orchestrate" }
 x100-drivers = { path = "../x100-drivers" }
 x100-jobs = { path = "../x100-jobs" }
 # An image `read_file` gives back reaches the model as an MCP image block, base64 inside.

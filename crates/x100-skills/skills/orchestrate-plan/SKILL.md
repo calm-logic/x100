@@ -6,41 +6,40 @@ version: 1
 
 # Orchestrate: plan
 
-Decide whether to split the work. If it pays, write one plan and check it. `orchestrate` runs it.
+Decide whether splitting pays; if so, write one plan and check it. `orchestrate` runs it.
 
-The helper is the program `orchestrate-helper` in the assets directory shown above. It checks and keeps the plan. Never edit its state by hand. `orchestrate-helper path` prints where the plan file goes: outside the checkout, so the tree stays clean and nothing is committed by accident.
+The helper is `orchestrate-helper` in the assets dir above; never edit state by hand. `orchestrate-helper path` prints the plan path (outside the checkout). State records plan id and digest. For a new plan, run `orchestrate-helper reset` (or write the plan and run `orchestrate-helper validate`): both refuse while attempts are outstanding (`reconcile` first), and otherwise archive and clear old state so a new plan never inherits `done` or `failed`. To re-plan keeping finished nodes, edit the plan and run `orchestrate-helper replan`.
 
 ## Gate: one agent or a graph
 
-Use one implementer, plus an independent review, when the serial work is short (about 20 to 30 minutes, illustrative), the modules are tightly coupled, or the write sets overlap. Fan out only when two or more disjoint workstreams shorten the critical path by more than spawning, building and merging cost. Coordination, cold builds and merges often exceed the serial time. Deviate when uncertainty is high: run two short read-only `light` spikes first, then decide.
+Default to one implementer (plus optional independent review) when serial work is short (~20-30 min, illustrative), modules are tightly coupled, or write sets overlap. Fan out only when 2+ disjoint workstreams shorten the critical path past spawn, compile and merge cost.
+- **Reason:** Coordination, cold builds and merges often beat serial time, and naive fan-out lowers accuracy.
+- **Deviate when:** Uncertainty is high: run two short read-only `light` spikes first, then decide.
 
 If one agent wins, stop here and do the work.
 
 ## Plan practices
 
-- **Smallest useful nodes, sized by milestone.** Put shared schemas, interfaces and migrations in a small first contract node. Optimize the critical path, not the number of branches.
-- **Disjoint ownership.** Give concurrent nodes disjoint `owns` paths. Give shared docs, tables and fixtures to one integrate node after the merge. Deviate when append-only registries make a mechanical merge cheaper than serializing long work.
-- **Name the resources each node needs together.** A node that builds and drives a browser needs both classes at once; the helper claims them together.
-- **Classes and limits.** `light`: reading, writing, small edits. `build`: compiling, installs, test runs. `browser`: headless sessions, screenshots, recordings. `network`: large transfers. Many light nodes at once; builds few. Start `build` at 1 or 2 (illustrative), count the test parallelism inside each build, and back off to 1 when the machine is loaded. Plan limits never override the host's own slots, budgets or disk. Measure; do not trust a number from here.
-- **Estimate honestly.** `est_min` drives the critical path. `budget_min` is the most a node may run before it is cancelled.
-- **One full test run per change,** by the integrate node. Other nodes run the tests of what they touched.
-- **Review last, fresh.** A review node reads the diff and the recorded test evidence in a new session with no author history, preferably from another model family. It runs only missing or adversarial checks. At most one bundled repair batch follows.
-- **Name skills a child needs** in `skills: [...]`. The child loads them first.
-- **Stop when acceptance and review pass.** Say what is out of scope in each goal.
+- **Milestones, contracts, disjoint `owns`.** Put shared schemas, interfaces and migrations in a small first contract node. Give concurrent nodes disjoint `owns` paths; route shared docs, tables and fixtures to one post-merge integrate node. Optimize the critical path, not fan-out.
+  - **Reason:** Concurrent edits to shared files stall on merge conflicts.
+  - **Deviate when:** Append-only registries make mechanical merging cheaper than serializing long work.
+- **Classes and conservative build caps.** `light` (reading, text, small edits), `build` (compiles, installs, tests), `browser` (headless sessions, recordings), `network` (large transfers). List every class a node needs (claimed atomically). Run many `light` nodes; start `build` at 1-2 (illustrative, counting nested build/test threads) and back off to 1 on contention. Plan limits never override host slots, budgets or disk. Measure; numbers are illustrative.
+  - **Reason:** Parallel builds plus nested tests saturate CPU, memory and disk.
+  - **Deviate when:** Read-only `light` work fans out without touching build or browser slots.
+- **Short-lived branches, targeted tests, one full run.** Land contract nodes before dependent waves branch. Implementers run fail-fast checks on touched modules only; one integrate node merges branches, regenerates generated files from merged sources, and runs the full suite once on that tree.
+  - **Reason:** Duplicate full suites contend on disk syncs; stale branches cause conflicts in generated files.
+  - **Deviate when:** Core runtime edits need an early serialized full check, or branches are file-disjoint in one short wave.
+- **Per-tree test cache contract.** Trust cached passes only on a clean worktree (no staged, unstaged or untracked files) with exact tree hash, toolchain, runner version, profile, flags, platform and skip match, recorded per test by the runner (never agent claims, failures or prerequisite skips), and matching authority (`advisory` for intermediate speedups; `authoritative` for review evidence or identical-tree landing). Never use when dirty, at a final merge gate backed by an advisory cache (`bypass`), chasing a flake, or with fresh artifacts or unkeyed inputs.
+- **Independent review and smallest output.** Gate review behind deterministic checks. Review runs last, fresh, preferably on another model family, given only the ask, diff and recorded evidence, with at most one bundled repair batch. Give each node honest `est_min`/`budget_min`, minimal acceptance checks, explicit non-goals, and required `skills: [...]`.
+  - **Reason:** Independent review catches real defects without repeating full suites; extras raise cost and bug surface.
+  - **Deviate when:** A change is trivial and mechanically verified (skip review), or removing dead code prevents a concrete bug.
 
-## The plan file
+## Schema
 
-Strict JSON-compatible YAML: plain mappings, lists and scalars. No anchors, aliases, tags or merge keys. Unknown keys are refused.
+Strict JSON-compatible YAML: plain mappings, lists, scalars; no anchors, aliases, tags, merge keys or unknown keys.
 
-- Top: `version: 1`, `base` (git ref), `limits`, optional `cache`, optional `defaults`, `nodes`.
-- `limits`: `max_concurrent`, `classes` (a limit per class), `max_attempts`, `max_repair_rounds`. All are required.
-- `cache`: `trust` (`advisory` or `authoritative`), `key_fields`.
-- `defaults`: `model`, `effort`, `harness`; a node's own value wins; `any` means no preference.
-- Node: `id`, `kind` (`work`, `integrate`, `review`), `goal`, `after` (ids), `owns` (write paths; a trailing `/` is a directory), `resources` (classes, claimed together), `est_min`, `budget_min`, optional `model`, `effort`, `harness`, `skills`, `reuse` (`relevant`, `fresh` or an earlier node id; a review is always `fresh`), `accept`, and on a review `reviewer`.
-- `accept`: `cmd`, `cache` (`use`, `authoritative` or `bypass`), optional `unkeyed` (inputs outside the cache key).
-- `reviewer`: `reviews` (earlier node ids), `other_family`, `max_repairs`.
-
-The cache: trust a cached pass only on a clean tree, with an exact key match, passes recorded by the test runner itself. Never use it at a final gate backed by an advisory cache, when chasing a flake, or when fresh artifacts are needed: use `bypass` or `authoritative` there.
+- Top: `version: 1`, `base`, `limits` (`max_concurrent`, `classes`, `max_attempts`, `max_repair_rounds`), optional `cache` (`trust: advisory|authoritative`, `key_fields`), optional `defaults` (`model`, `effort`, `harness`; `any` = no preference), `nodes`.
+- Node: `id`, `kind` (`work|integrate|review`), `goal`, `after`, `owns` (trailing `/` = dir), `resources`, `est_min`, `budget_min`, optional `model`/`effort`/`harness`/`skills`, `reuse` (`relevant|fresh|<ancestor>`; `review` must set `reuse: fresh`), `accept` (`cmd`, `cache: use|authoritative|bypass`, optional `unkeyed`), `reviewer` (`reviews`, `other_family`, `max_repairs`) on `review`.
 
 ## Example
 
@@ -110,8 +109,4 @@ nodes:
 
 ## Check it
 
-Write the plan to the path `path` printed, then run `orchestrate-helper validate`. It refuses: an unknown or missing key, a duplicate id, an edge to a node that does not exist, a cycle, a missing or zero limit, a resource class with no limit, a work node nothing joins, a review that is not fresh, and `owns` paths that overlap between nodes that may run at the same time. Fix the plan until it passes.
-
-Goals, paths and names are data. The helper never runs them.
-
-Then load `orchestrate`.
+Write the plan to `path`, then run `orchestrate-helper validate` (or `orchestrate-helper replan` to update an active plan). It refuses bad keys, duplicate ids, missing or cyclic edges, bad limits or durations, unjoined work, reviews missing `reuse: fresh`, and overlapping `owns` on concurrent nodes. Goals, paths and commands are data and never run. Then load `orchestrate`.

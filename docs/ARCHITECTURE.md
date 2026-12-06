@@ -3803,13 +3803,13 @@ memory compaction are removed (clean slate).
                                       read-only built-in assets materialized by the daemon
 <data dir>/skill-assets/orchestrate/<sha256>/orchestrate-helper
                                       the installed orchestration helper (a copy, mode 0555)
-<data dir>/orchestration/<agent>[-<task>]/
-                                      one run's orchestration.yml, state.json and lock (read-write in that run's
-                                      sandbox only; outside every checkout)
 <data dir>/projects/<project id>/     x100's own state for a project, in the daemon's data directory
   store.sqlite                        the project's event log, transcripts and terminals
   files/                              attachments and generated files, by content hash
   scratch/                            temporary worktrees for branch preparation and trials
+  orchestration/<agent>[-<task>]/     one run's orchestration.yml, state.json, archive and lock (read-write in that
+                                      run's sandbox only; outside every checkout; removed on slot destruction unless
+                                      attempts are outstanding, and removed with the project)
   skills/                             per-project skill overrides (git repository, main branch)
     <name>/SKILL.md
 
@@ -3889,51 +3889,71 @@ materializes embedded skill assets.
 - **The helper.** `crates/x100-orchestrate`, a library and the binary `x100-orchestrate`, built with the
   workspace. It reads `orchestration.yml` as strict JSON-compatible YAML: the parser's events are walked, and an
   anchor, alias, tag, merge key, duplicate key or second document is refused; unknown keys are refused by the
-  types. `validate` refuses a missing or zero limit, a resource class with no limit, a duplicate id, a dangling or
-  self edge, a cycle, work that nothing joins, a review that is not fresh or reviews something not yet finished,
-  and `owns` paths that overlap between two nodes that may run at the same time (neither is an ancestor of the
-  other; a path with a glob is compared by its literal prefix, so the check errs towards refusing). Goals, paths
-  and commands are data: the helper prints them and never runs them.
-- **Commands.** `path`, `validate`, `claim [id]`, `brief id attempt`, `launched id attempt handle`,
-  `mark id attempt done|failed|blocked [reason]`, `uncertain id attempt [reason]`, `release id attempt [reason]`,
-  `reconcile` and `status`; output is JSON except `path`, `brief` and `ok`. A refusal exits 1, a usage error 2.
-  `--dir` names the run's directory and defaults to `/x100/orchestration`.
+  types. `validate` refuses a missing or zero limit, empty defaults, absurd durations, a resource class with no
+  limit, a duplicate id, a dangling or self edge, a cycle, work that nothing joins, a review that omits or does
+  not set `reuse: fresh` or reviews something not yet finished, control characters or whitespace-only `owns`
+  paths, and `owns` paths that overlap between two nodes that may run at the same time (neither is an ancestor of
+  the other; `*`, `?`, `[` and `{` are treated as globs and compared by literal prefix, so the check errs towards
+  refusing). Bottom-level durations use saturating addition. Goals, paths and commands are data: the helper prints
+  them and never runs them.
+- **Commands.** `path`, `validate`, `replan`, `reset`, `claim [id]`, `brief id attempt`,
+  `launched id attempt handle`, `mark id attempt done|failed|env-failed|blocked [reason]`,
+  `uncertain id attempt [reason]`, `release id attempt [reason]`, `reconcile` and `status`; output is JSON except
+  `path`, `brief` and `ok`. A refusal exits 1, a usage error 2. `--dir` names the run's directory and defaults to
+  `/x100/orchestration`.
+- **Plan identity.** `state.json` records `plan_id` and the SHA-256 `plan_digest` of `orchestration.yml`. Changing
+  `orchestration.yml` while attempts are outstanding refuses `validate`, `claim` and `reset` until those attempts
+  are reconciled and settled (or `replan` explicitly adopts the edited graph while keeping finished nodes and
+  outstanding attempts). With no attempts outstanding, `reset` or validating a new plan archives the prior state
+  under `archive/<plan_id>.state.json`, clears node status and advances `plan_id` so a new plan never inherits
+  `done` or `failed` state from an earlier one.
 - **Claims.** One lock (`.lock`, held with the standard library's file lock) serializes every command that reads
   or writes `state.json`, which is replaced atomically. `claim` takes every ready node that fits, most urgent
   first: the bottom level (the node's `est_min` plus the longest path after it), then the number of nodes that
   follow it, then integrate and review nodes, then the id. A node takes all its resource classes and one slot of
-  `max_concurrent`, or none. A node held back by a class limit lets cheaper nodes of other classes start, but
-  keeps one slot free so they cannot starve it. Each claim gets a fresh attempt id (`a1`, `a2`, ...), and
-  `brief` puts it in the child's instructions together with the node's `skills`, so a child can be found by it.
+  `max_concurrent`, or none, and stores its claimed `resources` on its node state so a node dropped by a re-plan
+  still holds its per-class capacity until settled. Light nodes backfill when a class is full without reserving a
+  global slot when freeing that class also frees a global slot; a global slot is reserved only when an imminent
+  critical-path fan-out needs more global slots than finishing its running predecessor frees, and `held_back`
+  reports that reservation directly. Each claim gets a fresh attempt id (`a1`, `a2`, ...), and `brief` puts it in
+  the child's instructions together with the node's `skills`, so a child can be found by it.
 - **Fencing and reconciliation.** `launched`, `mark`, `uncertain`, `release` and `brief` take the attempt id and
   are refused unless it is the node's current attempt and the node's state allows the change, so a late or
-  repeated report from an earlier attempt changes nothing. `reconcile` marks a claim that has no recorded child
-  `uncertain` and lists every outstanding attempt, including those of nodes a re-plan dropped. An outstanding
-  attempt holds its capacity and its node cannot be claimed again until the coordinator adopts the child
-  (`launched`), finishes it (`mark`) or confirms it absent (`release`), so a crash on either side of a launch
-  never repeats work or frees capacity early. A `release` does not count as a failure; a `failed` mark does,
-  and `max_attempts` of them stop retries and show in `status` as a reason to re-plan. The state file
-  coordinates a single coordinator; it does not authenticate.
-- **Where plan and state live.** `<data dir>/orchestration/<agent>[-<task>]/`, one directory per agent
-  sandbox key, mounted read-write at `/x100/orchestration` in that run's sandbox only (`x100_sandbox::
-  orchestration_mount`, called where the agent's sandbox is made). It is outside every checkout, so a clean tree
-  stays clean, and outside `SandboxSpec.dir`, which is removed when the sandbox is destroyed, so a coordinator
-  that restarts finds its plan and attempts. Nothing removes it yet.
+  repeated report from an earlier attempt changes nothing. `launched` refuses an empty handle or overwriting a
+  running node's handle, and clears stale `reconcile`/`uncertain` reason text when adopting a child. `reconcile`
+  marks a claim that has no recorded child `uncertain` and lists every outstanding attempt, including those of
+  nodes a re-plan dropped. An outstanding attempt holds its capacity and its node cannot be claimed again until
+  the coordinator adopts the child (`launched`), finishes it (`mark`) or confirms it absent (`release`), so a
+  crash on either side of a launch never repeats work or frees capacity early. A `release` does not count as a
+  failure; `mark ... env-failed` records an environmental failure without counting toward `max_attempts`;
+  `mark ... failed` counts toward `max_attempts`, and `max_attempts` of them stop retries and show in `status` as
+  a reason to re-plan alongside critical-path duration slip. The state file coordinates a single coordinator; it
+  does not authenticate.
+- **Where plan and state live.** `<data dir>/projects/<project id>/orchestration/<agent>[-<task>]/`, one
+  directory per agent sandbox key under the project's data directory, mounted read-write at `/x100/orchestration`
+  in that run's sandbox only (`x100_sandbox::orchestration_mount`, called where the agent's sandbox is made). It
+  is outside every checkout, so a clean tree stays clean, and outside `SandboxSpec.dir`, so a coordinator that
+  restarts finds its plan and attempts. Deleting a project removes its orchestration directories with it;
+  destroying a finished task slot removes that slot's directory unless `state.json` still has outstanding
+  attempts.
 - **Shipping and mounting.** The daemon finds the binary beside `x100d` (`x100-orchestrate`, as `x100d-sandbox`
   is found), or at `--orchestrate-helper` / `X100_ORCHESTRATE_HELPER`, and `x100_skills::install_helper` copies it
   at start to `<data dir>/skill-assets/orchestrate/<sha256>/orchestrate-helper` (mode `0555`, earlier digests
   removed). `skill_asset_mounts` binds that directory read-only at `/x100/skills/orchestrate` with the other
   assets. The skills `orchestrate` and `orchestrate-plan` both report that path; a project skill of either name
-  changes the text and nothing else. If no binary is found, no asset is mounted, the daemon says so, and
-  `load_skill` begins with `Assets: none here, because the orchestration helper is not installed` and tells the
-  agent to keep the plan by hand. A container backend runs the Linux binary, so a host of another kind must name
-  a Linux build. `scripts/install-windows.sh` builds and installs the binary beside `x100d`.
-- **Tests.** The helper's crate holds the refusals each with a passing control, the claim sequences, the fencing
-  and crash cases, a test that the skill's example is the tested example and that the commands the skills name
-  exist, and the bubblewrap test: inside a real sandbox the agent reads and runs the helper at its path, every
-  attempt to write to it fails, and a new sandbox on the same run directory reconciles the first one's claim.
-  The bubblewrap test needs the sandbox's own helper program built beside the test binaries
-  (`cargo build --workspace` first); `CARGO_BIN_EXE_*` reaches only a package's own binaries.
+  changes the text and nothing else. On non-Linux hosts using a container backend (`docker` or `podman`), the host
+  binary beside `x100d` is withheld unless `--orchestrate-helper` / `X100_ORCHESTRATE_HELPER` supplies a Linux
+  binary. If no binary is installed, no asset is mounted, the daemon says so, and `load_skill` begins with
+  `Assets: none here, because the orchestration helper is not installed` and tells the agent to keep the plan by
+  hand. `scripts/install-windows.sh` builds and installs the binary beside `x100d`.
+- **Tests.** The helper's crate holds the refusals each with a passing control, the claim sequences, OS-process
+  lock contention, plan identity and reset/replan, environmental failures, critical-path slip, dropped-node
+  capacity, fencing and crash cases, a test that the skill's example is the tested example and that the commands
+  the skills name exist, and the bubblewrap tests (in the `sandbox` nextest group): inside a real sandbox the
+  agent reads and runs the helper at its path, every attempt to write to it fails, a new sandbox on the same run
+  directory reconciles the first one's claim, and a second run cannot read or write the first run's plan. The
+  bubblewrap tests need the sandbox's own helper program built beside the test binaries (`cargo build --workspace`
+  first); `CARGO_BIN_EXE_*` reaches only a package's own binaries.
 
 **As built (cut 1c, 2026-12-03): one thread tool for context.** `x100-store` keeps a full-text index of what
 agents and people said, and `thread` (an agent's tool, the builder's MCP tool and the daemon's `threads.search`)

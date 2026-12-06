@@ -26,17 +26,23 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 - **Build K2-B, the orchestration helper and the two orchestration skills (2026-12-06).** New crate
   `x100-orchestrate` (library and binary): `validate` over strict JSON-compatible YAML (anchors, aliases, tags,
-  merge and duplicate keys refused; limits, edges, cycles, unjoined work, fresh reviews and `owns` overlap between
-  nodes that may run together checked), atomic multi-class claims with attempt ids under the global and per-class
-  limits in critical-path order, `mark` fenced to the current attempt, `uncertain`, `release`, `reconcile` and
-  `status`, all under one file lock with the state written atomically. Plan and state live in
-  `<data dir>/orchestration/<agent>[-<task>]/`, mounted read-write at `/x100/orchestration` in that run's sandbox
-  only. The daemon installs the binary (found beside `x100d`, or `--orchestrate-helper`) as
+  merge and duplicate keys refused; limits, empty defaults, duration bounds, edges, cycles, unjoined work,
+  explicit `reuse: fresh` reviews, control-character/whitespace-only `owns`, and `owns` overlap including `{`
+  globs between nodes that may run together checked), atomic multi-class claims with attempt ids and stored
+  claimed resources under global and per-class limits in critical-path order, imminent fan-out backfill
+  reservation, `plan_id`/`plan_digest` tracking with `reset` and `replan` (archiving prior state when settled and
+  refusing new plans while attempts are outstanding), `mark` fenced to the current attempt with `env-failed`
+  excluded from `max_attempts`, `uncertain`, `release`, `reconcile` and `status` with critical-path slip, all
+  under one file lock with atomic writes. Plan and state live in
+  `<data dir>/projects/<project id>/orchestration/<agent>[-<task>]/`, mounted read-write at `/x100/orchestration`
+  in that run's sandbox only, removed on finished slot destruction unless attempts are outstanding and removed
+  with the project. The daemon installs the binary (found beside `x100d`, or `--orchestrate-helper`, withheld on
+  non-Linux container hosts unless explicitly set) as
   `<data dir>/skill-assets/orchestrate/<sha256>/orchestrate-helper` and mounts it read-only at
   `/x100/skills/orchestrate`; without a binary `load_skill` says the helper is missing. Built-in skills
-  `orchestrate-plan` (5.8 KB with the example) and `orchestrate` (5.2 KB), on demand, written from the quorum text
-  with no product, host, tool or model names; nodes take `skills: [...]`, which `brief` tells the child to load
-  first. `scripts/install-windows.sh` builds and installs the binary.
+  `orchestrate-plan` and `orchestrate`, on demand, written from the quorum text with full practices, reasons and
+  deviate signals and no product, host, tool or model names; nodes take `skills: [...]`, which `brief` tells the
+  child to load first. `scripts/install-windows.sh` builds and installs the binary.
   Checked on Linux/WSL2 only; not verified on macOS. The Docker half of the sandbox contract did not run
   (its tests are outside the default profile), and the helper was run inside bubblewrap only.
 

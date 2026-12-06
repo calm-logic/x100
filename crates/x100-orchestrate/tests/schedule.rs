@@ -116,7 +116,7 @@ fn a_node_takes_all_its_classes_or_none() {
 }
 
 #[test]
-fn the_critical_path_goes_first_and_a_blocked_build_keeps_a_slot_free() {
+fn the_critical_path_goes_first_and_light_backfills_when_freeing_a_class_frees_a_slot() {
     let nodes = [
         Spec {
             id: "short-build",
@@ -149,24 +149,84 @@ fn the_critical_path_goes_first_and_a_blocked_build_keeps_a_slot_free() {
             est: 1,
         },
     ];
-    let rig = Rig::with(&small_plan(3, "light: 4, build: 1", 1, &nodes));
+    let rig = Rig::with(&small_plan(2, "light: 4, build: 1", 1, &nodes));
     let first = rig.json(&["claim"]);
     let claimed = ids(&first, "claimed");
-    assert_eq!(
-        names(&claimed),
-        ["long-build", "note-a"],
-        "the longer build leads; one note backfills; the third slot stays free for the waiting build"
-    );
-    let held: Vec<&str> = first["held_back"]
+    assert_eq!(names(&claimed), ["long-build", "note-a"]);
+    let held: Vec<(&str, &str)> = first["held_back"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|h| h["id"].as_str().unwrap())
+        .map(|h| (h["id"].as_str().unwrap(), h["why"].as_str().unwrap()))
         .collect();
-    assert_eq!(held, ["short-build", "note-b"]);
+    assert_eq!(held[0].0, "short-build");
+    assert!(held[0].1.contains("`build`"), "{first}");
+    assert_eq!(held[1].0, "note-b");
+    assert!(held[1].1.contains("max_concurrent 2"), "{first}");
+
     rig.go(&["mark", "long-build", &claimed[0].1, "done"]);
     let after = rig.claimed(&["claim"]);
-    assert_eq!(names(&after), ["short-build", "note-b"]);
+    assert_eq!(names(&after), ["short-build"]);
+}
+
+#[test]
+fn backfill_reserves_a_slot_only_for_imminent_critical_path_fan_out_and_says_why() {
+    let nodes = [
+        Spec {
+            id: "contract",
+            after: &[],
+            resources: &["light"],
+            est: 5,
+        },
+        Spec {
+            id: "backend",
+            after: &["contract"],
+            resources: &["build"],
+            est: 15,
+        },
+        Spec {
+            id: "ui",
+            after: &["contract"],
+            resources: &["build"],
+            est: 15,
+        },
+        Spec {
+            id: "note-a",
+            after: &[],
+            resources: &["light"],
+            est: 1,
+        },
+        Spec {
+            id: "note-b",
+            after: &[],
+            resources: &["light"],
+            est: 1,
+        },
+        Spec {
+            id: "join",
+            after: &["backend", "ui", "note-a", "note-b"],
+            resources: &["light"],
+            est: 1,
+        },
+    ];
+    let rig = Rig::with(&small_plan(3, "light: 4, build: 2", 1, &nodes));
+    let first = rig.json(&["claim"]);
+    let claimed = ids(&first, "claimed");
+    assert_eq!(names(&claimed), ["contract", "note-a"]);
+    let held = first["held_back"].as_array().unwrap();
+    assert_eq!(held.len(), 1);
+    assert_eq!(held[0]["id"], "note-b");
+    let why = held[0]["why"].as_str().unwrap();
+    assert!(why.contains("reserved"), "{why}");
+    assert!(!why.contains("max_concurrent"), "{why}");
+
+    rig.go(&["mark", "contract", &claimed[0].1, "done"]);
+    let wave = rig.claimed(&["claim"]);
+    assert_eq!(names(&wave), ["backend", "ui"]);
+
+    let serial_build = Rig::with(&small_plan(3, "light: 4, build: 1", 1, &nodes));
+    let all = serial_build.claimed(&["claim"]);
+    assert_eq!(names(&all), ["contract", "note-a", "note-b"]);
 }
 
 #[test]
@@ -261,6 +321,36 @@ fn a_blocked_node_waits_for_a_release_and_says_why() {
 }
 
 #[test]
+fn an_environmental_failure_is_recorded_without_counting_toward_max_attempts() {
+    let rig = Rig::with(PLAN);
+    for round in 1..=3 {
+        let claimed = rig.claimed(&["claim"]);
+        assert_eq!(names(&claimed), ["contract"], "env round {round}");
+        rig.go(&[
+            "mark",
+            "contract",
+            &claimed[0].1,
+            "env-failed",
+            "missing socket scope",
+        ]);
+    }
+    let node = rig.node("contract");
+    assert_eq!(node["failures"], 0);
+    assert_eq!(node["env_failures"], 3);
+    assert_eq!(node["status"], "failed");
+    assert_eq!(node["ready"], true);
+
+    for round in 1..=2 {
+        let claimed = rig.claimed(&["claim"]);
+        assert_eq!(names(&claimed), ["contract"], "real round {round}");
+        rig.go(&["mark", "contract", &claimed[0].1, "failed", "assertion red"]);
+    }
+    assert!(rig.claimed(&["claim"]).is_empty());
+    assert_eq!(rig.node("contract")["failures"], 2);
+    assert_eq!(rig.node("contract")["env_failures"], 3);
+}
+
+#[test]
 fn a_slip_past_twice_the_estimate_asks_for_a_re_plan() {
     let rig = Rig::with(PLAN);
     let first = rig.claimed(&["claim"]);
@@ -279,7 +369,55 @@ fn a_slip_past_twice_the_estimate_asks_for_a_re_plan() {
 }
 
 #[test]
+fn parallel_nodes_slipping_slightly_do_not_sum_into_a_false_critical_path_slip() {
+    let nodes = [
+        Spec {
+            id: "a",
+            after: &[],
+            resources: &["light"],
+            est: 10,
+        },
+        Spec {
+            id: "b",
+            after: &[],
+            resources: &["light"],
+            est: 10,
+        },
+        Spec {
+            id: "c",
+            after: &[],
+            resources: &["light"],
+            est: 10,
+        },
+        Spec {
+            id: "d",
+            after: &[],
+            resources: &["light"],
+            est: 10,
+        },
+        Spec {
+            id: "join",
+            after: &["a", "b", "c", "d"],
+            resources: &["light"],
+            est: 5,
+        },
+    ];
+    let rig = Rig::with(&small_plan(4, "light: 4", 1, &nodes));
+    let claimed = rig.claimed(&["claim"]);
+    assert_eq!(claimed.len(), 4);
+    for (id, attempt) in &claimed {
+        rig.at(60 * 14, &["mark", id, attempt, "done"]).unwrap();
+    }
+    let status = rig.json(&["status"]);
+    assert!(
+        status["replan"].as_array().unwrap().is_empty(),
+        "4 min critical-path slip should not re-plan: {status}"
+    );
+}
+
+#[test]
 fn claims_in_two_processes_at_once_never_pass_the_limits() {
+    let helper = env!("CARGO_BIN_EXE_x100-orchestrate");
     let nodes: Vec<Spec> = ["n1", "n2", "n3", "n4", "n5", "n6", "n7", "n8"]
         .iter()
         .map(|id| Spec {
@@ -295,14 +433,31 @@ fn claims_in_two_processes_at_once_never_pass_the_limits() {
             est: 1,
         }])
         .collect();
-    let rig = std::sync::Arc::new(Rig::with(&small_plan(3, "light: 3", 1, &nodes)));
+    let rig = Rig::with(&small_plan(3, "light: 3", 1, &nodes));
+    let dir = rig.path().to_path_buf();
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(4));
     let workers: Vec<_> = (0..4)
         .map(|_| {
-            let rig = std::sync::Arc::clone(&rig);
+            let dir = dir.clone();
+            let barrier = std::sync::Arc::clone(&barrier);
             std::thread::spawn(move || {
-                (0..10)
-                    .flat_map(|_| rig.claimed(&["claim"]))
-                    .collect::<Vec<_>>()
+                let mut got = Vec::new();
+                for _ in 0..4 {
+                    barrier.wait();
+                    let out = std::process::Command::new(helper)
+                        .args(["--dir", &dir.display().to_string(), "claim"])
+                        .output()
+                        .unwrap();
+                    assert!(
+                        out.status.success(),
+                        "status {:?}: {}",
+                        out.status.code(),
+                        String::from_utf8_lossy(&out.stderr)
+                    );
+                    let value: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+                    got.extend(ids(&value, "claimed"));
+                }
+                got
             })
         })
         .collect();

@@ -709,10 +709,7 @@ impl Sandboxes {
             Some(old) => self.destroy(old).await,
             None => Vec::new(),
         };
-        let suffix = match task {
-            Some(t) => format!("{}-{}", short(agent), short(t)),
-            None => short(agent),
-        };
+        let suffix = slot_suffix(agent, task);
         let name = format!("{}-{suffix}", self.containment.tag);
         let sandbox_dir = self.containment.dir.join(&suffix);
         let mut paths = Vec::new();
@@ -739,8 +736,9 @@ impl Sandboxes {
             x100_sandbox::skill_asset_mounts(&self.containment.data_dir)
                 .map_err(|e| format!("the agent's sandbox could not be made: {e}"))?,
         );
+        let project_dir = x100_store::project_dir(&self.containment.data_dir, project);
         paths.push(
-            x100_sandbox::orchestration_mount(&self.containment.data_dir, &suffix)
+            x100_sandbox::orchestration_mount(&project_dir, &suffix)
                 .map_err(|e| format!("the agent's sandbox could not be made: {e}"))?,
         );
         let programs = self.programs_with(settings);
@@ -1262,18 +1260,21 @@ impl Sandboxes {
         places
     }
 
-    /// Destroys the sandbox of one slot, as when its task is done and its worktree goes,
-    /// returning the processes that ended with it.
     pub(crate) async fn destroy_slot(
         &self,
+        project: ProjectId,
         agent: AgentId,
         task: Option<TaskId>,
     ) -> Vec<ProcessName> {
         let removed = self.boxes.lock().await.remove(&(agent, task));
-        match removed {
+        let ended = match removed {
             Some(b) => self.destroy(b).await,
             None => Vec::new(),
-        }
+        };
+        let project_dir = x100_store::project_dir(&self.containment.data_dir, project);
+        let dir = x100_sandbox::orchestration_dir(&project_dir, &slot_suffix(agent, task));
+        remove_orchestration_if_settled(&dir);
+        ended
     }
 
     pub(crate) async fn destroy_project(
@@ -1639,6 +1640,71 @@ mod login_tests {
             found.push(p);
         }
         found
+    }
+}
+
+pub(crate) fn slot_suffix(agent: AgentId, task: Option<TaskId>) -> String {
+    match task {
+        Some(t) => format!("{}-{}", short(agent), short(t)),
+        None => short(agent),
+    }
+}
+
+pub(crate) fn remove_orchestration_if_settled(dir: &Path) -> bool {
+    if !dir.exists() {
+        return false;
+    }
+    match x100_orchestrate::has_outstanding(dir) {
+        Ok(false) => match std::fs::remove_dir_all(dir) {
+            Ok(()) => true,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+            Err(e) => {
+                eprintln!("x100: could not remove {}: {e}", dir.display());
+                false
+            }
+        },
+        Ok(true) => false,
+        Err(e) => {
+            eprintln!(
+                "x100: keeping {} because its state could not be read: {e}",
+                dir.display()
+            );
+            false
+        }
+    }
+}
+
+#[cfg(test)]
+mod orchestration_cleanup_tests {
+    use super::remove_orchestration_if_settled;
+
+    const SMALL: &str = "version: 1\nbase: main\nlimits:\n  max_concurrent: 2\n  classes: { light: 2 }\n  max_attempts: 1\n  max_repair_rounds: 0\nnodes:\n  - id: a\n    kind: work\n    goal: one\n    resources: [light]\n    est_min: 1\n    budget_min: 2\n    accept: { cmd: \"true\" }\n  - id: b\n    kind: integrate\n    goal: two\n    after: [a]\n    resources: [light]\n    est_min: 1\n    budget_min: 2\n    accept: { cmd: \"true\" }\n";
+
+    #[test]
+    fn orchestration_dir_is_removed_only_when_no_attempts_are_outstanding() {
+        let base = tempfile::tempdir().unwrap();
+        let dir = x100_sandbox::orchestration_dir(base.path(), "run-a");
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(remove_orchestration_if_settled(&dir));
+        assert!(!dir.exists());
+
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(x100_orchestrate::PLAN_FILE), SMALL).unwrap();
+        let args = |words: &[&str]| -> Vec<String> {
+            let mut full = vec!["--dir".to_owned(), dir.display().to_string()];
+            full.extend(words.iter().map(|w| (*w).to_owned()));
+            full
+        };
+        let claimed: serde_json::Value =
+            serde_json::from_str(&x100_orchestrate::run(&args(&["claim"]), 0).unwrap()).unwrap();
+        let attempt = claimed["claimed"][0]["attempt"].as_str().unwrap();
+
+        assert!(!remove_orchestration_if_settled(&dir));
+        assert!(dir.is_dir());
+
+        x100_orchestrate::run(&args(&["mark", "a", attempt, "done"]), 60).unwrap();
+        assert!(remove_orchestration_if_settled(&dir));
+        assert!(!dir.exists());
     }
 }
 

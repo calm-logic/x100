@@ -172,14 +172,31 @@ pub fn write_shim(at: &Path, real: &Path) -> std::io::Result<()> {
     std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755))
 }
 
-pub fn orchestrate_helper(config: &Config) -> Option<PathBuf> {
+fn sandbox_runs_host_binary(sandbox: SandboxKind, host_is_linux: bool) -> bool {
+    match sandbox {
+        SandboxKind::Bubblewrap => true,
+        SandboxKind::Docker | SandboxKind::Podman => host_is_linux,
+    }
+}
+
+fn orchestrate_helper_with(
+    config: &Config,
+    host_is_linux: bool,
+    sibling: Option<PathBuf>,
+) -> Option<PathBuf> {
     let found = match &config.orchestrate_helper {
         Some(path) => path.clone(),
-        None => std::env::current_exe()
-            .ok()?
-            .with_file_name("x100-orchestrate"),
+        None if sandbox_runs_host_binary(config.sandbox, host_is_linux) => sibling?,
+        None => return None,
     };
     found.is_file().then_some(found)
+}
+
+pub fn orchestrate_helper(config: &Config) -> Option<PathBuf> {
+    let sibling = std::env::current_exe()
+        .ok()
+        .map(|exe| exe.with_file_name("x100-orchestrate"));
+    orchestrate_helper_with(config, cfg!(target_os = "linux"), sibling)
 }
 
 pub fn install_orchestrate_helper(config: &Config) {
@@ -748,5 +765,41 @@ mod slot_tests {
         let group = nix::unistd::Pid::from_raw(child.id() as i32);
         nix::sys::signal::killpg(group, nix::sys::signal::Signal::SIGKILL).unwrap();
         let _ = wait_out(child);
+    }
+
+    #[test]
+    fn non_linux_container_hosts_withhold_the_host_orchestrate_helper() {
+        use super::{Config, SandboxKind, orchestrate_helper_with};
+
+        let dir = tempfile::tempdir().unwrap();
+        let sibling = dir.path().join("x100-orchestrate");
+        std::fs::write(&sibling, b"host binary").unwrap();
+        let linux_bin = dir.path().join("linux-orchestrate");
+        std::fs::write(&linux_bin, b"linux binary").unwrap();
+
+        for kind in [SandboxKind::Docker, SandboxKind::Podman] {
+            let mut config = Config::new(dir.path());
+            config.sandbox = kind;
+            assert_eq!(
+                orchestrate_helper_with(&config, false, Some(sibling.clone())),
+                None
+            );
+            assert_eq!(
+                orchestrate_helper_with(&config, true, Some(sibling.clone())),
+                Some(sibling.clone())
+            );
+            config.orchestrate_helper = Some(linux_bin.clone());
+            assert_eq!(
+                orchestrate_helper_with(&config, false, Some(sibling.clone())),
+                Some(linux_bin.clone())
+            );
+        }
+
+        let mut bwrap = Config::new(dir.path());
+        bwrap.sandbox = SandboxKind::Bubblewrap;
+        assert_eq!(
+            orchestrate_helper_with(&bwrap, true, Some(sibling.clone())),
+            Some(sibling)
+        );
     }
 }

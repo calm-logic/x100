@@ -18,6 +18,7 @@ struct NodeLine<'a> {
     attempt: Option<&'a str>,
     handle: Option<&'a str>,
     failures: u32,
+    env_failures: u32,
     reason: Option<&'a str>,
     est_min: u32,
     elapsed_min: Option<u64>,
@@ -27,6 +28,8 @@ struct NodeLine<'a> {
 
 #[derive(Serialize)]
 pub struct Report<'a> {
+    plan_id: &'a str,
+    plan_changed: bool,
     done: usize,
     total: usize,
     running: u32,
@@ -41,7 +44,7 @@ pub struct Report<'a> {
 
 pub fn status<'a>(checked: &'a Checked, state: &'a State) -> Report<'a> {
     let plan = &checked.plan;
-    let usage = schedule::usage(checked, state);
+    let usage = schedule::usage(state);
     let nodes: Vec<NodeLine> = plan
         .nodes
         .iter()
@@ -55,6 +58,7 @@ pub fn status<'a>(checked: &'a Checked, state: &'a State) -> Report<'a> {
                 attempt: entry.and_then(|e| e.attempt.as_deref()),
                 handle: entry.and_then(|e| e.handle.as_deref()),
                 failures: state.failures_of(&node.id),
+                env_failures: state.env_failures_of(&node.id),
                 reason: entry.and_then(|e| e.reason.as_deref()),
                 est_min: node.est_min,
                 elapsed_min: entry.and_then(|e| e.elapsed_min),
@@ -69,7 +73,13 @@ pub fn status<'a>(checked: &'a Checked, state: &'a State) -> Report<'a> {
         .map(|n| n.path_min)
         .max()
         .unwrap_or(0);
+    let plan_changed = state
+        .plan_digest
+        .as_deref()
+        .is_some_and(|digest| digest != checked.digest);
     Report {
+        plan_id: &state.plan_id,
+        plan_changed,
         done: nodes.iter().filter(|n| n.status == Status::Done).count(),
         total: nodes.len(),
         running: usage.running,
@@ -86,6 +96,37 @@ pub fn status<'a>(checked: &'a Checked, state: &'a State) -> Report<'a> {
             .collect(),
         nodes,
     }
+}
+
+fn critical_path_done(checked: &Checked, state: &State) -> (u64, u64) {
+    let n = checked.plan.nodes.len();
+    let mut est_path = vec![0u64; n];
+    let mut actual_path = vec![0u64; n];
+    for &i in &checked.graph.order {
+        let prev_est = checked.graph.preds[i]
+            .iter()
+            .map(|&p| est_path[p])
+            .max()
+            .unwrap_or(0);
+        let prev_actual = checked.graph.preds[i]
+            .iter()
+            .map(|&p| actual_path[p])
+            .max()
+            .unwrap_or(0);
+        if let Some(entry) = state.nodes.get(&checked.plan.nodes[i].id)
+            && entry.status == Status::Done
+        {
+            est_path[i] = prev_est.saturating_add(u64::from(checked.plan.nodes[i].est_min));
+            actual_path[i] = prev_actual.saturating_add(entry.elapsed_min.unwrap_or(0));
+        } else {
+            est_path[i] = prev_est;
+            actual_path[i] = prev_actual;
+        }
+    }
+    (
+        est_path.into_iter().max().unwrap_or(0),
+        actual_path.into_iter().max().unwrap_or(0),
+    )
 }
 
 fn replan_reasons(checked: &Checked, state: &State) -> Vec<String> {
@@ -115,21 +156,10 @@ fn replan_reasons(checked: &Checked, state: &State) -> Vec<String> {
             ));
         }
     }
-    let (estimated, elapsed) = checked
-        .plan
-        .nodes
-        .iter()
-        .filter_map(|n| state.nodes.get(&n.id).map(|e| (n, e)))
-        .filter(|(_, e)| e.status == Status::Done)
-        .fold((0u64, 0u64), |(est, took), (n, e)| {
-            (
-                est + u64::from(n.est_min),
-                took + e.elapsed_min.unwrap_or(0),
-            )
-        });
-    if elapsed > estimated * 2 || elapsed > estimated + SLIP_MIN {
+    let (estimated, elapsed) = critical_path_done(checked, state);
+    if elapsed > estimated.saturating_mul(2) || elapsed > estimated.saturating_add(SLIP_MIN) {
         reasons.push(format!(
-            "finished nodes took {elapsed} min against an estimate of {estimated} min"
+            "critical path of finished nodes took {elapsed} min against an estimate of {estimated} min"
         ));
     }
     reasons

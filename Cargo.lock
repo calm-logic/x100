@@ -9121,6 +9121,7 @@ dependencies = [
  "x100-gate",
  "x100-integrations",
  "x100-jobs",
+ "x100-orchestrate",
  "x100-recorder",
  "x100-router",
  "x100-sandbox",
@@ -9135,6 +9136,7 @@ version = "0.1.0-dev"
 dependencies = [
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "tokio",
  "x100-sandbox",

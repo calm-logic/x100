@@ -85,6 +85,20 @@ fn owns_that_overlap_on_nodes_that_may_run_together_are_refused() {
     let glob = mutated("owns: [\"web/\"]", "owns: [\"server/*.rs\"]");
     assert!(problems(&glob).contains("overlaps"));
 
+    let brace = mutated("owns: [\"server/\"]", "owns: [\"src/{a,b}.rs\"]").replacen(
+        "owns: [\"web/\"]",
+        "owns: [\"src/a.rs\"]",
+        1,
+    );
+    assert!(problems(&brace).contains("overlaps"));
+
+    let brace_disjoint = mutated("owns: [\"server/\"]", "owns: [\"src/{a,b}.rs\"]").replacen(
+        "owns: [\"web/\"]",
+        "owns: [\"web/a.rs\"]",
+        1,
+    );
+    Rig::with(&brace_disjoint).json(&["validate"]);
+
     let disjoint = mutated("owns: [\"web/\"]", "owns: [\"web/\", \"api/other.rs\"]");
     Rig::with(&disjoint).json(&["validate"]);
 
@@ -98,7 +112,15 @@ fn owns_that_overlap_on_nodes_that_may_run_together_are_refused() {
 
 #[test]
 fn owns_paths_that_escape_the_checkout_are_refused() {
-    for bad in ["../x", "/etc", "a\\\\b"] {
+    for bad in [
+        "../x",
+        "/etc",
+        "a\\\\b",
+        "   ",
+        "a\\nb",
+        "a\\rb",
+        "a\\u001bb",
+    ] {
         let plan = mutated("owns: [\"web/\"]", &format!("owns: [\"{bad}\"]"));
         assert!(problems(&plan).contains("owns"), "{bad}");
     }
@@ -108,6 +130,8 @@ fn owns_paths_that_escape_the_checkout_are_refused() {
 fn a_review_must_be_fresh_and_review_something_finished() {
     let stale = mutated("reuse: fresh", "reuse: backend");
     assert!(problems(&stale).contains("`reuse: fresh`"));
+    let omitted = mutated("    reuse: fresh\n", "");
+    assert!(problems(&omitted).contains("`reuse: fresh`"));
     let lost = mutated("reviews: [integrate]", "reviews: [ui, ghost]");
     assert!(problems(&lost).contains("`ghost` is not a node"));
     let bare = mutated(
@@ -117,6 +141,38 @@ fn a_review_must_be_fresh_and_review_something_finished() {
     assert!(problems(&bare).contains("needs a reviewer block"));
     let greedy = mutated("max_repairs: 1", "max_repairs: 3");
     assert!(problems(&greedy).contains("max_repair_rounds"));
+}
+
+#[test]
+fn empty_defaults_and_absurd_durations_are_refused() {
+    for (from, to, want) in [
+        ("model: any", "model: \"   \"", "defaults.model is empty"),
+        ("effort: medium", "effort: \"\"", "defaults.effort is empty"),
+        (
+            "harness: any",
+            "harness: \" \"",
+            "defaults.harness is empty",
+        ),
+    ] {
+        let bad = mutated(from, to);
+        let out = problems(&bad);
+        assert!(out.contains(want), "{out}");
+    }
+    let huge = PLAN
+        .replacen(
+            "est_min: 5\n    budget_min: 15",
+            "est_min: 4294967295\n    budget_min: 4294967295",
+            1,
+        )
+        .replacen(
+            "est_min: 15\n    budget_min: 35",
+            "est_min: 4294967295\n    budget_min: 4294967295",
+            1,
+        );
+    let out = problems(&huge);
+    assert!(out.contains("est_min must be between 1 and"), "{out}");
+    assert!(out.contains("budget_min must be at most"), "{out}");
+    Rig::with(PLAN).json(&["validate"]);
 }
 
 #[test]
@@ -182,14 +238,23 @@ fn a_plan_written_as_json_is_a_plan() {
       "nodes":[
         {"id":"a","kind":"work","goal":"one","resources":["light"],"est_min":1,"budget_min":2,"accept":{"cmd":"true"}},
         {"id":"b","kind":"review","goal":"two","after":["a"],"resources":["light"],"est_min":1,"budget_min":2,
-         "accept":{"cmd":"true"},"reviewer":{"reviews":["a"],"max_repairs":0}}]}"#;
+         "reuse":"fresh","accept":{"cmd":"true"},"reviewer":{"reviews":["a"],"max_repairs":0}}]}"#;
     let rig = Rig::with(json);
     assert_eq!(rig.json(&["validate"])["nodes"], 2);
 }
 
 #[test]
 fn goals_paths_and_commands_are_data_and_never_run() {
-    let marker = tempfile::tempdir().unwrap().path().join("ran");
+    let dir = tempfile::tempdir().unwrap();
+    let probe = dir.path().join("probe");
+    let status = std::process::Command::new("/bin/sh")
+        .args(["-c", &format!("touch {}", probe.display())])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    assert!(probe.is_file());
+
+    let marker = dir.path().join("ran");
     let hostile = mutated(
         "goal: Define shared API schema and types",
         &format!("goal: \"$(touch {m}); `touch {m}`\"", m = marker.display()),
@@ -204,5 +269,6 @@ fn goals_paths_and_commands_are_data_and_never_run() {
         brief.contains(&format!("touch {}", marker.display())),
         "{brief}"
     );
+    assert!(dir.path().is_dir());
     assert!(!marker.exists());
 }

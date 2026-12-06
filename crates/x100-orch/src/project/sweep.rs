@@ -2,14 +2,17 @@
 //! the task's branch is merged or discarded and no driver works in it. The branch stays, for the
 //! merges above it.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use x100_core::codebase::BranchStatus;
 use x100_core::id::{AgentId, TaskId};
 use x100_core::party::Actor;
+use x100_core::task::TaskState;
 
 use super::{Loop, Slot};
 use crate::branches;
+use crate::sandbox::slot_suffix;
 use crate::store::blocking;
 
 impl Loop {
@@ -28,30 +31,46 @@ impl Loop {
         .await;
     }
 
-    /// Removes the worktree of each task whose branch is merged or discarded and that no driver
-    /// works in, with the sandbox over it, once its agent runs no process.
     pub(super) async fn sweep(&mut self) {
         let ctx = Arc::clone(&self.ctx);
+        let project_dir = x100_store::project_dir(&self.shared.data_dir, self.ctx.id);
         let done: Vec<(AgentId, TaskId)> = blocking(move || {
-            let Some(git) = ctx.git() else {
-                return Vec::new();
+            let git = ctx.git();
+            let has_orch = |a, t| {
+                x100_sandbox::orchestration_dir(&project_dir, &slot_suffix(a, Some(t))).exists()
+            };
+            let has_worktree = |a, t| {
+                git.as_ref()
+                    .is_some_and(|g| g.task_worktree_path(a, t).exists())
             };
             ctx.store.log.with_state(|s| {
-                // A process the agent runs, a server say, may read its build output, so its
-                // worktrees stay while one runs.
                 let running = |a| s.agent(a).is_some_and(|r| !r.processes.is_empty());
-                // A task whose branch merged can come back to it, sent back or handed on to it
-                // again; its worktree, made again on the branch, stays while it holds the task.
                 let holds = |a, t| s.agent(a).is_some_and(|r| r.open_tasks.contains(&t));
-                s.branches()
+                let mut pairs: BTreeSet<(AgentId, TaskId)> = s
+                    .branches()
                     .filter(|b| {
                         b.status != BranchStatus::Active
                             && !running(b.worker)
                             && !holds(b.worker, b.task)
                     })
                     .map(|b| (b.worker, b.task))
-                    .filter(|(a, t)| git.task_worktree_path(*a, *t).exists())
-                    .collect()
+                    .filter(|&(a, t)| has_worktree(a, t) || has_orch(a, t))
+                    .collect();
+                for record in s.tasks() {
+                    let assignee = match &record.state {
+                        TaskState::Done(a, _) => Some(a.assignee),
+                        TaskState::Cancelled(Some(a), _) => Some(a.assignee),
+                        _ => None,
+                    };
+                    if let Some(a) = assignee
+                        && !running(a)
+                        && !holds(a, record.task.id)
+                        && has_orch(a, record.task.id)
+                    {
+                        pairs.insert((a, record.task.id));
+                    }
+                }
+                pairs.into_iter().collect()
             })
         })
         .await;
@@ -61,12 +80,16 @@ impl Loop {
                 continue;
             }
             self.resumable.remove(&slot);
-            // It runs no process, so the sandbox has nothing left to end.
-            self.shared.sandboxes.destroy_slot(agent, Some(task)).await;
+            self.shared
+                .sandboxes
+                .destroy_slot(self.ctx.id, agent, Some(task))
+                .await;
             let ctx = Arc::clone(&self.ctx);
             let removed = blocking(move || match ctx.git() {
-                Some(git) => branches::remove_task_worktree(&git, agent, task),
-                None => Ok(()),
+                Some(git) if git.task_worktree_path(agent, task).exists() => {
+                    branches::remove_task_worktree(&git, agent, task)
+                }
+                _ => Ok(()),
             })
             .await;
             if let Err(e) = removed {
