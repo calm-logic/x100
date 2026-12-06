@@ -34,9 +34,6 @@ steps = [
   {{ call = {{ start_task = {{ task = "{{{{requested.task}}}}" }} }} }},
   {{ call = {{ form_team = {{ leads = [{{ role = "Greetings", charter = "Greets.", effort = {{ min = "low", max = "high" }}, budget = 200000 }}] }} }}, save = "team" }},
   {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Greetings}}}}" }}, task = {{ new = {{ title = "Greet the builder", ask = "A greeting in greeting.txt.", attachments = [] }} }}, effort = "low" }} }}, save = "greet" }},
-  {{ call = {{ remember = {{ note = "deploys", body = "Deploys go by hand.", sources = [1] }} }} }},
-  {{ call = {{ remember = {{ note = "host", body = "The host is box-7, in the north rack of the second room on the left.", sources = [1] }} }} }},
-  {{ call = {{ remember = {{ note = "lunch", body = "The builder eats lunch at noon every day, at the cafe on the corner by the station.", sources = [1] }} }} }},
   {{ usage = {{ input = 100, output = 20, cost_micros = 1234 }} }},
   {{ call = {{ wait = {{ task = "{{{{requested.task}}}}", progress = {{ note = "The greeting is with Greetings.", done = 20 }} }} }} }},
 ]
@@ -81,7 +78,6 @@ when = {{ input_contains = "Reflect on the last piece of work" }}
 repeat = true
 steps = [
   {{ call = {{ read_log = {{ from = 1 }} }}, save = "log" }},
-  {{ call = {{ read_memories = {{ agent = "{{{{pack:Your id}}}}" }} }}, save = "mem" }},
 {reflection}
   {{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "Reflected." }} }} }},
 ]

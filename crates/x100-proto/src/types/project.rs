@@ -14,7 +14,7 @@ use x100_core::id::{
     ProjectId, TaskId,
 };
 use x100_core::inbox::InboxItem;
-use x100_core::memory::{NoteName, SkillRef, SkillScope, SkillVersion};
+use x100_core::skill::{SkillName, SkillOrigin, SkillScope, SkillVersion};
 use x100_core::money::Money;
 use x100_core::project::{SettingChange, Settings};
 use x100_core::wait::Wait;
@@ -398,73 +398,48 @@ pub struct Waits {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ListMemories {
-    pub project: ProjectId,
-    pub agent: AgentId,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MemoryNote {
-    pub name: NoteName,
-    /// The commit the agent's main branch was at when the note was read.
-    pub commit: CommitId,
-    /// When the note was last written.
-    pub written: x100_core::time::Timestamp,
-    /// The log events the note was drawn from.
-    pub sources: Vec<x100_core::event::Seq>,
-    /// The note's text, without its front matter.
-    pub body: String,
-}
-
-/// One entry of an agent's scratchpad, its short-term memory, as it counts now.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ScratchNote {
-    pub id: x100_core::scratchpad::ScratchId,
-    pub text: String,
-    pub written: x100_core::time::Timestamp,
-    /// When it was last written or updated.
-    pub touched: x100_core::time::Timestamp,
-    /// When it stops counting; `None` for never.
-    pub expires: Option<x100_core::time::Timestamp>,
-    /// The log event that last wrote it, which a promoted note cites.
-    pub source: x100_core::event::Seq,
-}
-
-/// An agent's memory in its two tiers, which a client shows as separate sections.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Memories {
-    /// Long-term: the curated notes, newest first.
-    pub notes: Vec<MemoryNote>,
-    /// Short-term: the scratchpad's entries that have not expired by the daemon's clock, newest
-    /// first.
-    pub scratchpad: Vec<ScratchNote>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ListSkills {
-    pub project: ProjectId,
-    /// Only this scope's skills; all of them for `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<ProjectId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope: Option<SkillScope>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SkillInfo {
-    pub skill: SkillRef,
-    pub version: SkillVersion,
-    /// When to use it, from its front matter.
-    pub description: String,
-    /// The skill's `SKILL.md`.
-    pub body: String,
+pub struct ReadSkill {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<ProjectId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<SkillScope>,
+    pub name: SkillName,
 }
 
-/// A skill, new or changed, written to the main branch as the builder. Its front matter must
-/// name the skill and say when to use it; `version` is set by the daemon.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillInfo {
+    pub name: SkillName,
+    pub origin: SkillOrigin,
+    pub version: SkillVersion,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<CommitId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shadows: Option<SkillOrigin>,
+    #[serde(default)]
+    pub shadowed: bool,
+    pub description: String,
+    pub body: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assets_path: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WriteSkill {
-    pub project: ProjectId,
-    pub skill: SkillRef,
-    /// The whole `SKILL.md`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<ProjectId>,
+    pub scope: SkillScope,
+    pub name: SkillName,
     pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_revision: Option<CommitId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

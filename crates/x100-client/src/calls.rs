@@ -16,11 +16,11 @@ use x100_core::money::Money;
 use x100_core::project::SettingChange;
 use x100_proto::{
     AddCredential, ArchiveProject, ChangeProjectSetting, ConnectDecisionModel, DecideAction,
-    DeleteProject, DisconnectDecisionModel, ListMemories, ListSkills, LogId, LogPage, Memories,
-    Page, PostComment, ReadLog, Reflect, RemoveCredential, RemoveFile, RenameProject,
-    ReplaceCredential, ResizeTerminal, RevertTeamChange, ScopeCredential, Secret, SetAppearance,
-    SetDecisionModelEnabled, SetEffortRange, SetLeadBudget, SetObjective, SkillWritten, Skills,
-    WriteSkill,
+    DeleteProject, DisconnectDecisionModel, ListSkills, LogId, LogPage, Page, PostComment, ReadLog,
+    ReadSkill, Reflect, RemoveCredential, RemoveFile, RenameProject, ReplaceCredential,
+    ResizeTerminal, RevertTeamChange, ScopeCredential, Secret, SetAppearance,
+    SetDecisionModelEnabled, SetEffortRange, SetLeadBudget, SetObjective, SkillInfo, SkillWritten,
+    Skills, WriteSkill,
 };
 
 use crate::{Client, ClientError};
@@ -552,34 +552,42 @@ impl Client {
         Ok(())
     }
 
-    pub async fn list_memories(
-        &self,
-        project: ProjectId,
-        agent: AgentId,
-    ) -> Result<Memories, ClientError> {
-        self.request(ListMemories { project, agent }).await
-    }
-
-    /// The skills of one scope, or all of them for `None`.
     pub async fn list_skills(
         &self,
-        project: ProjectId,
-        scope: Option<x100_core::memory::SkillScope>,
+        project: Option<ProjectId>,
+        scope: Option<x100_core::skill::SkillScope>,
     ) -> Result<Skills, ClientError> {
         self.request(ListSkills { project, scope }).await
     }
 
-    /// Writes a skill, new or changed, to the main branch as the builder.
+    pub async fn read_skill(
+        &self,
+        project: Option<ProjectId>,
+        scope: Option<x100_core::skill::SkillScope>,
+        name: x100_core::skill::SkillName,
+    ) -> Result<SkillInfo, ClientError> {
+        self.request(ReadSkill {
+            project,
+            scope,
+            name,
+        })
+        .await
+    }
+
     pub async fn write_skill(
         &self,
-        project: ProjectId,
-        skill: x100_core::memory::SkillRef,
+        project: Option<ProjectId>,
+        scope: x100_core::skill::SkillScope,
+        name: x100_core::skill::SkillName,
         text: String,
+        base_revision: Option<x100_core::git::CommitId>,
     ) -> Result<SkillWritten, ClientError> {
         self.request(WriteSkill {
             project,
-            skill,
+            scope,
+            name,
             text,
+            base_revision,
         })
         .await
     }

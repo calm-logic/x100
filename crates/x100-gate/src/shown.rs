@@ -266,7 +266,7 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
         },
         T::AddFile { name, .. } => format!("Add the file {}", shorten(name, 120)),
         T::SetPreview { url } => format!("Point the preview at {}", shorten(url, 200)),
-        T::LoadSkill { skill } => format!("Load the skill {}", skill.name.0),
+        T::LoadSkill { name } => format!("Load the skill {}", name.0),
         T::StartProcess {
             name,
             command,
@@ -288,30 +288,6 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
             title(state, *task),
             shorten(target.shown(), 200)
         ),
-        T::Remember { note, .. } => format!("Save the memory note {}", note.0),
-        T::ScratchWrite { text, .. } => {
-            format!("Note in its scratchpad: \"{}\"", shorten(text, 120))
-        }
-        T::ScratchUpdate { entry, .. } => format!("Update scratchpad entry {entry}"),
-        T::ScratchPrune { entries, agent: a } => {
-            let whose = a.map_or_else(
-                || "its own".to_owned(),
-                |a| format!("{}'s", agent(state, a)),
-            );
-            format!("Prune {} entries of {whose} scratchpad", entries.len())
-        }
-        T::Promote {
-            agent: a,
-            entry,
-            note,
-            ..
-        } => format!(
-            "Promote scratchpad entry {entry} of {} into the memory note {}",
-            agent(state, *a),
-            note.0
-        ),
-        T::ReadNote { note } => format!("Read the memory note {}", note.0),
-        T::SearchNotes { query } => format!("Search its notes for \"{}\"", shorten(query, 120)),
         T::SearchLog { query, .. } => {
             format!("Search the project's log for \"{}\"", shorten(query, 120))
         }
@@ -338,13 +314,7 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
             )
         }
         T::ReadLog { .. } => "Read the project's log".to_owned(),
-        T::ReadMemories { agent: a } => format!("Read {}'s memories", agent(state, *a)),
-        T::ProposeChange(Proposal::Memory { .. }) => "Propose a skill or memory change".into(),
-        T::ProposeChange(Proposal::Correction { agent: a, note, .. }) => format!(
-            "Correct {}'s note {} against the log",
-            agent(state, *a),
-            shorten(&note.0, 80)
-        ),
+        T::ProposeChange(Proposal::Skill { .. }) => "Propose a skill change".into(),
         T::ProposeChange(Proposal::Team {
             changes, telemetry, ..
         }) => format!(

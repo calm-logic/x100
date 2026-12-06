@@ -13,7 +13,7 @@ use x100_core::git::CommitId;
 use x100_core::id::{AgentId, DriverId};
 use x100_core::ledger::LeadsOverTotal;
 use x100_core::machine::{MachineKind, Rejected};
-use x100_core::memory::SkillVersion;
+use x100_core::skill::{SkillScope, SkillVersion};
 use x100_core::money::Money;
 use x100_core::party::Actor;
 use x100_core::task::{Outcome, Report, TaskEvent};
@@ -250,9 +250,10 @@ fn a_second_driver_acting_for_an_agent_is_an_error() {
 }
 
 #[test]
-fn a_direct_skill_change_needs_no_trial_and_a_trial_it_names_must_be_committed() {
+fn a_direct_skill_change_folds_and_updates_version() {
     let f = fernleaf();
     let direct = ProjectEvent::SkillCommitted {
+        scope: SkillScope::Project,
         skill: x100_core::testing::deploy_skill(),
         version: SkillVersion(9),
         commit: CommitId("c".into()),
@@ -260,30 +261,6 @@ fn a_direct_skill_change_needs_no_trial_and_a_trial_it_names_must_be_committed()
     let (mut state, e) = appended(&f, Actor::Daemon, direct);
     state.apply(&e).expect("a direct commit is accepted");
     assert_eq!(state.skills().last().unwrap().version, SkillVersion(9));
-    let compaction = ProjectEvent::MemoryCompacted {
-        agent: f.tech,
-        commit: CommitId("c".into()),
-    };
-    let (mut state, e) = appended(&f, Actor::Daemon, compaction);
-    state.apply(&e).expect("so is a direct compaction");
-}
-
-#[test]
-fn a_note_read_by_an_agent_that_is_not_on_the_team_is_an_error() {
-    let f = fernleaf();
-    let read = |agent| ProjectEvent::NoteRead {
-        agent,
-        note: x100_core::memory::NoteName("auth".into()),
-        commit: CommitId("c".into()),
-    };
-    let (mut state, e) = appended(&f, Actor::Daemon, read(f.tech));
-    state.apply(&e).expect("a read by a member");
-    let (mut state, e) = appended(
-        &f,
-        Actor::Daemon,
-        read(x100_core::id::AgentId::from_u128(404)),
-    );
-    assert_eq!(state.apply(&e).unwrap_err().cause, Corrupt::Unknown);
 }
 
 #[test]

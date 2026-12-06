@@ -1,9 +1,3 @@
-//! An agent's page shows its memory notes and its skills as the daemon lists them from the
-//! repositories, and the trials about it as the daemon lists them, against a scripted daemon on a
-//! socket. The state is core's Fernleaf, whose agents have loaded the deploy skill and whose CEO
-//! put a change to it on trial; the daemon here lists notes the state knows nothing of, as files a
-//! driver wrote after the snapshot would be.
-
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -15,27 +9,18 @@ use tokio::sync::mpsc;
 use x100_app::reflection::{Listed, Pane, Reflection};
 use x100_app::session::Session;
 use x100_client::{Client, Options};
-use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::git::CommitId;
 use x100_core::id::AgentId;
-use x100_core::memory::{NoteName, SkillName, SkillRef, SkillScope, SkillVersion};
-use x100_core::party::Actor;
-use x100_core::scratchpad::ScratchId;
+use x100_core::skill::{SkillName, SkillOrigin, SkillVersion};
 use x100_core::testing::{FERNLEAF, START, daemon_log, deploy_skill, fernleaf};
-use x100_core::time::Timestamp;
-use x100_proto::{
-    Call, ErrorCode, Id, LogPage, Memories, MemoryNote, Message, Page, Response, RpcError,
-    ScratchNote, SkillInfo, Skills, Snapshot,
-};
+use x100_proto::{Call, ErrorCode, Id, Message, Response, RpcError, SkillInfo, Skills, Snapshot};
 
 const WAIT: Duration = Duration::from_secs(20);
 
 struct World {
     snapshot: Snapshot,
-    /// An agent that has loaded the deploy skill, and the CEO, who has not.
     agent: AgentId,
-    other: AgentId,
 }
 
 fn world() -> World {
@@ -53,7 +38,6 @@ fn world() -> World {
             projects: BTreeMap::from([(FERNLEAF, project)]),
         },
         agent,
-        other: f.ceo,
     }
 }
 
@@ -69,103 +53,48 @@ fn err(id: Id, code: ErrorCode, message: &str) -> String {
     Message::Response(Response::err(Some(id), RpcError::new(code, message))).to_line()
 }
 
-fn skill(scope: SkillScope, name: &str, version: u32, description: &str) -> SkillInfo {
+fn skill(
+    origin: SkillOrigin,
+    shadows: Option<SkillOrigin>,
+    name: &str,
+    version: u32,
+    rev: &str,
+    description: &str,
+) -> SkillInfo {
     SkillInfo {
-        skill: SkillRef {
-            scope,
-            name: SkillName(name.into()),
-        },
+        name: SkillName(name.into()),
+        origin,
         version: SkillVersion(version),
+        revision: Some(CommitId(rev.into())),
+        shadows,
+        shadowed: false,
         description: description.into(),
         body: format!(
             "---\nname: {name}\ndescription: {description}\nversion: {version}\n---\n\nSteps for {name}.\n"
         ),
+        assets_path: None,
     }
 }
 
-/// What the daemon lists: two notes, one of which the state does not know, and skills of the
-/// project and of two agents.
-fn memories(w: &World) -> Memories {
-    let note = |name: &str, body: &str, sources: Vec<Seq>| MemoryNote {
-        name: NoteName(name.into()),
-        commit: CommitId("c0ffee".into()),
-        written: Timestamp::from_millis(START.as_millis()),
-        sources,
-        body: body.into(),
-    };
-    let _ = w;
-    Memories {
-        notes: vec![
-            note("stack.md", "We build on SQLite.", vec![Seq(2), Seq(5)]),
-            note("auth.md", "Sessions live in KV.", vec![]),
-            note("ship-needs-vpn", "make ship needs the VPN", vec![Seq(900)]),
-        ],
-        scratchpad: vec![ScratchNote {
-            id: ScratchId(2),
-            text: "tests live in crates/*/tests".into(),
-            written: Timestamp::from_millis(START.as_millis() + 1_000),
-            touched: Timestamp::from_millis(START.as_millis() + 2_000),
-            expires: Some(Timestamp::from_millis(START.as_millis() + 7 * 86_400_000)),
-            source: Seq(901),
-        }],
-    }
-}
-
-/// The log's events about the agent's memory, oldest first: two entries written, the first
-/// promoted into a note and pruned with it, and a third written and pruned.
-fn memory_events(w: &World) -> Vec<Envelope<ProjectEvent>> {
-    let agent = w.agent;
-    let at = |secs: u64| Timestamp::from_millis(START.as_millis() + secs * 1_000);
-    let event = |seq: u64, event: ProjectEvent| Envelope {
-        seq: Seq(seq),
-        at: at(seq),
-        by: Actor::Agent(agent),
-        event,
-    };
-    let write = |seq: u64, entry: u32, text: &str| {
-        event(
-            seq,
-            ProjectEvent::ScratchWritten {
-                agent,
-                entry: ScratchId(entry),
-                text: text.into(),
-                expires: None,
-            },
-        )
-    };
-    vec![
-        write(900, 1, "make ship needs the VPN"),
-        write(901, 2, "tests live in crates/*/tests"),
-        event(
-            902,
-            ProjectEvent::ScratchPromoted {
-                agent,
-                entry: ScratchId(1),
-                source: Seq(900),
-                into: agent,
-                note: NoteName("ship-needs-vpn".into()),
-                commit: CommitId("c0ffee".into()),
-                pruned: true,
-            },
-        ),
-        write(903, 3, "a stale guess"),
-        event(
-            904,
-            ProjectEvent::ScratchPruned {
-                agent,
-                entries: vec![ScratchId(3)],
-            },
-        ),
-    ]
-}
-
-fn skills(w: &World) -> Skills {
+fn skills() -> Skills {
     Skills {
         skills: vec![
-            skill(SkillScope::Shared, "deploy", 3, "How to deploy."),
-            skill(SkillScope::Shared, "lint", 1, "How to lint."),
-            skill(SkillScope::Agent(w.agent), "tuning", 2, "Its own tuning."),
-            skill(SkillScope::Agent(w.other), "secret", 1, "Another agent's."),
+            skill(
+                SkillOrigin::Project,
+                Some(SkillOrigin::Library),
+                "deploy",
+                3,
+                "1234567890abcdef",
+                "How to deploy.",
+            ),
+            skill(
+                SkillOrigin::Library,
+                None,
+                "lint",
+                1,
+                "abcdef1234567890",
+                "How to lint.",
+            ),
         ],
     }
 }
@@ -200,34 +129,7 @@ async fn serve(listener: UnixListener, w: Arc<World>, asked: Arc<Mutex<Vec<Strin
                     id,
                     serde_json::json!({"subscription": 1, "snapshot": w.snapshot}),
                 )),
-                Call::ListMemories(m) if m.agent == w.agent => {
-                    send(ok(id, serde_json::to_value(memories(&w)).unwrap()))
-                }
-                Call::ListMemories(_) => send(ok(
-                    id,
-                    serde_json::to_value(Memories {
-                        notes: vec![],
-                        scratchpad: vec![],
-                    })
-                    .unwrap(),
-                )),
-                Call::ReadLog(r) => {
-                    let mut events = memory_events(&w);
-                    let Page::NewestFirst { before, limit } = r.page else {
-                        panic!("the view reads the newest events: {:?}", r.page);
-                    };
-                    events.reverse();
-                    let events = events
-                        .into_iter()
-                        .filter(|e| before.is_none_or(|b| e.seq < b))
-                        .take(limit as usize)
-                        .collect();
-                    send(ok(
-                        id,
-                        serde_json::to_value(LogPage::Project { events }).unwrap(),
-                    ))
-                }
-                Call::ListSkills(_) => send(ok(id, serde_json::to_value(skills(&w)).unwrap())),
+                Call::ListSkills(_) => send(ok(id, serde_json::to_value(skills()).unwrap())),
                 Call::Unsubscribe(_) => send(ok(id, serde_json::json!({}))),
                 _ => send(err(id, ErrorCode::NotFound, "not scripted")),
             }
@@ -240,8 +142,10 @@ fn names(cards: &[x100_app::reflection::Card]) -> Vec<&str> {
 }
 
 #[test]
-fn an_agents_page_lists_its_notes_and_skills_from_the_repositories() {
-    // As the window tests: a plain test, since the client wakes GPUI's tasks from Tokio's threads.
+fn an_agents_page_lists_skills_and_events_with_no_memory_pane() {
+    assert_eq!(Pane::ALL.len(), 2);
+    assert!(Pane::ALL.iter().all(|(_, name, _)| *name != "Memory"));
+
     let mut cx = TestAppContext::single();
     let rt = tokio::runtime::Runtime::new().unwrap();
     let w = Arc::new(world());
@@ -268,12 +172,7 @@ fn an_agents_page_lists_its_notes_and_skills_from_the_repositories() {
         vcx.run_until_parked();
         std::thread::sleep(Duration::from_millis(5));
         let listed = vcx.read(|cx| view.read(cx).listed(cx));
-        if listed.notes.len() == 3
-            && !listed.scratchpad.is_empty()
-            && listed.notes.iter().all(|n| n.body.is_some())
-            && !listed.memory.scratchpad.history.is_empty()
-            && listed.skills.len() == 3
-        {
+        if listed.skills.len() == 2 && listed.skills.iter().all(|s| s.body.is_some()) {
             break listed;
         }
         assert!(
@@ -282,92 +181,38 @@ fn an_agents_page_lists_its_notes_and_skills_from_the_repositories() {
         );
     };
 
-    // The notes are the files', including one the state has no record of, with what they cite.
-    assert_eq!(
-        names(&listed.notes),
-        ["stack.md", "auth.md", "ship-needs-vpn"]
-    );
-    assert!(
-        listed.notes[0].subtitle.ends_with("from log events #2, #5"),
-        "{:?}",
-        listed.notes[0]
-    );
-    assert_eq!(listed.notes[0].body.as_deref(), Some("We build on SQLite."));
-    assert!(!listed.notes[1].subtitle.contains("from log events"));
-
-    // The scratchpad is a section of its own: its entry is not among the notes, and it says when
-    // it expires and how full the scratchpad is. Each tier's history has the promotion; the
-    // prune of the third entry is only the scratchpad's.
-    assert_eq!(names(&listed.scratchpad), ["Entry 2"]);
-    assert!(
-        listed.scratchpad[0].subtitle.contains("expires "),
-        "{:?}",
-        listed.scratchpad[0]
-    );
-    assert_eq!(
-        listed.memory.scratchpad.usage.as_deref(),
-        Some("1 of 24 entries, 28 of 8000 characters")
-    );
-    let history =
-        |rows: &[x100_client::memory::HistoryRow]| rows.iter().map(|r| r.seq.0).collect::<Vec<_>>();
-    assert_eq!(
-        history(&listed.memory.scratchpad.history),
-        [904, 903, 902, 901, 900]
-    );
-    assert_eq!(history(&listed.memory.long_term.history), [902]);
-    assert!(
-        listed.memory.scratchpad.history[0]
-            .text
-            .starts_with("Pruned 1 scratchpad entries")
-    );
-
-    // The skills are the project's and its own, not another agent's, with versions, and the one
-    // it has loaded says so.
-    assert_eq!(names(&listed.skills), ["deploy", "lint", "tuning"]);
+    assert_eq!(names(&listed.skills), ["deploy", "lint"]);
     assert_eq!(
         listed.skills[0].subtitle,
-        "shared \u{b7} version 3 \u{b7} loaded"
+        "project \u{b7} shadows library \u{b7} version 3 \u{b7} 1234567 \u{b7} loaded"
     );
-    assert_eq!(listed.skills[1].subtitle, "shared \u{b7} version 1");
-    assert_eq!(listed.skills[2].subtitle, "its own \u{b7} version 2");
+    assert_eq!(
+        listed.skills[1].subtitle,
+        "library \u{b7} version 1 \u{b7} abcdef1"
+    );
     let body = listed.skills[0].body.as_deref().unwrap();
     assert!(
         body.contains("How to deploy.") && body.contains("Steps for deploy."),
         "{body}"
     );
-    assert!(
-        !body.contains("name: deploy"),
-        "the front matter is not shown: {body}"
-    );
-    assert_eq!(deploy_skill().name.0, "deploy");
+    assert!(!body.contains("name: deploy"), "{body}");
+    assert_eq!(deploy_skill().0, "deploy");
 
     let asked = asked.lock().unwrap().clone();
-    assert!(asked.contains(&"memories.list".to_owned()), "{asked:?}");
+    assert!(!asked.contains(&"memories.list".to_owned()), "{asked:?}");
     assert!(asked.contains(&"skills.list".to_owned()), "{asked:?}");
 
-    // The signals are the state's own, about this agent's work, newest first.
     let mine: Vec<_> = w.snapshot.projects[&FERNLEAF]
         .signals()
         .iter()
         .rev()
         .filter(|s| s.agent == Some(w.agent))
         .collect();
-    assert!(
-        !mine.is_empty(),
-        "Fernleaf signals something about this agent"
-    );
+    assert!(!mine.is_empty());
     assert_eq!(listed.signals.len(), mine.len());
-    assert!(
-        listed.signals[0]
-            .subtitle
-            .contains(&format!("event {}", mine[0].seq.0)),
-        "{:#?}",
-        listed.signals[0]
-    );
     assert!(vcx.debug_bounds("section-trials").is_none());
     for (kind, shown, hidden) in [
-        (Pane::Memory, "note-0", "skill-0"),
-        (Pane::Skills, "skill-0", "scratch-0"),
+        (Pane::Skills, "skill-0", "signal-0"),
         (Pane::Events, "signal-0", "skill-0"),
     ] {
         view.update(&mut vcx, |r, cx| {
@@ -377,8 +222,5 @@ fn an_agents_page_lists_its_notes_and_skills_from_the_repositories() {
         vcx.run_until_parked();
         assert!(vcx.debug_bounds(shown).is_some(), "{shown}");
         assert!(vcx.debug_bounds(hidden).is_none(), "{hidden}");
-        if kind == Pane::Memory {
-            assert!(vcx.debug_bounds("scratch-0").is_some());
-        }
     }
 }

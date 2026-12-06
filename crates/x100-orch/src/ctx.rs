@@ -7,6 +7,7 @@
 //! end, in the same append. The job clock appends a job's firing on its own, and the reaction to
 //! it comes through here like everything else.
 
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use x100_core::dice::Dice;
@@ -25,6 +26,7 @@ pub(crate) type Events = Vec<(Actor, ProjectEvent)>;
 pub(crate) struct ProjectCtx {
     pub id: ProjectId,
     pub store: ProjectStore,
+    pub data_dir: PathBuf,
     pub clock: Arc<dyn Clock>,
     pub dice: Arc<dyn Dice>,
     /// The daemon's settings, which the watchdog's thresholds are read from after each append.
@@ -46,6 +48,7 @@ impl ProjectCtx {
     pub fn new(
         id: ProjectId,
         store: ProjectStore,
+        data_dir: PathBuf,
         clock: Arc<dyn Clock>,
         dice: Arc<dyn Dice>,
         settings: crate::Settings,
@@ -54,6 +57,7 @@ impl ProjectCtx {
         Arc::new(Self {
             id,
             store,
+            data_dir,
             clock,
             dice,
             settings,
@@ -208,6 +212,7 @@ mod tests {
         let ctx = ProjectCtx::new(
             ProjectId::from_u128(1),
             store,
+            dir.path().to_path_buf(),
             clock,
             Arc::new(SeededDice::new(7)),
             Arc::new(x100_core::settings::DaemonSettings::default),

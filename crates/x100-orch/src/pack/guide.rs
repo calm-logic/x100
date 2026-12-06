@@ -24,7 +24,7 @@ pub(super) fn guide(position: Position) -> String {
         Position::Worker => WORKER_TREE.to_owned(),
     };
     format!(
-        "{who}\n\n{TURNS}\n\n{talk}\n\n{QUESTION_CARDS}\n\n{work}{pace}\n\n{tree}\n\n{COMMENTS}\n\n{SERVERS}\n\n{EVIDENCE} {COVERAGE}\n\n{task} {TASK} {report}\n\n{MEMORY}\n\n{SCRATCHPAD}\n\n{IDS}\n"
+        "{who}\n\n{TURNS}\n\n{talk}\n\n{QUESTION_CARDS}\n\n{work}{pace}\n\n{tree}\n\n{COMMENTS}\n\n{SERVERS}\n\n{EVIDENCE} {COVERAGE}\n\n{task} {TASK} {report}\n\n{SKILLS}\n\n{IDS}\n"
     )
 }
 
@@ -315,25 +315,9 @@ const MEMBER_REPORT: &str = "When you report, your report asks for review of you
      Report a task failed only when a real blocker stops it, never to put it off: x100 starts you \
      on Pending work only when you have room, so a task you are given is yours to do now.";
 
-const MEMORY: &str = "Memory. YOUR MEMORY below indexes the notes you wrote in earlier turns, \
-     for drivers that came before this one and tasks that are over. Read the ones that bear on \
-     your work with `read_note` before you act on it; `search_notes` finds the notes the index \
-     has no room for. Before starting, resuming or reviewing, use `thread` to search and read the \
-     evidence available to this run. `search_log` finds project decisions and scores. `remember` what you will need again and cannot get back from the \
-     files or the log: what was decided and why, how this project works, what the builder wants. \
-     Quote decisions and terms word for word, and give the log events a note comes from. Your \
-     context is replaced when your driver is: what a message or a report told you that your task's \
-     progress note does not hold survives only as a note. Skills are listed below; \
-     `load_skill` reads one when the work is what it describes.";
-
-const SCRATCHPAD: &str = "Scratchpad. YOUR SCRATCHPAD below is your short-term memory, kept apart \
-     from your long-term notes: entries expire, and your manager can read it and promote what \
-     deserves to last. Use `scratch_write` as you work, in a line or two, for whatever will help \
-     the next driver of yours or a related task: a key discovery, a gotcha, a map of the files \
-     and symbols that matter, a build or test quirk, the context of the task. Keep it true: \
-     `scratch_update` an entry that changed and `scratch_prune` one that no longer holds. It is \
-     small on purpose (the oldest entry makes room for a new one), so put what must last in a \
-     note with `remember`, and what must be done in your progress note.";
+const SKILLS: &str = "Before starting, resuming or reviewing, use `thread` to search and read the \
+     evidence available to this run. `search_log` finds project decisions and scores. Skills are \
+     listed below; `load_skill` reads one when the work is what it describes.";
 
 const IDS: &str = "Ids. Use only ids you were given: here, in a turn's input or in a tool's \
      result. Never make one up.";

@@ -477,7 +477,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
             &[],
         ),
         Tool::SetPreview => object(&[("url", text("The address to preview."))], &[]),
-        Tool::LoadSkill => object(&[("skill", skill_ref())], &[]),
+        Tool::LoadSkill => object(&[("name", text("The skill's name."))], &[]),
         Tool::StartProcess => object(
             &[
                 ("name", text("A name for the process, unique among yours.")),
@@ -512,74 +512,6 @@ pub(crate) fn schema(tool: Tool) -> Value {
             ],
             &[],
         ),
-        Tool::Remember => object(
-            &[
-                ("note", text("The note's name.")),
-                ("body", text("The note, in Markdown.")),
-            ],
-            &[(
-                "sources",
-                array(
-                    count("An event's number in the log, as `search_log` shows it."),
-                    "The log events the note was drawn from.",
-                ),
-            )],
-        ),
-        Tool::ScratchWrite => object(
-            &[(
-                "text",
-                text("The entry: one fact or map, at most 1000 characters."),
-            )],
-            &[(
-                "ttl_hours",
-                count("How long it lasts, in hours from now: 168 if left out, at most 720."),
-            )],
-        ),
-        Tool::ScratchUpdate => object(
-            &[("entry", count("The entry's number."))],
-            &[
-                ("text", text("The entry's new text.")),
-                (
-                    "ttl_hours",
-                    count("How long it lasts from now, in hours: at most 720."),
-                ),
-            ],
-        ),
-        Tool::ScratchPrune => object(
-            &[(
-                "entries",
-                array(count("An entry's number."), "The entries to take out."),
-            )],
-            &[(
-                "agent",
-                id(
-                    AgentId::PREFIX,
-                    "A direct report whose scratchpad it is; yours if left out.",
-                ),
-            )],
-        ),
-        Tool::Promote => object(
-            &[
-                (
-                    "agent",
-                    id(AgentId::PREFIX, "The direct report whose entry it is."),
-                ),
-                ("entry", count("The entry's number.")),
-                (
-                    "note",
-                    text("The long-term note's name, which a note of that name is replaced by."),
-                ),
-            ],
-            &[(
-                "prune",
-                json!({ "type": "boolean", "description": "Take the entry out of the scratchpad afterwards." }),
-            )],
-        ),
-        Tool::ReadNote => object(
-            &[("note", text("The note's name, as the index lists it."))],
-            &[],
-        ),
-        Tool::SearchNotes => object(&[("query", text("Words to find in your notes."))], &[]),
         Tool::SearchLog => object(
             &[("query", text("Words that must all appear in an event."))],
             &[(
@@ -678,7 +610,6 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 count("The last event's place, or leave it out for the end."),
             )],
         ),
-        Tool::ReadMemories => object(&[("agent", id(AgentId::PREFIX, "The agent."))], &[]),
         Tool::ProposeChange => proposal(),
         Tool::ListIntegrations => object(&[], &[]),
         Tool::LinkProject => object(
@@ -1678,25 +1609,6 @@ fn lead_spec() -> Value {
             ("charter", text("What the lead is for and how it works.")),
             ("effort", effort_range("The range its drivers may run at.")),
             ("budget", money("Its budget.")),
-        ],
-        &[],
-    )
-}
-
-fn skill_ref() -> Value {
-    object(
-        &[
-            (
-                "scope",
-                one_of(
-                    vec![
-                        unit("shared", "Shared in the project."),
-                        variant("agent", id(AgentId::PREFIX, "The agent whose own it is.")),
-                    ],
-                    "Whose skill it is.",
-                ),
-            ),
-            ("name", text("The skill's name.")),
         ],
         &[],
     )

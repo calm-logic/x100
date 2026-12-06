@@ -993,12 +993,11 @@ fn a_process_is_started_once_by_name_and_stopped_only_while_it_runs() {
 mod coverage;
 mod evidence;
 mod forgiving;
-mod memory;
 mod no_chief;
 mod reflect;
 mod reshape;
-mod scratchpad;
 mod search;
+mod skills;
 mod spec_curation;
 mod spec_refs;
 mod tree;

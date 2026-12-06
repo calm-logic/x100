@@ -31,7 +31,7 @@ pub enum Target {
     Credential(CredentialRef),
     /// A path given to the project's agents, by the path it shows.
     Grant(std::path::PathBuf),
-    Skill(x100_core::memory::SkillRef),
+    Skill(x100_core::skill::SkillScope, x100_core::skill::SkillName),
     /// A row of a thread that opens and folds, by its key.
     Fold(String),
     /// A run of a task: Enter opens its thread on the agent's page.

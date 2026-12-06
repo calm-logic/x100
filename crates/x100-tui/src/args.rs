@@ -59,6 +59,12 @@ commands:
                                    machine as you and asks you first, on a terminal
   after-merge clear [--project ID] clear it
   after-merge run [--project ID]   run it now on main as it is; print the commit
+  skills [--project ID] [--scope library|project] [--json]
+                                   list skills: name, origin, version, revision, shadows, description
+  skills read NAME [--project ID] [--scope library|project] [--json]
+                                   print a skill's SKILL.md, or JSON with --json
+  skills write NAME --scope library|project [--project ID] [--base REV] TEXT|-
+                                   write a skill, print version and commit id
 
 Output is one record per line, fields separated by a tab. The project defaults to $X100_PROJECT,
 then the one last open in the full screen, then the only one.
@@ -136,6 +142,25 @@ pub enum Command {
     AfterMerge {
         project: Option<ProjectId>,
         what: AfterMergeCmd,
+    },
+    Skills {
+        project: Option<ProjectId>,
+        scope: Option<x100_core::skill::SkillScope>,
+        what: SkillsCmd,
+        json: bool,
+    },
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum SkillsCmd {
+    List,
+    Read {
+        name: x100_core::skill::SkillName,
+    },
+    Write {
+        name: x100_core::skill::SkillName,
+        text: String,
+        base_revision: Option<x100_core::git::CommitId>,
     },
 }
 
@@ -220,6 +245,8 @@ struct Flags {
     from: Option<x100_core::time::Timestamp>,
     to: Option<x100_core::time::Timestamp>,
     json: bool,
+    scope: Option<x100_core::skill::SkillScope>,
+    base: Option<x100_core::git::CommitId>,
     filter: x100_core::task_search::TaskFilter,
     positional: Vec<String>,
 }
@@ -250,6 +277,8 @@ fn flags(rest: Vec<String>) -> Result<Flags, String> {
         from: None,
         to: None,
         json: false,
+        scope: None,
+        base: None,
         filter: Default::default(),
         positional: Vec::new(),
     };
@@ -311,6 +340,18 @@ fn flags(rest: Vec<String>) -> Result<Flags, String> {
                 }
             }
             "--json" => f.json = true,
+            "--scope" => {
+                let v = value("library or project")?;
+                f.scope = Some(match v.as_str() {
+                    "library" => x100_core::skill::SkillScope::Library,
+                    "project" => x100_core::skill::SkillScope::Project,
+                    other => return Err(format!("--scope takes library or project, not {other}")),
+                });
+            }
+            "--base" => {
+                let v = value("a commit id")?;
+                f.base = Some(x100_core::git::CommitId(v));
+            }
             "--under" => f.filter.under = Some(value("a task, as T-004 or its id")?),
             "--parent" => f.filter.parent = Some(value("a task, as T-004 or its id")?),
             "--assignee" => f.filter.assignee.push(value("an agent's role or id")?),
@@ -520,6 +561,41 @@ fn command(name: &str, rest: Vec<String>) -> Result<Command, String> {
             Command::AfterMerge {
                 project: f.project,
                 what,
+            }
+        }
+        "skills" => {
+            let what = match f.positional.first().map(String::as_str) {
+                None => SkillsCmd::List,
+                Some("read") => {
+                    let [_, skill] = f.positional.as_slice() else {
+                        return Err("skills read takes one skill name".into());
+                    };
+                    SkillsCmd::Read {
+                        name: x100_core::skill::SkillName(skill.clone()),
+                    }
+                }
+                Some("write") => {
+                    if f.scope.is_none() {
+                        return Err("skills write requires --scope library|project".into());
+                    }
+                    let [_, skill, text] = f.positional.as_slice() else {
+                        return Err("skills write takes NAME and TEXT (or - for stdin)".into());
+                    };
+                    SkillsCmd::Write {
+                        name: x100_core::skill::SkillName(skill.clone()),
+                        text: text.clone(),
+                        base_revision: f.base,
+                    }
+                }
+                Some(other) => {
+                    return Err(format!("skills takes read or write, not {other}"));
+                }
+            };
+            Command::Skills {
+                project: f.project,
+                scope: f.scope,
+                what,
+                json: f.json,
             }
         }
         other => return Err(format!("no command {other}; try x100 help")),

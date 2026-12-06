@@ -459,6 +459,12 @@ pub async fn run(client: Client, command: Command, remember: &Remember) -> Resul
             let id = project_for(&client, project, remember)?;
             after_merge(&client, id, what).await
         }
+        Command::Skills {
+            project,
+            scope,
+            what,
+            json,
+        } => skills(&client, remember, project, scope, what, json).await,
         Command::Log {
             project,
             last,
@@ -675,5 +681,92 @@ async fn chat(client: &Client, id: ProjectId, follow: Follow) -> Result<(), Stop
             };
         }
         changed(&mut changes, deadline).await?;
+    }
+}
+
+fn origin_str(origin: x100_core::skill::SkillOrigin) -> &'static str {
+    match origin {
+        x100_core::skill::SkillOrigin::Project => "project",
+        x100_core::skill::SkillOrigin::Library => "library",
+        x100_core::skill::SkillOrigin::Shipped => "shipped",
+    }
+}
+
+async fn skills(
+    client: &Client,
+    remember: &Remember,
+    project: Option<ProjectId>,
+    scope: Option<x100_core::skill::SkillScope>,
+    what: crate::args::SkillsCmd,
+    json: bool,
+) -> Result<(), Stop> {
+    use crate::args::SkillsCmd;
+    let resolved_project = match (project, scope) {
+        (Some(p), _) => Some(project_for(client, Some(p), remember)?),
+        (None, Some(x100_core::skill::SkillScope::Project)) => {
+            Some(project_for(client, None, remember)?)
+        }
+        (None, _) => None,
+    };
+    match what {
+        SkillsCmd::List => {
+            let listed = client.list_skills(resolved_project, scope).await?;
+            if json {
+                let text = serde_json::to_string_pretty(&listed)
+                    .map_err(|e| Stop::Failed(e.to_string()))?;
+                return out(&text);
+            }
+            for s in listed.skills {
+                let rev = s.revision.as_ref().map_or("-", |c| c.0.as_str());
+                let shadow = if let Some(over) = s.shadows {
+                    format!("shadows:{}", origin_str(over))
+                } else if s.shadowed {
+                    "shadowed".into()
+                } else {
+                    "-".into()
+                };
+                out(&format!(
+                    "{}\t{}\tv{}\t{rev}\t{shadow}\t{}",
+                    s.name.0,
+                    origin_str(s.origin),
+                    s.version.0,
+                    field(&s.description),
+                ))?;
+            }
+            Ok(())
+        }
+        SkillsCmd::Read { name } => {
+            let skill = client.read_skill(resolved_project, scope, name).await?;
+            if json {
+                let text = serde_json::to_string_pretty(&skill)
+                    .map_err(|e| Stop::Failed(e.to_string()))?;
+                return out(&text);
+            }
+            let mut stdout = std::io::stdout().lock();
+            stdout.write_all(skill.body.as_bytes())?;
+            stdout.flush()?;
+            Ok(())
+        }
+        SkillsCmd::Write {
+            name,
+            text,
+            base_revision,
+        } => {
+            let scope = scope
+                .ok_or_else(|| Stop::Usage("skills write requires --scope library|project".into()))?;
+            let body = message(text).await?;
+            let written = client
+                .write_skill(resolved_project, scope, name.clone(), body, base_revision)
+                .await?;
+            if json {
+                let text = serde_json::to_string_pretty(&written)
+                    .map_err(|e| Stop::Failed(e.to_string()))?;
+                return out(&text);
+            }
+            out(&format!(
+                "{}\tv{}\t{}",
+                name.0, written.version.0, written.commit.0
+            ))
+        }
     }
 }

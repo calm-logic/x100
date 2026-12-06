@@ -1,95 +1,88 @@
-//! The builder's view of the memory and skill repositories, and the one way the builder changes a
-//! skill. Every file is read and written through `x100-memory`. A change is a commit on main and a
-//! `SkillCommitted` event in the same step. Reflection commits its changes the same way.
-
-use std::path::PathBuf;
+use std::path::Path;
 
 use x100_core::event::ProjectEvent;
 use x100_core::git::CommitId;
-use x100_core::id::AgentId;
-use x100_core::memory::{SkillRef, SkillScope, SkillVersion};
 use x100_core::party::Actor;
-use x100_memory::{Memory, Note, Skill, Target};
+use x100_core::skill::{SkillName, SkillScope, SkillVersion};
+use x100_skills::{Skill, Skills};
 
 use crate::builder::Refused;
 use crate::ctx::ProjectCtx;
 
-fn memory(ctx: &ProjectCtx) -> Result<Memory, Refused> {
-    let dir: Option<PathBuf> = ctx.git().map(|g| g.project_dir().to_owned());
-    dir.map(|d| Memory::new(&d)).ok_or_else(|| {
-        Refused::WrongState("the project has no code directory yet, so no memory or skills".into())
-    })
+fn open(data_dir: &Path, project_dir: Option<&Path>) -> Skills {
+    match project_dir {
+        Some(dir) => Skills::for_project(data_dir, dir),
+        None => Skills::library(data_dir),
+    }
 }
 
-fn failed(e: x100_memory::Error) -> Refused {
+fn failed(e: x100_skills::Error) -> Refused {
     match e {
-        x100_memory::Error::NotFound(m) => Refused::NotFound(m),
-        x100_memory::Error::Invalid(m) => Refused::Rejected(m),
+        x100_skills::Error::NotFound(m) => Refused::NotFound(m),
+        x100_skills::Error::Invalid(m) | x100_skills::Error::Conflict(m) => Refused::Rejected(m),
         other => Refused::WrongState(other.to_string()),
     }
 }
 
-/// An agent's notes on main, newest first. A project that has no code directory has none.
-pub(crate) fn memories(ctx: &ProjectCtx, agent: AgentId) -> Result<Vec<Note>, Refused> {
-    if ctx.store.log.with_state(|s| s.agent(agent).is_none()) {
-        return Err(Refused::NotFound(format!("no agent {agent}")));
-    }
-    match memory(ctx) {
-        Ok(m) => m.notes(agent).map_err(failed),
-        Err(_) => Ok(Vec::new()),
-    }
+pub(crate) fn skills(
+    data_dir: &Path,
+    project_dir: Option<&Path>,
+    scope: Option<SkillScope>,
+) -> Result<Vec<Skill>, Refused> {
+    let repo = open(data_dir, project_dir);
+    let _ = repo.ensure_library();
+    repo.list(scope).map_err(failed)
 }
 
-/// The skills of one scope on main, or the shared ones and every agent's own for `None`.
-pub(crate) fn skills(ctx: &ProjectCtx, scope: Option<SkillScope>) -> Result<Vec<Skill>, Refused> {
-    let Ok(mem) = memory(ctx) else {
-        return Ok(Vec::new());
-    };
-    let scopes: Vec<SkillScope> = match scope {
-        Some(s) => vec![s],
-        None => {
-            let agents: Vec<AgentId> = ctx
-                .store
-                .log
-                .with_state(|s| s.agents().map(|a| a.id).collect());
-            std::iter::once(SkillScope::Shared)
-                .chain(agents.into_iter().map(SkillScope::Agent))
-                .collect()
-        }
-    };
-    let mut out = Vec::new();
-    for scope in scopes {
-        out.extend(mem.skills(scope, &Target::Main).map_err(failed)?);
+pub(crate) fn read_skill(
+    data_dir: &Path,
+    project_dir: Option<&Path>,
+    scope: Option<SkillScope>,
+    name: &SkillName,
+) -> Result<Skill, Refused> {
+    let repo = open(data_dir, project_dir);
+    let _ = repo.ensure_library();
+    match scope {
+        Some(s) => repo.read_scope(s, name),
+        None => repo.resolve(name),
     }
-    Ok(out)
+    .map_err(failed)
 }
 
-/// Writes a skill to main as the builder, raising its version, and records the change.
 pub(crate) fn write_skill(
-    ctx: &ProjectCtx,
-    skill: SkillRef,
+    data_dir: &Path,
+    ctx: Option<&ProjectCtx>,
+    scope: SkillScope,
+    name: SkillName,
     text: String,
+    base_revision: Option<CommitId>,
 ) -> Result<(SkillVersion, CommitId), Refused> {
-    if let SkillScope::Agent(a) = skill.scope
-        && ctx.store.log.with_state(|s| s.agent(a).is_none())
-    {
-        return Err(Refused::NotFound(format!("no agent {a}")));
+    if scope == SkillScope::Project && ctx.is_none() {
+        return Err(Refused::Rejected(
+            "a project is required for project skills".into(),
+        ));
     }
-    let mem = memory(ctx)?;
-    crate::recall::ensure_shared(ctx);
-    let w = ctx.writer();
-    let message = format!("skill {}: written by the builder", skill.name.0);
-    let (version, commit) = mem
-        .write_skill(&skill, &text, &Target::Main, &message)
+    let repo = open(data_dir, ctx.map(|c| c.store.dir.as_path()));
+    let _ = repo.ensure_library();
+    let message = format!("skill {}: written by the builder", name.0);
+    if let Some(ctx) = ctx {
+        let w = ctx.writer();
+        let (version, commit) = repo
+            .write(scope, &name, &text, base_revision.as_ref(), &message)
+            .map_err(failed)?
+            .ok_or_else(|| Refused::Rejected(format!("{} already says that", name.0)))?;
+        w.append(vec![(
+            Actor::Builder,
+            ProjectEvent::SkillCommitted {
+                scope,
+                skill: name,
+                version,
+                commit: commit.clone(),
+            },
+        )])?;
+        return Ok((version, commit));
+    }
+    repo.write(scope, &name, &text, base_revision.as_ref(), &message)
         .map_err(failed)?
-        .ok_or_else(|| Refused::Rejected(format!("{} already says that", skill.name.0)))?;
-    w.append(vec![(
-        Actor::Builder,
-        ProjectEvent::SkillCommitted {
-            skill,
-            version,
-            commit: commit.clone(),
-        },
-    )])?;
-    Ok((version, commit))
+        .ok_or_else(|| Refused::Rejected(format!("{} already says that", name.0)))
 }

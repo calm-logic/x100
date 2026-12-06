@@ -49,11 +49,6 @@ steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Demo\n- **BRD-1** The builder follows the work over MCP.\n- BRD-4: Read the [release guide](https://example.org/guide).\n" } } },
   { call = { raise_task = { title = "Demo page", ask = "One page that says hello.", attachments = [], serves = { spec = "brd", section = "Demo" }, size = 3 } }, save = "page" },
   { call = { comment = { on = "{{page.task}}", body = "Start with the header." } } },
-  { call = { scratch_write = { text = "make ship needs the VPN", ttl_hours = 1 } } },
-  { call = { scratch_write = { text = "tests live in crates/*/tests" } } },
-  { call = { scratch_write = { text = "the stale guess" } } },
-  { call = { promote = { agent = "{{pack:Your id}}", entry = 1, note = "ship-needs-vpn", prune = true } } },
-  { call = { scratch_prune = { entries = [3] } } },
   { call = { message = { to = "builder", body = "Blue or green?", attachments = [] } }, save = "question" },
   { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on the colour.", done = 10 } } } },
 ]
@@ -678,33 +673,73 @@ async fn the_builder_runs_a_project_over_mcp() {
     let activity = call(&mcp, "activity", json!({})).await;
     assert!(activity.contains("calls message"), "{activity}");
 
-    // The chief's memory is two sections, each with its own rows and its own history: the note
-    // the chief promoted is long-term, the entry it kept is short-term, and the promotion and the
-    // prune are in the scratchpad's history, the promotion in the notes' too.
-    let memory = call(&mcp, "memory", json!({})).await;
-    let long = memory
-        .find("## Long-term memory")
-        .expect("the notes' section");
-    let short = memory
-        .find("## Short-term scratchpad")
-        .expect("the scratchpad's");
-    assert!(long < short, "{memory}");
-    let (notes, scratch) = (&memory[long..short], &memory[short..]);
-    assert!(notes.contains("ship-needs-vpn"), "{memory}");
-    assert!(notes.contains("make ship needs the VPN"), "{memory}");
-    assert!(!notes.contains("tests live in crates"), "{memory}");
-    assert!(scratch.contains("Entry 2"), "{memory}");
-    assert!(scratch.contains("1 of 24 entries"), "{memory}");
-    assert!(scratch.contains("tests live in crates/*/tests"), "{memory}");
-    assert!(!scratch.contains("Entry 1 ("), "{memory}");
-    assert!(scratch.contains("expires"), "{memory}");
+    let tools = mcp.list_all_tools().await.expect("tool list");
     assert!(
-        notes.contains("Promoted scratchpad entry 1")
-            && scratch.contains("Promoted scratchpad entry 1"),
-        "{memory}"
+        tools.iter().all(|t| t.name != "memory"),
+        "removed builder tool memory must not exist"
     );
-    assert!(!notes.contains("Pruned 1 scratchpad entries"), "{memory}");
-    assert!(scratch.contains("Pruned 1 scratchpad entries"), "{memory}");
+    let skills = call(&mcp, "skills", json!({})).await;
+    for builtin in [
+        "brand-kit",
+        "brand-voice",
+        "build-and-verify",
+        "design",
+        "executive-summary",
+    ] {
+        assert!(skills.contains(builtin), "missing {builtin} in:\n{skills}");
+    }
+    assert!(skills.contains("/x100/skills/brand-kit"), "{skills}");
+
+    let design = call(&mcp, "read_skill", json!({ "name": "design" })).await;
+    assert!(design.contains("name: design"), "{design}");
+
+    let wrote = call(
+        &mcp,
+        "write_skill",
+        json!({
+            "name": "design",
+            "scope": "project",
+            "text": "---\nname: design\ndescription: Project design.\n---\n\nProject override.\n",
+        }),
+    )
+    .await;
+    assert!(wrote.contains("version 2 at commit "), "{wrote}");
+    let rev = wrote
+        .split("at commit ")
+        .nth(1)
+        .unwrap()
+        .trim_end_matches('.')
+        .to_owned();
+
+    let after = call(&mcp, "skills", json!({})).await;
+    assert!(after.contains("shadows library"), "{after}");
+
+    let (conflict, is_err) = try_call(
+        &mcp,
+        "write_skill",
+        json!({
+            "name": "design",
+            "scope": "project",
+            "text": "---\nname: design\ndescription: Stale.\n---\n\nStale.\n",
+        }),
+    )
+    .await;
+    assert!(is_err && conflict.contains("base_revision"), "{conflict}");
+
+    let updated = call(
+        &mcp,
+        "write_skill",
+        json!({
+            "name": "design",
+            "scope": "project",
+            "base_revision": rev,
+            "text": "---\nname: design\ndescription: Project design v3.\n---\n\nUpdated override.\n",
+        }),
+    )
+    .await;
+    assert!(updated.contains("version 3 at commit "), "{updated}");
+    let read_back = call(&mcp, "read_skill", json!({ "name": "design" })).await;
+    assert!(read_back.contains("Updated override."), "{read_back}");
 
     // A refusal is a result the model reads, with the reason.
     let (refused, is_error) = try_call(&mcp, "task", json!({ "task": "T-999" })).await;
@@ -2306,7 +2341,7 @@ steps = [
   { text = "Asking a helper to look.", source = "t-2" },
   { child = "run-1", start = "Explore", detail = "look around" },
   { child = "run-1", say = "The log is read in x100-store.", source = "c-1" },
-  { call = { scratch_write = { text = "helpers are cheap" } } },
+  { call = { load_skill = { name = "design" } } },
   { text = "That is the turn." },
 ]
 after_end = [

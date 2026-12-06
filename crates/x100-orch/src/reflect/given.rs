@@ -7,7 +7,6 @@ use std::fmt::Write as _;
 
 use x100_core::event::Seq;
 use x100_core::fold::ProjectState;
-use x100_core::memory::SkillScope;
 use x100_core::party::Party;
 use x100_core::signal::{Signal, Trigger};
 use x100_core::task::{Outcome, TaskState};
@@ -84,29 +83,17 @@ pub(crate) fn ask(s: &ProjectState, trigger: Trigger, title: &str, from: Seq, to
     };
     format!(
         "{title}\n\nWhy now: {}\n\n{}\n\
-         Read the log of the work, events {} to {}, with `read_log`, and what your agents \
-         remember, with `read_memories`: it shows each agent's long-term notes and, apart from \
-         them, its scratchpad. The log is the ground truth. Then:\n\
-         - Check each note against the log. Correct a note the log shows to be wrong with \
-         `propose_change` (a correction), citing the events that show it. Corrections cite their source events.\n\
-         - Go through each scratchpad. An entry the log bears out that a later task will need \
-         is a discovery worth keeping: `promote` it into a note of its agent (with `prune` to \
-         take it out), which records where it came from. An entry the log shows false or \
-         done with: `scratch_prune` it. `promote` only adds a note from an entry; every other \
-         change to long-term notes is a `propose_change`.\n\
-         - Compact a memory that has grown, keeping what is used: `propose_change` (a change to \
-         compact_memory), with probe questions whose answers are in the notes now.\n\
-         - Improve a skill that would have helped, or write a new one: `propose_change` (a change \
-         of edit_skill or new_skill), with past tasks that ended accepted and checks to run on \
-         them.\n\
+         Read the log of the work, events {} to {}, with `read_log`. Then:\n\
+         - Improve a skill that would have helped, or write a new project skill: `propose_change` \
+         (`skill` with `edit_skill` or `new_skill`).\n\
          - Propose a change to the team only with the telemetry that shows the need: \
-         `propose_change` (team): add a lead, fold one into another, promote a worker, retire \
+         `propose_change` (`team`): add a lead, fold one into another, promote a worker, retire \
          one, or rewrite a charter. {team}\n\
          Each proposal names in `signals` the events of the signals above that prompted it, so \
-         the builder can see why. Skill changes and memory compactions are committed directly. \
+         the builder can see why. Project skill changes are committed directly. \
          Quote decisions and terms word for word rather than summarise them.\n\
          This reflection runs beside your other work and never comes before the builder: a \
-         message or a task from the builder is answered first. You change notes and skills and \
+         message or a task from the builder is answered first. You update project skills and \
          propose team changes; the project's work stays with your leads. Report this task when \
          you are done, saying what you changed and which signals prompted it.\n\n{accepted}",
         why(s, trigger),
@@ -171,12 +158,8 @@ pub(crate) fn signals_text(s: &ProjectState, signals: &[&Signal]) -> String {
     let mut by_kind: BTreeMap<&str, usize> = BTreeMap::new();
     for g in &order {
         for skill in &g.skills {
-            let scope = match skill.scope {
-                SkillScope::Shared => "shared".to_owned(),
-                SkillScope::Agent(a) => format!("{}'s own", who(s, Party::Agent(a))),
-            };
             by_skill
-                .entry(format!("{} ({scope})", skill.name.0))
+                .entry(skill.0.clone())
                 .or_default()
                 .push(g.seq.0);
         }

@@ -1,0 +1,45 @@
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f8f8f6, #111214);
+  --surface: light-dark(#f0efe9, #191b1f);
+  --surface-raised: light-dark(#ffffff, #22252b);
+  --field: light-dark(#e8e7e0, #262a30);
+  --ink: light-dark(#16171a, #eceef0);
+  --muted: light-dark(#5c6066, #9ba1a8);
+  --accent: light-dark(#1f5c4d, #4ca892);
+  --accent-ink: light-dark(#f8f8f6, #0f1413);
+  --divider: light-dark(rgba(22, 23, 26, 0.1), rgba(236, 238, 240, 0.1));
+  --ok: light-dark(#1f6e43, #4db87a);
+  --warn: light-dark(#945800, #e09f3e);
+  --danger: light-dark(#b3261e, #e56b65);
+
+  --font-display: system-ui, sans-serif;
+  --font-body: system-ui, sans-serif;
+  --font-mono: ui-monospace, monospace;
+  --text-h1: clamp(2rem, 1.5rem + 2vw, 2.75rem);
+  --text-h2: clamp(1.5rem, 1.25rem + 1vw, 1.875rem);
+  --text-h3: 1.25rem;
+  --text-body: 1rem;
+  --text-small: 0.875rem;
+  --text-meta: 0.8125rem;
+
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 24px;
+  --s-6: 32px;
+  --s-7: 48px;
+  --s-8: 64px;
+
+  --r-control: 6px;
+  --r-surface: 10px;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}

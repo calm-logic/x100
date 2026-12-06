@@ -1,39 +1,27 @@
-//! Reflection reads the log and proposes changes to memories, skills and the team.
-
 use std::collections::BTreeMap;
 
 use x100_core::agent::Position;
 use x100_core::event::{ProjectEvent, Seq};
 use x100_core::id::AgentId;
 use x100_core::ledger::Budgets;
-use x100_core::memory::MemoryChange;
-use x100_core::memory::{NoteName, SkillScope};
 use x100_core::party::{Actor, Party};
+use x100_core::skill::SkillChange;
 use x100_core::team::{Team, TeamChange, TeamChanged, TeamOp, TeamStep};
 use x100_core::tool::Proposal;
+use x100_skills::Skills;
 
-use super::memory::MemoryPlan;
+use super::skills::RecallPlan;
 use super::{At, Plan, Refusal, who};
 use crate::ids::new_id;
 
-/// The most events one `read_log` call returns.
 pub(crate) const READ_LOG_MAX: u64 = 200;
 
-/// The longest charter a team change may write, in characters. A charter is read in every start
-/// pack of its agent, so one that grows without limit costs every turn.
 pub(crate) const CHARTER_CHARS: usize = 2_000;
 
-fn memory(memory: MemoryPlan) -> Plan {
+fn recall(recall: RecallPlan) -> Plan {
     Plan {
-        memory: Some(memory),
+        recall: Some(recall),
         ..Plan::default()
-    }
-}
-
-fn need_code_dir(at: &At) -> Result<(), Refusal> {
-    match at.project.code_dir {
-        Some(_) => Ok(()),
-        None => Err("memory and skills require a project code directory".into()),
     }
 }
 
@@ -49,7 +37,7 @@ pub(crate) fn read_log(at: &At, from: Seq, to: Option<Seq>) -> Result<Plan, Refu
     {
         return Err("`to` comes before `from`".into());
     }
-    Ok(memory(MemoryPlan::ReadLog {
+    Ok(recall(RecallPlan::ReadLog {
         from,
         to: to.map_or(last, |t| t.0.min(last)),
     }))
@@ -58,17 +46,9 @@ pub(crate) fn read_log(at: &At, from: Seq, to: Option<Seq>) -> Result<Plan, Refu
 pub(crate) fn propose(at: &At, proposal: &Proposal) -> Result<Plan, Refusal> {
     cites(at, proposal.signals())?;
     match proposal {
-        Proposal::Correction {
-            agent,
-            note,
-            body,
-            sources,
-            ..
-        } => correction(at, *agent, note, body, sources),
-        Proposal::Memory { change, .. } => {
-            need_code_dir(at)?;
-            check_change(at, change)?;
-            Ok(memory(MemoryPlan::Commit {
+        Proposal::Skill { change, .. } => {
+            check_change(change)?;
+            Ok(recall(RecallPlan::CommitSkill {
                 change: change.clone(),
             }))
         }
@@ -81,8 +61,6 @@ pub(crate) fn propose(at: &At, proposal: &Proposal) -> Result<Plan, Refusal> {
     }
 }
 
-/// Each cited event must have made a signal, and a reflection that was given signals must cite
-/// the ones behind each proposal, so the builder can see why it was made.
 fn cites(at: &At, signals: &[Seq]) -> Result<(), Refusal> {
     if let Some(bad) = signals
         .iter()
@@ -105,53 +83,12 @@ fn cites(at: &At, signals: &[Seq]) -> Result<(), Refusal> {
     Ok(())
 }
 
-fn correction(
-    at: &At,
-    agent: AgentId,
-    note: &NoteName,
-    body: &str,
-    sources: &[Seq],
-) -> Result<Plan, Refusal> {
-    need_code_dir(at)?;
-    at.live_agent(agent)?;
-    let note = x100_memory::Memory::note_name(note).map_err(|e| e.to_string())?;
-    if body.trim().is_empty() {
-        return Err("the corrected note is empty".into());
-    }
-    if sources.is_empty() {
-        return Err(
-            "a correction cites the events that show the note wrong: name them in `sources`".into(),
-        );
-    }
-    let last = at.state.seq().map_or(0, |s| s.0);
-    if let Some(bad) = sources.iter().find(|s| s.0 == 0 || s.0 > last) {
-        return Err(format!("event {} is not in the log", bad.0));
-    }
-    Ok(memory(MemoryPlan::Correct {
-        agent,
-        note,
-        body: body.to_owned(),
-        sources: sources.to_vec(),
-    }))
-}
-
-/// What the state alone can say of a change. Whether a skill exists is the repository's to say.
-fn check_change(at: &At, change: &MemoryChange) -> Result<(), Refusal> {
+fn check_change(change: &SkillChange) -> Result<(), Refusal> {
     match change {
-        MemoryChange::EditSkill { skill, body } | MemoryChange::NewSkill { skill, body } => {
-            if let SkillScope::Agent(owner) = skill.scope {
-                at.live_agent(owner)?;
-            }
+        SkillChange::EditSkill { name, body } | SkillChange::NewSkill { name, body } => {
+            Skills::validate_name(name).map_err(|e| e.to_string())?;
             if body.trim().is_empty() {
                 return Err("the skill is empty".into());
-            }
-        }
-        MemoryChange::CompactMemory { agent, notes } => {
-            at.live_agent(*agent)?;
-            if notes.is_empty() {
-                return Err(
-                    "a compaction names every note the memory keeps: it cannot keep none".into(),
-                );
             }
         }
     }

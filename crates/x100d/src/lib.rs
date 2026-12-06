@@ -207,6 +207,7 @@ impl Daemon {
                 builds,
                 proxy: Some((opened.proxy.clone(), opened.certificate.clone())),
                 private: x100_orch::Private(vec![(config.data_dir.clone(), "x100's own data")]),
+                data_dir: config.data_dir.clone(),
             },
             redactor: opened.vault.redactor(),
             // Turns run side by side, except where a fake clock asks for a repeatable run.

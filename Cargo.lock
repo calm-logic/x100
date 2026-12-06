@@ -9076,15 +9076,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "x100-memory"
-version = "0.1.0-dev"
-dependencies = [
- "tempfile",
- "thiserror 2.0.21",
- "x100-core",
-]
-
-[[package]]
 name = "x100-orch"
 version = "0.1.0-dev"
 dependencies = [
@@ -9115,10 +9106,10 @@ dependencies = [
  "x100-gate",
  "x100-integrations",
  "x100-jobs",
- "x100-memory",
  "x100-recorder",
  "x100-router",
  "x100-sandbox",
+ "x100-skills",
  "x100-store",
  "x100-vault",
 ]
@@ -9194,7 +9185,18 @@ dependencies = [
  "tokio",
  "x100-core",
  "x100-drivers",
+ "x100-skills",
  "x100-store",
+]
+
+[[package]]
+name = "x100-skills"
+version = "0.1.0-dev"
+dependencies = [
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "x100-core",
 ]
 
 [[package]]
@@ -9291,12 +9293,12 @@ dependencies = [
  "x100-gate",
  "x100-integrations",
  "x100-jobs",
- "x100-memory",
  "x100-orch",
  "x100-proto",
  "x100-recorder",
  "x100-router",
  "x100-sandbox",
+ "x100-skills",
  "x100-store",
  "x100-vault",
 ]

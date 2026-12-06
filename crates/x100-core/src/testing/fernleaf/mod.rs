@@ -35,10 +35,10 @@ use crate::id::{
 use crate::inbox::InboxItem;
 use crate::job::JobEvent;
 use crate::ledger::{BudgetReached, Charge, ChargeSource, CostBasis, Payer};
-use crate::memory::{NoteName, SkillName, SkillRef, SkillScope};
 use crate::money::{Money, Usage};
 use crate::party::{Actor, Party};
 use crate::project::SettingChange;
+use crate::skill::SkillName;
 use crate::task::{Opening as TaskOpening, Task};
 use crate::time::Timestamp;
 use crate::tool::{Recipient, ToolCall};
@@ -89,11 +89,8 @@ pub(super) fn range(min: Effort, max: Effort) -> EffortRange {
     EffortRange::new(min, max).expect("not empty")
 }
 
-pub fn deploy_skill() -> SkillRef {
-    SkillRef {
-        scope: SkillScope::Shared,
-        name: SkillName("deploy".into()),
-    }
+pub fn deploy_skill() -> SkillName {
+    SkillName("deploy".into())
 }
 
 /// Builds the scenario. Every event in it folds, or this panics at the one that does not.
@@ -140,22 +137,6 @@ pub fn fernleaf() -> Fernleaf {
             "Write the schema migrations",
             "Waitlist table.",
             Effort::Medium,
-        );
-        b.tool(
-            db,
-            ToolCall::Remember {
-                note: NoteName("auth".into()),
-                body: "Sessions in KV.".into(),
-                sources: vec![],
-            },
-            |b| {
-                let event = ProjectEvent::MemoryWritten {
-                    agent: backend,
-                    note: NoteName("auth".into()),
-                    commit: commit("memory"),
-                };
-                b.push(Actor::Daemon, event);
-            },
         );
         b.wait(db, api, "Routes sketched; schema delegated.", 30);
     });

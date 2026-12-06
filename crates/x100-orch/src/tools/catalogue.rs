@@ -33,20 +33,12 @@ pub(crate) enum Tool {
     StartProcess,
     StopProcess,
     RecordEvidence,
-    Remember,
-    ScratchWrite,
-    ScratchUpdate,
-    ScratchPrune,
-    Promote,
-    ReadNote,
-    SearchNotes,
     SearchLog,
     Thread,
     FormTeam,
     SetEffort,
     SetBudget,
     ReadLog,
-    ReadMemories,
     ProposeChange,
     ListIntegrations,
     LinkProject,
@@ -95,7 +87,7 @@ pub(crate) const ON_MAIN: &str = "Your work is on the project's main branch now.
      inbox.";
 
 impl Tool {
-    pub const ALL: [Tool; 64] = [
+    pub const ALL: [Tool; 56] = [
         Tool::Delegate,
         Tool::Review,
         Tool::ReadMergeRequest,
@@ -121,20 +113,12 @@ impl Tool {
         Tool::StartProcess,
         Tool::StopProcess,
         Tool::RecordEvidence,
-        Tool::Remember,
-        Tool::ScratchWrite,
-        Tool::ScratchUpdate,
-        Tool::ScratchPrune,
-        Tool::Promote,
-        Tool::ReadNote,
-        Tool::SearchNotes,
         Tool::SearchLog,
         Tool::Thread,
         Tool::FormTeam,
         Tool::SetEffort,
         Tool::SetBudget,
         Tool::ReadLog,
-        Tool::ReadMemories,
         Tool::ProposeChange,
         Tool::ListIntegrations,
         Tool::LinkProject,
@@ -189,20 +173,12 @@ impl Tool {
             ToolCall::StartProcess { .. } => Tool::StartProcess,
             ToolCall::StopProcess { .. } => Tool::StopProcess,
             ToolCall::RecordEvidence { .. } => Tool::RecordEvidence,
-            ToolCall::Remember { .. } => Tool::Remember,
-            ToolCall::ScratchWrite { .. } => Tool::ScratchWrite,
-            ToolCall::ScratchUpdate { .. } => Tool::ScratchUpdate,
-            ToolCall::ScratchPrune { .. } => Tool::ScratchPrune,
-            ToolCall::Promote { .. } => Tool::Promote,
-            ToolCall::ReadNote { .. } => Tool::ReadNote,
-            ToolCall::SearchNotes { .. } => Tool::SearchNotes,
             ToolCall::SearchLog { .. } => Tool::SearchLog,
             ToolCall::Thread { .. } => Tool::Thread,
             ToolCall::FormTeam { .. } => Tool::FormTeam,
             ToolCall::SetEffort { .. } => Tool::SetEffort,
             ToolCall::SetBudget { .. } => Tool::SetBudget,
             ToolCall::ReadLog { .. } => Tool::ReadLog,
-            ToolCall::ReadMemories { .. } => Tool::ReadMemories,
             ToolCall::ProposeChange(_) => Tool::ProposeChange,
             ToolCall::ListIntegrations {} => Tool::ListIntegrations,
             ToolCall::LinkProject { .. } => Tool::LinkProject,
@@ -264,20 +240,12 @@ impl Tool {
             Tool::StartProcess => "start_process",
             Tool::StopProcess => "stop_process",
             Tool::RecordEvidence => "record_evidence",
-            Tool::Remember => "remember",
-            Tool::ScratchWrite => "scratch_write",
-            Tool::ScratchUpdate => "scratch_update",
-            Tool::ScratchPrune => "scratch_prune",
-            Tool::Promote => "promote",
-            Tool::ReadNote => "read_note",
-            Tool::SearchNotes => "search_notes",
             Tool::SearchLog => "search_log",
             Tool::Thread => "thread",
             Tool::FormTeam => "form_team",
             Tool::SetEffort => "set_effort",
             Tool::SetBudget => "set_budget",
             Tool::ReadLog => "read_log",
-            Tool::ReadMemories => "read_memories",
             Tool::ProposeChange => "propose_change",
             Tool::ListIntegrations => "list_integrations",
             Tool::LinkProject => "link_project",
@@ -343,7 +311,6 @@ impl Tool {
                 | Tool::UpdateProjectSettings
                 | Tool::AddCodebase
                 | Tool::UpsertEnvironment
-                | Tool::Promote
         )
     }
 
@@ -355,11 +322,8 @@ impl Tool {
             Tool::LoadSkill
                 | Tool::ReadSpec
                 | Tool::ReadFile
-                | Tool::ReadNote
-                | Tool::SearchNotes
                 | Tool::SearchLog
                 | Tool::Thread
-                | Tool::ReadMemories
                 | Tool::ReadLog
                 | Tool::ListSecrets
                 | Tool::ListSpecDocs
@@ -682,9 +646,10 @@ impl Tool {
                  the builder can open it. Returns the address."
             }
             Tool::LoadSkill => {
-                "Load a skill, shared or your own, and read its instructions. Your start pack \
+                "Load a skill by name and read its instructions. Your start pack \
                  lists the skills you can load, each with when to use it; load one when the work \
-                 in front of you is what it describes. Returns the skill's SKILL.md."
+                 in front of you is what it describes. Returns the skill's SKILL.md and any \
+                 read-only asset path."
             }
             Tool::StartProcess => {
                 "Start a long-running command, such as a dev server, in your sandbox, run by \
@@ -711,63 +676,12 @@ impl Tool {
                  app, type a todo, add it, and open / again to show it was kept. Takes seconds; \
                  returns the file's id and name, or which step failed and why."
             }
-            Tool::Remember => {
-                "Write a note to your long-term memory, which every later driver of yours can \
-                 read and which reflection curates. Notes are for what you will need again and cannot get back from the project's files or \
-                 its log: what was decided and why, what you learned about how this project works, \
-                 what the builder said they want. Name the note for what it is about and write \
-                 it so someone who has lost your context can use it; quote decisions and terms \
-                 word for word. `sources` are the log events it comes from, as the numbers \
-                 `search_log` shows, so it can be checked against what happened. A note with the \
-                 same name is replaced. A name that is not a note name (spaces, capitals, \
-                 punctuation) is turned into one, and the reply says which it used; it never \
-                 replaces another note, taking the next free name instead. For what only helps \
-                 while the work lasts, use \
-                 `scratch_write`. Returns the note's name and the commit that holds it."
-            }
-            Tool::ScratchWrite => {
-                "Write an entry in your scratchpad: short-term memory that outlives your driver \
-                 and that your manager can read. Note what will help the next driver or a related \
-                 task: a key discovery, a gotcha, a map of the files and symbols that matter, a \
-                 build or test quirk, the context of the task. One fact or map to an entry, at \
-                 most 1000 characters. The scratchpad keeps 24 entries and 8000 characters, and \
-                 drops the one you touched longest ago to make room. An entry lasts `ttl_hours`, \
-                 168 (a week) if left out and 720 at most. For a lesson that should last past this \
-                 work, use `remember`. Returns the entry's number and any entries dropped."
-            }
-            Tool::ScratchUpdate => {
-                "Change an entry of your scratchpad: its `text`, how long it lasts (`ttl_hours` \
-                 from now), or both. Keep entries true by updating them rather than adding ones \
-                 that contradict them. An updated entry is the newest, so it is the last dropped. \
-                 An entry that has expired is gone: write it again. Returns the entry."
-            }
-            Tool::ScratchPrune => {
-                "Take entries out of a scratchpad once they are obsolete, so what is left is true. \
-                 Your own, or with `agent` a direct report's (any agent's for the project lead), for managers. Returns what is left."
-            }
-            Tool::Promote => {
-                "Managers only (the project lead, for any agent). Copy an entry of a direct report's \
-                 scratchpad into its long-term notes as the note `note`, in one step, for a discovery or a gotcha that \
-                 should outlast the work. Read the scratchpad first with `read_memories`. The \
-                 note says where it came from: the report, the entry and the log event that wrote \
-                 it. `prune` takes the entry out of the scratchpad afterwards. Reflection's \
-                 `propose_change` stays the way to rewrite or compact notes. Returns the note and \
-                 its commit."
-            }
-            Tool::ReadNote => {
-                "Read one of your own notes, listed in the memory index of your start pack. Read \
-                 your memory before you act on a task it may bear on. Returns the note."
-            }
-            Tool::SearchNotes => {
-                "Find your own notes by words in their name or text, for the ones your memory \
-                 index has no room to list. Returns each match's name and first line."
-            }
             Tool::SearchLog => {
                 "Search the project's decisions and scores in its log: what it was set up or \
                  renamed to, the builder's objective (never its command) and each round's \
                  score. Messages, tasks, reports and specs are in the threads: search them with \
                  `thread`. Every word of `query` must appear in an event. Returns the newest \
-                 matches first, each with its number, which `remember` takes as a source."
+                 matches first, each with its number."
             }
             Tool::Thread => {
                 "Search or read quoted evidence from the threads this run may see: agent threads \
@@ -807,18 +721,11 @@ impl Tool {
                 "Project lead only, for reflection. Read the project's log from event `from` (its number, \
                  as `search_log` shows it) to `to` or the end, at most 200 events a call: \
                  messages, tasks and reports in words, every other event as its record, with \
-                 drivers, failures and charges among them. This is the ground truth \
-                 notes are checked against."
-            }
-            Tool::ReadMemories => {
-                "Read an agent's memory in its two tiers: its long-term notes, with the events each \
-                 cites, and its scratchpad, with each entry's number, time and the log event that \
-                 wrote it. For yourself, a direct report (any agent, for the project lead), for review \
-                 and reflection. This does not count as the agent reading them."
+                 drivers, failures and charges among them."
             }
             Tool::ProposeChange => {
-                "Project lead only, for reflection. Use `memory` to commit a skill change or memory compaction. `correction`: rewrite a note the log shows to be wrong, citing the \
-                 events that show it. `team`: a change to the team (add a lead, fold \
+                "Project lead only, for reflection. Use `skill` to commit a project skill edit or new project skill. \
+                 `team`: a change to the team (add a lead, fold \
                  one into another, promote a worker, retire one, rewrite a charter), with the \
                  telemetry that prompted it; it waits for the builder's approval, unless the project \
                  lets you change the team yourself, when one change a reflection proposes is \

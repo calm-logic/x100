@@ -927,6 +927,7 @@ pub fn uncontained(dir: &Path) -> Containment {
         builds: None,
         proxy: None,
         private: x100_orch::Private::default(),
+        data_dir: dir.to_path_buf(),
     }
 }
 

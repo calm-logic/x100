@@ -39,7 +39,6 @@ fn million(f: &Fernleaf, task: Option<TaskId>) -> Pack {
         share_percent: 50,
         driver_model: None,
         allowed_drivers: String::new(),
-        now: f.log.last().unwrap().at,
         cap: None,
         task,
     }
@@ -125,7 +124,7 @@ fn a_pack_carries_no_diff_of_a_merged_change_and_names_main_where_its_work_lands
         )
         .unwrap();
 
-    let split = build_split(&store, Some(&g), f.backend, &million(&f, Some(f.api)));
+    let split = build_split(&store, None, Some(&g), f.backend, &million(&f, Some(f.api)));
     let full = split.full();
     assert!(!full.contains("unrelated"), "{}", split.initial);
     assert!(full.len() < 100_000, "{}", full.len());
@@ -151,6 +150,7 @@ fn a_task_that_merges_into_main_names_no_branch() {
     commit_file(repo.path(), "README.md", "fernleaf\n");
     let split = build_split(
         &store,
+        None,
         Some(&Git::new(repo.path())),
         f.ceo,
         &million(&f, Some(f.brief)),
@@ -170,7 +170,7 @@ fn the_transcript_tail_stays_within_its_cap_on_a_million_token_window() {
         let text = format!("tail entry {i:04} {}", "z".repeat(480));
         store.transcripts.append(f.backend, said(&f, text)).unwrap();
     }
-    let split = build_split(&store, None, f.backend, &million(&f, None));
+    let split = build_split(&store, None, None, f.backend, &million(&f, None));
     const HEADING: &str = "YOUR TRANSCRIPT, LATEST LAST:\n";
     let at = split.initial.find(HEADING).expect("a transcript section");
     let tail = &split.initial[at + HEADING.len()..];
@@ -204,7 +204,7 @@ fn a_million_token_models_pack_is_at_most_its_cap() {
         let text = format!("tail entry {i:04} {}", "z".repeat(480));
         store.transcripts.append(f.backend, said(&f, text)).unwrap();
     }
-    let split = build_split(&store, None, f.backend, &million(&f, Some(f.api)));
+    let split = build_split(&store, None, None, f.backend, &million(&f, Some(f.api)));
     let sent = split.system.len() + split.initial.len();
     assert!(sent <= PACK_CHARS, "{sent}");
     assert!(split.initial.contains("YOUR TRANSCRIPT, LATEST LAST"));
@@ -220,7 +220,7 @@ fn a_million_token_models_pack_is_at_most_its_cap() {
             },
         )
         .unwrap();
-    let split = build_split(&store, None, f.backend, &million(&f, Some(f.api)));
+    let split = build_split(&store, None, None, f.backend, &million(&f, Some(f.api)));
     let sent = split.system.len() + split.initial.len();
     assert!(sent <= PACK_CHARS, "{sent}");
     assert!(
@@ -244,7 +244,7 @@ fn a_transcript_of_a_start_pack_alone_has_no_tail() {
         ..said(&f, String::new())
     };
     store.transcripts.append(f.backend, pack).unwrap();
-    let split = build_split(&store, None, f.backend, &million(&f, None));
+    let split = build_split(&store, None, None, f.backend, &million(&f, None));
     assert!(
         !split.initial.contains("YOUR TRANSCRIPT"),
         "{}",
@@ -308,7 +308,7 @@ fn other_open_tasks_are_a_line_each_with_the_note_cut() {
     let (busy, other) = (f.backend, f.api);
     let mut for_ = million(&f, None);
     for_.window_tokens = 200_000;
-    let (_, init) = head_split(&state, busy, &for_, None, &history::History::default());
+    let (_, init) = head_split(&state, busy, &for_, None, None, None, &history::History::default());
     const HEADING: &str = "\nYOUR OTHER OPEN TASKS (`read_task` gives one in full):\n";
     let at = init.find(HEADING).expect("the section, with read_task");
     let line = init[at + HEADING.len()..]

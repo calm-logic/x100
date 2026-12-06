@@ -1,16 +1,12 @@
-//! What the builder changes from an agent's page: its look, and a skill, new or rewritten. A skill
-//! is written as its `SKILL.md`: front matter naming it and saying when to use it, then what it
-//! says. The daemon sets its version.
-
 use x100_core::appearance::{Appearance, Outline};
+use x100_core::git::CommitId;
 use x100_core::id::{AgentId, ProjectId};
-use x100_core::memory::{SkillName, SkillRef, SkillScope};
+use x100_core::skill::{SkillName, SkillScope};
 
 use crate::app::{App, Then};
 use crate::look;
 use crate::msg::Msg;
 
-/// A prompt's purpose on an agent's page.
 #[derive(Debug, Clone)]
 pub enum AgentAsked {
     Outline(AgentId),
@@ -19,17 +15,21 @@ pub enum AgentAsked {
         outline: Outline,
     },
     SkillName(AgentId),
-    SkillShared {
+    SkillScope {
         agent: AgentId,
         name: String,
     },
     SkillAbout {
         agent: AgentId,
-        skill: SkillRef,
+        scope: SkillScope,
+        name: SkillName,
+        base_revision: Option<CommitId>,
     },
     SkillText {
         agent: AgentId,
-        skill: SkillRef,
+        scope: SkillScope,
+        name: SkillName,
+        base_revision: Option<CommitId>,
         about: String,
     },
 }
@@ -42,7 +42,6 @@ impl App {
             .unwrap_or_default()
     }
 
-    /// `l` on an agent's page: its outline, then its colour.
     pub(crate) fn ask_look(&mut self, project: ProjectId, agent: AgentId) {
         let now = self.look_of(project, agent);
         self.ask(
@@ -55,7 +54,6 @@ impl App {
         );
     }
 
-    /// `n` on its skills: a new skill.
     pub(crate) fn ask_new_skill(&mut self, agent: AgentId) {
         self.ask(
             "Name of the skill, such as deploy",
@@ -63,21 +61,24 @@ impl App {
         );
     }
 
-    /// `e` on one of its skills: the same skill rewritten, its words to start from.
-    pub(crate) fn ask_edit_skill(&mut self, agent: AgentId, skill: SkillRef) {
-        let about = self
-            .skill_text(agent, &skill)
-            .map(|(about, _)| about)
+    pub(crate) fn ask_edit_skill(&mut self, agent: AgentId, scope: SkillScope, name: SkillName) {
+        let (about, base_revision) = self
+            .skill_entry(agent, &name)
+            .map(|(about, _, rev)| (about, rev))
             .unwrap_or_default();
         self.ask_with(
-            &format!("When to use {}", skill.name.0),
-            Then::Agent(AgentAsked::SkillAbout { agent, skill }),
+            &format!("When to use {}", name.0),
+            Then::Agent(AgentAsked::SkillAbout {
+                agent,
+                scope,
+                name,
+                base_revision,
+            }),
             &about,
         );
     }
 
-    /// The description and the instructions of a skill the page has read.
-    fn skill_text(&self, agent: AgentId, skill: &SkillRef) -> Option<(String, String)> {
+    fn skill_entry(&self, agent: AgentId, name: &SkillName) -> Option<(String, String, Option<CommitId>)> {
         let a = self
             .project_ui()?
             .agent
@@ -90,8 +91,12 @@ impl App {
             .ok()?
             .skills
             .iter()
-            .find(|k| k.skill == *skill)?;
-        Some((k.description.clone(), instructions(&k.body).to_owned()))
+            .find(|k| k.name == *name)?;
+        Some((
+            k.description.clone(),
+            instructions(&k.body).to_owned(),
+            k.revision.clone(),
+        ))
     }
 
     pub(crate) fn agent_answered(&mut self, project: ProjectId, asked: AgentAsked, text: String) {
@@ -136,37 +141,46 @@ impl App {
             }
             AgentAsked::SkillName(_) if text.is_empty() => {}
             AgentAsked::SkillName(agent) => self.ask(
-                "Only for this agent, or shared with every agent? (a/s)",
-                Then::Agent(AgentAsked::SkillShared { agent, name: text }),
+                "Only for this project, or in the shared library? (p/l)",
+                Then::Agent(AgentAsked::SkillScope { agent, name: text }),
             ),
-            AgentAsked::SkillShared { agent, name } => {
+            AgentAsked::SkillScope { agent, name } => {
                 let scope = match text.to_ascii_lowercase().as_str() {
-                    "a" | "agent" => SkillScope::Agent(agent),
-                    "s" | "shared" => SkillScope::Shared,
-                    _ => return self.fail("Answer a for this agent alone, or s for shared"),
+                    "p" | "project" => SkillScope::Project,
+                    "l" | "library" => SkillScope::Library,
+                    _ => return self.fail("Answer p for this project, or l for the library"),
                 };
-                let skill = SkillRef {
-                    scope,
-                    name: SkillName(name),
-                };
+                let name = SkillName(name);
                 self.ask(
-                    &format!("When to use {}", skill.name.0),
-                    Then::Agent(AgentAsked::SkillAbout { agent, skill }),
+                    &format!("When to use {}", name.0),
+                    Then::Agent(AgentAsked::SkillAbout {
+                        agent,
+                        scope,
+                        name,
+                        base_revision: None,
+                    }),
                 );
             }
             AgentAsked::SkillAbout { .. } if text.is_empty() => {
                 self.fail("A skill says when to use it")
             }
-            AgentAsked::SkillAbout { agent, skill } => {
+            AgentAsked::SkillAbout {
+                agent,
+                scope,
+                name,
+                base_revision,
+            } => {
                 let body = self
-                    .skill_text(agent, &skill)
-                    .map(|(_, body)| body)
+                    .skill_entry(agent, &name)
+                    .map(|(_, body, _)| body)
                     .unwrap_or_default();
                 self.ask_with(
                     "What it says (Alt-Enter starts a new line)",
                     Then::Agent(AgentAsked::SkillText {
                         agent,
-                        skill,
+                        scope,
+                        name,
+                        base_revision,
                         about: text,
                     }),
                     &body,
@@ -174,37 +188,43 @@ impl App {
             }
             AgentAsked::SkillText {
                 agent,
-                skill,
+                scope,
+                name,
+                base_revision,
                 about,
-            } => self.write_skill(project, agent, skill, &about, &text),
+            } => self.write_skill(project, agent, scope, name, base_revision, &about, &text),
         }
     }
 
-    /// Writes the skill, then reads the agent's skills again so its page shows the new version.
+    #[allow(clippy::too_many_arguments)]
     fn write_skill(
         &mut self,
         project: ProjectId,
         agent: AgentId,
-        skill: SkillRef,
+        scope: SkillScope,
+        name: SkillName,
+        base_revision: Option<CommitId>,
         about: &str,
         body: &str,
     ) {
-        let text = skill_md(&skill.name.0, about, body);
+        let text = skill_md(&name.0, about, body);
         let (client, tx) = (self.client.clone(), self.tx.clone());
         self.handle.spawn(async move {
-            let name = skill.name.0.clone();
-            let notice = match client.write_skill(project, skill, text).await {
-                Ok(w) => format!("Wrote the skill {name}, version {}", w.version.0),
+            let label = name.0.clone();
+            let notice = match client
+                .write_skill(Some(project), scope, name, text, base_revision)
+                .await
+            {
+                Ok(w) => format!("Wrote the skill {label}, version {}", w.version.0),
                 Err(e) => format!("! {e}"),
             };
-            let result = client.list_skills(project, None).await;
+            let result = client.list_skills(Some(project), None).await;
             let _ = tx.send(Msg::Skills { agent, result });
             let _ = tx.send(Msg::Notice(notice));
         });
     }
 }
 
-/// A `SKILL.md`. The description is kept on one line, as front matter needs.
 pub fn skill_md(name: &str, about: &str, body: &str) -> String {
     let about = about.split_whitespace().collect::<Vec<_>>().join(" ");
     format!(
@@ -213,7 +233,6 @@ pub fn skill_md(name: &str, about: &str, body: &str) -> String {
     )
 }
 
-/// What a `SKILL.md` says after its front matter.
 pub fn instructions(text: &str) -> &str {
     let Some(rest) = text.strip_prefix("---\n") else {
         return text.trim();

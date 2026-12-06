@@ -13,8 +13,8 @@ pub enum Error {
     Invalid(String),
     #[error("there is no {0}")]
     NotFound(String),
-    #[error("the branch {branch} does not merge into main: {why}")]
-    Conflict { branch: String, why: String },
+    #[error("{0}")]
+    Conflict(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

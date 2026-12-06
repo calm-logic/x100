@@ -19,15 +19,14 @@ use crate::git::CommitId;
 use crate::id::{ActionId, AgentId, DriverId, InboxItemId, MessageId, SpecId, TaskId, WaitId};
 use crate::inbox::{Inbox, InboxItem};
 use crate::job::{Job, JobState};
-use crate::memory::{NoteName, SkillRef, SkillVersion};
 use crate::message::Message;
 use crate::money::{Money, Usage};
 use crate::party::Actor;
 use crate::process::{Exposed, ProcessName};
 use crate::sandbox::BuildOutput;
-use crate::scratchpad::Scratchpad;
 use crate::signal::Reflection;
 use crate::size::{Size, SizeChange};
+use crate::skill::{SkillName, SkillOrigin, SkillScope, SkillVersion};
 use crate::spec::{SpecDocument, SpecRevision, Specification};
 use crate::task::{Progress, Report, Task, TaskState};
 use crate::time::Timestamp;
@@ -78,13 +77,7 @@ pub struct AgentRecord {
     /// order they are promoted in is [`crate::fold::ProjectState::queue`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub queued: Vec<TaskId>,
-    /// Every driver it has had, the first one first.
     pub drivers: Vec<DriverId>,
-    /// Each memory note and the commit that last wrote it.
-    pub memories: BTreeMap<NoteName, CommitId>,
-    /// Its short-term memory, kept apart from the notes above.
-    #[serde(default, skip_serializing_if = "Scratchpad::is_empty")]
-    pub scratchpad: Scratchpad,
     pub skills: Vec<LoadedSkill>,
     /// Processes running in its sandbox, which outlive its drivers.
     pub processes: BTreeMap<ProcessName, RunningProcess>,
@@ -110,8 +103,10 @@ pub struct RunningProcess {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LoadedSkill {
-    pub skill: SkillRef,
+    pub skill: SkillName,
+    pub origin: SkillOrigin,
     pub version: SkillVersion,
+    pub revision: Option<CommitId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -440,7 +435,8 @@ pub struct FileRecord {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkillRecord {
-    pub skill: SkillRef,
+    pub scope: SkillScope,
+    pub skill: SkillName,
     pub version: SkillVersion,
     pub commit: CommitId,
 }

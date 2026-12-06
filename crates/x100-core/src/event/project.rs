@@ -14,7 +14,6 @@ use crate::credential::CredentialUse;
 use crate::driver::{Driver, DriverEvent};
 use crate::effort::EffortRange;
 use crate::environment::Environment;
-use crate::event::Seq;
 use crate::evidence::EvidenceItem;
 use crate::file::FileRef;
 use crate::git::CommitId;
@@ -25,7 +24,6 @@ use crate::id::{
 };
 use crate::job::{Job, JobEvent, ProjectJob};
 use crate::ledger::{BudgetReached, Charge};
-use crate::memory::{NoteName, SkillRef, SkillVersion};
 use crate::message::Message;
 use crate::objective::{Objective, Round, RoundEvent, RoundNo};
 use crate::party::Party;
@@ -34,12 +32,11 @@ use crate::project::{Identity, Opened, SettingChange, Settings};
 use crate::rating::ChiefRating;
 use crate::review::{Approval, CheckRun, Remade};
 use crate::sandbox::BuildOutput;
-use crate::scratchpad::ScratchId;
 use crate::signal::Reflection;
+use crate::skill::{SkillName, SkillOrigin, SkillScope, SkillVersion};
 use crate::spec::{SpecDocument, SpecRevision, Specification};
 use crate::task::{Opening, Task, TaskEvent};
 use crate::team::TeamChanged;
-use crate::time::Timestamp;
 
 /// An event in one project's log.
 ///
@@ -223,61 +220,17 @@ pub enum ProjectEvent {
         file: FileId,
     },
 
-    MemoryWritten {
-        agent: AgentId,
-        note: NoteName,
-        commit: CommitId,
-    },
-    /// An agent opened one of its notes, as the commit stood on its main branch then.
-    NoteRead {
-        agent: AgentId,
-        note: NoteName,
-        commit: CommitId,
-    },
     SkillLoaded {
         agent: AgentId,
-        skill: SkillRef,
+        skill: SkillName,
+        origin: SkillOrigin,
         version: SkillVersion,
-    },
-    /// An agent wrote an entry in its own scratchpad, its short-term memory. `expires` is when it
-    /// stops counting. The entry's time of writing is the event's.
-    ScratchWritten {
-        agent: AgentId,
-        entry: ScratchId,
-        text: String,
-        expires: Option<Timestamp>,
-    },
-    /// An agent replaced an entry's text and time, and made it its newest.
-    ScratchUpdated {
-        agent: AgentId,
-        entry: ScratchId,
-        text: String,
-        expires: Option<Timestamp>,
-    },
-    /// Entries left a scratchpad: its agent pruned them, or the manager of an agent did.
-    ScratchPruned {
-        agent: AgentId,
-        entries: Vec<ScratchId>,
-    },
-    /// A manager copied an entry of `agent`'s scratchpad into the long-term note `note` of `into`,
-    /// at `commit` on its main branch. `source` is the log event that wrote the entry. With
-    /// `pruned`, the entry left the scratchpad in the same append.
-    ScratchPromoted {
-        agent: AgentId,
-        entry: ScratchId,
-        source: Seq,
-        into: AgentId,
-        note: NoteName,
-        commit: CommitId,
-        pruned: bool,
+        revision: Option<CommitId>,
     },
     SkillCommitted {
-        skill: SkillRef,
+        scope: SkillScope,
+        skill: SkillName,
         version: SkillVersion,
-        commit: CommitId,
-    },
-    MemoryCompacted {
-        agent: AgentId,
         commit: CommitId,
     },
 

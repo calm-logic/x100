@@ -159,7 +159,7 @@ fn tool(n: &Names, call: &ToolCall) -> String {
         ToolCall::ClassifyBatch { items, .. } => {
             format!("classify {} item(s) with the decision model", items.len())
         }
-        ToolCall::LoadSkill { skill } => format!("load the skill {}", skill.name.0),
+        ToolCall::LoadSkill { name } => format!("load the skill {}", name.0),
         ToolCall::StartProcess {
             command,
             port: None,
@@ -174,28 +174,6 @@ fn tool(n: &Names, call: &ToolCall) -> String {
         ToolCall::RecordEvidence { task, target, .. } => {
             format!("record {} running at {}", n.task(*task), target.shown())
         }
-        ToolCall::Remember { note, .. } => format!("write the memory note {}", note.0),
-        ToolCall::ScratchWrite { text, .. } => {
-            format!("note in its scratchpad: {}", quote(text))
-        }
-        ToolCall::ScratchUpdate { entry, .. } => format!("update scratchpad entry {entry}"),
-        ToolCall::ScratchPrune { entries, agent } => match agent {
-            Some(a) => format!(
-                "prune {} scratchpad entries of {}",
-                entries.len(),
-                n.agent(*a)
-            ),
-            None => format!("prune {} of its scratchpad entries", entries.len()),
-        },
-        ToolCall::Promote {
-            agent, entry, note, ..
-        } => format!(
-            "promote scratchpad entry {entry} of {} to the memory note {}",
-            n.agent(*agent),
-            note.0
-        ),
-        ToolCall::ReadNote { note } => format!("read the memory note {}", note.0),
-        ToolCall::SearchNotes { query } => format!("search its notes for {}", quote(query)),
         ToolCall::SearchLog { query, .. } => format!("search the log for {}", quote(query)),
         ToolCall::Thread { .. } => "search or read a thread".into(),
         ToolCall::FormTeam { leads } => format!("form a team of {} leads", leads.len()),
@@ -208,23 +186,16 @@ fn tool(n: &Names, call: &ToolCall) -> String {
             )
         }
         ToolCall::ReadLog { .. } => "read the log".into(),
-        ToolCall::ReadMemories { agent } => format!("read {}'s memories", n.agent(*agent)),
         ToolCall::ProposeChange(p) => {
             let what = match p {
-                x100_core::tool::Proposal::Memory { change, .. } => match change {
-                    x100_core::memory::MemoryChange::EditSkill { skill, .. } => {
-                        format!("propose an edit to skill {}", skill.name.0)
+                x100_core::tool::Proposal::Skill { change, .. } => match change {
+                    x100_core::skill::SkillChange::EditSkill { name, .. } => {
+                        format!("propose an edit to skill {}", name.0)
                     }
-                    x100_core::memory::MemoryChange::NewSkill { skill, .. } => {
-                        format!("propose a new skill {}", skill.name.0)
-                    }
-                    x100_core::memory::MemoryChange::CompactMemory { agent, .. } => {
-                        format!("propose compacting {}'s memory", n.agent(*agent))
+                    x100_core::skill::SkillChange::NewSkill { name, .. } => {
+                        format!("propose a new skill {}", name.0)
                     }
                 },
-                x100_core::tool::Proposal::Correction { agent, note, .. } => {
-                    format!("correct {}'s note {}", n.agent(*agent), note.0)
-                }
                 x100_core::tool::Proposal::Team { changes, .. } => {
                     let summary = changes
                         .iter()

@@ -110,16 +110,21 @@ pub async fn run(
     let backend = Bubblewrap::new(&ctx.programs.sandbox_helper);
     let state = ctx.dir.join("driver");
     std::fs::create_dir_all(&state).map_err(|e| format!("{e}"))?;
+    let mut paths = vec![
+        Mount::read_write(&state),
+        Mount::read_only(&way.certificate),
+    ];
+    paths.extend(
+        x100_sandbox::skill_asset_mounts(&ctx.dir)
+            .map_err(|e| format!("the solo agent's sandbox could not be made: {e}"))?,
+    );
     let sandbox = backend
         .create(SandboxSpec {
             name: format!("x100-bench-solo-{}", std::process::id()),
             dir: ctx.dir.join("sandbox"),
             worktree: code.clone(),
             programs,
-            paths: vec![
-                Mount::read_write(&state),
-                Mount::read_only(&way.certificate),
-            ],
+            paths,
             // The proxy's route is the only way out, as for an x100 driver.
             endpoints: vec![way.endpoint],
             network: false,
@@ -341,13 +346,18 @@ async fn eval(
         return Err("main could not be copied".into());
     }
     let backend = Bubblewrap::new(&ctx.programs.sandbox_helper);
+    let mut paths = vec![Mount::read_only(hidden)];
+    paths.extend(
+        x100_sandbox::skill_asset_mounts(&ctx.dir)
+            .map_err(|e| format!("the eval's sandbox could not be made: {e}"))?,
+    );
     let sandbox = backend
         .create(SandboxSpec {
             name: format!("x100-bench-eval-{}-{round}", std::process::id()),
             dir: ctx.dir.join("evals").join(round.to_string()).join("box"),
             worktree: copy.clone(),
             programs: ctx.shown.clone(),
-            paths: vec![Mount::read_only(hidden)],
+            paths,
             endpoints: Vec::new(),
             network: false,
         })

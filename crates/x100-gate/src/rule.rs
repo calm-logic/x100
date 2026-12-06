@@ -95,8 +95,7 @@ table! {
     ROUTINE = row(
         "tool.routine",
         "report, wait, update_task, raise_task, cancel_task, reassign_task, start_task, review, message, write_spec, add_file, set_preview, \
-         load_skill, remember, scratch_write, scratch_update, scratch_prune, promote, cancel_job, stop_process, read_log, read_memories, \
-         propose_change (a memory change or a correction of a note)",
+         load_skill, cancel_job, stop_process, read_log, propose_change (a skill change)",
         Other,
         Low,
         "Changes the project's own records and nothing outside it.",
@@ -110,10 +109,10 @@ table! {
     );
     RECALL = row(
         "tool.recall",
-        "read_spec, read_note, search_notes, search_log, thread, search_tasks, read_task",
+        "read_spec, search_log, thread, search_tasks, read_task",
         Other,
         Low,
-        "Reads project records or the agent's own notes or transcript.",
+        "Reads project records or threads.",
     );
     CLASSIFY_BATCH = row(
         "tool.classify_batch",

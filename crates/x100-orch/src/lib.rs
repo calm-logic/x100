@@ -296,6 +296,9 @@ pub struct Orchestrator {
 
 impl Orchestrator {
     pub fn new(config: Config) -> Self {
+        if let Err(e) = x100_skills::Skills::library(&config.data_dir).ensure_library() {
+            eprintln!("x100: could not seed skills library: {e}");
+        }
         let sandboxes = Arc::new(sandbox::Sandboxes::new(
             config.containment,
             Arc::clone(&config.processes),
@@ -342,6 +345,7 @@ impl Orchestrator {
         let ctx = ProjectCtx::new(
             project,
             store,
+            self.shared.data_dir.clone(),
             Arc::clone(&self.shared.clock),
             Arc::clone(&self.shared.dice),
             Arc::clone(&self.shared.settings),
@@ -535,36 +539,48 @@ impl Orchestrator {
         Ok(())
     }
 
-    /// An agent's notes as they stand on its main branch, newest first.
-    pub async fn memories(
-        &self,
-        project: ProjectId,
-        agent: AgentId,
-    ) -> Result<Vec<x100_memory::Note>, Refused> {
-        let ctx = self.ctx(project)?;
-        blocking(move || shelf::memories(&ctx, agent)).await
-    }
-
-    /// The skills of one scope on main, or all of them for `None`.
     pub async fn skills(
         &self,
-        project: ProjectId,
-        scope: Option<x100_core::memory::SkillScope>,
-    ) -> Result<Vec<x100_memory::Skill>, Refused> {
-        let ctx = self.ctx(project)?;
-        blocking(move || shelf::skills(&ctx, scope)).await
+        project: Option<ProjectId>,
+        scope: Option<x100_core::skill::SkillScope>,
+    ) -> Result<Vec<x100_skills::Skill>, Refused> {
+        let project_dir = match project {
+            Some(id) => Some(self.ctx(id)?.store.dir.clone()),
+            None => None,
+        };
+        let data_dir = self.shared.data_dir.clone();
+        blocking(move || shelf::skills(&data_dir, project_dir.as_deref(), scope)).await
     }
 
-    /// The builder writes a skill, new or changed, to the main branch. It is a commit and an
-    /// event, and agents started afterwards load it.
+    pub async fn read_skill(
+        &self,
+        project: Option<ProjectId>,
+        scope: Option<x100_core::skill::SkillScope>,
+        name: x100_core::skill::SkillName,
+    ) -> Result<x100_skills::Skill, Refused> {
+        let project_dir = match project {
+            Some(id) => Some(self.ctx(id)?.store.dir.clone()),
+            None => None,
+        };
+        let data_dir = self.shared.data_dir.clone();
+        blocking(move || shelf::read_skill(&data_dir, project_dir.as_deref(), scope, &name)).await
+    }
+
     pub async fn write_skill(
         &self,
-        project: ProjectId,
-        skill: x100_core::memory::SkillRef,
+        project: Option<ProjectId>,
+        scope: x100_core::skill::SkillScope,
+        name: x100_core::skill::SkillName,
         text: String,
-    ) -> Result<(x100_core::memory::SkillVersion, x100_core::git::CommitId), Refused> {
-        let ctx = self.ctx(project)?;
-        blocking(move || shelf::write_skill(&ctx, skill, text)).await
+        base_revision: Option<x100_core::git::CommitId>,
+    ) -> Result<(x100_core::skill::SkillVersion, x100_core::git::CommitId), Refused> {
+        let ctx = match project {
+            Some(id) => Some(self.ctx(id)?),
+            None => None,
+        };
+        let data_dir = self.shared.data_dir.clone();
+        blocking(move || shelf::write_skill(&data_dir, ctx.as_deref(), scope, name, text, base_revision))
+            .await
     }
 
     /// Reflect now: the builder gives the CEO a reflection task over the work since the last

@@ -153,7 +153,6 @@ impl Mount {
         }
     }
 
-    /// The host path whose content it shows, if any.
     pub fn from(&self) -> Option<&Path> {
         match &self.source {
             Source::Same => Some(&self.path),
@@ -161,6 +160,15 @@ impl Mount {
             Source::Nothing => None,
         }
     }
+}
+
+pub fn skill_asset_mounts(data_dir: &Path) -> Result<Vec<Mount>, Error> {
+    let assets = x100_skills::materialize_assets(data_dir)
+        .map_err(|e| Error::Spec(format!("materializing skill assets: {e}")))?;
+    Ok(assets
+        .into_iter()
+        .map(|a| Mount::bound(a.host, a.sandbox, Access::ReadOnly))
+        .collect())
 }
 
 #[derive(Debug, thiserror::Error)]

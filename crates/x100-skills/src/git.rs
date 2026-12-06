@@ -1,7 +1,3 @@
-//! The `git` command line, as `x100-store` runs it: hooks off, no prompts, a fixed identity, so
-//! nothing the builder has configured changes what x100 commits. It is a second copy of those
-//! few lines because this crate must stand alone for the storage engine that replaces it.
-
 use std::ffi::OsStr;
 use std::io::Write as _;
 use std::path::Path;
@@ -39,7 +35,6 @@ fn command(dir: &Path, args: &[&OsStr], env: &[(&str, &OsStr)]) -> Command {
     c
 }
 
-/// Runs git with `stdin` if any, and returns its output whatever its exit status.
 pub(crate) fn raw(
     dir: &Path,
     args: &[&str],
@@ -56,7 +51,6 @@ pub(crate) fn raw(
         .stderr(Stdio::piped());
     let mut child = c.spawn().map_err(io(dir))?;
     let mut pipe = child.stdin.take().expect("stdin was piped");
-    // Written beside the reading, since git may fill its output before it has read all its input.
     let input = input.to_vec();
     let writer = std::thread::spawn(move || {
         let _ = pipe.write_all(&input);
@@ -66,7 +60,6 @@ pub(crate) fn raw(
     output
 }
 
-/// Runs git and fails on a non-zero exit, with git's own message.
 pub(crate) fn run(
     dir: &Path,
     args: &[&str],
@@ -84,7 +77,6 @@ pub(crate) fn run(
     }
 }
 
-/// Runs git and returns its trimmed standard output as text.
 pub(crate) fn out(dir: &Path, args: &[&str]) -> Result<String> {
     let o = run(dir, args, &[], None)?;
     Ok(String::from_utf8_lossy(&o.stdout).trim().to_owned())

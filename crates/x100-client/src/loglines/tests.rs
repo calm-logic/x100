@@ -10,7 +10,7 @@ use x100_core::comment::{Comment, Target};
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::id::{ActionId, AgentId, CommentId, DriverId, TaskId};
-use x100_core::memory::NoteName;
+use x100_core::skill::{SkillName, SkillOrigin, SkillVersion};
 use x100_core::party::{Actor, Party};
 use x100_core::testing::{commit, fernleaf};
 use x100_core::time::Timestamp;
@@ -165,13 +165,15 @@ impl Log {
         self.push(Actor::Agent(agent), ProjectEvent::RoutineEgress(r));
     }
 
-    fn reads_a_note(&mut self, agent: AgentId) {
+    fn loads_a_skill(&mut self, agent: AgentId) {
         self.push(
             Actor::Agent(agent),
-            ProjectEvent::NoteRead {
+            ProjectEvent::SkillLoaded {
                 agent,
-                note: NoteName("stack".into()),
-                commit: commit("notes"),
+                skill: SkillName("design".into()),
+                origin: SkillOrigin::Library,
+                version: SkillVersion(1),
+                revision: Some(commit("skills")),
             },
         );
     }
@@ -251,7 +253,7 @@ fn a_run_of_routine_egress_shows_as_one_line_with_a_count() {
     log.egress(ceo, "GET", NPM);
     log.egress(ceo, "GET", NPM);
     // So does anything else the chief does.
-    log.reads_a_note(ceo);
+    log.loads_a_skill(ceo);
     log.egress(ceo, "GET", NPM);
 
     let mut want = vec![
@@ -265,7 +267,7 @@ fn a_run_of_routine_egress_shows_as_one_line_with_a_count() {
         "Lead: Sent a POST request to registry.npmjs.org (low risk, by rule). Downloads packages."
             .into(),
     );
-    want.push("Lead: Lead read the memory note stack".into());
+    want.push("Lead: Lead loaded the skill design (version 1)".into());
     want.push(
         "Lead: Sent a GET request to registry.npmjs.org (low risk, by rule). Downloads packages."
             .into(),

@@ -14,11 +14,9 @@ use x100_core::evidence::{Step, Target};
 use x100_core::file::ContentHash;
 use x100_core::id::{AgentId, CommentId, FileId, JobId, MessageId, TaskId};
 use x100_core::job::{Interval, Schedule};
-use x100_core::memory::MemoryChange;
-use x100_core::memory::{NoteName, SkillName, SkillRef, SkillScope};
 use x100_core::money::{Money, Percent};
 use x100_core::process::ProcessName;
-use x100_core::scratchpad::ScratchId;
+use x100_core::skill::{SkillChange, SkillName};
 use x100_core::spec::{SpecKind, SpecPart, SpecStatus};
 use x100_core::task::{Progress, Verdict};
 use x100_core::task_search::{TaskFilter, TaskStatus};
@@ -51,11 +49,8 @@ fn lead() -> LeadSpec {
     }
 }
 
-fn skill(scope: SkillScope) -> SkillRef {
-    SkillRef {
-        scope,
-        name: SkillName("deploy".into()),
-    }
+fn skill() -> SkillName {
+    SkillName("deploy".into())
 }
 
 /// Calls of `tool` that between them use every variant of every argument type it takes, and
@@ -733,14 +728,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
             ],
             items: vec!["JWT expired".into(), "SELECT 1 timed out".into()],
         }],
-        Tool::LoadSkill => vec![
-            ToolCall::LoadSkill {
-                skill: skill(SkillScope::Shared),
-            },
-            ToolCall::LoadSkill {
-                skill: skill(SkillScope::Agent(agent(2))),
-            },
-        ],
+        Tool::LoadSkill => vec![ToolCall::LoadSkill { name: skill() }],
         Tool::StartProcess => vec![
             ToolCall::StartProcess {
                 name: ProcessName("dev".into()),
@@ -777,36 +765,6 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
         Tool::StopProcess => vec![ToolCall::StopProcess {
             name: ProcessName("dev".into()),
         }],
-        Tool::Remember => vec![ToolCall::Remember {
-            note: NoteName("stack".into()),
-            body: "We use Vite.".into(),
-            sources: vec![Seq(3), Seq(9)],
-        }],
-        Tool::ScratchWrite => vec![ToolCall::ScratchWrite {
-            text: "cargo test -p x100-core needs no network".into(),
-            ttl_hours: Some(24),
-        }],
-        Tool::ScratchUpdate => vec![ToolCall::ScratchUpdate {
-            entry: ScratchId(2),
-            text: Some("it does need the registry".into()),
-            ttl_hours: None,
-        }],
-        Tool::ScratchPrune => vec![ToolCall::ScratchPrune {
-            entries: vec![ScratchId(1), ScratchId(2)],
-            agent: Some(agent(2)),
-        }],
-        Tool::Promote => vec![ToolCall::Promote {
-            agent: agent(2),
-            entry: ScratchId(3),
-            note: NoteName("test-quirks".into()),
-            prune: true,
-        }],
-        Tool::ReadNote => vec![ToolCall::ReadNote {
-            note: NoteName("stack".into()),
-        }],
-        Tool::SearchNotes => vec![ToolCall::SearchNotes {
-            query: "vite".into(),
-        }],
         Tool::SearchLog => vec![
             ToolCall::SearchLog {
                 query: "vite".into(),
@@ -841,34 +799,19 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 to: None,
             },
         ],
-        Tool::ReadMemories => vec![ToolCall::ReadMemories { agent: agent(2) }],
         Tool::ProposeChange => vec![
-            ToolCall::ProposeChange(Proposal::Memory {
-                change: MemoryChange::EditSkill {
-                    skill: skill(SkillScope::Shared),
+            ToolCall::ProposeChange(Proposal::Skill {
+                change: SkillChange::EditSkill {
+                    name: skill(),
                     body: "Steps.".into(),
                 },
                 signals: Vec::new(),
             }),
-            ToolCall::ProposeChange(Proposal::Memory {
-                change: MemoryChange::NewSkill {
-                    skill: skill(SkillScope::Agent(agent(9))),
+            ToolCall::ProposeChange(Proposal::Skill {
+                change: SkillChange::NewSkill {
+                    name: skill(),
                     body: "Steps.".into(),
                 },
-                signals: Vec::new(),
-            }),
-            ToolCall::ProposeChange(Proposal::Memory {
-                change: MemoryChange::CompactMemory {
-                    agent: agent(2),
-                    notes: vec![(NoteName("stack".into()), "Vite.".into())],
-                },
-                signals: Vec::new(),
-            }),
-            ToolCall::ProposeChange(Proposal::Correction {
-                agent: agent(2),
-                note: NoteName("stack".into()),
-                body: "Vite, not webpack.".into(),
-                sources: vec![Seq(12), Seq(40)],
                 signals: Vec::new(),
             }),
             ToolCall::ProposeChange(Proposal::Team {
@@ -1192,7 +1135,7 @@ fn the_chief_has_no_project_creation_or_initialization_tool() {
 fn reflection_has_no_trial_variant_or_tool() {
     assert!(Tool::named("trial").is_none());
     let shape = schema(Tool::ProposeChange).to_string();
-    assert!(shape.contains("memory"));
+    assert!(shape.contains("\"skill\""));
     assert!(!shape.contains("\"trial\""));
     assert!(
         Tool::ProposeChange

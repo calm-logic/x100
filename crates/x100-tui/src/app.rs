@@ -10,7 +10,7 @@ use x100_core::file::FileRef;
 use x100_core::fold::ProjectPart;
 use x100_core::id::{AgentId, CredentialRef, ProjectId};
 use x100_core::spec::SpecKind;
-use x100_proto::{Memories, Skills};
+use x100_proto::Skills;
 
 use crate::input::Input;
 use crate::logfeed::{CATCH_UP, LogFeed, PAGE, Read};
@@ -169,30 +169,16 @@ pub enum AgentMode {
     Children,
     Thread,
     Waits,
-    Memories,
     Skills,
     Events,
-}
-
-/// What a memory page is drawn from: the daemon's two tiers and the newest log events, which the
-/// history of each tier is read from.
-pub struct MemoryRead {
-    pub agent: AgentId,
-    pub memories: Memories,
-    pub events: Vec<x100_core::event::Envelope<x100_core::event::ProjectEvent>>,
-    /// Older events were left unread.
-    pub partial: bool,
 }
 
 pub struct AgentUi {
     pub id: AgentId,
     pub mode: AgentMode,
-    /// The builder chose what is shown. Until then it is the agents the agent runs, or its thread
-    /// if it runs none, whichever is so now.
     pub chosen: bool,
     pub idle_expanded: bool,
     pub thread: ThreadUi,
-    pub memories: Option<Result<MemoryRead, String>>,
     pub skills: Option<Result<Skills, String>>,
 }
 
@@ -533,11 +519,6 @@ impl App {
                 read,
                 result,
             } => self.log_arrived(project, read, result),
-            Msg::Memories { agent, result } => {
-                if let Some(a) = self.agent_ui_mut(agent) {
-                    a.memories = Some(result.map_err(|e| e.to_string()));
-                }
-            }
             Msg::Diff {
                 project,
                 task,

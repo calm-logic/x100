@@ -21,12 +21,11 @@ use x100_core::inbox::InboxItem;
 use x100_core::integration::{
     GitHubConnection, GitHubWay, HomeboxConnection, HomeboxLink, HomeboxWay,
 };
-use x100_core::memory::{NoteName, SkillName, SkillRef, SkillScope, SkillVersion};
 use x100_core::money::{Money, Percent};
 use x100_core::party::Party;
 use x100_core::project::{SettingChange, Settings};
-use x100_core::scratchpad::ScratchId;
 use x100_core::settings::DaemonSetting;
+use x100_core::skill::{SkillName, SkillOrigin, SkillScope, SkillVersion};
 use x100_core::terminal::{Chunk, ChunkKind, TermPos};
 use x100_core::testing::fernleaf;
 use x100_core::thread::{
@@ -1092,54 +1091,56 @@ pub fn samples() -> Vec<Sample> {
             },
         ),
         s(
-            ListMemories {
-                project: prj,
-                agent: agt,
+            ListSkills {
+                project: Some(prj),
+                scope: None,
             },
-            Memories {
-                notes: vec![MemoryNote {
-                    name: NoteName("deploys.md".into()),
-                    commit: CommitId("4b825dc642cb6eb9a060e54bf8d69288fbee4904".into()),
-                    written: Timestamp::from_millis(1_794_387_601_000),
-                    sources: vec![Seq(12), Seq(40)],
-                    body: "Deploys go through `make ship`.".into(),
-                }],
-                scratchpad: vec![ScratchNote {
-                    id: ScratchId(2),
-                    text: "`make ship` needs the VPN on.".into(),
-                    written: Timestamp::from_millis(1_794_387_602_000),
-                    touched: Timestamp::from_millis(1_794_387_603_000),
-                    expires: Some(Timestamp::from_millis(1_794_992_403_000)),
-                    source: Seq(41),
+            Skills {
+                skills: vec![SkillInfo {
+                    name: SkillName("deploy".into()),
+                    origin: SkillOrigin::Project,
+                    version: SkillVersion(3),
+                    revision: Some(CommitId(
+                        "4b825dc642cb6eb9a060e54bf8d69288fbee4904".into(),
+                    )),
+                    shadows: Some(SkillOrigin::Library),
+                    shadowed: false,
+                    description: "How to deploy.".into(),
+                    body: "---\nname: deploy\ndescription: How to deploy.\nversion: 3\n---\n"
+                        .into(),
+                    assets_path: None,
                 }],
             },
         ),
         s(
-            ListSkills {
-                project: prj,
-                scope: Some(SkillScope::Shared),
+            ReadSkill {
+                project: Some(prj),
+                scope: None,
+                name: SkillName("deploy".into()),
             },
-            Skills {
-                skills: vec![SkillInfo {
-                    skill: SkillRef {
-                        scope: SkillScope::Shared,
-                        name: SkillName("deploy".into()),
-                    },
-                    version: SkillVersion(3),
-                    description: "How to deploy.".into(),
-                    body: "---\nname: deploy\ndescription: How to deploy.\nversion: 3\n---\n"
-                        .into(),
-                }],
+            SkillInfo {
+                name: SkillName("deploy".into()),
+                origin: SkillOrigin::Project,
+                version: SkillVersion(3),
+                revision: Some(CommitId(
+                    "4b825dc642cb6eb9a060e54bf8d69288fbee4904".into(),
+                )),
+                shadows: Some(SkillOrigin::Library),
+                shadowed: false,
+                description: "How to deploy.".into(),
+                body: "---\nname: deploy\ndescription: How to deploy.\nversion: 3\n---\n".into(),
+                assets_path: None,
             },
         ),
         s(
             WriteSkill {
-                project: prj,
-                skill: SkillRef {
-                    scope: SkillScope::Shared,
-                    name: SkillName("deploy".into()),
-                },
+                project: Some(prj),
+                scope: SkillScope::Project,
+                name: SkillName("deploy".into()),
                 text: "---\nname: deploy\ndescription: How to deploy.\n---\n".into(),
+                base_revision: Some(CommitId(
+                    "4b825dc642cb6eb9a060e54bf8d69288fbee4904".into(),
+                )),
             },
             SkillWritten {
                 version: SkillVersion(4),

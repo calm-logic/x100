@@ -194,20 +194,28 @@ async fn two_drivers_reach_their_own_tools_over_http_at_once() {
     expected.sort();
     got.sort();
     assert_eq!(got, expected, "a lead gets every other tool the CEO gets");
-    assert_eq!(ceo_names.len(), 64, "every tool is offered to the CEO");
-    // Memory in both tiers is every agent's, and a lead is a manager, so it promotes too.
-    for name in [
-        "thread",
-        "read_memories",
-        "scratch_write",
-        "scratch_update",
-        "scratch_prune",
-        "promote",
-    ] {
+    assert_eq!(ceo_names.len(), 56, "every tool is offered to the CEO");
+    for name in ["thread", "load_skill", "search_log"] {
         assert!(ceo_names.contains(&name), "the CEO is offered {name}");
         assert!(
             lead_names.iter().any(|n| n == name),
             "a lead is offered {name}"
+        );
+    }
+    for removed in [
+        "remember",
+        "read_note",
+        "search_notes",
+        "scratch_write",
+        "scratch_update",
+        "scratch_prune",
+        "promote",
+        "read_memories",
+    ] {
+        assert!(!ceo_names.contains(&removed), "removed tool {removed}");
+        assert!(
+            !lead_names.iter().any(|n| n == removed),
+            "removed tool {removed}"
         );
     }
     for name in ["search_tasks", "read_task", "cancel_task"] {

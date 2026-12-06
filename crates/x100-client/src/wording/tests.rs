@@ -176,11 +176,11 @@ fn a_reflection_reads_with_its_trigger_and_what_it_changed() {
                 agent: f.ceo,
                 request: x100_core::action::Request::Tool {
                     driver,
-                    call: ToolCall::ProposeChange(Proposal::Correction {
-                        agent: f.tech,
-                        note: x100_core::memory::NoteName("deploys".into()),
-                        body: "b".into(),
-                        sources: vec![Seq(3)],
+                    call: ToolCall::ProposeChange(Proposal::Skill {
+                        change: x100_core::skill::SkillChange::EditSkill {
+                            name: x100_core::skill::SkillName("deploy".into()),
+                            body: "b".into(),
+                        },
                         signals: vec![sent_back],
                     }),
                 },
@@ -231,7 +231,7 @@ fn a_reflection_reads_with_its_trigger_and_what_it_changed() {
     );
     assert!(
         lines[2].text.contains(&format!(
-            "correct Tech's note deploys, citing #{}",
+            "propose an edit to skill deploy, citing #{}",
             sent_back.0
         )),
         "{:?}",

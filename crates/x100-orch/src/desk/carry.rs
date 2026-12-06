@@ -374,14 +374,8 @@ pub(super) fn execute(
             Err(e) => return fail(head, e.to_string()),
         }
     }
-    if let Some(memory) = &plan.memory {
-        let Some(code_dir) = w.read(|s| s.project().and_then(|p| p.code_dir.clone())) else {
-            return fail(
-                head,
-                "the project has no code directory to keep memory in".into(),
-            );
-        };
-        match crate::recall::run(&ctx.store, &code_dir, agent, memory, clock.now()) {
+    if let Some(recall) = &plan.recall {
+        match crate::recall::run(&ctx.store, &ctx.data_dir, agent, recall) {
             Ok(done) => {
                 reply_override = Some(done.reply);
                 carried_events = done.events;

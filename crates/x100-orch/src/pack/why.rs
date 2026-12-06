@@ -67,7 +67,7 @@ pub(crate) fn last_turn(reason: PlannedReason, task: Option<TaskId>) -> String {
     let mut text = format!(
         "HAND OFF: this is the last turn of this driver, since {}. Another driver carries the task \
          on from your records. Bring the task's progress note up to date with update_task: what is \
-         done, what is next, and what was decided. Keep what you should with remember. Start no \
+         done, what is next, and what was decided. Start no \
          new work, and end the turn once the note is written.",
         planned(reason)
     );

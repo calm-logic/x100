@@ -32,7 +32,6 @@ use x100_core::id::*;
 use x100_core::inbox::InboxItem;
 use x100_core::job::{DaemonJob, Interval, Job, JobEvent, ProjectJob, Schedule};
 use x100_core::ledger::{BudgetReached, Charge, ChargeSource, CostBasis, Payer};
-use x100_core::memory::{NoteName, SkillName, SkillRef, SkillScope, SkillVersion};
 use x100_core::message::{Message, Route};
 use x100_core::money::{LongContext, Money, Percent, Price, Rates, Usage};
 use x100_core::objective::{
@@ -43,8 +42,8 @@ use x100_core::party::{Actor, Party};
 use x100_core::process::{Exposed, Process, ProcessEnd, ProcessName};
 use x100_core::project::{Identity, SettingChange, Settings};
 use x100_core::rating::{ChiefRating, Difficulty, Rated};
-use x100_core::scratchpad::ScratchId;
 use x100_core::settings::DaemonSetting;
+use x100_core::skill::{SkillName, SkillOrigin, SkillScope, SkillVersion};
 use x100_core::spec::{SpecKind, SpecPart, SpecRevision, SpecStatus};
 use x100_core::task::{Assignment, Opening, Outcome, Report, Task, TaskEvent, TaskFailure};
 use x100_core::time::Timestamp;
@@ -62,11 +61,8 @@ fn hm() -> HarnessModel {
     }
 }
 
-fn skill() -> SkillRef {
-    SkillRef {
-        scope: SkillScope::Shared,
-        name: SkillName("deploy".into()),
-    }
+fn skill() -> SkillName {
+    SkillName("deploy".into())
 }
 
 fn commit() -> CommitId {
@@ -655,53 +651,17 @@ fn project_events() -> Vec<ProjectEvent> {
         P::FileRemoved {
             file: FileId::from_u128(1),
         },
-        P::MemoryWritten {
-            agent: agent(1),
-            note: NoteName("stack".into()),
-            commit: commit(),
-        },
-        P::NoteRead {
-            agent: agent(1),
-            note: NoteName("stack".into()),
-            commit: commit(),
-        },
         P::SkillLoaded {
             agent: agent(1),
             skill: skill(),
+            origin: SkillOrigin::Library,
             version: SkillVersion(2),
-        },
-        P::ScratchWritten {
-            agent: agent(1),
-            entry: ScratchId(1),
-            text: "make ship needs the VPN".into(),
-            expires: Some(at(9_000)),
-        },
-        P::ScratchUpdated {
-            agent: agent(1),
-            entry: ScratchId(1),
-            text: "make ship needs no VPN".into(),
-            expires: None,
-        },
-        P::ScratchPruned {
-            agent: agent(1),
-            entries: vec![ScratchId(1), ScratchId(2)],
-        },
-        P::ScratchPromoted {
-            agent: agent(1),
-            entry: ScratchId(3),
-            source: Seq(41),
-            into: agent(1),
-            note: NoteName("quirks".into()),
-            commit: commit(),
-            pruned: true,
+            revision: Some(commit()),
         },
         P::SkillCommitted {
+            scope: SkillScope::Project,
             skill: skill(),
             version: SkillVersion(3),
-            commit: commit(),
-        },
-        P::MemoryCompacted {
-            agent: agent(1),
             commit: commit(),
         },
         P::CredentialUsed(CredentialUse {
@@ -1417,15 +1377,8 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::SpecWritten(_) => "SpecWritten",
         P::FileAdded(_) => "FileAdded",
         P::FileRemoved { .. } => "FileRemoved",
-        P::MemoryWritten { .. } => "MemoryWritten",
-        P::NoteRead { .. } => "NoteRead",
         P::SkillLoaded { .. } => "SkillLoaded",
-        P::ScratchWritten { .. } => "ScratchWritten",
-        P::ScratchUpdated { .. } => "ScratchUpdated",
-        P::ScratchPruned { .. } => "ScratchPruned",
-        P::ScratchPromoted { .. } => "ScratchPromoted",
         P::SkillCommitted { .. } => "SkillCommitted",
-        P::MemoryCompacted { .. } => "MemoryCompacted",
         P::CredentialUsed(_) => "CredentialUsed",
         P::ObjectiveSet { .. } => "ObjectiveSet",
         P::ObjectiveCleared => "ObjectiveCleared",

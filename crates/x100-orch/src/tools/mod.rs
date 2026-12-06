@@ -14,12 +14,12 @@ pub(crate) mod curate;
 mod entities;
 mod evidence;
 mod integrate;
-mod memory;
 pub(crate) mod merge_request;
 mod observe;
 mod process;
 mod reflect;
 mod schema;
+mod skills;
 mod spec_curation;
 mod talk;
 mod team;
@@ -42,10 +42,10 @@ use crate::ctx::Events;
 
 pub(crate) use catalogue::{END_THE_TURN, HARD_INPUTS, ON_MAIN, Tool};
 pub(crate) use evidence::RecordJob;
-pub(crate) use memory::{MemoryPlan, QUERY_WORDS};
 pub(crate) use process::ProcessPlan;
 pub(crate) use reflect::READ_LOG_MAX;
 pub(crate) use schema::schema;
+pub(crate) use skills::{QUERY_WORDS, RecallPlan};
 pub(crate) use team::{read_as_image, unreadable};
 pub(crate) use work::{merged, promoted, report_failed};
 
@@ -98,9 +98,7 @@ pub(crate) struct Plan {
     pub merge: Option<MergePlan>,
     /// A process to start or stop in the agent's sandbox before the events are appended.
     pub process: Option<ProcessPlan>,
-    /// Notes, skills or the log to read or write before the events are appended; their events
-    /// follow this plan's own.
-    pub memory: Option<MemoryPlan>,
+    pub recall: Option<RecallPlan>,
     pub thread: Option<Box<x100_core::thread_search::Query>>,
     /// What the driver reads, when it is not made from the events.
     pub reply: Option<String>,
@@ -536,33 +534,12 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             options,
             items,
         } => classify_batch(&at, question, options, items),
-        ToolCall::Remember {
-            note,
-            body,
-            sources,
-        } => memory::remember(&at, note, body, sources),
-        ToolCall::ScratchWrite { text, ttl_hours } => memory::scratch_write(&at, text, *ttl_hours),
-        ToolCall::ScratchUpdate {
-            entry,
-            text,
-            ttl_hours,
-        } => memory::scratch_update(&at, *entry, text.as_deref(), *ttl_hours),
-        ToolCall::ScratchPrune { entries, agent } => memory::scratch_prune(&at, entries, *agent),
-        ToolCall::Promote {
-            agent,
-            entry,
-            note,
-            prune,
-        } => memory::promote(&at, *agent, *entry, note, *prune),
-        ToolCall::ReadNote { note } => memory::read_note(&at, note),
-        ToolCall::SearchNotes { query } => memory::search_notes(&at, query),
-        ToolCall::SearchLog { query, limit } => memory::search_log(&at, query, *limit),
+        ToolCall::SearchLog { query, limit } => skills::search_log(&at, query, *limit),
         ToolCall::Thread { filter } => Ok(Plan {
             thread: Some(filter.clone()),
             ..Plan::default()
         }),
-        ToolCall::LoadSkill { skill } => memory::load_skill(&at, skill),
-        ToolCall::ReadMemories { agent } => memory::read_memories(&at, *agent),
+        ToolCall::LoadSkill { name } => skills::load_skill(&at, name),
         ToolCall::ReadLog { from, to } => reflect::read_log(&at, *from, *to),
         ToolCall::ProposeChange(proposal) => reflect::propose(&at, proposal),
     }
@@ -987,15 +964,6 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
             })
         }),
         ToolCall::SetPreview { url } => json!({ "preview": url }),
-        ToolCall::Remember { .. } => events
-            .iter()
-            .find_map(|e| match e {
-                ProjectEvent::MemoryWritten { note, commit, .. } => {
-                    Some(json!({ "note": note, "commit": commit.0 }))
-                }
-                _ => None,
-            })
-            .unwrap_or_else(|| json!({})),
         ToolCall::StartProcess { name, .. } => json!({ "process": name, "running": true }),
         ToolCall::StopProcess { name } => json!({ "process": name, "running": false }),
         _ => json!({}),

@@ -164,8 +164,8 @@ pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
         Call::StartPreview(p) => out(projects::start_preview(hub, p).await),
         Call::RunAfterMerge(p) => out(projects::run_after_merge(hub, p).await),
         Call::StopPreview(p) => out(projects::stop_preview(hub, p).await),
-        Call::ListMemories(p) => out(shelf::memories(hub, p).await),
         Call::ListSkills(p) => out(shelf::skills(hub, p).await),
+        Call::ReadSkill(p) => out(shelf::read_skill(hub, p).await),
         Call::WriteSkill(p) => out(shelf::write_skill(hub, p).await),
         Call::Reflect(p) => out(shelf::reflect(hub, p).await),
         Call::Hello(_)

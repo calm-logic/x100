@@ -599,54 +599,21 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             ),
         },
         P::FileRemoved { file } => format!("Removed {} to save space", n.file(*file)),
-        P::MemoryWritten { agent, note, .. } => {
-            format!("Wrote the memory note {} for {}", note.0, n.agent(*agent))
-        }
-        P::ScratchWritten { agent, entry, .. } => {
-            format!("{} noted scratchpad entry {entry}", n.agent(*agent))
-        }
-        P::ScratchUpdated { agent, entry, .. } => {
-            format!("{} updated scratchpad entry {entry}", n.agent(*agent))
-        }
-        P::ScratchPruned { agent, entries } => format!(
-            "Pruned {} scratchpad entries of {}",
-            entries.len(),
-            n.agent(*agent)
-        ),
-        P::ScratchPromoted {
-            agent,
-            entry,
-            into,
-            note,
-            source,
-            pruned,
-            ..
-        } => format!(
-            "Promoted scratchpad entry {entry} of {} (log event #{}) to the memory note {} of {}{}",
-            n.agent(*agent),
-            source.0,
-            note.0,
-            n.agent(*into),
-            if *pruned { ", and pruned it" } else { "" }
-        ),
-        P::NoteRead { agent, note, .. } => {
-            format!("{} read the memory note {}", n.agent(*agent), note.0)
-        }
         P::SkillLoaded {
             agent,
             skill,
             version,
+            ..
         } => format!(
             "{} loaded the skill {} (version {})",
             n.agent(*agent),
-            skill.name.0,
+            skill.0,
             version.0
         ),
         P::SkillCommitted { skill, version, .. } => format!(
             "Committed version {} of the skill {}",
-            version.0, skill.name.0
+            version.0, skill.0
         ),
-        P::MemoryCompacted { agent, .. } => format!("Compacted {}'s memory", n.agent(*agent)),
         P::ObjectiveSet { objective, .. } => format!(
             "Set the objective: {}, {}, scored in rounds of {}",
             quote(&objective.command),

@@ -16,12 +16,10 @@ use crate::id::{
     TaskId,
 };
 use crate::job::Schedule;
-use crate::memory::MemoryChange;
-use crate::memory::{NoteName, SkillRef};
 use crate::money::Money;
 use crate::process::ProcessName;
-use crate::scratchpad::ScratchId;
 use crate::size::Size;
+use crate::skill::{SkillChange, SkillName};
 use crate::spec::{SpecKind, SpecPart, SpecStatus};
 use crate::task::{Covered, Progress, Verdict};
 use crate::team::{LeadSpec, TeamChange};
@@ -249,11 +247,8 @@ pub enum ToolCall {
         url: String,
     },
     LoadSkill {
-        skill: SkillRef,
+        name: SkillName,
     },
-    /// Run a command in the agent's sandbox, owned by the sandbox so it outlives the driver.
-    /// With `port`, the port its server listens on inside the sandbox, that port is made
-    /// reachable on the builder's machine for as long as the process runs.
     StartProcess {
         name: ProcessName,
         command: String,
@@ -262,88 +257,30 @@ pub enum ToolCall {
     StopProcess {
         name: ProcessName,
     },
-    /// Write a note to the agent's own memory. `sources` are the events it was drawn from, so
-    /// reflection can check the note against what happened.
-    Remember {
-        note: NoteName,
-        body: String,
-        #[serde(default)]
-        sources: Vec<Seq>,
-    },
-    /// Read one of the agent's own notes. Each read is an event, so reflection knows what is used.
-    ReadNote {
-        note: NoteName,
-    },
-    /// Find the agent's own notes by what they say, for the ones its index has no room to list.
-    SearchNotes {
-        query: String,
-    },
-    /// Write an entry in the agent's own scratchpad, its short-term memory. `ttl_hours` is how
-    /// long it counts, a week if left out.
-    ScratchWrite {
-        text: String,
-        #[serde(default)]
-        ttl_hours: Option<u32>,
-    },
-    /// Change an entry of the agent's own scratchpad: its text, how long it counts, or both.
-    ScratchUpdate {
-        entry: ScratchId,
-        #[serde(default)]
-        text: Option<String>,
-        #[serde(default)]
-        ttl_hours: Option<u32>,
-    },
-    /// Take entries out of a scratchpad: the agent's own, or a direct report's with `agent`.
-    ScratchPrune {
-        entries: Vec<ScratchId>,
-        #[serde(default)]
-        agent: Option<AgentId>,
-    },
-    /// Managers: copy an entry of a direct report's scratchpad into a long-term note of that
-    /// report, in one step, citing where it came from. `prune` takes the entry out afterwards.
-    Promote {
-        agent: AgentId,
-        entry: ScratchId,
-        note: NoteName,
-        #[serde(default)]
-        prune: bool,
-    },
-    /// Search the project's event log, where messages, tasks and reports are the ground truth that
-    /// notes sit on. Any agent may.
     SearchLog {
         query: String,
         #[serde(default)]
         limit: Option<u32>,
     },
-    /// Search or read passages available to this run.
     Thread {
         #[serde(flatten)]
         filter: Box<crate::thread_search::Query>,
     },
-    /// The CEO only. The first team needs no approval.
     FormTeam {
         leads: Vec<LeadSpec>,
     },
-    /// The CEO only.
     SetEffort {
         agent: AgentId,
         range: EffortRange,
     },
-    /// The CEO only.
     SetBudget {
         lead: AgentId,
         budget: Money,
     },
-    /// The CEO only, for reflection: the project's log between two points.
     ReadLog {
         from: Seq,
         to: Option<Seq>,
     },
-    /// The CEO only, for reflection.
-    ReadMemories {
-        agent: AgentId,
-    },
-    /// The CEO only, for reflection.
     ProposeChange(Proposal),
     /// The CEO only. The integrations the builder connected, what the project is linked to, and
     /// the Homebox projects it could be linked to.
@@ -601,25 +538,11 @@ pub enum JobRequest {
     },
 }
 
-/// Reflection commits memory changes directly and presents team changes with their telemetry.
-///
-/// Each cites in `signals` the events of the signals that prompted it, so the builder can see why.
-/// A proposal stored before signals existed cites none.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Proposal {
-    Memory {
-        change: MemoryChange,
-        #[serde(default)]
-        signals: Vec<Seq>,
-    },
-    /// A note the log shows to be wrong, rewritten. `sources` are the events that show it, which
-    /// must be in the log.
-    Correction {
-        agent: AgentId,
-        note: NoteName,
-        body: String,
-        sources: Vec<Seq>,
+    Skill {
+        change: SkillChange,
         #[serde(default)]
         signals: Vec<Seq>,
     },
@@ -665,12 +588,9 @@ impl ToolCall {
 }
 
 impl Proposal {
-    /// The events of the signals it cites.
     pub fn signals(&self) -> &[Seq] {
         match self {
-            Proposal::Memory { signals, .. }
-            | Proposal::Correction { signals, .. }
-            | Proposal::Team { signals, .. } => signals,
+            Proposal::Skill { signals, .. } | Proposal::Team { signals, .. } => signals,
         }
     }
 }

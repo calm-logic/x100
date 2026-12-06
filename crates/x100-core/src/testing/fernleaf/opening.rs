@@ -387,8 +387,9 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
         b.push(
             Actor::Agent(ceo),
             ProjectEvent::SkillCommitted {
+                scope: crate::skill::SkillScope::Project,
                 skill: deploy_skill(),
-                version: crate::memory::SkillVersion(3),
+                version: crate::skill::SkillVersion(3),
                 commit: crate::testing::commit("deploy skill"),
             },
         );

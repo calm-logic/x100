@@ -1,13 +1,10 @@
-//! Memory, skills and events for the focused agent.
-
 use gpui::{Context, Entity, FontWeight, SharedString, Subscription, Window, div, prelude::*, px};
 use x100_client::Change;
-use x100_client::memory::{HISTORY_EVENTS, HistoryRow, MemoryView, memory_history, memory_view};
-use x100_core::event::{Envelope, ProjectEvent};
 use x100_core::fold::{ProjectPart, ProjectState};
+use x100_core::git::CommitId;
 use x100_core::id::{AgentId, ProjectId};
-use x100_core::memory::{SkillRef, SkillScope};
-use x100_proto::{Memories, Skills};
+use x100_core::skill::{SkillName, SkillOrigin, SkillScope};
+use x100_proto::Skills;
 
 use crate::markdown::Markdown;
 use crate::notice::{self, Outcome};
@@ -15,7 +12,6 @@ use crate::select;
 use crate::session::{Session, SessionEvent};
 use crate::theme;
 
-/// What a call has given so far.
 enum Fetch<T> {
     Loading,
     Ready(T),
@@ -31,26 +27,10 @@ impl<T> Fetch<T> {
     }
 }
 
-/// What the memory sections are drawn from: the daemon's two tiers and the newest log events,
-/// which each tier's history is read from.
-struct MemoryData {
-    memories: Memories,
-    events: Vec<Envelope<ProjectEvent>>,
-    /// Older events were left unread.
-    partial: bool,
-}
-
-/// What the state holds of the agent's lists, to know when to ask again.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Signature {
-    notes: Vec<(String, String)>,
-    /// The scratchpad's entries and when each was last touched: a write, an update or a prune
-    /// changes it.
-    scratch: Vec<(u32, u64)>,
-    /// The skills the agent has loaded, and every skill change that reached a main branch.
-    skills: Vec<(SkillRef, u32)>,
-    committed: Vec<(SkillRef, u32, String)>,
-    /// How many signals are about the agent's work, which the state alone shows.
+    skills: Vec<(SkillName, SkillOrigin, u32, Option<CommitId>)>,
+    committed: Vec<(SkillScope, SkillName, u32, String)>,
     signals: usize,
 }
 
@@ -58,26 +38,22 @@ impl Signature {
     fn read(p: &ProjectState, agent: AgentId) -> Option<Signature> {
         let a = p.agent(agent)?;
         Some(Signature {
-            notes: a
-                .memories
-                .iter()
-                .map(|(n, c)| (n.0.clone(), c.0.clone()))
-                .collect(),
-            scratch: a
-                .scratchpad
-                .entries()
-                .iter()
-                .map(|e| (e.id.0, e.touched.as_millis()))
-                .collect(),
             skills: a
                 .skills
                 .iter()
-                .map(|s| (s.skill.clone(), s.version.0))
+                .map(|s| {
+                    (
+                        s.skill.clone(),
+                        s.origin,
+                        s.version.0,
+                        s.revision.clone(),
+                    )
+                })
                 .collect(),
             committed: p
                 .skills()
                 .iter()
-                .map(|s| (s.skill.clone(), s.version.0, s.commit.0.clone()))
+                .map(|s| (s.scope, s.skill.clone(), s.version.0, s.commit.0.clone()))
                 .collect(),
             signals: p
                 .signals()
@@ -90,14 +66,12 @@ impl Signature {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pane {
-    Memory,
     Skills,
     Events,
 }
 
 impl Pane {
-    pub const ALL: [(Self, &'static str, &'static str); 3] = [
-        (Self::Memory, "Memory", "▤"),
+    pub const ALL: [(Self, &'static str, &'static str); 2] = [
         (Self::Skills, "Skills", "✧"),
         (Self::Events, "Events", "◷"),
     ];
@@ -108,7 +82,6 @@ pub struct Reflection {
     project: ProjectId,
     agent: AgentId,
     seen: Option<Signature>,
-    memories: Fetch<MemoryData>,
     skills: Fetch<Skills>,
     pub pane: Option<Pane>,
     _subscription: Subscription,
@@ -138,7 +111,6 @@ impl Reflection {
             project,
             agent,
             seen: None,
-            memories: Fetch::Loading,
             skills: Fetch::Loading,
             pane: None,
             _subscription: subscription,
@@ -159,27 +131,9 @@ impl Reflection {
         }
         self.seen = now;
         let (client, project) = (self.session.read(cx).client().clone(), self.project);
-        let c = client.clone();
         notice::run(
             cx,
-            async move {
-                let memories = c.list_memories(project, agent).await?;
-                let (events, partial) = c.read_recent_events(project, HISTORY_EVENTS).await?;
-                Ok(MemoryData {
-                    memories,
-                    events,
-                    partial,
-                })
-            },
-            |this, r, cx| {
-                this.memories = r.map_or_else(Fetch::Said, Fetch::Ready);
-                cx.notify();
-            },
-        );
-        let c = client.clone();
-        notice::run(
-            cx,
-            async move { c.list_skills(project, None).await },
+            async move { client.list_skills(Some(project), None).await },
             |this, r, cx| {
                 this.skills = r.map_or_else(Fetch::Said, Fetch::Ready);
                 cx.notify();
@@ -232,37 +186,24 @@ fn empty(text: &'static str) -> impl IntoElement {
         .child(text)
 }
 
-/// One card: a note or a skill as the view lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Card {
     pub name: String,
     pub subtitle: String,
-    /// The Markdown shown under it, once the daemon has answered.
     pub body: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Listed {
-    /// The long-term notes.
-    pub notes: Vec<Card>,
-    /// The scratchpad's entries that have not expired.
-    pub scratchpad: Vec<Card>,
-    /// What each tier's section says around its cards: its hint, its bounds and its history, from
-    /// `x100_client::memory`. Without the daemon's answer, the sections as they are empty.
-    pub memory: MemoryView,
     pub skills: Vec<Card>,
     pub signals: Vec<SignalCard>,
 }
 
-/// One signal as the view shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SignalCard {
-    /// What it is, as "sent back".
     pub kind: String,
     pub good: bool,
-    /// How strong, the event it came from and the task it is about.
     pub subtitle: String,
-    /// What it says: the note it was sent back with, the reason, the builder's words.
     pub words: String,
 }
 
@@ -293,7 +234,19 @@ impl SignalCard {
     }
 }
 
-/// A skill's text without its front matter, which the card's subtitle says the useful part of.
+fn origin_name(origin: SkillOrigin) -> &'static str {
+    match origin {
+        SkillOrigin::Project => "project",
+        SkillOrigin::Library => "library",
+        SkillOrigin::Shipped => "shipped",
+    }
+}
+
+fn short_rev(rev: &CommitId) -> &str {
+    let end = rev.0.len().min(7);
+    &rev.0[..end]
+}
+
 fn without_front_matter(text: &str) -> &str {
     text.strip_prefix("---\n")
         .and_then(|rest| {
@@ -304,18 +257,14 @@ fn without_front_matter(text: &str) -> &str {
 }
 
 impl Reflection {
-    /// The cards, from the daemon's answers where it has given them and from the state's record
-    /// until then.
     pub fn listed(&self, cx: &gpui::App) -> Listed {
         let agent = self.agent;
-        let (names, loaded, signals) = self
+        let (loaded, signals) = self
             .session
             .read(cx)
             .project(self.project, |p, _| {
                 let a = p.agent(agent);
                 (
-                    a.map(|a| a.memories.keys().map(|n| n.0.clone()).collect::<Vec<_>>())
-                        .unwrap_or_default(),
                     a.map(|a| a.skills.clone()).unwrap_or_default(),
                     p.signals()
                         .iter()
@@ -326,73 +275,26 @@ impl Reflection {
                 )
             })
             .unwrap_or_default();
-        let cards = |rows: &[x100_client::memory::MemoryRow]| -> Vec<Card> {
-            rows.iter()
-                .map(|r| Card {
-                    name: r.name.clone(),
-                    subtitle: r.detail.clone(),
-                    body: Some(r.body.clone()),
-                })
-                .collect()
-        };
-        let (notes, scratchpad, memory) = match &self.memories {
-            Fetch::Ready(m) => {
-                let history = self
-                    .session
-                    .read(cx)
-                    .project(self.project, |p, d| {
-                        let files = Default::default();
-                        let n = x100_client::wording::Names {
-                            project: p,
-                            daemon: d,
-                            files: &files,
-                        };
-                        memory_history(&m.events, agent, &n, m.partial)
-                    })
-                    .unwrap_or_default();
-                let view = memory_view(&m.memories).with_history(history);
-                (
-                    cards(&view.long_term.rows),
-                    cards(&view.scratchpad.rows),
-                    view,
-                )
-            }
-            // Until the daemon answers, the notes the state names, and no scratchpad.
-            _ => (
-                names
-                    .into_iter()
-                    .map(|name| Card {
-                        name,
-                        subtitle: "memory note".into(),
-                        body: None,
-                    })
-                    .collect(),
-                Vec::new(),
-                MemoryView::default(),
-            ),
-        };
-        let scope = |s: &SkillRef| match s.scope {
-            SkillScope::Shared => "shared",
-            SkillScope::Agent(_) => "its own",
-        };
         let skills = match &self.skills {
             Fetch::Ready(all) => all
                 .skills
                 .iter()
-                .filter(|k| match k.skill.scope {
-                    SkillScope::Shared => true,
-                    SkillScope::Agent(a) => a == agent,
-                })
                 .map(|k| {
-                    let used = loaded.iter().any(|l| l.skill == k.skill);
+                    let used = loaded.iter().any(|l| l.skill == k.name);
+                    let mut parts = vec![origin_name(k.origin).to_owned()];
+                    if let Some(shadowed) = k.shadows {
+                        parts.push(format!("shadows {}", origin_name(shadowed)));
+                    }
+                    parts.push(format!("version {}", k.version.0));
+                    if let Some(rev) = &k.revision {
+                        parts.push(short_rev(rev).to_owned());
+                    }
+                    if used {
+                        parts.push("loaded".to_owned());
+                    }
                     Card {
-                        name: k.skill.name.0.clone(),
-                        subtitle: format!(
-                            "{} \u{b7} version {}{}",
-                            scope(&k.skill),
-                            k.version.0,
-                            if used { " \u{b7} loaded" } else { "" }
-                        ),
+                        name: k.name.0.clone(),
+                        subtitle: parts.join(" \u{b7} "),
                         body: Some(format!(
                             "{}\n\n{}",
                             k.description,
@@ -404,19 +306,17 @@ impl Reflection {
             _ => loaded
                 .iter()
                 .map(|l: &x100_core::fold::LoadedSkill| Card {
-                    name: l.skill.name.0.clone(),
-                    subtitle: format!("{} \u{b7} version {}", scope(&l.skill), l.version.0),
+                    name: l.skill.0.clone(),
+                    subtitle: format!(
+                        "{} \u{b7} version {}",
+                        origin_name(l.origin),
+                        l.version.0
+                    ),
                     body: None,
                 })
                 .collect(),
         };
-        Listed {
-            notes,
-            scratchpad,
-            memory,
-            skills,
-            signals,
-        }
+        Listed { skills, signals }
     }
 }
 
@@ -431,18 +331,6 @@ impl Render for Reflection {
             });
             card(c.name.clone(), c.subtitle.clone(), body)
         };
-        let memory_cards: Vec<_> = listed
-            .notes
-            .iter()
-            .enumerate()
-            .map(|(i, c)| card_of("note", i, c).debug_selector(move || format!("note-{i}")))
-            .collect();
-        let scratch_cards: Vec<_> = listed
-            .scratchpad
-            .iter()
-            .enumerate()
-            .map(|(i, c)| card_of("scratch", i, c).debug_selector(move || format!("scratch-{i}")))
-            .collect();
         let skill_cards: Vec<_> = listed
             .skills
             .iter()
@@ -471,67 +359,11 @@ impl Render for Reflection {
                 )
             })
             .collect();
-        // What a memory tier says around its cards: its hint and bounds above, its history below.
-        let tier = |s: &x100_client::memory::MemorySection, key: &'static str| {
-            let mut above = vec![
-                div()
-                    .px(px(6.))
-                    .text_size(px(theme::SMALL))
-                    .text_color(theme::dim())
-                    .child(select::text(s.hint.to_owned()))
-                    .into_any_element(),
-            ];
-            if let Some(usage) = &s.usage {
-                above.push(
-                    div()
-                        .px(px(6.))
-                        .text_size(px(theme::TINY))
-                        .text_color(theme::muted())
-                        .debug_selector(move || format!("usage-{key}"))
-                        .child(select::text(usage.clone()))
-                        .into_any_element(),
-                );
-            }
-            let row = |h: &HistoryRow| {
-                select::text(format!("#{} {} {}: {}", h.seq.0, h.at, h.who, h.text))
-            };
-            let below = div()
-                .debug_selector(move || format!("history-{key}"))
-                .flex()
-                .flex_col()
-                .gap(px(2.))
-                .px(px(6.))
-                .text_size(px(theme::SMALL))
-                .text_color(theme::body())
-                .child(
-                    div()
-                        .text_size(px(theme::TINY))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(theme::muted())
-                        .child("HISTORY"),
-                )
-                .children(s.history.iter().map(row))
-                .when(s.history.is_empty(), |d| {
-                    d.child(div().text_color(theme::dim()).child(s.history_empty))
-                })
-                .children(listed.memory.history_note().map(|n| {
-                    div()
-                        .text_size(px(theme::TINY))
-                        .text_color(theme::muted())
-                        .child(n)
-                }))
-                .into_any_element();
-            (above, vec![below])
-        };
-        let (long_above, long_below) = tier(&listed.memory.long_term, "long-term");
-        let (scratch_above, scratch_below) = tier(&listed.memory.scratchpad, "scratchpad");
         let mut sections = Vec::new();
         let mut section = |name: &'static str,
                            note: Option<&Outcome>,
-                           before: Vec<gpui::AnyElement>,
                            cards: Vec<gpui::Div>,
-                           empty_text: &'static str,
-                           after: Vec<gpui::AnyElement>| {
+                           empty_text: &'static str| {
             sections.push(
                 div()
                     .flex()
@@ -539,46 +371,22 @@ impl Render for Reflection {
                     .gap(px(6.))
                     .child(div().font_weight(FontWeight::SEMIBOLD).child(name))
                     .children(note.map(notice::line))
-                    .children(before)
                     .when(cards.is_empty(), |d| d.child(empty(empty_text)))
-                    .children(cards)
-                    .children(after),
+                    .children(cards),
             );
         };
         match self.pane {
-            Some(Pane::Memory) => {
-                section(
-                    "Long-term memory",
-                    self.memories.note(),
-                    long_above,
-                    memory_cards,
-                    listed.memory.long_term.empty,
-                    long_below,
-                );
-                section(
-                    "Short-term scratchpad",
-                    self.memories.note(),
-                    scratch_above,
-                    scratch_cards,
-                    listed.memory.scratchpad.empty,
-                    scratch_below,
-                );
-            }
             Some(Pane::Skills) => section(
                 "Skills",
                 self.skills.note(),
-                vec![],
                 skill_cards,
                 "No skills yet.",
-                vec![],
             ),
             Some(Pane::Events) => section(
                 "Events",
                 None,
-                vec![],
                 signal_cards,
                 "No events about its work yet.",
-                vec![],
             ),
             None => {}
         }
@@ -602,8 +410,6 @@ mod tests {
 
     use super::*;
 
-    /// The builder's comment on an agent's work is a card of its own kind, with the comment's
-    /// words under it.
     #[test]
     fn a_steering_comment_is_a_card_in_its_own_words() {
         let f = x100_core::testing::fernleaf();

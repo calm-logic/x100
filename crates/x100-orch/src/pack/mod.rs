@@ -1,25 +1,10 @@
-//! What a driver is told: the start pack it starts from, and the text of each turn.
-//!
-//! Every driver starts from a start pack built from the daemon's records, never from a provider's
-//! own memory of the work, so a fresh task, a wake after a long wait and a new driver after a
-//! failure all start the same way and differ only in what the records hold. A guide to the agent's
-//! position and to what its driver may do comes first, since nothing else tells a model how x100
-//! works; the sections after it follow ARCHITECTURE "What lives outside a driver". Memory and
-//! skills come from `x100-memory`: the agent's index of notes and a list of the skills it can
-//! load, each cut to a fixed size however much exists, so they add a bounded amount to the pack.
-//! The notes and the skills' texts are read with `read_note` and `load_skill`, not carried.
-//!
-//! The pack takes at most the daemon's set share of the model's context window. The transcript's
-//! older part is what gets cut, which is why the progress note matters; the agent reads it back
-//! with `thread`. The pack carries no diff of the agent's work, only the branch it merges
-//! into, so the agent asks git for as much of it as it needs.
-
 mod guide;
 mod history;
 mod items;
 mod why;
 
 use std::fmt::Write as _;
+use std::path::Path;
 
 use x100_core::agent::Position;
 use x100_core::driver::StartReason;
@@ -109,13 +94,7 @@ pub(crate) struct Pack {
     pub driver_model: Option<(ModelName, Option<Tier>)>,
     /// Allowed harnesses and models that a manager can use in a task's list.
     pub allowed_drivers: String,
-    /// The project's clock now, which decides which scratchpad entries have expired.
-    pub now: x100_core::time::Timestamp,
-    /// The most characters the pack's volatile half may take whatever its window, after a model
-    /// refused a prompt as too long ([`crate::driver::TooLong`]).
     pub cap: Option<usize>,
-    /// The task the driver is started for, which the pack is about; the agent's current task for
-    /// a driver started for none.
     pub task: Option<TaskId>,
 }
 
@@ -156,6 +135,7 @@ impl Split {
 /// context. Blocks on the store and git.
 pub(crate) fn build_split(
     store: &ProjectStore,
+    data_dir: Option<&Path>,
     git: Option<&Git>,
     agent: AgentId,
     for_: &Pack,
@@ -166,7 +146,15 @@ pub(crate) fn build_split(
     let history = task
         .map(|t| history::history(store, agent, t))
         .unwrap_or_default();
-    let (system, mut initial) = head_split(&state, agent, for_, git, &history);
+    let (system, mut initial) = head_split(
+        &state,
+        agent,
+        for_,
+        data_dir,
+        Some(store.dir.as_path()),
+        git,
+        &history,
+    );
     let running = state.agent(agent).map(|a| &a.processes);
     if let Some(running) = running.filter(|r| !r.is_empty()) {
         initial.push_str(
@@ -271,56 +259,37 @@ fn calls_section(calls: &[history::Call], max: usize) -> String {
     }
 }
 
-/// The skills a pack carries in full, not just lists: how the CEO writes to the builder, which
-/// applies to everything it sends and so cannot wait to be loaded.
 fn always(position: guide::Position) -> &'static [&'static str] {
     match position {
-        guide::Position::Ceo => &[x100_memory::EXECUTIVE_SUMMARY],
+        guide::Position::Ceo => &[x100_skills::EXECUTIVE_SUMMARY],
         guide::Position::Lead | guide::Position::Worker => &[],
     }
 }
 
-/// The skills a position is not told of: the CEO's way of writing to the builder is nothing a lead
-/// or a worker uses.
 fn hidden(position: guide::Position) -> &'static [&'static str] {
     match position {
         guide::Position::Ceo => &[],
-        guide::Position::Lead | guide::Position::Worker => &[x100_memory::EXECUTIVE_SUMMARY],
+        guide::Position::Lead | guide::Position::Worker => &[x100_skills::EXECUTIVE_SUMMARY],
     }
 }
 
-/// What `x100-memory` adds to an agent's pack.
-#[derive(Default)]
-struct Memory {
-    /// The agent's index of notes, or nothing if it has none.
-    index: String,
-    skills: String,
-}
-
-/// Reads the agent's index and skills. A project without a code directory has no repositories, so
-/// it carries the built-in skills alone. Memory that cannot be read leaves the pack without it
-/// and says so, since a pack that cannot be built starts no driver.
-fn memory(git: Option<&Git>, agent: AgentId, position: guide::Position) -> Memory {
+fn skills_section(
+    data_dir: Option<&Path>,
+    project_dir: Option<&Path>,
+    position: guide::Position,
+) -> String {
     let always = always(position);
-    let Some(git) = git else {
-        return Memory {
-            index: String::new(),
-            skills: x100_memory::builtin_section(always),
-        };
+    let hidden = hidden(position);
+    let Some(data_dir) = data_dir else {
+        return x100_skills::builtin_section(always, hidden);
     };
-    let mem = x100_memory::Memory::new(git.project_dir());
-    let read = || -> x100_memory::Result<Memory> {
-        Ok(Memory {
-            index: mem.index(agent)?,
-            skills: mem.skills_section(agent, always, hidden(position))?,
-        })
+    let repo = match project_dir {
+        Some(dir) => x100_skills::Skills::for_project(data_dir, dir),
+        None => x100_skills::Skills::library(data_dir),
     };
-    read().unwrap_or_else(|e| {
-        eprintln!("x100: could not read {agent}'s memory for its start pack: {e}");
-        Memory {
-            index: String::new(),
-            skills: x100_memory::builtin_section(always),
-        }
+    repo.skills_section(always, hidden).unwrap_or_else(|e| {
+        eprintln!("x100: could not read skills for start pack: {e}");
+        x100_skills::builtin_section(always, hidden)
     })
 }
 
@@ -370,6 +339,8 @@ fn head_split(
     state: &ProjectState,
     agent: AgentId,
     for_: &Pack,
+    data_dir: Option<&Path>,
+    project_dir: Option<&Path>,
     git: Option<&Git>,
     history: &history::History,
 ) -> (String, String) {
@@ -378,7 +349,6 @@ fn head_split(
     };
     let mut sys = String::new();
     let mut init = String::new();
-    let mut mem = Memory::default();
     if let Some(project) = state.project() {
         // 1. Project-wide static sections first: identical across workers of the same role class.
         {
@@ -462,9 +432,9 @@ fn head_split(
         if let Some(rules) = git.and_then(repository_rules) {
             sys.push_str(&rules);
         }
-        mem = memory(git, agent, position);
-        if !mem.skills.is_empty() {
-            let _ = write!(sys, "\n{}", mem.skills);
+        let skills = skills_section(data_dir, project_dir, position);
+        if !skills.is_empty() {
+            let _ = write!(sys, "\n{skills}");
         }
 
         // 2. Agent-static sections next: stable across turns and restarts of this agent.
@@ -565,26 +535,6 @@ fn head_split(
              Sonnet for leaves, put the corresponding model first on each task's list. Pass \
              the instruction down to each manager. Include compatible entries on other allowed \
              harnesses so the task can fail over.",
-        );
-    }
-    if mem.index.trim().is_empty() {
-        init.push_str("YOUR MEMORY: no notes yet.\n");
-    } else {
-        let _ = write!(init, "YOUR MEMORY:\n{}", mem.index);
-    }
-    // A section of its own, after long-term memory and headed so the two are not mistaken for
-    // each other: the scratchpad is short-term and expires, and the notes above are curated.
-    let scratch = x100_memory::excerpt(&a.scratchpad, for_.now);
-    if scratch.is_empty() {
-        init.push_str(
-            "\nYOUR SCRATCHPAD (short-term, apart from your memory above; empty: note what the \
-             next driver or a related task will want with `scratch_write`)\n",
-        );
-    } else {
-        let _ = write!(
-            init,
-            "\nYOUR SCRATCHPAD (short-term, apart from your memory above; entries expire; \
-             `scratch_update` and `scratch_prune` keep it true):\n{scratch}\n"
         );
     }
     let specs_overview = specs_summary(state);
@@ -760,7 +710,7 @@ fn head(
     git: Option<&Git>,
     history: &history::History,
 ) -> String {
-    let (sys, init) = head_split(state, agent, for_, git, history);
+    let (sys, init) = head_split(state, agent, for_, None, None, git, history);
     format!("{sys}\n{init}")
 }
 

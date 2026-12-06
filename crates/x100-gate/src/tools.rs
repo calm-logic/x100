@@ -75,7 +75,7 @@ pub fn rule(
                 Err(why) => Matched::because(&rule::TEAM_CHANGE, why),
             };
         }
-        T::ProposeChange(Proposal::Memory { .. } | Proposal::Correction { .. }) => &rule::ROUTINE,
+        T::ProposeChange(Proposal::Skill { .. }) => &rule::ROUTINE,
         T::SetEffort { agent, range } => {
             let raised = state
                 .project()
@@ -90,8 +90,6 @@ pub fn rule(
         T::SetBudget { lead, budget } => return budget_rule(state, *lead, *budget),
         T::ReadSpec { .. }
         | T::ReadFile { .. }
-        | T::ReadNote { .. }
-        | T::SearchNotes { .. }
         | T::SearchLog { .. }
         | T::Thread { .. }
         | T::ListSecrets {}
@@ -143,13 +141,7 @@ pub fn rule(
         | T::SetPreview { .. }
         | T::LoadSkill { .. }
         | T::StopProcess { .. }
-        | T::Remember { .. }
-        | T::ScratchWrite { .. }
-        | T::ScratchUpdate { .. }
-        | T::ScratchPrune { .. }
-        | T::Promote { .. }
         | T::ReadLog { .. }
-        | T::ReadMemories { .. }
         | T::UpdateProjectSettings { .. }
         | T::WriteSpecDoc { .. }
         | T::DeleteSpecDoc { .. }

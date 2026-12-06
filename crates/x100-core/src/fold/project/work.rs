@@ -15,12 +15,11 @@ use crate::fold::{Corrupt, Fail, Record, on, unknown};
 use crate::git::CommitId;
 use crate::id::{ActionId, AgentId, FileId, JobId, MessageId, TaskId};
 use crate::job::{self, Job, JobEvent, ProjectJob};
-use crate::memory::{NoteName, SkillRef, SkillScope, SkillVersion};
 use crate::message::Route;
 use crate::money::Money;
 use crate::party::{Actor, Party};
-use crate::scratchpad::{ScratchError, ScratchId, Scratchpad};
 use crate::size::SizeChange;
+use crate::skill::{SkillName, SkillOrigin, SkillScope, SkillVersion};
 use crate::spec::SpecRevision;
 use crate::task::{self, Opening, Task, TaskEvent, TaskState, Verdict};
 use crate::time::Timestamp;
@@ -156,31 +155,21 @@ impl ProjectState {
         Ok(())
     }
 
-    pub(super) fn memory_written(
-        &mut self,
-        agent: &AgentId,
-        note: &NoteName,
-        commit: &CommitId,
-        ch: &mut Ch,
-    ) -> Result<(), Fail> {
-        self.agent_mut(*agent)?
-            .memories
-            .insert(note.clone(), commit.clone());
-        ch.part(ProjectPart::Team).record(Record::Agent(*agent));
-        Ok(())
-    }
-
     pub(super) fn skill_loaded(
         &mut self,
         agent: &AgentId,
-        skill: &SkillRef,
-        version: &SkillVersion,
+        skill: &SkillName,
+        origin: SkillOrigin,
+        version: SkillVersion,
+        revision: Option<&CommitId>,
         ch: &mut Ch,
     ) -> Result<(), Fail> {
         let skills = &mut self.agent_mut(*agent)?.skills;
         let loaded = LoadedSkill {
             skill: skill.clone(),
-            version: *version,
+            origin,
+            version,
+            revision: revision.cloned(),
         };
         match skills.iter_mut().find(|l| l.skill == *skill) {
             Some(l) => *l = loaded,
@@ -192,122 +181,26 @@ impl ProjectState {
 
     pub(super) fn skill_committed(
         &mut self,
-        skill: &SkillRef,
-        version: &SkillVersion,
+        scope: SkillScope,
+        skill: &SkillName,
+        version: SkillVersion,
         commit: &CommitId,
         ch: &mut Ch,
     ) -> Result<(), Fail> {
         let record = SkillRecord {
+            scope,
             skill: skill.clone(),
-            version: *version,
+            version,
             commit: commit.clone(),
         };
-        if let SkillScope::Agent(owner) = skill.scope {
-            self.agent_mut(owner)?;
-        }
-        match self.skills.binary_search_by(|r| r.skill.cmp(skill)) {
+        match self
+            .skills
+            .binary_search_by(|r| (r.scope, &r.skill).cmp(&(scope, skill)))
+        {
             Ok(i) => self.skills[i] = record,
             Err(i) => self.skills.insert(i, record),
         }
-        let part = ch.part(ProjectPart::Team);
-        if let SkillScope::Agent(owner) = skill.scope {
-            part.record(Record::Agent(owner));
-        }
-        Ok(())
-    }
-
-    pub(super) fn memory_compacted(&mut self, agent: &AgentId, ch: &mut Ch) -> Result<(), Fail> {
-        self.agent_mut(*agent)?;
-        let part = ch.part(ProjectPart::Team);
-        part.record(Record::Agent(*agent));
-        Ok(())
-    }
-
-    /// Reading a note changes nothing in the state; the event is the record, for reflection.
-    pub(super) fn note_read(&mut self, agent: &AgentId) -> Result<(), Fail> {
-        self.agent_mut(*agent).map(drop)
-    }
-
-    /// An agent's scratchpad is its own to write and update: nobody else's event does.
-    fn own_scratchpad(&mut self, s: Stamp, agent: &AgentId) -> Result<&mut Scratchpad, Fail> {
-        if s.by != Actor::Agent(*agent) {
-            return Err((Some(Record::Agent(*agent)), Corrupt::NotYourScratchpad));
-        }
-        Ok(&mut self.agent_mut(*agent)?.scratchpad)
-    }
-
-    pub(super) fn scratch_written(
-        &mut self,
-        s: Stamp,
-        agent: &AgentId,
-        entry: &ScratchId,
-        text: &str,
-        expires: &Option<Timestamp>,
-        ch: &mut Ch,
-    ) -> Result<(), Fail> {
-        self.own_scratchpad(s, agent)?
-            .write(*entry, text, s.at, *expires, s.seq)
-            .map_err(on(Record::Agent(*agent)))?;
-        ch.part(ProjectPart::Team).record(Record::Agent(*agent));
-        Ok(())
-    }
-
-    pub(super) fn scratch_updated(
-        &mut self,
-        s: Stamp,
-        agent: &AgentId,
-        entry: &ScratchId,
-        text: &str,
-        expires: &Option<Timestamp>,
-        ch: &mut Ch,
-    ) -> Result<(), Fail> {
-        self.own_scratchpad(s, agent)?
-            .update(*entry, text, s.at, *expires, s.seq)
-            .map_err(on(Record::Agent(*agent)))?;
-        ch.part(ProjectPart::Team).record(Record::Agent(*agent));
-        Ok(())
-    }
-
-    pub(super) fn scratch_pruned(
-        &mut self,
-        agent: &AgentId,
-        entries: &[ScratchId],
-        ch: &mut Ch,
-    ) -> Result<(), Fail> {
-        self.agent_mut(*agent)?
-            .scratchpad
-            .prune(entries)
-            .map_err(on(Record::Agent(*agent)))?;
-        ch.part(ProjectPart::Team).record(Record::Agent(*agent));
-        Ok(())
-    }
-
-    #[expect(clippy::too_many_arguments, reason = "the event's own fields")]
-    pub(super) fn scratch_promoted(
-        &mut self,
-        agent: &AgentId,
-        entry: &ScratchId,
-        into: &AgentId,
-        note: &NoteName,
-        commit: &CommitId,
-        pruned: bool,
-        ch: &mut Ch,
-    ) -> Result<(), Fail> {
-        let owner = self.agent_mut(*agent)?;
-        if owner.scratchpad.entry(*entry).is_none() {
-            return Err((
-                Some(Record::Agent(*agent)),
-                ScratchError::NoSuchEntry(*entry).into(),
-            ));
-        }
-        if pruned {
-            owner
-                .scratchpad
-                .prune(&[*entry])
-                .map_err(on(Record::Agent(*agent)))?;
-        }
-        self.memory_written(into, note, commit, ch)?;
-        ch.part(ProjectPart::Team).record(Record::Agent(*agent));
+        ch.part(ProjectPart::Team);
         Ok(())
     }
 

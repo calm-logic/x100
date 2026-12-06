@@ -46,7 +46,6 @@ impl App {
                 (AgentMode::Children, "c agents"),
                 (AgentMode::Thread, "h thread"),
                 (AgentMode::Waits, "w waits and jobs"),
-                (AgentMode::Memories, "m memory"),
                 (AgentMode::Skills, "k skills"),
                 (AgentMode::Events, "g events"),
             ];
@@ -99,8 +98,7 @@ impl App {
                         AgentMode::Children => views::team::children(&c, a.id, a.idle_expanded),
                         AgentMode::Thread => views::thread::page(&c, &a.thread),
                         AgentMode::Waits => views::team::waits(&c, a.id),
-                        AgentMode::Memories => views::agent::memories(&c, &a.memories),
-                        AgentMode::Skills => views::agent::skills(&c, a.id, &a.skills),
+                        AgentMode::Skills => views::agent::skills(&c, &a.skills),
                         AgentMode::Events => views::agent::events(&c, a.id),
                     },
                 },

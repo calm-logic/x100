@@ -8,7 +8,6 @@ use x100_core::terminal::Chunk;
 use x100_core::thread::{Row, ThreadInfo, ThreadKey};
 use x100_proto::Skills;
 
-use crate::app::MemoryRead;
 use crate::logfeed::Read;
 
 pub enum Msg {
@@ -74,10 +73,6 @@ pub enum Msg {
         project: ProjectId,
         read: Read,
         result: Result<Vec<Envelope<ProjectEvent>>, ClientError>,
-    },
-    Memories {
-        agent: AgentId,
-        result: Result<MemoryRead, ClientError>,
     },
     Skills {
         agent: AgentId,

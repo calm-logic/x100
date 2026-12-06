@@ -43,7 +43,9 @@ pub enum Tool {
     Inbox,
     Decide,
     Team,
-    Memory,
+    Skills,
+    ReadSkill,
+    WriteSkill,
     Log,
     Pause,
     Resume,
@@ -140,7 +142,7 @@ pub(crate) const TOOLS: &[Spec] = &[
         tool: Tool::DeleteProject,
         name: "delete_project",
         about: "Permanently delete a project and x100's local data for it: its log, specs, files, \
-                memory, worktrees and project credentials. The folder it was imported from is \
+                project skills, worktrees and project credentials. The folder it was imported from is \
                 not deleted. Remote Homebox infrastructure and the GitHub repository are kept \
                 unless asked for. This cannot be undone.",
         params: &[
@@ -916,18 +918,57 @@ pub(crate) const TOOLS: &[Spec] = &[
         params: &[PROJECT],
     },
     Spec {
-        tool: Tool::Memory,
-        name: "memory",
-        about: "An agent's memory in its two tiers, as separate sections: its long-term notes with \
-                their text, and its short-term scratchpad (entries that expire, with the bounds \
-                and when each lapses). Each section ends with its history from the log, \
-                promotions and prunes included. The project lead's unless `agent` is given.",
+        tool: Tool::Skills,
+        name: "skills",
+        about: "List skills available to a project or in the machine-wide library, showing each \
+                skill's origin (project, library, shipped), version, commit revision, shadowing \
+                state, asset path, and description.",
         params: &[
             PROJECT,
             opt(
-                "agent",
+                "scope",
+                Kind::OneOf(&["library", "project"]),
+                "Limit to library or project skills. Omit for the effective resolved list.",
+            ),
+        ],
+    },
+    Spec {
+        tool: Tool::ReadSkill,
+        name: "read_skill",
+        about: "Read one skill's metadata and full SKILL.md body.",
+        params: &[
+            req("name", Kind::Text, "The skill's name."),
+            PROJECT,
+            opt(
+                "scope",
+                Kind::OneOf(&["library", "project"]),
+                "Read from library or project scope specifically. Omit to resolve project > library > shipped.",
+            ),
+        ],
+    },
+    Spec {
+        tool: Tool::WriteSkill,
+        name: "write_skill",
+        about: "Create or update a skill in the machine-wide library or a project override. \
+                Pass `base_revision` (the current commit id) when editing an existing skill, \
+                and omit it when creating a new skill in that scope.",
+        params: &[
+            req("name", Kind::Text, "The skill's name."),
+            req(
+                "scope",
+                Kind::OneOf(&["library", "project"]),
+                "Target scope: library or project.",
+            ),
+            req(
+                "text",
                 Kind::Text,
-                "The agent's id (agt_...). The project lead by default.",
+                "Full SKILL.md text including YAML front matter with name and description.",
+            ),
+            PROJECT,
+            opt(
+                "base_revision",
+                Kind::Text,
+                "Expected current commit id when editing an existing skill.",
             ),
         ],
     },

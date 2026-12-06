@@ -90,7 +90,7 @@ test-group = "app"
 # that hands its folder to a sandbox, a browser or a daemon's disk-space floor stays on disk.
 [[profile.default.scripts]]
 filter = """
-  package(/^x100-(jobs|store|core|gate|memory|router|client|proto|orch|tui)$/) &
+  package(/^x100-(jobs|store|core|gate|skills|router|client|proto|orch|tui)$/) &
   not (package(x100-tui) & binary(=daemon_settings)) &
   not (package(x100-orch) & binary(/^(merge_review|real_harnesses)$/))
 """

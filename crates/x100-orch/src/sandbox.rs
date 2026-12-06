@@ -51,6 +51,7 @@ pub struct Containment {
     pub proxy: Option<(Proxy, PathBuf)>,
     /// What no grant of the builder's may show besides credentials: x100's own data.
     pub private: crate::access::Private,
+    pub data_dir: PathBuf,
 }
 
 /// Where one driver runs and how it gets out, held for the driver's life.
@@ -734,6 +735,10 @@ impl Sandboxes {
             paths.push(Mount::read_only(cert));
         }
         paths.extend(shown.iter().cloned());
+        paths.extend(
+            x100_sandbox::skill_asset_mounts(&self.containment.data_dir)
+                .map_err(|e| format!("the agent's sandbox could not be made: {e}"))?,
+        );
         let programs = self.programs_with(settings);
         let spec = SandboxSpec {
             dir: sandbox_dir,
@@ -977,6 +982,10 @@ impl Sandboxes {
         if network && let Some(resolver) = resolver_outside_etc() {
             paths.push(Mount::read_only(resolver));
         }
+        paths.extend(
+            x100_sandbox::skill_asset_mounts(&self.containment.data_dir)
+                .map_err(|e| format!("its sandbox could not be made: {e}"))?,
+        );
         let spec = SandboxSpec {
             dir: self.containment.dir.join(id),
             name: name.clone(),
@@ -1107,6 +1116,10 @@ impl Sandboxes {
             paths.push(Mount::hidden(agents));
         }
         paths.extend(shown.iter().cloned());
+        paths.extend(
+            x100_sandbox::skill_asset_mounts(&self.containment.data_dir)
+                .map_err(|e| format!("the preview's sandbox did not start: {e}"))?,
+        );
         let programs = self.programs_with(settings);
         let spec = SandboxSpec {
             dir: self.containment.dir.join(format!("p-{}", short(project))),

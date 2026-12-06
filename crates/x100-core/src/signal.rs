@@ -13,8 +13,8 @@ use crate::event::Seq;
 use crate::harness::ModelName;
 use crate::id::{AgentId, HarnessId, TaskId};
 use crate::job::Interval;
-use crate::memory::SkillRef;
 use crate::objective::RoundNo;
+use crate::skill::SkillName;
 use crate::time::Timestamp;
 
 /// The closed list of signals. Each says what made it in its comment.
@@ -131,7 +131,7 @@ pub struct Signal {
     /// the chief for the builder's words, the agent a driver was taken over for.
     pub agent: Option<AgentId>,
     /// The skills that agent had loaded by then.
-    pub skills: Vec<SkillRef>,
+    pub skills: Vec<SkillName>,
     /// The model and effort of that agent's latest driver doing its work then. For a handoff,
     /// the driver that failed.
     pub model: Option<ModelUse>,

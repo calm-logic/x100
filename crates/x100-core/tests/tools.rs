@@ -9,10 +9,9 @@ use x100_core::file::ContentHash;
 use x100_core::id::*;
 use x100_core::inbox::InboxItem;
 use x100_core::job::{ProjectJob, ProjectRoutine, Schedule};
-use x100_core::memory::MemoryChange;
-use x100_core::memory::{NoteName, SkillName, SkillRef, SkillScope};
 use x100_core::money::{Money, Percent};
 use x100_core::process::ProcessName;
+use x100_core::skill::{SkillChange, SkillName};
 use x100_core::spec::{SpecKind, SpecPart, SpecStatus};
 use x100_core::task::{Progress, Verdict};
 use x100_core::team::{LeadSpec, TeamChange};
@@ -26,11 +25,8 @@ fn agent(n: u128) -> AgentId {
     AgentId::from_u128(n)
 }
 
-fn skill() -> SkillRef {
-    SkillRef {
-        scope: SkillScope::Shared,
-        name: SkillName("deploy".into()),
-    }
+fn skill() -> SkillName {
+    SkillName("deploy".into())
 }
 
 fn at(ms: u64) -> Timestamp {
@@ -167,7 +163,7 @@ fn every_tool_call_round_trips_inside_an_action() {
         ToolCall::SetPreview {
             url: "http://localhost:5173".into(),
         },
-        ToolCall::LoadSkill { skill: skill() },
+        ToolCall::LoadSkill { name: skill() },
         ToolCall::StartProcess {
             name: ProcessName("dev".into()),
             command: "npm run dev".into(),
@@ -175,17 +171,6 @@ fn every_tool_call_round_trips_inside_an_action() {
         },
         ToolCall::StopProcess {
             name: ProcessName("dev".into()),
-        },
-        ToolCall::Remember {
-            note: NoteName("deploys".into()),
-            body: "Use the staging slot first.".into(),
-            sources: vec![x100_core::event::Seq(12), x100_core::event::Seq(40)],
-        },
-        ToolCall::ReadNote {
-            note: NoteName("deploys".into()),
-        },
-        ToolCall::SearchNotes {
-            query: "staging".into(),
         },
         ToolCall::SearchLog {
             query: "staging slot".into(),
@@ -214,11 +199,11 @@ fn every_tool_call_round_trips_inside_an_action() {
             from: Seq(1),
             to: None,
         },
-        ToolCall::ReadMemories { agent: agent(1) },
-        ToolCall::ProposeChange(Proposal::Memory {
-            change: MemoryChange::CompactMemory {
-                agent: agent(1),
-                notes: vec![(NoteName("all".into()), "merged".into())],
+        ToolCall::ProposeChange(Proposal::Skill {
+            change: SkillChange::EditSkill {
+                name: skill(),
+                body: "---\nname: deploy\ndescription: How to deploy.\n---\n\nRun make ship.\n"
+                    .into(),
             },
             signals: Vec::new(),
         }),

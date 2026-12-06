@@ -288,7 +288,9 @@ pub async fn call(
             ))
         }
         Tool::Team => read(c, a, |p, d| Ok(view::team(p, d))),
-        Tool::Memory => memory(c, a).await,
+        Tool::Skills => skills(c, a).await,
+        Tool::ReadSkill => read_skill(c, a).await,
+        Tool::WriteSkill => write_skill(c, a).await,
         Tool::Log => log(c, a).await,
         Tool::TasksOverTime => {
             let project = project(c, a)?;
@@ -842,38 +844,121 @@ async fn send(c: &Client, a: &Args) -> Result<String, String> {
     Ok(out)
 }
 
-/// An agent's two tiers of memory with each one's history, as the app and the terminal show them.
-async fn memory(c: &Client, a: &Args) -> Result<String, String> {
-    let project = project(c, a)?;
-    let agent = match a.text("agent") {
-        Some(given) => parse::<AgentId>(given)?,
-        None => read(c, a, |p, _| {
-            p.project()
-                .map(|x| x.ceo)
-                .ok_or("the project lead is not there yet".into())
-        })?,
+fn parse_skill_scope(raw: &str) -> Result<x100_core::skill::SkillScope, String> {
+    match raw {
+        "library" => Ok(x100_core::skill::SkillScope::Library),
+        "project" => Ok(x100_core::skill::SkillScope::Project),
+        other => Err(format!("scope must be library or project, not {other}")),
+    }
+}
+
+fn origin_str(origin: x100_core::skill::SkillOrigin) -> &'static str {
+    match origin {
+        x100_core::skill::SkillOrigin::Project => "project",
+        x100_core::skill::SkillOrigin::Library => "library",
+        x100_core::skill::SkillOrigin::Shipped => "shipped",
+    }
+}
+
+fn optional_project(
+    c: &Client,
+    a: &Args,
+    scope: Option<x100_core::skill::SkillScope>,
+) -> Result<Option<ProjectId>, String> {
+    if a.text("project").is_some() || scope == Some(x100_core::skill::SkillScope::Project) {
+        return Ok(Some(project(c, a)?));
+    }
+    Ok(project(c, a).ok())
+}
+
+async fn skills(c: &Client, a: &Args) -> Result<String, String> {
+    let scope = a.text("scope").map(parse_skill_scope).transpose()?;
+    let proj = optional_project(c, a, scope)?;
+    let listed = c.list_skills(proj, scope).await.map_err(failed)?;
+    if listed.skills.is_empty() {
+        return Ok("No skills found.".into());
+    }
+    let mut lines = Vec::with_capacity(listed.skills.len());
+    for s in listed.skills {
+        let mut meta = vec![
+            origin_str(s.origin).to_owned(),
+            format!("v{}", s.version.0),
+        ];
+        if let Some(rev) = &s.revision {
+            meta.push(format!("rev {}", rev.0));
+        }
+        if let Some(over) = s.shadows {
+            meta.push(format!("shadows {}", origin_str(over)));
+        }
+        if s.shadowed {
+            meta.push("shadowed".into());
+        }
+        if let Some(assets) = &s.assets_path {
+            meta.push(format!("assets {assets}"));
+        }
+        lines.push(format!(
+            "- {} ({}): {}",
+            s.name.0,
+            meta.join(", "),
+            s.description
+        ));
+    }
+    Ok(lines.join("\n"))
+}
+
+async fn read_skill(c: &Client, a: &Args) -> Result<String, String> {
+    let name = x100_core::skill::SkillName(a.needed("name").to_owned());
+    let scope = a.text("scope").map(parse_skill_scope).transpose()?;
+    let proj = optional_project(c, a, scope)?;
+    let skill = c.read_skill(proj, scope, name).await.map_err(failed)?;
+    let mut meta = vec![
+        origin_str(skill.origin).to_owned(),
+        format!("version {}", skill.version.0),
+    ];
+    if let Some(rev) = &skill.revision {
+        meta.push(format!("revision {}", rev.0));
+    }
+    if let Some(over) = skill.shadows {
+        meta.push(format!("shadows {}", origin_str(over)));
+    }
+    if skill.shadowed {
+        meta.push("shadowed".into());
+    }
+    if let Some(assets) = &skill.assets_path {
+        meta.push(format!("assets {assets}"));
+    }
+    Ok(format!(
+        "Skill {} ({})\n\n{}",
+        skill.name.0,
+        meta.join(", "),
+        skill.body
+    ))
+}
+
+async fn write_skill(c: &Client, a: &Args) -> Result<String, String> {
+    let name = x100_core::skill::SkillName(a.needed("name").to_owned());
+    let scope = parse_skill_scope(a.needed("scope"))?;
+    let text = a.needed("text").to_owned();
+    let base_revision = a
+        .text("base_revision")
+        .map(|r| x100_core::git::CommitId(r.to_owned()));
+    let proj = if a.text("project").is_some() || scope == x100_core::skill::SkillScope::Project {
+        Some(project(c, a)?)
+    } else {
+        None
     };
-    let memories = c.list_memories(project, agent).await.map_err(failed)?;
-    let (events, partial) = c
-        .read_recent_events(project, x100_client::memory::HISTORY_EVENTS)
+    let written = c
+        .write_skill(proj, scope, name.clone(), text, base_revision)
         .await
         .map_err(failed)?;
-    read(c, a, |p, d| {
-        let files = Default::default();
-        let names = x100_client::wording::Names {
-            project: p,
-            daemon: d,
-            files: &files,
-        };
-        let who = p.agent(agent).map_or("An agent", |r| r.role.as_str());
-        let view = x100_client::memory::memory_view(&memories).with_history(
-            x100_client::memory::memory_history(&events, agent, &names, partial),
-        );
-        Ok(format!(
-            "The memory of {who} ({agent}).\n\n{}",
-            view.plain()
-        ))
-    })
+    let scope_name = match scope {
+        x100_core::skill::SkillScope::Library => "library",
+        x100_core::skill::SkillScope::Project => "project",
+    };
+    Ok(format!(
+        "Wrote skill {} ({scope_name}) version {} at commit {}.",
+        name.0, written.version.0, written.commit.0
+    ))
 }
 
 /// A task, then the threads that acted for it, each as `thread` takes it.

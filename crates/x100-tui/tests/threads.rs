@@ -298,8 +298,7 @@ fn two_runs_share_one_thread_and_an_earlier_card_opens_its_own_child() {
             .is_none()
     );
     for (key, name, marker) in [
-        ('m', "agent-memory", "LONG-TERM MEMORY"),
-        ('k', "agent-skills", "SHARED SKILLS"),
+        ('k', "agent-skills", "LIBRARY SKILLS"),
         ('g', "agent-events", "events"),
     ] {
         o.screen.press(KeyCode::Char(key));

@@ -5,7 +5,7 @@ use x100_core::action::Decision;
 use x100_core::id::AgentId;
 use x100_proto::{ReplaceDriver, StopDriver};
 
-use crate::app::{AgentMode, AgentUi, App, MemoryRead, Prompt, TABS, Tab, Then, Where};
+use crate::app::{AgentMode, AgentUi, App, Prompt, TABS, Tab, Then, Where};
 use crate::input::Input;
 use crate::msg::Msg;
 use crate::page::Target;
@@ -765,8 +765,8 @@ impl App {
             }
             (Some(a), KeyCode::Char('e')) if a.mode == AgentMode::Skills => {
                 let agent = a.id;
-                if let Some(Target::Skill(skill)) = self.selected() {
-                    self.ask_edit_skill(agent, skill);
+                if let Some(Target::Skill(scope, name)) = self.selected() {
+                    self.ask_edit_skill(agent, scope, name);
                 }
             }
             (Some(_), KeyCode::Char(c)) => {
@@ -774,7 +774,6 @@ impl App {
                     'c' => AgentMode::Children,
                     'h' => AgentMode::Thread,
                     'w' => AgentMode::Waits,
-                    'm' => AgentMode::Memories,
                     'k' => AgentMode::Skills,
                     'g' => AgentMode::Events,
                     _ => return,
@@ -848,7 +847,6 @@ impl App {
                 AgentMode::Children
             },
             thread: ThreadUi::open(client, project, id, token, tx, handle),
-            memories: None,
             skills: None,
         });
         ui.sel
@@ -891,38 +889,11 @@ impl App {
             },
         );
         ui.off.insert(Tab::Team, 0);
-        match mode {
-            AgentMode::Memories => {
-                handle.spawn(async move {
-                    let result = read_memory(&client, project, agent).await;
-                    let _ = tx.send(Msg::Memories { agent, result });
-                });
-            }
-            AgentMode::Skills => {
-                handle.spawn(async move {
-                    let result = client.list_skills(project, None).await;
-                    let _ = tx.send(Msg::Skills { agent, result });
-                });
-            }
-            _ => {}
+        if mode == AgentMode::Skills {
+            handle.spawn(async move {
+                let result = client.list_skills(Some(project), None).await;
+                let _ = tx.send(Msg::Skills { agent, result });
+            });
         }
     }
-}
-
-/// An agent's two tiers of memory, and the log events their history is read from.
-async fn read_memory(
-    client: &x100_client::Client,
-    project: x100_core::id::ProjectId,
-    agent: AgentId,
-) -> Result<MemoryRead, x100_client::ClientError> {
-    let memories = client.list_memories(project, agent).await?;
-    let (events, partial) = client
-        .read_recent_events(project, x100_client::memory::HISTORY_EVENTS)
-        .await?;
-    Ok(MemoryRead {
-        agent,
-        memories,
-        events,
-        partial,
-    })
 }

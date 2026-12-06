@@ -4,9 +4,9 @@ use crate::event::ProjectEvent;
 use crate::file::{ContentHash, FileRef};
 use crate::id::{DriverId, FileId, JobId};
 use crate::job::{Job, ProjectJob, Schedule};
-use crate::memory::{SkillRef, SkillVersion};
 use crate::party::{Actor, Party};
 use crate::process::{Process, ProcessEnd, ProcessName};
+use crate::skill::{SkillName, SkillOrigin, SkillVersion};
 use crate::spec::{SpecKind, SpecRevision, SpecStatus};
 use crate::testing::LogBuilder;
 use crate::tool::{JobRequest, ToolCall};
@@ -119,18 +119,20 @@ impl LogBuilder {
         self.tool(driver, call, |b| b.push(Actor::Daemon, event));
     }
 
-    pub fn load_skill(&mut self, driver: DriverId, skill: SkillRef, version: u32) {
+    pub fn load_skill(&mut self, driver: DriverId, skill: SkillName, version: u32) {
         let agent = self.agent_of(driver);
         self.tool(
             driver,
             ToolCall::LoadSkill {
-                skill: skill.clone(),
+                name: skill.clone(),
             },
             |b| {
                 let event = ProjectEvent::SkillLoaded {
                     agent,
-                    skill,
+                    skill: skill.clone(),
+                    origin: SkillOrigin::Library,
                     version: SkillVersion(version),
+                    revision: Some(crate::testing::commit(&skill.0)),
                 };
                 b.push(Actor::Daemon, event);
             },

@@ -1,82 +1,56 @@
-//! An agent's memories and the project's skills as the repositories hold them, and the builder's
-//! way to write a skill. Everything is read and written by the orchestrator through `x100-memory`.
-
-use x100_proto::{
-    ListMemories, ListSkills, Memories, MemoryNote, RpcError, ScratchNote, SkillInfo, SkillWritten,
-    Skills, WriteSkill,
-};
+use x100_proto::{ListSkills, ReadSkill, RpcError, SkillInfo, SkillWritten, Skills, WriteSkill};
 
 use super::{project, refused};
 use crate::hub::Hub;
 
-pub async fn memories(hub: &Hub, p: ListMemories) -> Result<Memories, RpcError> {
-    let store = project(hub, p.project)?;
-    let notes = hub
-        .orch
-        .memories(p.project, p.agent)
-        .await
-        .map_err(refused)?;
-    let now = hub.clock.now();
-    let scratchpad = store.log.with_state(|s| {
-        s.agent(p.agent)
-            .map(|a| {
-                a.scratchpad
-                    .live(now)
-                    .rev()
-                    .map(|e| ScratchNote {
-                        id: e.id,
-                        text: e.text.clone(),
-                        written: e.written,
-                        touched: e.touched,
-                        expires: e.expires,
-                        source: e.source,
-                    })
-                    .collect()
-            })
-            .unwrap_or_default()
-    });
-    Ok(Memories {
-        scratchpad,
-        notes: notes
-            .into_iter()
-            .map(|n| MemoryNote {
-                name: n.name,
-                commit: n.commit,
-                written: n.written,
-                sources: n.sources,
-                body: n.body,
-            })
-            .collect(),
-    })
+fn info(s: x100_skills::Skill) -> SkillInfo {
+    SkillInfo {
+        name: s.name,
+        origin: s.origin,
+        version: s.version,
+        revision: s.revision,
+        shadows: s.shadows,
+        shadowed: s.shadowed,
+        description: s.description,
+        body: s.text,
+        assets_path: s.assets_path.map(|p| p.display().to_string()),
+    }
 }
 
 pub async fn skills(hub: &Hub, p: ListSkills) -> Result<Skills, RpcError> {
-    project(hub, p.project)?;
+    if let Some(id) = p.project {
+        project(hub, id)?;
+    }
     let skills = hub.orch.skills(p.project, p.scope).await.map_err(refused)?;
     Ok(Skills {
-        skills: skills
-            .into_iter()
-            .map(|s| SkillInfo {
-                skill: s.skill,
-                version: s.version,
-                description: s.description,
-                body: s.text,
-            })
-            .collect(),
+        skills: skills.into_iter().map(info).collect(),
     })
 }
 
+pub async fn read_skill(hub: &Hub, p: ReadSkill) -> Result<SkillInfo, RpcError> {
+    if let Some(id) = p.project {
+        project(hub, id)?;
+    }
+    let skill = hub
+        .orch
+        .read_skill(p.project, p.scope, p.name)
+        .await
+        .map_err(refused)?;
+    Ok(info(skill))
+}
+
 pub async fn write_skill(hub: &Hub, p: WriteSkill) -> Result<SkillWritten, RpcError> {
-    project(hub, p.project)?;
+    if let Some(id) = p.project {
+        project(hub, id)?;
+    }
     let (version, commit) = hub
         .orch
-        .write_skill(p.project, p.skill, p.text)
+        .write_skill(p.project, p.scope, p.name, p.text, p.base_revision)
         .await
         .map_err(refused)?;
     Ok(SkillWritten { version, commit })
 }
 
-/// Reflect now: the CEO gets a reflection task over the work since the last one.
 pub async fn reflect(
     hub: &Hub,
     p: x100_proto::Reflect,

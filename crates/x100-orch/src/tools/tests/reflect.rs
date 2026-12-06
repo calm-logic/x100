@@ -6,21 +6,20 @@
 use x100_core::agent::AgentState;
 use x100_core::effort::EffortRange;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
-use x100_core::memory::MemoryChange;
-use x100_core::memory::NoteName;
 use x100_core::money::Money;
 use x100_core::party::Actor;
+use x100_core::skill::{SkillChange, SkillName};
 use x100_core::team::{LeadSpec, TeamChange, TeamStep};
 use x100_core::testing::deploy_skill;
 use x100_core::tool::{Proposal, ToolCall};
 
 use super::{Scene, scene};
-use crate::tools::MemoryPlan;
+use crate::tools::RecallPlan;
 
 pub(super) fn edit() -> ToolCall {
-    ToolCall::ProposeChange(Proposal::Memory {
-        change: MemoryChange::EditSkill {
-            skill: deploy_skill(),
+    ToolCall::ProposeChange(Proposal::Skill {
+        change: SkillChange::EditSkill {
+            name: deploy_skill(),
             body: "---\nname: deploy\ndescription: d\n---\n\nBetter.\n".into(),
         },
         signals: Vec::new(),
@@ -45,8 +44,8 @@ fn only_the_ceo_reflects_and_reads_within_the_log() {
     );
     let plan = s.call(s.f.ceo, &read(5, Some(last + 50))).unwrap();
     assert_eq!(
-        plan.memory,
-        Some(MemoryPlan::ReadLog {
+        plan.recall,
+        Some(RecallPlan::ReadLog {
             from: Seq(5),
             to: last
         })
@@ -66,48 +65,15 @@ fn only_the_ceo_reflects_and_reads_within_the_log() {
 fn reflection_commits_valid_edits_directly() {
     let s = scene();
     let off = s.call(s.f.ceo, &edit()).unwrap();
-    assert!(matches!(off.memory, Some(MemoryPlan::Commit { .. })));
-    let empty = ToolCall::ProposeChange(Proposal::Memory {
-        change: MemoryChange::CompactMemory {
-            agent: s.f.tech,
-            notes: vec![],
+    assert!(matches!(off.recall, Some(RecallPlan::CommitSkill { .. })));
+    let empty = ToolCall::ProposeChange(Proposal::Skill {
+        change: SkillChange::EditSkill {
+            name: SkillName("deploy".into()),
+            body: "   ".into(),
         },
         signals: Vec::new(),
     });
-    assert!(s.refused(s.f.ceo, &empty).contains("cannot keep none"));
-}
-
-#[test]
-fn a_correction_cites_events_in_the_log() {
-    let s = scene();
-    let correct = |sources: Vec<Seq>| {
-        ToolCall::ProposeChange(Proposal::Correction {
-            agent: s.f.tech,
-            note: NoteName("Deploys".into()),
-            body: "Deploys go through make ship.".into(),
-            sources,
-            signals: Vec::new(),
-        })
-    };
-    let plan = s.call(s.f.ceo, &correct(vec![Seq(3)])).unwrap();
-    assert_eq!(
-        plan.memory,
-        Some(MemoryPlan::Correct {
-            agent: s.f.tech,
-            note: NoteName("deploys.md".into()),
-            body: "Deploys go through make ship.".into(),
-            sources: vec![Seq(3)],
-        })
-    );
-    assert!(
-        s.refused(s.f.ceo, &correct(vec![]))
-            .contains("cites the events")
-    );
-    let beyond = Seq(s.state.seq().unwrap().0 + 1);
-    assert!(
-        s.refused(s.f.ceo, &correct(vec![beyond]))
-            .contains("not in the log")
-    );
+    assert!(s.refused(s.f.ceo, &empty).contains("empty"));
 }
 
 #[test]
@@ -207,10 +173,10 @@ fn a_team_change_is_the_one_event_its_approval_appends() {
 }
 
 fn cited(signals: Vec<Seq>) -> ToolCall {
-    let ToolCall::ProposeChange(Proposal::Memory { change, .. }) = edit() else {
-        unreachable!("expected a memory change")
+    let ToolCall::ProposeChange(Proposal::Skill { change, .. }) = edit() else {
+        unreachable!("expected a skill change")
     };
-    ToolCall::ProposeChange(Proposal::Memory { change, signals })
+    ToolCall::ProposeChange(Proposal::Skill { change, signals })
 }
 
 #[test]

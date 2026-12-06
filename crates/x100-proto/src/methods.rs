@@ -536,15 +536,13 @@ methods! {
     /// The start pack a driver was given.
     ReadStartPack, "drivers.start_pack", ReadStartPack => StartPack, [NotFound];
 
-    /// An agent's memory in its two tiers: its long-term notes with their text, and the entries of its
-    /// scratchpad that have not expired.
-    ListMemories, "memories.list", ListMemories => Memories, [NotFound];
+    /// Skills with their text, origin, revision and shadowing: resolved for a project, or one scope's.
+    ListSkills, "skills.list", ListSkills => Skills, [NotFound, Rejected];
 
-    /// Skills with their text: shared ones, or one scope's.
-    ListSkills, "skills.list", ListSkills => Skills, [NotFound];
+    /// One skill by name, resolved for a project or read from one scope.
+    ReadSkill, "skills.read", ReadSkill => SkillInfo, [NotFound, Rejected];
 
-    /// Writes a skill, new or changed, to the main branch as the builder. It is a git commit and
-    /// an event, and agents started after it load the new text.
+    /// Writes a skill, new or changed, to the library or a project override as the builder, guarded by base_revision.
     WriteSkill, "skills.write", WriteSkill => SkillWritten, [NotFound, Rejected, WrongState];
 
 }

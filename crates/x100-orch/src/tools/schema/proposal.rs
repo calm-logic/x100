@@ -1,15 +1,13 @@
-//! The schema of `propose_change`'s proposal, which reflection makes.
-
 use serde_json::{Value, json};
 use x100_core::id::AgentId;
 
-use super::{array, effort_range, id, lead_spec, money, object, one_of, skill_ref, text, variant};
+use super::{array, effort_range, id, lead_spec, money, object, one_of, text, variant};
 
 pub(super) fn proposal() -> Value {
     let skill_change = || {
         object(
             &[
-                ("skill", skill_ref()),
+                ("name", text("The skill's name.")),
                 ("body", text("The skill, in Markdown.")),
             ],
             &[],
@@ -19,29 +17,8 @@ pub(super) fn proposal() -> Value {
         vec![
             variant("edit_skill", skill_change()),
             variant("new_skill", skill_change()),
-            variant(
-                "compact_memory",
-                object(
-                    &[
-                        ("agent", id(AgentId::PREFIX, "Whose memory.")),
-                        (
-                            "notes",
-                            array(
-                                json!({
-                                    "type": "array",
-                                    "items": { "type": "string" },
-                                    "minItems": 2,
-                                    "maxItems": 2,
-                                }),
-                                "Each note as its name and its body.",
-                            ),
-                        ),
-                    ],
-                    &[],
-                ),
-            ),
         ],
-        "The change to commit.",
+        "The project skill change to commit.",
     );
     let agent = |what| id(AgentId::PREFIX, what);
     let team_change = one_of(
@@ -89,32 +66,12 @@ pub(super) fn proposal() -> Value {
              them. Empty only when it lists none.",
         )
     };
-    // Top-level properties + `additionalProperties: false` with `required`-only `oneOf` branches
-    // enforces the exact same single-variant shape while allowing MCP clients (such as Antigravity)
-    // to inject top-level wrapper fields like `toolSummary` into `properties` without conflicting
-    // with `additionalProperties: false` inside each `oneOf` branch.
     json!({
         "type": "object",
         "description": "What to propose.",
         "properties": {
-            "memory": object(
+            "skill": object(
                 &[("change", change), ("signals", signals())],
-                &[],
-            ),
-            "correction": object(
-                &[
-                    ("agent", agent("Whose note.")),
-                    ("note", text("The note's name.")),
-                    ("body", text("The note as it should read.")),
-                    (
-                        "sources",
-                        array(
-                            json!({ "type": "integer", "minimum": 1 }),
-                            "The events in the log that show the note was wrong.",
-                        ),
-                    ),
-                    ("signals", signals()),
-                ],
                 &[],
             ),
             "team": object(
@@ -128,8 +85,7 @@ pub(super) fn proposal() -> Value {
             ),
         },
         "oneOf": [
-            { "required": ["memory"] },
-            { "required": ["correction"] },
+            { "required": ["skill"] },
             { "required": ["team"] },
         ],
         "additionalProperties": false,

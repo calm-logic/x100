@@ -319,28 +319,39 @@ fn a_drivers_work_is_handed_on_when_the_builder_replaces_or_stops_it() {
 }
 
 #[test]
-fn the_memory_pane_shows_both_tiers_and_events_open_by_key() {
+fn the_skills_and_events_panes_open_by_key_and_no_memory_pane_exists() {
     let mut o = started();
     o.run.settle(o.project);
     o.open("Product");
-    let product = o.agent("Product").unwrap();
-    let (client, project) = (o.run.client.clone(), o.project);
-
-    let notes = o
-        .run
-        .rt
-        .block_on(client.list_memories(project, product))
-        .unwrap();
+    let before = o
+        .screen
+        .tui
+        .app
+        .project_ui()
+        .unwrap()
+        .agent
+        .as_ref()
+        .unwrap()
+        .mode;
     o.screen.press(KeyCode::Char('m'));
-    let text = o.wait("the memory is read", |s| !s.contains("Reading its memory"));
-    assert!(text.contains("LONG-TERM MEMORY"), "{text}");
-    assert!(text.contains("SHORT-TERM SCRATCHPAD"), "{text}");
-    if notes.notes.is_empty() {
-        assert!(text.contains("No long-term notes yet."), "{text}");
-    }
-    for n in &notes.notes {
-        assert!(text.contains(&n.name.0), "{text}");
-    }
+    assert_eq!(
+        o.screen
+            .tui
+            .app
+            .project_ui()
+            .unwrap()
+            .agent
+            .as_ref()
+            .unwrap()
+            .mode,
+        before
+    );
+    let text = o.screen.text();
+    assert!(!text.contains("m memory"), "{text}");
+
+    o.screen.press(KeyCode::Char('k'));
+    let text = o.wait("the skills are read", |s| !s.contains("Reading skills"));
+    assert!(text.contains("LIBRARY SKILLS"), "{text}");
 
     o.screen.press(KeyCode::Char('g'));
     assert_eq!(

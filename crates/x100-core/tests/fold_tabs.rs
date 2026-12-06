@@ -10,7 +10,6 @@ use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::{ChatItem, ProjectPart, ProjectState, Record};
 use x100_core::job::JobState;
-use x100_core::memory::NoteName;
 use x100_core::money::{Money, Percent};
 use x100_core::party::{Actor, Party};
 use x100_core::process::ProcessName;
@@ -127,10 +126,7 @@ fn an_agents_view_shows_its_drivers_and_why_each_ended() {
     assert_eq!(h.replaces, f.takeover_driver);
     assert_eq!(h.cause, HandoffCause::Planned(PlannedReason::EffortChanged));
     assert_eq!(s.acting_driver(f.backend), Some(f.backend_driver));
-    assert_eq!(
-        backend.memories.keys().collect::<Vec<_>>(),
-        vec![&NoteName("auth".into())]
-    );
+    let _ = backend;
 }
 
 #[test]

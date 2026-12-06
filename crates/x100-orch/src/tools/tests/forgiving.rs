@@ -12,8 +12,6 @@ use x100_core::spec::SpecPart;
 use x100_core::task::{ReviewState, TaskEvent};
 use x100_core::tool::{Recipient, SpecRef, Subject};
 
-use crate::tools::MemoryPlan;
-
 use super::*;
 
 fn wait_on(task: TaskId, observe: Subject) -> ToolCall {
@@ -814,63 +812,6 @@ fn a_spec_reference_is_exact_then_normalized_and_an_unresolved_one_is_kept_for_c
         "the candidates: {why}"
     );
     let _ = SpecRef("x".into());
-}
-
-#[test]
-fn a_free_note_name_becomes_a_slug_and_the_reply_says_what_was_used() {
-    let s = scene();
-    let remember = |name: &str, body: &str| ToolCall::Remember {
-        note: x100_core::memory::NoteName(name.into()),
-        body: body.into(),
-        sources: vec![],
-    };
-    let used = |plan: Plan| match plan.memory {
-        Some(MemoryPlan::Remember {
-            note, renamed_from, ..
-        }) => (note.0, renamed_from),
-        other => panic!("{other:?}"),
-    };
-    assert_eq!(
-        used(
-            s.call(s.f.tech, &remember("How We Deploy: v2!", "Use the script."))
-                .unwrap()
-        ),
-        (
-            "how-we-deploy-v2.md".into(),
-            Some("How We Deploy: v2!".into())
-        )
-    );
-    // A valid name is its own, and is not "renamed".
-    assert_eq!(
-        used(s.call(s.f.tech, &remember("deploys", "x")).unwrap()),
-        ("deploys.md".into(), None)
-    );
-    // Nothing usable in the name: the body's first words name it.
-    assert_eq!(
-        used(
-            s.call(
-                s.f.tech,
-                &remember("!!!", "Retry the build twice before paging anyone.")
-            )
-            .unwrap()
-        )
-        .0,
-        "retry-the-build-twice-before-paging.md"
-    );
-    // Nothing usable anywhere: refused, saying what to do. The body is still checked.
-    assert!(
-        s.refused(s.f.tech, &remember("!!!", "???"))
-            .contains("name it with")
-    );
-    assert!(
-        s.refused(s.f.tech, &remember("Fine name", "   "))
-            .contains("empty")
-    );
-    // The index's own name is never written over.
-    assert_eq!(
-        used(s.call(s.f.tech, &remember("INDEX", "x")).unwrap()).0,
-        "index-note.md"
-    );
 }
 
 /// The same words for a task that is not there and one the caller may not see, so what is said
