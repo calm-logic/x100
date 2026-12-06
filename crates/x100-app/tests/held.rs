@@ -12,7 +12,29 @@ use x100_core::fold::ProjectState;
 use x100_core::message::Route;
 use x100_core::project::SettingChange;
 use x100_core::tool::ToolCall;
-use x100_proto::ChangeProjectSetting;
+use x100_proto::{ChangeProjectSetting, CreateProject, ProjectSource};
+
+const SCRIPT: &str = r##"
+[harness]
+name = "fake-held"
+
+[[model]]
+model = "fake-one"
+context_window = 200000
+efforts = ["low", "medium", "high"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Launch Fernleaf" }
+steps = [
+  { call = { message = { to = "builder", body = "Fernleaf it is: a waitlist page for a plant shop.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Launch\n- BRD-1: A waitlist page for Fernleaf, a plant shop." } } },
+]
+
+[[turn]]
+repeat = true
+steps = [{ text = "noted" }]
+"##;
 
 fn held_call(s: &ProjectState, f: impl Fn(&ToolCall) -> bool) -> Option<x100_core::id::ActionId> {
     s.held_actions()
@@ -22,9 +44,26 @@ fn held_call(s: &ProjectState, f: impl Fn(&ToolCall) -> bool) -> Option<x100_cor
 
 #[test]
 fn approve_and_deny_from_the_strip_reach_the_daemon() {
-    let mut run = Run::start();
+    let mut run = Run::scripted(SCRIPT);
     let client = run.client();
-    let project = run.fernleaf_project(&client);
+    let project = run
+        .rt
+        .block_on(async {
+            let project = client
+                .request(CreateProject {
+                    source: ProjectSource::New {
+                        name: "Fernleaf".into(),
+                    },
+                    settings: None,
+                })
+                .await?
+                .project;
+            client
+                .wait_for(WAIT, |s| s.projects.get(&project)?.project().map(|_| ()))
+                .await?;
+            Ok::<_, x100_client::ClientError>(project)
+        })
+        .expect("the project is created");
     run.rt
         .block_on(client.request(ChangeProjectSetting {
             project,
