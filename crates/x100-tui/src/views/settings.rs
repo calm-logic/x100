@@ -40,7 +40,7 @@ fn review(page: &mut Page, s: &x100_core::project::Settings) {
         ]),
         Target::Setting(Setting::Check),
     );
-    if let Some(c) = &s.review.check {
+    if s.review.check.is_some() {
         page.row(
             spans(vec![span("  Clear the check", Default::default())]),
             Target::Setting(Setting::ClearCheck),

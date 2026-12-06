@@ -814,9 +814,7 @@ fn project_events() -> Vec<ProjectEvent> {
             target: x100_core::control::StopTarget::Agent(agent(2)),
         },
         P::SettingChanged(SettingChange::ReshapeTeam(true)),
-        P::SettingChanged(SettingChange::MergeReview(Some(
-            x100_core::review::MergeReview::All,
-        ))),
+        P::SettingChanged(SettingChange::MergeReview(Some(true))),
         P::SettingChanged(SettingChange::MergeReview(None)),
         P::SettingChanged(SettingChange::Check(Some(
             x100_core::review::CheckCommand {
@@ -861,7 +859,7 @@ fn project_events() -> Vec<ProjectEvent> {
             of: x100_core::review::CheckSpec {
                 command: "cargo test --workspace".into(),
                 dir: "".into(),
-                network: Some(false),
+                network: false,
             },
             outcome: x100_core::review::CheckOutcome::Failed { exit: Some(101) },
             output: "test result: FAILED. 1 passed; 1 failed".into(),
@@ -876,7 +874,7 @@ fn project_events() -> Vec<ProjectEvent> {
             of: x100_core::review::CheckSpec {
                 command: "cargo test --workspace".into(),
                 dir: "".into(),
-                network: None,
+                network: true,
             },
             outcome: x100_core::review::CheckOutcome::CouldNotRun {
                 why: "sh: cargo: not found (exit 127)".into(),
@@ -1456,7 +1454,6 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::EnvironmentHttpReconciled { .. } => "EnvironmentHttpReconciled",
         P::EvidenceRecorded(_) => "EvidenceRecorded",
         P::EvidenceRemoved { .. } => "EvidenceRemoved",
-        P::Removed { .. } => "Removed",
     }
 }
 
@@ -1512,7 +1509,7 @@ where
 
 #[test]
 fn every_project_event_round_trips() {
-    round_trip(&project_events(), project_variant, 83);
+    round_trip(&project_events(), project_variant, 82);
 }
 
 #[test]
