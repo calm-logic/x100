@@ -240,7 +240,8 @@ fn an_agent_that_runs_agents_shows_its_own_thread_too() {
     pump_until(&mut vcx, "the chief table is shown", |vcx| {
         bounds(vcx, "team-table").is_some()
     });
-    for name in ["pane-Memory", "pane-Skills", "pane-Events"] {
+    assert!(bounds(&mut vcx, "pane-Memory").is_none());
+    for name in ["pane-Skills", "pane-Events"] {
         click(&mut vcx, name);
         assert!(bounds(&mut vcx, "agent-pane").is_some());
         click(&mut vcx, name);

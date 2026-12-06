@@ -115,7 +115,7 @@ pub async fn run(
         Mount::read_only(&way.certificate),
     ];
     paths.extend(
-        x100_sandbox::skill_asset_mounts(&ctx.dir)
+        x100_sandbox::skill_asset_mounts(ctx.dir)
             .map_err(|e| format!("the solo agent's sandbox could not be made: {e}"))?,
     );
     let sandbox = backend
@@ -348,7 +348,7 @@ async fn eval(
     let backend = Bubblewrap::new(&ctx.programs.sandbox_helper);
     let mut paths = vec![Mount::read_only(hidden)];
     paths.extend(
-        x100_sandbox::skill_asset_mounts(&ctx.dir)
+        x100_sandbox::skill_asset_mounts(ctx.dir)
             .map_err(|e| format!("the eval's sandbox could not be made: {e}"))?,
     );
     let sandbox = backend

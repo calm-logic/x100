@@ -191,7 +191,8 @@ impl Skills {
                 let written = format::with_version(text, version);
                 let hash = format::sha256_hex(written.as_bytes());
                 let action = if refreshed { "refresh" } else { "seed" };
-                let message = format!("x100: {action} built-in skill {name}\n\n{SEEDED_TRAILER} {hash}");
+                let message =
+                    format!("x100: {action} built-in skill {name}\n\n{SEEDED_TRAILER} {hash}");
                 if let Some(commit) = repo.commit_unlocked(&[(path, Some(written))], &message)? {
                     seeded.push(Seeded {
                         name: skill_name,
@@ -279,10 +280,9 @@ impl Skills {
                 ))
             }
             SkillScope::Project => {
-                let project = self
-                    .project
-                    .as_ref()
-                    .ok_or_else(|| Error::Invalid("a project is required for project skills".into()))?;
+                let project = self.project.as_ref().ok_or_else(|| {
+                    Error::Invalid("a project is required for project skills".into())
+                })?;
                 let text = project.file(&path)?.ok_or_else(missing)?;
                 let rev = project.last_commit(&path)?;
                 let shadows = if self.library.file(&path)?.is_some() {

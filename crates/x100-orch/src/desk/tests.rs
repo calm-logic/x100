@@ -48,6 +48,7 @@ async fn a_close_waits_for_a_call_admitted_before_it_which_takes_effect_once() {
     let ctx = ProjectCtx::new(
         ProjectId::from_u128(1),
         store,
+        dir.path().to_path_buf(),
         clock,
         dice,
         Arc::new(DaemonSettings::default),

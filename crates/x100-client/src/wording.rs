@@ -610,10 +610,9 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             skill.0,
             version.0
         ),
-        P::SkillCommitted { skill, version, .. } => format!(
-            "Committed version {} of the skill {}",
-            version.0, skill.0
-        ),
+        P::SkillCommitted { skill, version, .. } => {
+            format!("Committed version {} of the skill {}", version.0, skill.0)
+        }
         P::ObjectiveSet { objective, .. } => format!(
             "Set the objective: {}, {}, scored in rounds of {}",
             quote(&objective.command),

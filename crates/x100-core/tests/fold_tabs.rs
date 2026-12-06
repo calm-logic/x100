@@ -162,7 +162,7 @@ fn an_agents_view_shows_its_skills_and_the_trials_about_them() {
     let (f, s) = scenario();
     let tech = s.agent(f.tech).unwrap();
     assert_eq!(tech.skills.len(), 1);
-    assert_eq!(tech.skills[0].skill.name.0, "deploy");
+    assert_eq!(tech.skills[0].skill.0, "deploy");
     assert_eq!(s.skills().len(), 1);
     assert_eq!(s.skills()[0].skill, tech.skills[0].skill);
 }

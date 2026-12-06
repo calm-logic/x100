@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use crate::common::*;
@@ -110,7 +110,6 @@ pub struct Rig {
     pub client: Client,
     pub project: ProjectId,
     pub ceo: AgentId,
-    pub dir: PathBuf,
 }
 
 impl Rig {
@@ -135,14 +134,12 @@ impl Rig {
             })
             .await
             .expect("the brief is done and accepted");
-        let dir = PathBuf::from(env.project_dir(name));
         let rig = Rig {
             _env: env,
             _daemon: daemon,
             client,
             project,
             ceo,
-            dir,
         };
         rig.idle().await;
         rig

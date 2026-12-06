@@ -23,6 +23,23 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   tests fail on main. The run was bounded by `real_e2e` waiting out its 600 s limit.
   Not verified on macOS.
 
+- **Build K2-A, skills library, read-only assets, and clean deletion of notes/scratchpads (2026-12-06).**
+  Renamed `x100-memory` to `x100-skills` and deleted per-agent notes, scratchpads, memory compaction,
+  `memories.list`, `Pane::Memory`, `AgentMode::Memories`, the `memory` MCP tool, and all note/scratchpad agent
+  tools and events (clean slate, no migrations). One machine-wide skills library lives at `<data_dir>/skills/`
+  with per-project overrides at `<data_dir>/projects/<id>/skills/`; resolution prefers project over library over
+  shipped default, `load_skill` takes `name` only and records `origin` and `revision` (`Option<CommitId>`),
+  listings report `origin`, `shadows`/`shadowed`, `revision` and `assets_path`, and writes enforce
+  `base_revision`. Seeding adds missing built-ins, refreshes unedited built-ins when shipped text changes, and
+  leaves edited built-ins alone. Embedded skill assets materialize content-addressed to
+  `<data_dir>/skill-assets/<skill>/<sha256>/` and bind read-only at `/x100/skills/<skill>` through one helper
+  `x100_sandbox::skill_asset_mounts` at every `SandboxSpec` site; project skills cannot replace assets or confer
+  permissions. Shipped five built-in skills: `executive-summary` (with "chief" replaced by "project lead",
+  removing K1's exemption), `build-and-verify`, `design`, `brand-kit` (with read-only `templates/` assets), and
+  `brand-voice`. Added builder skill inspection and editing via builder MCP (`skills`, `read_skill`,
+  `write_skill`) and CLI (`x100 skills`, `x100 skills read`, `x100 skills write`). Reflection keeps its project
+  skill edit and team proposal paths. Not verified on macOS.
+
 - **Build K1, the clean slate and "lead" (2026-12-05).** **Decided by the owner, 2026-12-05:** "No backward
   compatibility with existing projects, x100's own included. A change may change any stored shape with no
   migration. Fixtures are regenerated from the current build and checked by a round trip only." The build holds no

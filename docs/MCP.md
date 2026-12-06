@@ -33,8 +33,8 @@ longer for it. The server answers its client at once and reaches the daemon on t
 4. `inbox` lists what waits for you across projects, and each item names the tool that settles it: `send` for a
    question, `decide` for a held action, `merge_diff` and `review_merge` for a merge, `resume` and
    `start_again` for paused or stopped work.
-5. `chat`, `activity`, `thread`, `specs`, `spec`, `tasks`, `task`, `files`, `read_file`, `team`, `memory` and `log`
-   read the project. `comment` comments on a task, a spec, a file, or a line of a merge.
+5. `chat`, `activity`, `thread`, `specs`, `spec`, `tasks`, `task`, `files`, `read_file`, `team`, `skills`, `read_skill`, `write_skill` and `log`
+   read and manage the project. `comment` comments on a task, a spec, a file, or a line of a merge.
 
 Ids carry their kind: `prj_` project, `msg_` message, `tsk_` task (or its number, `T-004`), `agt_` agent,
 `act_` held action, `cmt_` comment, `sdc_` spec document, `spc_` specification, `fil_` file, `evi_` evidence.
@@ -81,7 +81,9 @@ the server's own build answers again, the calls answer from it.
 | `inbox` | Lists what waits for the builder across projects: every question of the project lead's not yet answered, one line each, with the `in_reply_to` that answers it, and the rest of the list `x100 waiting` and the app show. |
 | `decide` | Approves or denies a held action. |
 | `team` | Reads the team tree with each agent's state, task and driver, and what its builds take on the disk once measured (`builds 12.3 GB`, and past the daemon's `build_output_cap`, `over the 30.0 GB cap`). |
-| `memory` | Reads an agent's memory (the project lead's unless named) as two separate sections, `## Long-term memory` and `## Short-term scratchpad`, as the app and the terminal show them: each note or entry with its text, the scratchpad's bounds and when each entry expires, and under each section its history from the log (the newest 2000 events, and it says when older changes are left out). A promotion is in the history of both tiers, a prune in the scratchpad's. |
+| `skills` | Lists skills in the machine-wide library and, when `project` is given, that project's overrides, showing each skill's origin, revision, shadowing and read-only assets path. |
+| `read_skill` | Reads one skill's full markdown and metadata (origin, revision, whether it shadows or is shadowed, and assets path) from the library or a project override. |
+| `write_skill` | Writes a skill to the machine-wide library (`scope=library`) or a project override (`scope=project`, requiring `project`), enforcing `base_revision` to prevent overwriting concurrent edits. |
 | `log` | Reads the Log after a point, or its latest lines. |
 | `pause`, `resume` | Pauses or resumes a project. |
 | `stop`, `start_again` | Stops a task or an agent, or starts stopped work again. |
@@ -122,7 +124,7 @@ as the builder's, as one from the app is: the two cannot be told apart there.
 - Credentials, harness sign-in and API keys, integrations, and connecting or removing a decision model, which
   takes its key. No builder MCP tool takes or shows a credential value.
 - Methods the daemon has that no tool wraps yet: renaming and archiving a project, the objective, a lead's
-  budget, an agent's effort range and looks, reverting a team change, skills, reflecting
+  budget, an agent's effort range and looks, reverting a team change, reflecting
   now, previews and deploys, taking back a path, and cancelling a job.
 
 The Log defaults to compact successful outcomes. `housekeeping=true` adds warm-period jobs,

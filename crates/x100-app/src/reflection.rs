@@ -41,14 +41,7 @@ impl Signature {
             skills: a
                 .skills
                 .iter()
-                .map(|s| {
-                    (
-                        s.skill.clone(),
-                        s.origin,
-                        s.version.0,
-                        s.revision.clone(),
-                    )
-                })
+                .map(|s| (s.skill.clone(), s.origin, s.version.0, s.revision.clone()))
                 .collect(),
             committed: p
                 .skills()
@@ -71,10 +64,8 @@ pub enum Pane {
 }
 
 impl Pane {
-    pub const ALL: [(Self, &'static str, &'static str); 2] = [
-        (Self::Skills, "Skills", "✧"),
-        (Self::Events, "Events", "◷"),
-    ];
+    pub const ALL: [(Self, &'static str, &'static str); 2] =
+        [(Self::Skills, "Skills", "✧"), (Self::Events, "Events", "◷")];
 }
 
 pub struct Reflection {
@@ -307,11 +298,7 @@ impl Reflection {
                 .iter()
                 .map(|l: &x100_core::fold::LoadedSkill| Card {
                     name: l.skill.0.clone(),
-                    subtitle: format!(
-                        "{} \u{b7} version {}",
-                        origin_name(l.origin),
-                        l.version.0
-                    ),
+                    subtitle: format!("{} \u{b7} version {}", origin_name(l.origin), l.version.0),
                     body: None,
                 })
                 .collect(),
@@ -376,12 +363,9 @@ impl Render for Reflection {
             );
         };
         match self.pane {
-            Some(Pane::Skills) => section(
-                "Skills",
-                self.skills.note(),
-                skill_cards,
-                "No skills yet.",
-            ),
+            Some(Pane::Skills) => {
+                section("Skills", self.skills.note(), skill_cards, "No skills yet.")
+            }
             Some(Pane::Events) => section(
                 "Events",
                 None,

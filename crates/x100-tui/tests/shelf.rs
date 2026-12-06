@@ -163,7 +163,10 @@ fn a_skill_is_written_and_rewritten_from_the_agents_page() {
     assert!(text.contains("When a bug report arrives."), "{text}");
     assert!(text.contains("PROJECT SKILLS"), "{text}");
 
-    assert!(s.screen.select(&Target::Skill(SkillScope::Project, name.clone())));
+    assert!(
+        s.screen
+            .select(&Target::Skill(SkillScope::Project, name.clone()))
+    );
     s.screen.press(KeyCode::Char('e'));
     let asked = s.screen.text();
     assert!(
@@ -266,7 +269,9 @@ fn cli_lists_reads_and_writes_skills_with_base_revision() {
     assert!(updated.status.success(), "{updated:?}");
     let read_back = run_cli(&["skills", "read", "design", "--project", &project_arg]);
     assert!(read_back.status.success());
-    assert!(String::from_utf8(read_back.stdout)
-        .unwrap()
-        .contains("Updated rules."));
+    assert!(
+        String::from_utf8(read_back.stdout)
+            .unwrap()
+            .contains("Updated rules.")
+    );
 }

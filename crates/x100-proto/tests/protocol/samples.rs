@@ -1100,9 +1100,7 @@ pub fn samples() -> Vec<Sample> {
                     name: SkillName("deploy".into()),
                     origin: SkillOrigin::Project,
                     version: SkillVersion(3),
-                    revision: Some(CommitId(
-                        "4b825dc642cb6eb9a060e54bf8d69288fbee4904".into(),
-                    )),
+                    revision: Some(CommitId("4b825dc642cb6eb9a060e54bf8d69288fbee4904".into())),
                     shadows: Some(SkillOrigin::Library),
                     shadowed: false,
                     description: "How to deploy.".into(),
@@ -1122,9 +1120,7 @@ pub fn samples() -> Vec<Sample> {
                 name: SkillName("deploy".into()),
                 origin: SkillOrigin::Project,
                 version: SkillVersion(3),
-                revision: Some(CommitId(
-                    "4b825dc642cb6eb9a060e54bf8d69288fbee4904".into(),
-                )),
+                revision: Some(CommitId("4b825dc642cb6eb9a060e54bf8d69288fbee4904".into())),
                 shadows: Some(SkillOrigin::Library),
                 shadowed: false,
                 description: "How to deploy.".into(),
@@ -1138,9 +1134,7 @@ pub fn samples() -> Vec<Sample> {
                 scope: SkillScope::Project,
                 name: SkillName("deploy".into()),
                 text: "---\nname: deploy\ndescription: How to deploy.\n---\n".into(),
-                base_revision: Some(CommitId(
-                    "4b825dc642cb6eb9a060e54bf8d69288fbee4904".into(),
-                )),
+                base_revision: Some(CommitId("4b825dc642cb6eb9a060e54bf8d69288fbee4904".into())),
             },
             SkillWritten {
                 version: SkillVersion(4),

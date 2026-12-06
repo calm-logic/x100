@@ -2,8 +2,6 @@
 //! removed recording, a report's removed evidence, a comment on a removed file, and a spec section
 //! a later revision dropped.
 
-use std::time::Duration;
-
 use x100_core::comment::{Comment, Target};
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::evidence::{Evidence, Shown};
@@ -374,10 +372,24 @@ fn static_system_prompt_puts_shared_project_prefix_first_and_keeps_volatile_stat
         cap: None,
         task: None,
     };
-    let (backend_sys, backend_init) =
-        head_split(&s, f.backend, &for_, None, None, None, &history::History::default());
-    let (frontend_sys, frontend_init) =
-        head_split(&s, f.frontend, &for_, None, None, None, &history::History::default());
+    let (backend_sys, backend_init) = head_split(
+        &s,
+        f.backend,
+        &for_,
+        None,
+        None,
+        None,
+        &history::History::default(),
+    );
+    let (frontend_sys, frontend_init) = head_split(
+        &s,
+        f.frontend,
+        &for_,
+        None,
+        None,
+        None,
+        &history::History::default(),
+    );
 
     // Project-wide static sections come ahead of `ROLE:` and are byte-identical across workers.
     let role_pos_b = backend_sys.find("\nROLE: ").expect("ROLE in system");
@@ -392,7 +404,6 @@ fn static_system_prompt_puts_shared_project_prefix_first_and_keeps_volatile_stat
 
     // Volatile runtime state stays out of the static system prompt and lives in initial context.
     for volatile in [
-        "YOUR MEMORY:",
         "CURRENT TASK:",
         "OPEN BUSINESS:",
         "WHY THIS DRIVER IS STARTING:",
@@ -406,12 +417,16 @@ fn static_system_prompt_puts_shared_project_prefix_first_and_keeps_volatile_stat
             "{volatile} must not appear in the static system prompt"
         );
     }
-    assert!(backend_init.contains("YOUR MEMORY:"), "{backend_init}");
     assert!(
         backend_init.contains("WHY THIS DRIVER IS STARTING:"),
         "{backend_init}"
     );
-    assert!(frontend_init.contains("YOUR MEMORY:"), "{frontend_init}");
+    assert!(
+        frontend_init.contains("WHY THIS DRIVER IS STARTING:"),
+        "{frontend_init}"
+    );
+    assert!(!backend_init.contains("YOUR MEMORY:"), "{backend_init}");
+    assert!(!frontend_init.contains("YOUR MEMORY:"), "{frontend_init}");
 }
 
 #[test]
@@ -473,7 +488,15 @@ fn imported_folder_start_pack_describes_the_scope_of_project_specs() {
         cap: None,
         task: None,
     };
-    let (sys, _init) = head_split(&s, ceo, &for_, None, None, None, &history::History::default());
+    let (sys, _init) = head_split(
+        &s,
+        ceo,
+        &for_,
+        None,
+        None,
+        None,
+        &history::History::default(),
+    );
     assert!(
         sys.contains("never a single task, import, or project setup"),
         "guide must warn against task-scoped specs: {sys}"
@@ -546,7 +569,15 @@ fn specs_summary_lives_in_volatile_init_and_place_flags_dropped_line_items() {
         cap: None,
         task: None,
     };
-    let (sys, init) = head_split(&s, f.tech, &for_, None, None, None, &history::History::default());
+    let (sys, init) = head_split(
+        &s,
+        f.tech,
+        &for_,
+        None,
+        None,
+        None,
+        &history::History::default(),
+    );
     assert!(
         !sys.contains("PROJECT SPECS"),
         "volatile spec summary must stay out of static sys prompt"
@@ -589,7 +620,15 @@ fn chief_and_lead_packs_enforce_internal_send_back_and_worker_reuse() {
 
     // Chief's guide tells it to send incomplete or failing work back to leads across as many
     // internal rounds as needed instead of offloading fixes to the builder.
-    let (ceo_sys, _) = head_split(&s, f.ceo, &for_, None, None, None, &history::History::default());
+    let (ceo_sys, _) = head_split(
+        &s,
+        f.ceo,
+        &for_,
+        None,
+        None,
+        None,
+        &history::History::default(),
+    );
     assert!(
         ceo_sys.contains("as many internal rounds as needed")
             && ceo_sys.contains("Never ask the builder to edit code"),
@@ -598,7 +637,15 @@ fn chief_and_lead_packs_enforce_internal_send_back_and_worker_reuse() {
 
     // Lead's guide tells it to prefer team permanence and reuse existing workers; its child
     // workers live in volatile `init` (not static `sys`) with status and charter.
-    let (tech_sys, tech_init) = head_split(&s, f.tech, &for_, None, None, None, &history::History::default());
+    let (tech_sys, tech_init) = head_split(
+        &s,
+        f.tech,
+        &for_,
+        None,
+        None,
+        None,
+        &history::History::default(),
+    );
     assert!(
         tech_sys.contains("Prefer team permanence")
             && tech_sys.contains("Backend worker, Frontend worker, and Evaluator")
@@ -683,7 +730,15 @@ fn chief_pack_warns_against_idle_checking_promises_and_shows_failed_epic_recover
         },
     );
 
-    let (ceo_sys, ceo_init) = head_split(&s, f.ceo, &for_, None, None, None, &history::History::default());
+    let (ceo_sys, ceo_init) = head_split(
+        &s,
+        f.ceo,
+        &for_,
+        None,
+        None,
+        None,
+        &history::History::default(),
+    );
     assert!(
         ceo_sys.contains("Ending a turn with no open task and no `wait` leaves you idle")
             && ceo_sys.contains("I'll check on that"),
@@ -980,7 +1035,18 @@ fn reviewers_read_the_work_and_task_writers_name_the_hard_inputs() {
         cap: None,
         task: None,
     };
-    let sys = |agent| head_split(&s, agent, &for_, None, None, None, &history::History::default()).0;
+    let sys = |agent| {
+        head_split(
+            &s,
+            agent,
+            &for_,
+            None,
+            None,
+            None,
+            &history::History::default(),
+        )
+        .0
+    };
     let coverage = [
         "check it yourself against each requirement of the ask and each hard input it names, \
          with inputs of your own and not only the happy path",
@@ -1026,7 +1092,18 @@ fn a_lead_paces_the_build_and_a_worker_bounds_its_tests() {
         cap: None,
         task: None,
     };
-    let sys = |agent| head_split(&s, agent, &for_, None, None, None, &history::History::default()).0;
+    let sys = |agent| {
+        head_split(
+            &s,
+            agent,
+            &for_,
+            None,
+            None,
+            None,
+            &history::History::default(),
+        )
+        .0
+    };
     let pace = [
         "start an independent evaluator at the same time as the build, not after it",
         "Build with at most two workers at first, and only along clean boundaries in the code",
@@ -1094,7 +1171,15 @@ fn no_start_pack_says_chief_for_a_team_lead_named_lead() {
         task: None,
     };
     for agent in [f.ceo, f.tech, lead, f.backend] {
-        let (system, initial) = head_split(&s, agent, &for_, None, None, None, &history::History::default());
+        let (system, initial) = head_split(
+            &s,
+            agent,
+            &for_,
+            None,
+            None,
+            None,
+            &history::History::default(),
+        );
         let turn = turn_input(&s, agent, None, &[], &[]);
         for (part, text) in [("system", system), ("initial", initial), ("turn", turn)] {
             let lines: Vec<_> = text
@@ -1109,4 +1194,31 @@ fn no_start_pack_says_chief_for_a_team_lead_named_lead() {
     }
     assert!(pack_of(&s, f.ceo).contains(&format!("Team lead Lead: {lead}")));
     assert!(!pack_of(&s, f.ceo).contains("Lead Lead"));
+}
+
+#[test]
+fn start_pack_lists_on_demand_skills_within_limit_and_omits_memory_and_scratchpad() {
+    let (f, s) = scenario();
+    for agent in [f.ceo, f.tech, f.backend] {
+        let pack = pack_of(&s, agent);
+        assert!(!pack.contains("YOUR MEMORY"), "{pack}");
+        assert!(!pack.contains("YOUR SCRATCHPAD"), "{pack}");
+        assert!(!pack.contains("`remember`"), "{pack}");
+        assert!(!pack.contains("`read_note`"), "{pack}");
+        assert!(!pack.contains("`scratch_write`"), "{pack}");
+        assert!(pack.contains("SKILLS YOU CAN LOAD"), "{pack}");
+        for name in [
+            x100_skills::BRAND_KIT,
+            x100_skills::BRAND_VOICE,
+            x100_skills::BUILD_AND_VERIFY,
+            x100_skills::DESIGN,
+        ] {
+            assert!(pack.contains(name), "missing {name} in {agent}'s pack");
+        }
+        let start = pack.find("SKILLS YOU CAN LOAD").unwrap();
+        let end = pack[start..].find("\n\n").unwrap_or(pack.len() - start);
+        assert!(end <= x100_skills::SKILLS_LIMIT);
+    }
+    assert!(pack_of(&s, f.ceo).contains("SKILL executive-summary"));
+    assert!(!pack_of(&s, f.backend).contains("executive-summary"));
 }

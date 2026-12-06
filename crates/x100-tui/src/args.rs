@@ -348,7 +348,7 @@ fn flags(rest: Vec<String>) -> Result<Flags, String> {
                     other => return Err(format!("--scope takes library or project, not {other}")),
                 });
             }
-            "--base" => {
+            "--base" | "--base-revision" => {
                 let v = value("a commit id")?;
                 f.base = Some(x100_core::git::CommitId(v));
             }
@@ -377,7 +377,16 @@ fn flags(rest: Vec<String>) -> Result<Flags, String> {
                 f.follow.timeout_secs =
                     Some(v.parse().map_err(|_| format!("{v} is not a number"))?);
             }
-            other if other.starts_with('-') && other != "-" => {
+            "--" => {
+                f.positional.extend(it);
+                break;
+            }
+            other
+                if other.starts_with('-')
+                    && other != "-"
+                    && !other.starts_with("---\n")
+                    && !other.starts_with("---\r\n") =>
+            {
                 return Err(format!("unknown option {other}"));
             }
             _ => f.positional.push(a),

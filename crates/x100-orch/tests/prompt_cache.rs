@@ -55,7 +55,7 @@ efforts = ["low", "medium", "high"]
 price = {{ input = 1.0, output = 5.0, cache_read = 0.1 }}
 
 [[turn]]
-when = {{ system_pack_contains = "ROLE: Lead\n", initial_context_contains = "YOUR MEMORY:", input_contains = "Start: ", resumed = false }}
+when = {{ system_pack_contains = "ROLE: Lead\n", initial_context_contains = "WHY THIS DRIVER IS STARTING:", input_contains = "Start: ", resumed = false }}
 steps = [
   {{ usage = {{ input = 1000, output = 100, cache_write_short = 500 }} }},
   {{ call = {{ form_team = {{ leads = [{{ role = "Dev", charter = "Builds.", effort = {{ min = "low", max = "high" }}, budget = 1000000 }}] }} }}, save = "team" }},

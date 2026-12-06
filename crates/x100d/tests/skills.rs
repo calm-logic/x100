@@ -181,7 +181,10 @@ impl Rig {
     }
 
     fn project_dir(&self) -> PathBuf {
-        self.env.data.join("projects").join(self.project.to_string())
+        self.env
+            .data
+            .join("projects")
+            .join(self.project.to_string())
     }
 }
 
@@ -193,7 +196,12 @@ fn skill_text(name: &str, description: &str, body: &str) -> String {
 async fn builtin_skills_assets_and_project_shadowing_round_trip() {
     let r = rig("skills").await;
 
-    let listed = r.client.list_skills(Some(r.project), None).await.unwrap().skills;
+    let listed = r
+        .client
+        .list_skills(Some(r.project), None)
+        .await
+        .unwrap()
+        .skills;
     let names: Vec<&str> = listed.iter().map(|s| s.name.0.as_str()).collect();
     for builtin in [
         "brand-kit",
@@ -220,7 +228,11 @@ async fn builtin_skills_assets_and_project_shadowing_round_trip() {
 
     let design_lib = r
         .client
-        .read_skill(Some(r.project), Some(SkillScope::Library), SkillName("design".into()))
+        .read_skill(
+            Some(r.project),
+            Some(SkillScope::Library),
+            SkillName("design".into()),
+        )
         .await
         .unwrap();
     assert_eq!(design_lib.origin, SkillOrigin::Library);
@@ -232,7 +244,11 @@ async fn builtin_skills_assets_and_project_shadowing_round_trip() {
             Some(r.project),
             SkillScope::Project,
             SkillName("design".into()),
-            skill_text("design", "Project design override.", "Use our custom palette."),
+            skill_text(
+                "design",
+                "Project design override.",
+                "Use our custom palette.",
+            ),
             None,
         )
         .await
@@ -240,7 +256,10 @@ async fn builtin_skills_assets_and_project_shadowing_round_trip() {
     assert_eq!(written.version.0, 2);
 
     let loaded_design = r.say("LOAD_DESIGN").await;
-    assert!(loaded_design.contains("Use our custom palette."), "{loaded_design}");
+    assert!(
+        loaded_design.contains("Use our custom palette."),
+        "{loaded_design}"
+    );
 
     let events = r.events().await;
     assert!(events.iter().any(|(_, e)| matches!(
@@ -257,7 +276,12 @@ async fn builtin_skills_assets_and_project_shadowing_round_trip() {
             && *rev == written.commit
     )));
 
-    let effective = r.client.list_skills(Some(r.project), None).await.unwrap().skills;
+    let effective = r
+        .client
+        .list_skills(Some(r.project), None)
+        .await
+        .unwrap()
+        .skills;
     let eff_design = effective.iter().find(|s| s.name.0 == "design").unwrap();
     assert_eq!(eff_design.origin, SkillOrigin::Project);
     assert_eq!(eff_design.shadows, Some(SkillOrigin::Library));
@@ -320,12 +344,20 @@ async fn start_pack_lists_on_demand_skills_within_limit_and_has_no_memory_sectio
     let pack = r.newest_pack(before).await;
     assert!(!pack.contains("YOUR MEMORY"), "{pack}");
     assert!(!pack.contains("YOUR SCRATCHPAD"), "{pack}");
-    let start = pack.find("SKILLS YOU CAN LOAD").expect("skills list in pack");
+    let start = pack
+        .find("SKILLS YOU CAN LOAD")
+        .expect("skills list in pack");
     let section = &pack[start..];
     let end = section.find("\n\n").unwrap_or(section.len());
     let list = &section[..end];
     assert!(list.len() <= SKILLS_LIMIT, "{}", list.len());
-    for name in ["brand-kit", "brand-voice", "build-and-verify", "design", "deploy"] {
+    for name in [
+        "brand-kit",
+        "brand-voice",
+        "build-and-verify",
+        "design",
+        "deploy",
+    ] {
         assert!(list.contains(name), "missing {name} in {list}");
     }
 

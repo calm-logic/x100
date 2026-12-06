@@ -158,10 +158,7 @@ pub(crate) fn signals_text(s: &ProjectState, signals: &[&Signal]) -> String {
     let mut by_kind: BTreeMap<&str, usize> = BTreeMap::new();
     for g in &order {
         for skill in &g.skills {
-            by_skill
-                .entry(skill.0.clone())
-                .or_default()
-                .push(g.seq.0);
+            by_skill.entry(skill.0.clone()).or_default().push(g.seq.0);
         }
         if let Some(m) = &g.model {
             by_model

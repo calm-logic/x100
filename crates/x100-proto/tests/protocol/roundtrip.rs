@@ -24,6 +24,65 @@ fn every_method_has_a_sample_and_every_sample_a_method() {
 }
 
 #[test]
+fn protocol_methods_and_settings_have_no_notes_or_scratchpads() {
+    let names: Vec<&str> = METHODS.iter().map(|m| m.name).collect();
+    assert!(!names.contains(&"memories.list"));
+    for required in ["skills.list", "skills.read", "skills.write"] {
+        assert!(names.contains(&required), "missing {required}");
+    }
+    for name in &names {
+        assert!(!name.contains("memor"), "unexpected method {name}");
+        assert!(!name.contains("scratch"), "unexpected method {name}");
+        assert!(!name.contains("note"), "unexpected method {name}");
+    }
+    let project_settings = serde_json::to_value(
+        &ProjectState::fold(&fernleaf().log)
+            .unwrap()
+            .project()
+            .unwrap()
+            .settings,
+    )
+    .unwrap();
+    let daemon_settings =
+        serde_json::to_value(x100_core::settings::DaemonSettings::default()).unwrap();
+    for (label, value) in [
+        ("project settings", project_settings),
+        ("daemon settings", daemon_settings),
+    ] {
+        let mut keys = Vec::new();
+        collect_keys(&value, &mut keys);
+        for key in keys {
+            let lower = key.to_lowercase();
+            assert!(!lower.contains("scratch"), "{label} has {key}");
+            assert!(!lower.contains("note"), "{label} has {key}");
+            assert!(
+                lower == "memory_floor"
+                    || lower == "build_memory_floor"
+                    || !lower.contains("memor"),
+                "{label} has {key}"
+            );
+        }
+    }
+}
+
+fn collect_keys(value: &Value, out: &mut Vec<String>) {
+    match value {
+        Value::Object(map) => {
+            for (k, v) in map {
+                out.push(k.clone());
+                collect_keys(v, out);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                collect_keys(item, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[test]
 fn every_error_code_has_its_own_number_and_name_and_comes_back_from_the_wire() {
     let mut numbers = std::collections::BTreeSet::new();
     let mut names = std::collections::BTreeSet::new();

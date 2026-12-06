@@ -31,7 +31,7 @@ fn store_of(f: &Fernleaf) -> (tempfile::TempDir, ProjectStore) {
 }
 
 /// A pack on a million-token window at half of it, the daemon's default share.
-fn million(f: &Fernleaf, task: Option<TaskId>) -> Pack {
+fn million(_f: &Fernleaf, task: Option<TaskId>) -> Pack {
     Pack {
         why: StartReason::Wake,
         workspace: String::new(),
@@ -308,7 +308,15 @@ fn other_open_tasks_are_a_line_each_with_the_note_cut() {
     let (busy, other) = (f.backend, f.api);
     let mut for_ = million(&f, None);
     for_.window_tokens = 200_000;
-    let (_, init) = head_split(&state, busy, &for_, None, None, None, &history::History::default());
+    let (_, init) = head_split(
+        &state,
+        busy,
+        &for_,
+        None,
+        None,
+        None,
+        &history::History::default(),
+    );
     const HEADING: &str = "\nYOUR OTHER OPEN TASKS (`read_task` gives one in full):\n";
     let at = init.find(HEADING).expect("the section, with read_task");
     let line = init[at + HEADING.len()..]

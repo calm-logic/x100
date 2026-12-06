@@ -752,8 +752,9 @@ async fn skills(
             text,
             base_revision,
         } => {
-            let scope = scope
-                .ok_or_else(|| Stop::Usage("skills write requires --scope library|project".into()))?;
+            let scope = scope.ok_or_else(|| {
+                Stop::Usage("skills write requires --scope library|project".into())
+            })?;
             let body = message(text).await?;
             let written = client
                 .write_skill(resolved_project, scope, name.clone(), body, base_revision)

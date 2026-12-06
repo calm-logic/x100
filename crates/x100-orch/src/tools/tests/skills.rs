@@ -48,17 +48,16 @@ fn skill_and_log_calls_refuse_invalid_names_and_empty_queries() {
 #[test]
 fn load_skill_and_search_log_work_without_a_code_directory() {
     let mut s = scene();
-    let log: Vec<_> = s
-        .f
-        .log
-        .iter()
-        .filter(|e| !matches!(e.event, x100_core::event::ProjectEvent::CodeDirSet { .. }))
-        .enumerate()
-        .map(|(i, e)| Envelope {
-            seq: Seq(i as u64 + 1),
-            ..e.clone()
-        })
-        .collect();
+    let log: Vec<_> =
+        s.f.log
+            .iter()
+            .filter(|e| !matches!(e.event, x100_core::event::ProjectEvent::CodeDirSet { .. }))
+            .enumerate()
+            .map(|(i, e)| Envelope {
+                seq: Seq(i as u64 + 1),
+                ..e.clone()
+            })
+            .collect();
     s.state = ProjectState::fold(&log).expect("the history folds without it");
     assert!(s.state.project().unwrap().code_dir.is_none());
     let load = ToolCall::LoadSkill {
@@ -70,4 +69,35 @@ fn load_skill_and_search_log_work_without_a_code_directory() {
         limit: None,
     };
     assert!(s.call(s.f.tech, &search).is_ok());
+}
+
+#[test]
+fn no_note_or_scratchpad_tool_remains_in_catalogue_or_parser() {
+    use crate::tools::Tool;
+    use serde_json::json;
+
+    const REMOVED: [&str; 8] = [
+        "remember",
+        "read_note",
+        "search_notes",
+        "scratch_write",
+        "scratch_update",
+        "scratch_prune",
+        "promote",
+        "read_memories",
+    ];
+    for name in REMOVED {
+        assert_eq!(Tool::named(name), None, "{name} must not exist");
+        assert!(
+            ToolCall::from_model(json!({ name: {} })).is_err(),
+            "{name} must not parse as a ToolCall"
+        );
+    }
+    for tool in Tool::ALL {
+        let name = tool.name();
+        assert!(!REMOVED.contains(&name), "{name} in Tool::ALL");
+        assert!(!name.contains("scratch"), "{name} in Tool::ALL");
+        assert!(!name.contains("note"), "{name} in Tool::ALL");
+        assert!(!name.contains("memor"), "{name} in Tool::ALL");
+    }
 }

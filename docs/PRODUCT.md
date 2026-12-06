@@ -62,7 +62,7 @@ Every client is a view onto the same daemon, so each shows the same projects, ch
 | Manager | A worker allowed to create workers under it, raise tasks, delegate, review reports, and update operational project settings, codebases, and environments: the project lead, leads, and workers created with `manager: true`. |
 | Leaf worker | A non-manager worker (`manager: false`) that executes assigned tasks and reports back. It cannot create workers, raise tasks, delegate, or review reports in x100, though the coding agent driving it may use internal subagents inside its sandbox. |
 | Agent (Driver) | The swappable harness and model runtime driving a worker's turn on a local or remote environment. Not pinned 1:1 to a worker: when an agent fails or hands off, another takes over. Stored logs preserve the wire id `drv_` and field name `driver`. |
-| Swarm | One durable worker with `max_concurrency > 1` running multiple tasks concurrently, each on its own agent (driver), `(Worker, Task)` sandbox, and per-task branch of its own (`x100/<agent>-<task>`, so a task handed on to another such agent has a branch for each), sharing the worker's memories and skills. |
+| Swarm | One durable worker with `max_concurrency > 1` running multiple tasks concurrently, each on its own agent (driver), `(Worker, Task)` sandbox, and per-task branch of its own (`x100/<agent>-<task>`, so a task handed on to another such agent has a branch for each), sharing the project's skills. |
 | Team | The project lead and all workers beneath it. |
 | Effort | How much capability a task needs, and an agent (driver) gives: Low, Medium, High or Max. |
 | Harness | An agent program x100 runs: Claude Code, Codex, Antigravity, or a custom harness around an LLM. |
@@ -76,9 +76,7 @@ Every client is a view onto the same daemon, so each shows the same projects, ch
 | Handoff | A worker's work moving from one agent (driver) to another, mid-task included. The worker and its work carry on. |
 | Delegate | Give a task to a worker below you. It reports back to you. A task you hold with nothing under it can be handed on whole, with no new task opened: once you accept the work, the task is back with you to report. Handing it on, even further down, takes nobody's wait away: each delegator above is woken by the report that comes to it, and keeps its own progress note on the task. |
 | Job | Something x100 does at a set time or on a repeat: wake a worker, or delegate a task to it. |
-| Skill | A reusable, versioned instruction set a worker can load. |
-| Memory | Long-term memory: a curated note a worker keeps between tasks, which reflection and its managers look after. |
-| Scratchpad | A worker's short-term memory: a few short entries it jots as it works, which expire and which its manager can read and promote into a note. Kept apart from memory. |
+| Skill | A reusable, versioned instruction set a worker can load, stored in the machine-wide library or overridden per project, with optional read-only assets. |
 | Objective | A number the builder wants raised or lowered: a command x100 runs on the project's main branch, in a sandbox of its own, which prints a score. |
 | Round | A stretch of work under an objective, with a budget of its own, that ends in a score. |
 
@@ -309,13 +307,7 @@ Each item is tagged:
   the project lead or a lead takes its creator's colour and a different outline. The builder changes any look, the project lead's
   included, from the agent's page in the Team tab. The project lead's face appears only where it says who acted or whose
   page it is, never on the first screen or in the chat.
-- **v1** An agent's page shows its notes and its skills, read from the files. The builder can write a skill.
-- **v1 (owner, 2026-11-30; PRD-112)** An agent's memory is shown in two separate sections, long-term memory (its
-  notes) and its scratchpad (its short-term entries, each with when it was written, when it expires and the log
-  event that wrote it), by the desktop app, the terminal and the builder's MCP server alike. Under each section is
-  its history from the log, newest first (the newest 2000 events; a note says when older ones are left out): a
-  promotion is in the history of both tiers, since it leaves the scratchpad and arrives as a note, and a prune is in
-  the scratchpad's. The Memory pane shows both tiers in the desktop and terminal interfaces. MCP exposes them through the `memory` tool.
+- **v1** An agent's page shows the skills available to the project (from the machine-wide library, project overrides and shipped defaults), with each skill's origin, revision, shadowing and any read-only assets. The builder can read and write skills in the app, the terminal interface (`x100 skills`) and the builder's MCP server (`skills`, `read_skill`, `write_skill`).
 - **v1 (owner, 2026-11-17)** The history of the team: every change after the project lead was created, newest first,
   with when it was made, by whom (the project lead forming the team, the project lead by the project's setting, the builder's
   approval or the builder's revert), in which round, what it did, what prompted it and the signals behind it in
@@ -1026,27 +1018,20 @@ say whether its teams climb better than a lone agent or a team that never change
 
 ### Automatic reflection and evolution
 
-- **v1** Each agent's memories and skills are stored in a repository of their own, in a documented format.
-- **v1 (owner, 2026-11-30; PRD-112)** Two tiers of memory. Every agent has a short-term **scratchpad** apart from
-  its long-term notes. It writes to it as it works, with `scratch_write`, `scratch_update` and `scratch_prune`: a
-  key discovery, a gotcha, a map of the files and symbols that matter, a build or test quirk, the context of a
-  task. Its next driver starts with the scratchpad in its start pack, in a section of its own after the notes
-  (`YOUR SCRATCHPAD`), so a handoff loses none of it. The scratchpad is bounded and rolling: 24 entries of at most
-  1000 characters and 8000 characters in all, an entry lasts a week unless set between 1 and 720 hours, and a write
-  that does not fit drops the entries untouched longest. The start pack shows at most 2000 characters of it, the
-  newest entries first and whole, with a count of those left out. A manager reads a direct report's scratchpad,
-  and the project lead anyone's, with `read_memories`, which shows the two tiers apart. It can `promote` an entry into a
-  long-term note of that agent in one step, naming the note, optionally pruning the entry; the note says which
-  agent, which entry and which log event it came from. It can also `scratch_prune` entries that no longer hold.
-  Long-term notes otherwise change only through reflection's `propose_change`, and reflection goes through each
-  scratchpad: an entry the log bears out that a later task will need is promoted, and one the log shows false is
-  pruned.
-- **v1** A skill written once can be loaded by any agent in the project.
+- **v1 (owner, 2026-12-06; K2-A)** One skills library per machine, plus per-project overrides, in git repositories
+  under the daemon's data directory. Resolution prefers a project override over the machine library over a shipped
+  default. Agents load skills by name with `load_skill`, and each load records the resolved origin and commit
+  revision. Per-agent notes, scratchpads and memory compaction are removed (clean slate).
+- **v1 (owner, 2026-12-06; K2-A)** Built-in skills ship with x100 and are seeded into the machine library on daemon
+  startup: `executive-summary` (always loaded for the project lead) and four on-demand skills (`build-and-verify`,
+  `design`, `brand-kit` with read-only starter templates, and `brand-voice`). Seeding adds missing built-ins, refreshes
+  unedited built-ins when shipped text changes, and leaves any builder-edited built-in untouched.
+- **v1 (owner, 2026-12-06; K2-A)** Skill assets are read-only files materialized by the daemon and mounted into every
+  sandbox at `/x100/skills/<skill>`. Project skills cannot replace shipped assets or confer permissions.
 - **v1** Reflect now. On request, the project lead reads the log and the signals of the work since it last reflected,
-  across all leads and workers, then compacts memories, improves existing skills, writes new ones, and proposes
-  changes to the team. **decided (owner, 2026-11-28; R2)** It runs beside the project lead's other work and is
-  refused only while another reflection is open. Before R2 it waited until the project lead had finished the
-  builder's task.
+  across all leads and workers, then improves project skills, writes new project skills, and proposes changes to the
+  team. **decided (owner, 2026-11-28; R2)** It runs beside the project lead's other work and is refused only while
+  another reflection is open. Before R2 it waited until the project lead had finished the builder's task.
 - **v1 (owner, 2026-11-17)** Outcome signals. x100 names what reflection learns from: a report sent back, work
   redone, an action the builder denied, a correction or steering comment from the builder, a score that fell or
   stalled, and cost against the effort stated.
@@ -1073,12 +1058,8 @@ say whether its teams climb better than a lone agent or a team that never change
   round's end. The stall is still shown every flat round, with how many rounds the score has been flat. What
   bounds reflection's spend is then the project's budget and the round's, with one reflection at a time and
   none without something new: there is no cap per reflection.
-- **v1** Reflection checks its notes against the log. A note the log shows to be wrong is corrected, with the
-  events that show it.
-- **v1** Reflection commits skill changes and memory compactions directly. The builder can inspect and revert each commit.
-- **later** **decided (owner, 2026-11-28)** Skills are shared across projects, with the builder's approval per
-  project: a skill one project wrote reaches another only once the builder approves it for that project. Building
-  it is a later task.
+- **v1** Reflection commits project skill changes directly. The builder can inspect and revert each commit, or promote
+  a project skill into the machine-wide library.
 - **v1 (owner, 2026-11-17)** The project lead applies team changes itself where a project setting allows it, off unless
   the builder turns it on: adding a lead, folding one into another, retiring one, rewriting a charter. Each
   change says which signals prompted it, shows in the history of the team, and can be reverted by the builder.
@@ -1124,8 +1105,8 @@ the requirement. These details are not:
 Product decisions only the owner can make. Technical decisions are in `ARCHITECTURE.md`. Other documents cite
 these by number.
 
-2. **What reflection may change without asking.** Answered by the owner's decision of 2026-11-17: memories and
-   skills directly, and team shape only with the builder's agreement
+2. **What reflection may change without asking.** Answered by the owner's decision of 2026-11-17 (updated 2026-12-06
+   when notes were removed): project skills directly, and team shape only with the builder's agreement
    unless the builder turns on "The project lead reshapes the team".
 
 Questions 1 (which roles exist), 3 (sharing skills across projects) and 4 (the category's name) were decided by

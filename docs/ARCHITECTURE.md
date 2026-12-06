@@ -45,7 +45,7 @@ Two rules hold throughout:
 | [The builder's paths outside the project](#the-builders-paths-outside-the-project) | Granting a file or folder by `@` or by approving a request, what sandboxes then show, and the line no grant crosses (R16). |
 | [Evidence](#evidence) | Recordings of finished work, and the rule a report keeps. |
 | [Integrations](#integrations) | Homebox and GitHub, and deploying. |
-| [Memory, skills and reflection](#memory-skills-and-reflection) | Per-agent memory, skills and the files on disk. |
+| [Skills and reflection](#skills-and-reflection) | Machine-wide skills library, project overrides, read-only assets and files on disk. |
 | [Outcome signals and reflection without a button](#outcome-signals-and-reflection-without-a-button) | What reflection learns from, and when the project lead reflects by itself. |
 | [The project lead reshapes the team](#the-project-lead-reshapes-the-team) | Team changes the project lead applies itself under a setting, their history, and revert. |
 | [Store](#store), [Protocol](#protocol), [API resources](#api-resources) | Persistence and what clients talk to. |
@@ -119,7 +119,7 @@ says it is a link (not "another daemon is running").
 | `x100-integrations` | Services the builder connects once: Homebox and GitHub. Finding a local one, connecting, and the calls. |
 | `x100-recorder` | Evidence recordings: a headless Chrome or Chromium on the builder's machine plays steps on a page and the frames become a GIF. |
 | `x100-orch` | Agents: the project lead, lead and worker behaviour, delegation, the inbox, waits, the start pack, handoff between drivers, the tools agents are given, messaging, reporting, and the objective's rounds and eval. |
-| `x100-memory` | The memory and skill repositories. |
+| `x100-skills` | The machine-wide skills library, per-project skill overrides, and embedded read-only skill assets. |
 | `x100d` | The daemon binary. Wires the crates together, runs the job clock and serves the protocol. |
 | `x100-client` | What every interface shares: the connection to the daemon and the state each tab draws from. |
 | `x100-app` | The desktop interface, in GPUI. |
@@ -136,8 +136,9 @@ builds only with its `webkit` feature.
 **proposed** Dependencies point one way:
 
 - `x100-core` is at the bottom. `x100-store` and `x100-proto` sit on it.
-- `x100-drivers`, `x100-jobs`, `x100-router`, `x100-sandbox`, `x100-vault`, `x100-gate`, `x100-memory` and
-  `x100-recorder` sit on `x100-core`, use `x100-store` where they persist anything, and do not depend on each other.
+- `x100-drivers`, `x100-jobs`, `x100-router`, `x100-sandbox`, `x100-vault`, `x100-gate`, `x100-skills` and
+  `x100-recorder` sit on `x100-core`, use `x100-store` where they persist anything, and do not depend on each other
+  except `x100-sandbox` using `x100-skills` to mount read-only skill assets.
 - `x100-orch` sits on all of those, and `x100d` on everything. Reflection is carried out inside `x100-orch`.
 - `x100-client` depends on `x100-core` and `x100-proto` only. The two interfaces and `x100-mcp` depend on
   `x100-client`.
@@ -791,8 +792,7 @@ two parts so the provider's prompt cache stays hot across agents and restarts (R
   2. Agent-static sections: role name, agent id, position, effort range, charter, and team roster.
 - **Volatile initial context** (prepended once to the driver's first user turn, never frozen in the system
   prompt):
-  1. The agent's memory index, then its scratchpad excerpt in a section of its own (`YOUR SCRATCHPAD`, at most
-     2000 characters, ADD-34), and a compact summary of the project's written specs (headings and line items).
+  1. A compact summary of the project's written specs (headings and line items).
   2. The current task, its place in the task tree (the tasks above it and the spec sections or line items its
      branch serves), its progress note, the end of its thread, and main, where its work lands when accepted,
      with the `git diff --stat <main>...HEAD` and `git diff <main>...HEAD -- <path>` that show the agent's own
@@ -1281,7 +1281,7 @@ reason, except for whether the old driver can help:
 **proposed** A handoff runs in this order:
 
 1. A planned handoff waits for the current turn to end, then gives the old driver one last turn, with a time
-   limit, to bring its progress note up to date and remember what it should. The driver is in Handing off for
+   limit, to bring its progress note up to date. The driver is in Handing off for
    that turn. If the turn fails or runs out of time, the handoff becomes a takeover. A driver whose context is
    past `retire_at_context` gets no last turn: it is retired as its agent's next turn is decided, and the new
    driver starts from the note as it stands and the transcript's tail.
@@ -1539,8 +1539,7 @@ follow, each with its limit:
   yet reported says where it stands and that the report will reach its delegator, and promises that to no one else;
   an `update_task` note on a task that is reported or done becomes the caller's comment through the ordinary comment
   path. State changes still follow the state machine.
-- Inputs are normalized and ambiguity is explicit. A `remember` name that is not a note name becomes a slug, which
-  the reply names, and never replaces another note. A spec reference is matched exactly, then with case and
+- Inputs are normalized and ambiguity is explicit. A spec reference is matched exactly, then with case and
   punctuation ignored, taking a unique match only; several that match are listed, and one that matches nothing is
   kept in the task's ask for correction. A task at the top of the tree still needs its link before the project lead takes
   it up, unless the builder raised it. `delegate` infers its `parent` only when the caller holds exactly one task,
@@ -1642,7 +1641,7 @@ acts on one of the [API resources](#api-resources):
 | `/evidence/` & `/files/` | `read_file` (**proposed (Tech, 2026-11-29)**), `add_file`, `record_evidence`, `add_evidence` | | |
 | `/vault/` | `list_secrets` (placeholder refs only) | | |
 | Sandbox | `start_process`, `stop_process`, `request_access` | | |
-| `/memories/` & `/skills/` | `remember`, `read_note`, `search_notes`, `search_log`, `thread` (what its run may see), `load_skill`, `scratch_write`, `scratch_update`, `scratch_prune`, `read_memories` (its own, a manager's direct reports', the project lead's anyone's) | `promote`, `scratch_prune` of a direct report's | `read_log`, `propose_change` |
+| `/skills/` & threads | `search_log`, `thread` (what its run may see), `load_skill` | | `read_log`, `propose_change` |
 | `/workers/` | | `create_worker` | `form_team`, `set_effort`, `set_budget` |
 | `/integrations/` | | | `list_integrations`, `link_project`, `deploy` |
 
@@ -3787,27 +3786,32 @@ a link to something in an integration. Connections and links are events and fiel
   point them at stand-ins, so no test touches the real Docker, gh or GitHub.
 - **Scripts.** `x100 integrations` prints what is connected.
 
-## Memory, skills and reflection
+## Skills and reflection
 
-**proposed** One git repository per agent under the project, plus one shared skills repository per project.
+**decided (owner, 2026-12-06; K2-A)** One machine-wide skills library in the daemon's data directory, plus
+per-project skill overrides and content-addressed read-only skill assets. Per-agent notes, scratchpads and
+memory compaction are removed (clean slate).
 
 ```
+<data dir>/skills/                    machine-wide skills library (git repository, main branch)
+  <name>/SKILL.md                     built-in and builder-edited skills
+<data dir>/skill-assets/<skill>/<sha256>/
+                                      read-only built-in assets materialized by the daemon
 <data dir>/projects/<project id>/     x100's own state for a project, in the daemon's data directory
   store.sqlite                        the project's event log, transcripts and terminals
   files/                              attachments and generated files, by content hash
   scratch/                            temporary worktrees for branch preparation and trials
+  skills/                             per-project skill overrides (git repository, main branch)
+    <name>/SKILL.md
 
 <code dir>/                           the project's git repository
   .x100/specs/  BRD.md PRD.md ADD.md  written from the event log for people to read
   .x100/worktrees/<a>-<t>/            a lead's or a worker's worktree for one task
   .x100/worktrees/<a>/                the project lead's worktree, and an agent's own for work on no task
-  .x100/agents/<agent-id>/memory/     one note per file, with front matter (M13)
-  .x100/agents/<agent-id>/skills/     (M13)
-  .x100/skills/<name>/SKILL.md        shared in the project (M13)
   .x100/team.toml                     the team, written from the event log for people to read
 ```
 
-A project's store is separate from its code directory. Creation uses the selected local folder in place or
+A project's store and skills overrides are separate from its code directory. Creation uses the selected local folder in place or
 prepares a unique folder under the projects root for a new or cloned repository. The projects root is a daemon setting, `~/x100` by default. Renaming a project moves nothing. `.x100/` is
 excluded from the project's own repository.
 
@@ -3822,49 +3826,41 @@ that leaves too little room for that socket, it says so in the daemon's output a
 (`x100_store::git::socket_room`); nothing is refused. Branch names keep whole ids.
 
 Skills use the Agent Skills `SKILL.md` layout, so providers' agents can load them unchanged. Versions are git
-history plus a `version` field. Reflect now gives the project lead a reflection task: the event log for a span of work and
-the repositories, with tools to rewrite memories, edit skills and propose a new `team.toml`. A proposed team
-change is a held action, which the builder approves or denies.
+history plus a `version` field. Reflect now gives the project lead a reflection task: the event log for a span of work,
+with tools to edit or create project skills and propose a new `team.toml`. A proposed team change is a held action
+unless the project allows the project lead to apply small team changes directly.
 
-**proposed** Memory is layered, after Anthropic's "The components of agent memory" (2026-11-06):
+**As built (K2-A, 2026-12-06).** `x100-skills` is the only crate that reads or writes skill repositories and
+materializes embedded skill assets.
 
-- **The log is the ground truth.** Agents can search the project's event log and transcripts with a tool. Notes
-  sit on top of that search and do not replace it.
-- **Notes cite their source.** A note's front matter names the events it was drawn from, so reflection can check
-  it against what happened.
-- **A small index is what a start pack carries.** Each agent's memory has an index of bounded size that links to
-  its notes. Reflection keeps it small by moving detail down into notes and leaving links.
-- **One writer per note.** An agent's notes are its own. Nothing shared is written by two agents at once.
-- **Reads are events.** Which notes a driver opened is recorded, so reflection knows what is used and what is
-  not.
-- **Guidance says what memory is for, not what to record.** Fixed rules such as "record only failures" made
-  stronger models worse in that study. Cheaper models are told to read their memory before they act.
-- **Reflection checks before it rewrites.** It tests each note against the log, corrects what is wrong, merges
-  duplicates, prunes what is unused, and quotes decisions and terms word for word instead of summarising them.
-  Its own instructions are a skill, so reflection can improve them.
-
-**decided (owner, 2026-11-11)** Markdown, git and folders are the base engine and stay supported. In V2 there
-will also be a custom storage engine: a special-purpose database, fast in the way DuckDB or SQLite is, that
-supports several simultaneous writers with concurrency controls.
-
-**proposed** In v1 there is one engine and no abstraction over engines. What keeps V2 cheap is that no crate
-other than `x100-memory` touches these files, so the second engine has one place to go. In v1 the daemon is the
-only writer, which is why one writer at a time is enough. The need for several arrives with more than one
-machine.
-
-**As built (M13).** `x100-memory` is the only crate that reads or writes these files.
-
-- The project's skills are one git repository at `.x100/skills/`. Each agent has its own at
-  `.x100/agents/<agent-id>/`, holding `memory/INDEX.md`, `memory/<note>.md` and `skills/<name>/SKILL.md`.
-- Agents load from committed revisions on `main`.
-- `remember` cites event positions. `read_note` and `search_notes` use the agent's own notes.
-  `load_skill` records the skill revision read. `thread` searches the authorized passages in agent, task,
-  project lead and specification threads. The same scope applies to rankings and reads around a returned reference.
-  Raw terminal output stays in the terminal view. Quoted text cannot authorize an action. See the next section.
-- A start pack carries the note index, at most 4 KiB with the newest first, and the skills list, at most 6 KiB
-  with only the always-loaded skills in full. Note bodies are never in a pack.
-- `skills.write` lets the builder commit a skill to main.
-- Memory needs the project's code directory. Before the project is set up, the tools refuse.
+- **Library and project overrides.** The daemon manages one machine-wide git repository at `<data dir>/skills/`
+  and one per-project override repository at `<data dir>/projects/<project id>/skills/`. Agents load committed
+  revisions from `main`; reading or loading skills does not require a project code directory.
+- **Resolution and precedence.** Resolving a skill name prefers a project override (`SkillOrigin::Project`) over
+  the machine library (`SkillOrigin::Library`) over the shipped built-in default (`SkillOrigin::Shipped`).
+  `load_skill` takes `name` only and records `SkillLoaded` with the resolved `origin` and git `revision`
+  (`Option<CommitId>`). Skill listings (`skills.list`, `x100 skills`, MCP `skills`) report each skill's `origin`,
+  whether it `shadows` or is `shadowed`, its `revision`, and its sandbox `assets_path` when built-in assets exist.
+- **Seeding and refreshing built-ins.** On daemon startup, `ensure_library` seeds missing built-in skills into
+  `<data dir>/skills/`, tagging each seeded commit with an `x100-seeded: <sha256>` trailer. On later starts, if a
+  built-in's latest commit carries that trailer, matches the previous shipped hash, and the working tree has no
+  uncommitted edits to that skill, seeding commits the new shipped text. Any skill edited by the builder (via
+  `skills.write` or a manual git commit) or dirty in the working tree is left untouched.
+- **Built-in skills.** Five skills ship embedded in `x100-skills`: `executive-summary` (always loaded for the
+  project lead) and four on-demand skills (`build-and-verify`, `design`, `brand-kit` with `templates/` assets, and
+  `brand-voice`).
+- **Base revisions on write.** `skills.write` (used by the app, `x100 skills write`, and builder MCP `write_skill`)
+  writes to `SkillScope::Library` or `SkillScope::Project` and requires `base_revision: Option<CommitId>` matching
+  the current HEAD commit of that skill (`None` for a new skill, `Some(rev)` to update), refusing stale writes.
+  Reflection's `propose_change` writes only to `SkillScope::Project`.
+- **Read-only skill assets.** Embedded built-in assets are materialized by the daemon under
+  `<data dir>/skill-assets/<skill>/<sha256>/` with `0444` file permissions and mounted read-only into every
+  sandbox at `/x100/skills/<skill>` through one shared function, `x100_sandbox::skill_asset_mounts`, called at
+  every `SandboxSpec` construction site (`x100-orch`, `x100d`, `x100-bench`). When a loaded skill has assets,
+  `load_skill` prepends `Assets (read-only): /x100/skills/<skill>\n\n`. Project skills cannot replace shipped
+  assets or confer sandbox permissions (unknown front-matter fields are ignored).
+- **Start pack budget.** The static system prompt carries the skills catalogue within `SKILLS_LIMIT` (6 KiB),
+  with always-loaded skills in full and on-demand skills listed by name and description.
 
 **As built (cut 1c, 2026-12-03): one thread tool for context.** `x100-store` keeps a full-text index of what
 agents and people said, and `thread` (an agent's tool, the builder's MCP tool and the daemon's `threads.search`)
@@ -3895,48 +3891,6 @@ one tool that returns both, with full-text search and filters by field, and thei
 - **Subagents.** A native subagent acts as its parent run: it reaches the x100 server through the parent's
   endpoint and bearer and gets the parent's scope. Which harnesses start native subagents is in
   `HARNESSES.md`. General SQL over the log stays deferred.
-
-**As built (ADD-34, PRD-112): the scratchpad.** Memory has two tiers. The notes above are the long-term tier,
-curated by reflection. The scratchpad is the short-term tier and is not in a repository at all: it is folded from
-events, so the daemon records it like everything else and any driver, after a handoff or a restart, gets it by
-the fold.
-
-- Where it lives. `x100_core::scratchpad` holds the type and its rules, since the fold owns them; `AgentRecord`
-  has a `scratchpad` field, left out of a snapshot when empty. `x100-memory` renders it (`excerpt`,
-  `render_scratchpad`) and writes a promotion's note. Events: `ScratchWritten`, `ScratchUpdated`, `ScratchPruned`
-  and `ScratchPromoted`. Only the agent's own event writes or updates its entries (the fold refuses others'); the
-  fold takes entries out for a prune or a promotion that prunes. These are additive shapes, so no migration; the
-  `scratchpad` fixture saved from this build is in `crates/x100-store/tests/stored_logs/`.
-- Bounds, named in `x100_core::scratchpad`: `SCRATCH_ENTRIES` (24), `SCRATCH_ENTRY_CHARS` (1000),
-  `SCRATCH_TOTAL_CHARS` (8000), `SCRATCH_TTL_DEFAULT` (a week) and `SCRATCH_TTL_MAX` (30 days), all counted in
-  characters; and `x100_memory::EXCERPT_CHARS` (2000). An entry has a number that counts from 1 and is never
-  reused. A write is refused if the entry is empty or over its bound. One that does not fit is made room for by
-  the fold: first entries whose time has passed, then the entry touched longest ago, the new one never. The
-  tool's reply says which. An update moves an entry to the newest place, so it is the last dropped.
-- Expiry runs on the time the events carry, the project's clock, so the fake clock drives it in tests. An
-  expired entry stays in the record until a write makes room, and no reader shows it: the excerpt, the manager's
-  read and `memories.list` filter on `now`, and an update of one is refused.
-- The excerpt. The start pack's `YOUR SCRATCHPAD` section follows `YOUR MEMORY`, in the volatile initial context,
-  with the newest live entries first, one line each (`[3] text`, whitespace made single) and whole. It adds entries
-  while they fit in `EXCERPT_CHARS`; when it must leave some out it keeps 70 characters for a last line that counts
-  them, so the section never goes over its budget. The guidance that says what to note is a paragraph of the
-  static system prompt, and the tool descriptions say the same.
-- Who may do what. Any agent writes, updates, prunes and reads its own. `read_memories` is no longer the project lead's
-  alone: it answers an agent about itself, a manager about its direct reports, and the project lead about anyone, with
-  the notes under `# LONG-TERM NOTES` and the entries under `# SCRATCHPAD`. `promote` is for managers, on a direct
-  report's entry (the project lead's, any agent's). It copies the entry into a note of that agent, whose body ends with
-  where it came from, cites the log event that last wrote the entry in the note's `sources`, and appends one
-  `ScratchPromoted` event naming the agent, the entry, that event, the note and its commit, and whether the entry
-  was pruned in the same append. It is the only way to long-term memory besides `remember` and reflection's
-  `propose_change`, which stays the way to rewrite or compact notes. The gate rules all four tools as routine.
-- Clients. `memories.list` answers with both tiers, and `x100_client::memory::memory_view` turns that into two
-  sections of the same row shape for the desktop app, the terminal and the builder's MCP server. The client adds
-  each tier's history: `x100_client::memory::memory_history` picks, from the newest `HISTORY_EVENTS` (2000) log
-  events that `Client::read_recent_events` pages in, those about the agent (notes written or compacted, entries
-  written, updated, pruned or promoted, a promotion into its notes) and words them with the Log's own wording, so a
-  promotion is in both tiers' history and a prune in the scratchpad's. `MemoryView::with_history` and `plain` are
-  what the desktop's two sections, the terminal's memory page and the MCP `memory` tool draw from; none derives a
-  row or a sentence of its own. No stored event or daemon method changes, so no migration.
 
 ## Outcome signals and reflection without a button
 
@@ -4021,7 +3975,7 @@ in `docs/BENCHMARK.md`, and what Track C, learning across tasks, measures.
   `TaskOpened` of a task the builder, or the builder's settings, delegates to the project lead. It is not the builder's
   task: `builder_task_open` passes over it, so a round still opens its task; it goes to the front of the project lead's
   open tasks, so it is the project lead's current task only when the project lead holds nothing else; its report closes it
-  with `TaskEvent::Closed`, In review to Done with nothing to merge, since it changes notes and skills, never
+  with `TaskEvent::Closed`, In review to Done with nothing to merge, since it changes project skills, never
   code, and so it never ends a round; a failed report closes it too. One that started by itself shows in the
   Log, not the chat. At most one is open at a time.
 - **A reflection in the tree.** Its task opens at the top naming no spec, which only the daemon does: the project lead's
@@ -4590,7 +4544,7 @@ Neither interface holds logic of its own beyond drawing and input.
   `-f` it folds within each read, since a printed line cannot change. `x100 log --raw` prints every event, one
   line each, none folded or hidden, for audit.
 - Tabs: Chat, Held, Team, Specs, Tasks, Budget, Log, Preview, Settings (plus Infra when linked). An agent opens to any depth, with
-  its agents, output, waits and jobs, memory (long-term notes and scratchpad, apart), skills. A terminal driver's screen is drawn through
+  its agents, output, waits and jobs, and skills. A terminal driver's screen is drawn through
   `vt100`, without its program's input box. A secret is typed masked and never drawn.
 - The last project and tab are kept in `x100-tui.state` beside the daemon's socket, and on Windows in
   `%LOCALAPPDATA%\x100`.

@@ -383,3 +383,95 @@ fn new_takes_its_first_message_from_a_pipe_and_prints_the_project_id() {
     assert_eq!(fields[1], "Greetings");
     assert_eq!(fields[2], p.agent_count().to_string());
 }
+
+#[test]
+fn skills_can_be_listed_read_and_written_from_the_command_line() {
+    let run = Run::start();
+    let project = run.fernleaf_project();
+    let id = project.to_string();
+
+    let listed = x100(&run, &["skills"]);
+    assert_eq!(code(&listed), 0, "{}", err(&listed));
+    let listed_out = out(&listed);
+    for builtin in [
+        "executive-summary",
+        "build-and-verify",
+        "design",
+        "brand-kit",
+        "brand-voice",
+    ] {
+        assert!(
+            listed_out.contains(&format!("{builtin}\tlibrary\t")),
+            "missing {builtin} in:\n{listed_out}"
+        );
+    }
+
+    let read_out = x100(&run, &["skills", "read", "brand-kit"]);
+    assert_eq!(code(&read_out), 0, "{}", err(&read_out));
+    assert!(out(&read_out).contains("name: brand-kit"));
+
+    let override_body = "---\nname: design\ndescription: Project design rules.\nversion: 1\n---\n\nProject override body.\n";
+    let written = x100(
+        &run,
+        &[
+            "skills",
+            "write",
+            "design",
+            "--scope",
+            "project",
+            "--project",
+            &id,
+            override_body,
+        ],
+    );
+    assert_eq!(code(&written), 0, "{}", err(&written));
+    let write_line = out(&written);
+    let rev = write_line.trim().split('\t').nth(2).unwrap().to_owned();
+    assert!(!rev.is_empty());
+
+    let project_list = x100(&run, &["skills", "--project", &id]);
+    assert_eq!(code(&project_list), 0, "{}", err(&project_list));
+    let project_out = out(&project_list);
+    assert!(
+        project_out.contains("design\tproject\t") && project_out.contains("shadows:library"),
+        "{project_out}"
+    );
+
+    let stale = x100(
+        &run,
+        &[
+            "skills",
+            "write",
+            "design",
+            "--scope",
+            "project",
+            "--project",
+            &id,
+            "--base-revision",
+            "0000000000000000000000000000000000000000",
+            "---\nname: design\ndescription: Stale.\nversion: 1\n---\n\nStale.\n",
+        ],
+    );
+    assert_eq!(code(&stale), 1, "{}", out(&stale));
+
+    let updated = x100(
+        &run,
+        &[
+            "skills",
+            "write",
+            "design",
+            "--scope",
+            "project",
+            "--project",
+            &id,
+            "--base-revision",
+            &rev,
+            "---\nname: design\ndescription: Updated project design rules.\nversion: 1\n---\n\nUpdated.\n",
+        ],
+    );
+    assert_eq!(code(&updated), 0, "{}", err(&updated));
+
+    let read_project = x100(&run, &["skills", "read", "design", "--project", &id]);
+    assert_eq!(code(&read_project), 0, "{}", err(&read_project));
+    assert!(out(&read_project).contains("Updated."));
+}

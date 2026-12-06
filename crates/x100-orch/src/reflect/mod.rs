@@ -132,13 +132,7 @@ pub(crate) fn commit(skills: &Skills, change: &SkillChange) -> Result<Done, Stri
     };
     let message = format!("skill {}: reflection's change", name.0);
     let (version, commit) = skills
-        .write(
-            SkillScope::Project,
-            name,
-            body,
-            base_rev.as_ref(),
-            &message,
-        )
+        .write(SkillScope::Project, name, body, base_rev.as_ref(), &message)
         .map_err(failed)?
         .ok_or_else(|| format!("{} already says that", name.0))?;
     let reply = serde_json::json!({

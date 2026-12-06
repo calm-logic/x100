@@ -81,7 +81,10 @@ impl Repo {
         if !self.exists() {
             return Ok(None);
         }
-        let rev = out(&self.dir, &["log", "-n", "1", "--format=%H", MAIN, "--", path])?;
+        let rev = out(
+            &self.dir,
+            &["log", "-n", "1", "--format=%H", MAIN, "--", path],
+        )?;
         Ok((!rev.is_empty()).then_some(CommitId(rev)))
     }
 
@@ -115,7 +118,10 @@ impl Repo {
         if !self.exists() {
             return Ok(None);
         }
-        let msg = out(&self.dir, &["log", "-n", "1", "--format=%B", MAIN, "--", path])?;
+        let msg = out(
+            &self.dir,
+            &["log", "-n", "1", "--format=%B", MAIN, "--", path],
+        )?;
         Ok((!msg.is_empty()).then_some(msg))
     }
 

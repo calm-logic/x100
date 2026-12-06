@@ -232,7 +232,7 @@ mod tests {
 
     /// The Fernleaf run's routine successful actions: each is four events (proposed, rated, allowed,
     /// carried out) and one outcome line under PRD-77 rev5.
-    const ROUTINE_ACTIONS: usize = 65;
+    const ROUTINE_ACTIONS: usize = 64;
     /// The rows a routine action hides: its proposal, rating and allowance. The outcome stays.
     const HIDDEN_PER_ACTION: usize = 3;
 

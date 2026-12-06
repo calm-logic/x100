@@ -35,7 +35,7 @@
   - [Bring your own agents](#bring-your-own-agents)
   - [Stay in the loop, or out of it](#stay-in-the-loop-or-out-of-it)
   - [Strict security](#strict-security)
-  - [Memory, skills and reflection](#memory-skills-and-reflection)
+  - [Skills and reflection](#skills-and-reflection)
   - [Fast by construction](#fast-by-construction)
 - [Status](#status)
 - [Getting started](#getting-started)
@@ -110,14 +110,14 @@ nothing is classified: reads the rules miss go through and writes are held (see 
   transcript or log.
 - **High-risk actions wait.** Anything flagged is paused until you answer, then resumed or dropped.
 
-### Memory, skills and reflection
+### Skills and reflection
 
-Each agent keeps its memories and skills in a repository of its own, in a documented format, and a skill
-written once can be loaded by any agent in the project. On request the project lead reflects: it reads the log of the
-last piece of work across every lead and worker, corrects notes the log shows to be wrong, compacts memories,
-improves skills and proposes changes to the team. Reflection commits skill and memory edits directly.
-
-The memory design follows Anthropic's "The components of agent memory", as `docs/ARCHITECTURE.md` records.
+x100 ships one machine-wide skills library with per-project overrides, stored in git repositories under the daemon's
+data directory, plus read-only skill assets mounted into every sandbox at `/x100/skills/<skill>`. Built-in skills
+(`executive-summary`, `build-and-verify`, `design`, `brand-kit`, and `brand-voice`) seed on startup and refresh when
+shipped text changes unless the builder edited them. On request, or on outcome signals, the project lead reflects: it
+reads the log across leads and workers, improves project skills, writes new ones, and proposes changes to the team.
+Reflection commits project skill edits directly.
 
 <p align="center"><img src="docs/media/evolve.gif" alt="The project lead's own page in the x100.dev demo: what it remembers from the project, then its skills" width="860"></p>
 <p align="center"><sub>From the interactive demo at <a href="https://x100.dev">x100.dev</a>.</sub></p>
@@ -256,7 +256,7 @@ of it, so every client shows the same state. The workspace has one crate per are
 | `x100-gate` | Classifies every action and holds the ones that need you |
 | `x100-integrations` | Integrations, with Homebox and GitHub first |
 | `x100-recorder` | Records finished work as a GIF with a headless Chrome or Chromium on your machine |
-| `x100-memory` | Memories and skills |
+| `x100-skills` | Skills library, project overrides and embedded read-only skill assets |
 | `x100-app`, `x100-tui` | The desktop app and the terminal interface |
 | `x100-mcp` | The builder's MCP server: an outside agent, such as Claude Code, does what the builder does |
 | `x100-preview` | The helper that shows the project's page inside the app's Preview tab |

@@ -63,9 +63,7 @@ async fn reflection_commits_project_skill_edits_without_modifying_library() {
     assert_eq!(resolved.origin, SkillOrigin::Project);
     assert_eq!(resolved.shadows, Some(SkillOrigin::Library));
     assert!(
-        resolved
-            .text
-            .contains("Lead with the answer, in one line."),
+        resolved.text.contains("Lead with the answer, in one line."),
         "{}",
         resolved.text
     );

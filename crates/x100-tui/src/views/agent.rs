@@ -143,13 +143,7 @@ mod tests {
         };
         let list = Skills {
             skills: vec![
-                skill(
-                    SkillOrigin::Library,
-                    None,
-                    "deploy",
-                    3,
-                    "abcdef1234567890",
-                ),
+                skill(SkillOrigin::Library, None, "deploy", 3, "abcdef1234567890"),
                 skill(
                     SkillOrigin::Project,
                     Some(SkillOrigin::Library),

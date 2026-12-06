@@ -579,8 +579,10 @@ impl Orchestrator {
             None => None,
         };
         let data_dir = self.shared.data_dir.clone();
-        blocking(move || shelf::write_skill(&data_dir, ctx.as_deref(), scope, name, text, base_revision))
-            .await
+        blocking(move || {
+            shelf::write_skill(&data_dir, ctx.as_deref(), scope, name, text, base_revision)
+        })
+        .await
     }
 
     /// Reflect now: the builder gives the CEO a reflection task over the work since the last

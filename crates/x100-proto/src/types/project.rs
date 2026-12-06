@@ -14,9 +14,9 @@ use x100_core::id::{
     ProjectId, TaskId,
 };
 use x100_core::inbox::InboxItem;
-use x100_core::skill::{SkillName, SkillOrigin, SkillScope, SkillVersion};
 use x100_core::money::Money;
 use x100_core::project::{SettingChange, Settings};
+use x100_core::skill::{SkillName, SkillOrigin, SkillScope, SkillVersion};
 use x100_core::wait::Wait;
 
 use x100_core::bytes::Bytes;

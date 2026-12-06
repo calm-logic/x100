@@ -880,10 +880,7 @@ async fn skills(c: &Client, a: &Args) -> Result<String, String> {
     }
     let mut lines = Vec::with_capacity(listed.skills.len());
     for s in listed.skills {
-        let mut meta = vec![
-            origin_str(s.origin).to_owned(),
-            format!("v{}", s.version.0),
-        ];
+        let mut meta = vec![origin_str(s.origin).to_owned(), format!("v{}", s.version.0)];
         if let Some(rev) = &s.revision {
             meta.push(format!("rev {}", rev.0));
         }

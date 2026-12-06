@@ -78,7 +78,11 @@ impl App {
         );
     }
 
-    fn skill_entry(&self, agent: AgentId, name: &SkillName) -> Option<(String, String, Option<CommitId>)> {
+    fn skill_entry(
+        &self,
+        agent: AgentId,
+        name: &SkillName,
+    ) -> Option<(String, String, Option<CommitId>)> {
         let a = self
             .project_ui()?
             .agent

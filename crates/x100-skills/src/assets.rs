@@ -51,10 +51,7 @@ pub fn sandbox_asset_dir(skill: &str) -> Option<PathBuf> {
 }
 
 pub fn assets_for(skill: &str) -> Vec<&'static BuiltinAsset> {
-    BUILTIN_ASSETS
-        .iter()
-        .filter(|a| a.skill == skill)
-        .collect()
+    BUILTIN_ASSETS.iter().filter(|a| a.skill == skill).collect()
 }
 
 pub fn materialize_assets(data_dir: &Path) -> Result<Vec<AssetMount>> {
