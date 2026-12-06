@@ -24,7 +24,7 @@ const INNER_PORT: &str = "8000/tcp";
 /// Mints an edit key named `x100` with Homebox's own code and prints only the key. It uses the
 /// same token maker, model and database session as `POST /api/identities`
 /// (`app/routes/identities.py`), and imports nothing that runs the app's start-up.
-pub const MINT_SCRIPT: &str = "import asyncio
+pub(crate) const MINT_SCRIPT: &str = "import asyncio
 from app.db import SessionLocal, engine
 from app.models import Identity
 from app.routes.identities import _new_token
@@ -38,7 +38,7 @@ async def main():
 asyncio.run(main())";
 
 /// The whole command, as the program and its arguments after `docker`.
-pub fn mint_args() -> Vec<&'static str> {
+pub(crate) fn mint_args() -> Vec<&'static str> {
     vec!["exec", "-w", "/srv", CONTAINER, "python", "-c", MINT_SCRIPT]
 }
 

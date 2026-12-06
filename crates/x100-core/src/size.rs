@@ -114,7 +114,7 @@ macro_rules! scale {
         );
 
         /// The scale alone, one line per size.
-        pub const SCALE: &str = concat!($(concat!($n, " ", $name, ": ", $meaning, "\n")),+);
+        pub(crate) const SCALE: &str = concat!($(concat!($n, " ", $name, ": ", $meaning, "\n")),+);
     };
 }
 

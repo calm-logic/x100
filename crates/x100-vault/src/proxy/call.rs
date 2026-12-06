@@ -65,7 +65,7 @@ pub struct DaemonCall {
 }
 
 impl DaemonCall {
-    pub fn effective_port(&self) -> u16 {
+    pub(crate) fn effective_port(&self) -> u16 {
         self.port.unwrap_or(match self.scheme {
             Scheme::Https => 443,
             Scheme::Http => 80,

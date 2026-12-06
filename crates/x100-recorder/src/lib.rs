@@ -64,7 +64,7 @@ pub struct Chromium {
 }
 
 /// What the builder is told to do when no browser is found.
-pub const INSTALL: &str = "No Chrome or Chromium was found on the builder's machine, so x100 \
+pub(crate) const INSTALL: &str = "No Chrome or Chromium was found on the builder's machine, so x100 \
      cannot record evidence. The builder installs Google Chrome or Chromium (for example `sudo \
      snap install chromium`, or Chrome from google.com/chrome on a Mac), or sets CHROME to a \
      browser's path. The next recording looks again, with no restart.";

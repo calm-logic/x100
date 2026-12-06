@@ -15,13 +15,13 @@ use crate::git::CommitId;
 use crate::time::Timestamp;
 
 /// The limit a run gets unless the builder sets another: room for a release build.
-pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+pub(crate) const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 /// How long main must be quiet after a merge before a run starts, unless the builder sets another.
-pub const DEFAULT_QUIET: Duration = Duration::from_secs(5 * 60);
+pub(crate) const DEFAULT_QUIET: Duration = Duration::from_secs(5 * 60);
 /// The longest a run may be given.
-pub const MAX_TIMEOUT: Duration = Duration::from_secs(12 * 3600);
+pub(crate) const MAX_TIMEOUT: Duration = Duration::from_secs(12 * 3600);
 /// The longest main may be waited on to be quiet.
-pub const MAX_QUIET: Duration = Duration::from_secs(24 * 3600);
+pub(crate) const MAX_QUIET: Duration = Duration::from_secs(24 * 3600);
 
 fn default_timeout() -> Duration {
     DEFAULT_TIMEOUT
@@ -149,7 +149,7 @@ pub struct AfterMergeEnd {
 }
 
 impl AfterMergeRecord {
-    pub fn is_default(&self) -> bool {
+    pub(crate) fn is_default(&self) -> bool {
         *self == Self::default()
     }
 

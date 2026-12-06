@@ -186,7 +186,7 @@ impl RunResult {
             .collect()
     }
 
-    pub fn curve_csv(&self) -> String {
+    pub(crate) fn curve_csv(&self) -> String {
         let mut out = String::from("round,spent_dollars,round_spent_dollars,score,best,ended\n");
         for r in &self.rounds {
             out.push_str(&format!(
@@ -226,7 +226,7 @@ impl RunResult {
 }
 
 /// The file a finished run leaves.
-pub const RESULT: &str = "result.json";
+pub(crate) const RESULT: &str = "result.json";
 
 pub fn dollars(m: Money) -> String {
     format!("{:.2}", m.micros() as f64 / 1_000_000.0)

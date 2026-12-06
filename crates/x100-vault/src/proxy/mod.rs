@@ -367,7 +367,7 @@ impl Route {
 
     /// The proxy URL as seen from inside a sandbox, where a forwarder makes the route reachable
     /// at `addr`.
-    pub fn url_at(&self, addr: &str) -> String {
+    pub(crate) fn url_at(&self, addr: &str) -> String {
         format!("http://x100:{}@{addr}", self.token)
     }
 }

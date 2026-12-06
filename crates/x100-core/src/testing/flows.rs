@@ -393,7 +393,7 @@ impl LogBuilder {
     }
 
     /// A warm driver's warm period runs out and it retires.
-    pub fn warm_period_ends(&mut self, driver: DriverId, after: Duration) {
+    pub(crate) fn warm_period_ends(&mut self, driver: DriverId, after: Duration) {
         let job = self.schedule_routine(
             Schedule::Once {
                 at: self.now() + after,
@@ -406,7 +406,7 @@ impl LogBuilder {
         self.driver_event(driver, retired);
     }
 
-    pub fn went_idle(&mut self, agent: AgentId) {
+    pub(crate) fn went_idle(&mut self, agent: AgentId) {
         self.agent_event(agent, AgentEvent::WentIdle);
     }
 }

@@ -71,7 +71,7 @@ pub struct Ctx<'a> {
 }
 
 /// Where the fake clock starts: 2026-11-12 09:00 UTC, as the scripted dry runs do.
-pub const FAKE_CLOCK: u64 = 1_794_387_600_000;
+pub(crate) const FAKE_CLOCK: u64 = 1_794_387_600_000;
 /// The seed of the daemon's choices, such as agents' looks, so two fake runs are alike.
 pub const SEED: u64 = 7;
 

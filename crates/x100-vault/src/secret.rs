@@ -9,7 +9,7 @@ pub struct SecretValue(Zeroizing<Box<[u8]>>);
 
 /// Shorter values cannot be told apart from ordinary output, so the redactor could neither find
 /// them reliably nor avoid replacing text that only happens to match.
-pub const MIN_LEN: usize = 8;
+pub(crate) const MIN_LEN: usize = 8;
 
 impl SecretValue {
     pub fn new(bytes: Vec<u8>) -> Self {

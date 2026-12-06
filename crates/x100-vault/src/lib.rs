@@ -74,7 +74,7 @@ pub use proxy::{
 pub use redact::{RedactStream, Redactor};
 pub use scope::Requester;
 pub use seal::KeySource;
-pub use secret::{MIN_LEN, SecretValue};
+pub use secret::SecretValue;
 pub use store::Vault;
 pub use wrapper::{WrapError, WrapOutput, WrapRequest, Wrapper};
 

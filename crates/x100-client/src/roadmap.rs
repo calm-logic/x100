@@ -167,7 +167,7 @@ pub struct Row {
 }
 
 /// Every task in the order it was opened, which is what numbers it: the first is `T-001`.
-pub fn opened_order(p: &ProjectState) -> Vec<&TaskRecord> {
+pub(crate) fn opened_order(p: &ProjectState) -> Vec<&TaskRecord> {
     p.opened_tasks()
 }
 
@@ -466,7 +466,7 @@ impl Walk<'_> {
 /// The task a waiting item is about, where it is about one: a held merge's task, a task the
 /// daemon gave up or the builder stopped, or the task the agent it concerns is on. A budget, a
 /// pause and a blocked harness are about no one task.
-pub fn waits_on(p: &ProjectState, w: &Waiting) -> Option<TaskId> {
+pub(crate) fn waits_on(p: &ProjectState, w: &Waiting) -> Option<TaskId> {
     let on = |a: AgentId| p.current_task(a).map(|t| t.task.id);
     match &w.kind {
         WaitingKind::Merge { task, .. } | WaitingKind::Check { task, .. } => Some(*task),

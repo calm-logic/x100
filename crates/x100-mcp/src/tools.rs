@@ -110,7 +110,7 @@ const AFTER_SEQ: Param = opt(
     "Only what came after this sequence number, as an earlier answer gave it.",
 );
 
-pub const TOOLS: &[Spec] = &[
+pub(crate) const TOOLS: &[Spec] = &[
     Spec {
         tool: Tool::Projects,
         name: "projects",
@@ -1135,7 +1135,7 @@ impl Args {
         Ok(Args(args))
     }
 
-    pub fn edit_fields(&self) -> Map<String, Value> {
+    pub(crate) fn edit_fields(&self) -> Map<String, Value> {
         let mut out = self.0.clone();
         out.remove("project");
         out

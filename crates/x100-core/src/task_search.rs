@@ -411,7 +411,7 @@ pub fn ancestors<'a>(
 }
 
 /// What a task is called by where it sits in the tree.
-pub fn level_of(state: &ProjectState, task: &TaskRecord) -> Level {
+pub(crate) fn level_of(state: &ProjectState, task: &TaskRecord) -> Level {
     Level::at(ancestors(state, task).count())
 }
 

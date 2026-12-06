@@ -118,7 +118,7 @@ pub struct Price {
 impl Price {
     /// The rates a turn with `usage` is charged at. Past the long-context threshold the second
     /// rates apply to the whole turn, not only to the tokens above it.
-    pub fn rates_for(&self, usage: &Usage) -> &Rates {
+    pub(crate) fn rates_for(&self, usage: &Usage) -> &Rates {
         match &self.long_context {
             Some(long) if usage.all_input() > long.above => &long.rates,
             _ => &self.rates,

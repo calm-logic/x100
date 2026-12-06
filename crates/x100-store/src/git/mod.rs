@@ -50,7 +50,7 @@ pub fn short_id(id: impl std::fmt::Display) -> String {
 
 /// The longest path a Unix socket may have: `sun_path` holds 108 bytes on Linux and 104 on macOS,
 /// a closing NUL among them.
-pub const SOCKET_PATH_MAX: usize = if cfg!(target_os = "macos") { 103 } else { 107 };
+pub(crate) const SOCKET_PATH_MAX: usize = if cfg!(target_os = "macos") { 103 } else { 107 };
 
 /// What a test's socket adds to its worktree's path when the test makes it under cargo's
 /// temporary directory, as x100's own tests do: a typical socket an agent's test run makes.
@@ -88,7 +88,7 @@ impl Git {
     }
 
     /// Where the agents' worktrees are.
-    pub fn worktrees_dir(&self) -> PathBuf {
+    pub(crate) fn worktrees_dir(&self) -> PathBuf {
         self.project.join(".x100").join("worktrees")
     }
 
@@ -407,7 +407,7 @@ pub(crate) fn cut_urls(text: &str) -> String {
 /// Why: an agent's driver failed before it had written a `.gitignore`, and the daemon's commit of
 /// its working directory took the 6,536 files `npm install` had put in `node_modules` (75 MB),
 /// which every later branch of that project carried (2026-12-02).
-pub const LEFT_OUT: &[&str] = &[
+pub(crate) const LEFT_OUT: &[&str] = &[
     "**/node_modules/**",
     "**/bower_components/**",
     "**/target/**",

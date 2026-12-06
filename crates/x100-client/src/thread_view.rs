@@ -847,7 +847,7 @@ pub fn number(p: &ProjectState, key: &ThreadKey, all: &[ThreadInfo]) -> usize {
 }
 
 /// What a run was for: its task's title, else why its driver started.
-pub fn run_title(p: &ProjectState, info: &ThreadInfo) -> String {
+pub(crate) fn run_title(p: &ProjectState, info: &ThreadInfo) -> String {
     if let Some(task) = info.task.and_then(|t| p.task(t)) {
         return one_line(&task.task.title, 80);
     }
@@ -971,7 +971,7 @@ pub fn foot(info: &ThreadInfo, view: &View) -> Foot {
 }
 
 /// The header's second line: what the thread ran on, and for which task.
-pub fn model_line(info: &ThreadInfo, harness: Option<String>) -> String {
+pub(crate) fn model_line(info: &ThreadInfo, harness: Option<String>) -> String {
     let mut parts: Vec<String> = Vec::new();
     match (harness, &info.model) {
         (Some(h), Some(m)) => parts.push(format!("{h} · {m}")),

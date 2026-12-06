@@ -100,7 +100,7 @@ pub enum Waiting {
 }
 
 impl AgentState {
-    pub const INITIAL: AgentState = AgentState::Planned;
+    pub(crate) const INITIAL: AgentState = AgentState::Planned;
 
     pub fn name(&self) -> &'static str {
         match self {

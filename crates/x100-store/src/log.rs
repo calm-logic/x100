@@ -352,17 +352,6 @@ fn read<E: DeserializeOwned>(
     Ok(out)
 }
 
-/// Folds the log at `path` without writing to it or taking its lock, for a one-off that reads a
-/// project a running daemon may hold: SQLite's read-only mode, so nothing is written, the
-/// write-ahead log included.
-pub fn fold_read_only<S: Folded>(path: &Path) -> Result<S> {
-    let conn = Connection::open_with_flags(
-        path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
-    fold_stored(&conn)
-}
-
 fn fold_stored<S: Folded>(conn: &Connection) -> Result<S> {
     let mut state = S::default();
     let mut from = None;

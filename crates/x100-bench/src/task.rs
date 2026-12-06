@@ -157,7 +157,7 @@ impl Task {
 
     /// The fake harness's script at `path`, with each `@@part:<name>@@` line made the writes of
     /// that part's files, so a scripted agent's work is real files that pass real scenarios.
-    pub fn fake_script(&self, path: &Path) -> Result<String, String> {
+    pub(crate) fn fake_script(&self, path: &Path) -> Result<String, String> {
         let text = std::fs::read_to_string(path)
             .map_err(|e| format!("{} cannot be read: {e}", path.display()))?;
         let mut out = String::new();

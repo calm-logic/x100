@@ -12,7 +12,7 @@ use crate::record::{RoundEnding, RunResult, dollars};
 use crate::task::Task;
 
 /// Where a pilot's suite belongs and how to make one, said before anything else.
-pub const PRIVATE_SUITE: &str = "A pilot plays a suite held outside every git checkout. The \
+pub(crate) const PRIVATE_SUITE: &str = "A pilot plays a suite held outside every git checkout. The \
     task's own suite is in the public repository, where a model may have read it in training and \
     an agent may fetch it, so a pilot that plays it measures what was read, not what was built. \
     Before the pilot: copy the task's suite directory to a directory of your own outside any \

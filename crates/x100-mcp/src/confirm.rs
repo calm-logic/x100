@@ -16,7 +16,7 @@ use x100_core::project::SettingChange;
 use x100_core::settings::DaemonSetting;
 
 /// How long a code may be given back.
-pub const LIFETIME: Duration = Duration::from_secs(5 * 60);
+pub(crate) const LIFETIME: Duration = Duration::from_secs(5 * 60);
 
 /// A change a code is for: one of the daemon's settings, or one project's.
 #[derive(Debug, Clone, PartialEq, Eq)]

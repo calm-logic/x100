@@ -71,7 +71,7 @@ const ASKS_NOTHING: [&str; 6] = [
 
 /// Whether `body` asks something in words: a question mark that ends a sentence, so one in a link's
 /// query (`page?id=3`) does not count.
-pub fn asks_in_words(body: &str) -> bool {
+pub(crate) fn asks_in_words(body: &str) -> bool {
     let mut chars = body.chars().peekable();
     while let Some(c) = chars.next() {
         if c == '?'
@@ -90,7 +90,7 @@ pub fn asks_in_words(body: &str) -> bool {
 }
 
 /// Whether `body` says it needs no reply, so the chief has nothing to answer.
-pub fn asks_nothing(body: &str) -> bool {
+pub(crate) fn asks_nothing(body: &str) -> bool {
     let flat = body
         .split_whitespace()
         .collect::<Vec<_>>()

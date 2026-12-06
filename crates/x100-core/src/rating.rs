@@ -50,7 +50,7 @@ impl Difficulty {
 
 /// The tier the chief gets when the message could not be rated. Its effort range stays the
 /// default it was created with.
-pub const UNRATED: Tier = Tier::Mid;
+pub(crate) const UNRATED: Tier = Tier::Mid;
 
 /// What came of asking the decision model.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

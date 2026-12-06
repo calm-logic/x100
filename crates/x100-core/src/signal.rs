@@ -166,7 +166,7 @@ pub struct Stall {
 }
 
 /// The most characters a signal keeps of the words it cites.
-pub const SIGNAL_WORDS: usize = 240;
+pub(crate) const SIGNAL_WORDS: usize = 240;
 
 /// A reflection the chief was given, and why. Its task is delegated by the builder, or by the
 /// builder's settings for one that started by itself. It is not the builder's task: it never

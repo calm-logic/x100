@@ -41,7 +41,7 @@ pub struct Objective {
 }
 
 /// The longest an eval may be given, so a typo cannot hold a round's end for days.
-pub const MAX_EVAL: Duration = Duration::from_secs(6 * 3600);
+pub(crate) const MAX_EVAL: Duration = Duration::from_secs(6 * 3600);
 
 impl Objective {
     /// Why the builder's objective cannot be used, in words for the builder. Checked where it
@@ -155,7 +155,7 @@ impl std::fmt::Display for Score {
 
 /// A line of the command's standard output that agents may read starts with this. Nothing else
 /// the command prints reaches them.
-pub const SUMMARY_PREFIX: &str = "summary: ";
+pub(crate) const SUMMARY_PREFIX: &str = "summary: ";
 /// The most summary lines a run keeps.
 pub const SUMMARY_LINES: usize = 20;
 /// The most characters a summary line keeps.

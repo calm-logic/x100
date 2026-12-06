@@ -41,7 +41,7 @@ use tokio::process::Child;
 use tokio::task::JoinHandle;
 
 pub use bwrap::Bubblewrap;
-pub use container::{Container, IMAGE, Runtime};
+pub use container::{Container, Runtime};
 pub use git::{GitPrivate, git_paths, repo_paths};
 pub use processes::{Exit, ProcessId, ProcessInfo};
 pub use programs::program_paths;

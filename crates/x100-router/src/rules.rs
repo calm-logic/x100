@@ -63,7 +63,7 @@ impl Candidate<'_> {
     /// it: discovery gives every model of a tier the same inferred price, and the name alone would
     /// send each worker to the oldest one. Newness comes after the harness because version
     /// numbers compare only within one provider's ids: gpt-6 is not newer than claude-sonnet-5-5.
-    pub fn cost_key(
+    pub(crate) fn cost_key(
         &self,
     ) -> (
         u128,

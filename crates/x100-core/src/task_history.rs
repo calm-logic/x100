@@ -22,7 +22,7 @@ const DAY: u64 = 24 * HOUR;
 
 /// The most buckets one series may hold, so a tiny bucket over a long range is refused rather
 /// than replayed.
-pub const MAX_BUCKETS: u64 = 400;
+pub(crate) const MAX_BUCKETS: u64 = 400;
 
 /// How far back a series reaches from now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]

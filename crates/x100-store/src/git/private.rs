@@ -162,7 +162,7 @@ impl Git {
     }
 
     /// The repository's configuration as a sandboxed git is shown it, written now.
-    pub fn sanitized_config(&self) -> Result<PathBuf> {
+    pub(crate) fn sanitized_config(&self) -> Result<PathBuf> {
         let o = run_raw(
             &self.project,
             ["config", "--local", "--get-regexp", r"^(core|extensions)\."],

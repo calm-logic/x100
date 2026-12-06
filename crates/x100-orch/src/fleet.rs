@@ -131,7 +131,7 @@ impl Fleet {
     }
 
     /// `driver`, if it was a try, ended without a completed turn, though it may still hold room.
-    pub fn try_ended(&self, driver: DriverId) {
+    pub(crate) fn try_ended(&self, driver: DriverId) {
         let now = self.clock.now();
         self.room
             .lock()

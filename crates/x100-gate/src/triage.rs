@@ -20,10 +20,10 @@ use crate::decision::{Asking, Choice, DynamicAsking, DynamicChoice, Picked};
 const MAX_QUOTED: usize = 3000;
 
 /// Minimum confidence required to suppress a worker comment wake. Below this, we wake normally.
-pub const WAKE_SUPPRESS_CONFIDENCE: f64 = 0.75;
+pub(crate) const WAKE_SUPPRESS_CONFIDENCE: f64 = 0.75;
 
 /// Minimum confidence required to auto-retry a failing merge check as a transient flake.
-pub const FLAKE_RETRY_CONFIDENCE: f64 = 0.75;
+pub(crate) const FLAKE_RETRY_CONFIDENCE: f64 = 0.75;
 
 /// Bounds for `classify_batch`.
 pub const MAX_BATCH_ITEMS: usize = 64;

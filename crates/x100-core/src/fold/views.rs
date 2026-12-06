@@ -84,11 +84,11 @@ impl Slots {
 
 /// How many of its own tasks an agent may have In review before x100 starts it on nothing new.
 /// Review rework costs context. **Proposed by the builder, 2026-12-01.**
-pub const IN_REVIEW_LIMIT: u32 = 3;
+pub(crate) const IN_REVIEW_LIMIT: u32 = 3;
 
 /// How many reports may wait on an agent's review before x100 starts it on nothing new of its
 /// own: reviews are woken before new work. **Proposed by the builder, 2026-12-01.**
-pub const REVIEWS_WAITING_LIMIT: u32 = 3;
+pub(crate) const REVIEWS_WAITING_LIMIT: u32 = 3;
 
 /// Spend against a budget, and whether that budget now stops new turns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -384,7 +384,7 @@ impl ProjectState {
     }
 
     /// How many reports wait on `agent`'s review now.
-    pub fn reviews_waiting(&self, agent: AgentId) -> u32 {
+    pub(crate) fn reviews_waiting(&self, agent: AgentId) -> u32 {
         self.tasks
             .values()
             .filter(|t| {
@@ -559,7 +559,7 @@ impl ProjectState {
     /// Anything else is not on it: an agent idle, planned or retired, one whose driver failed and
     /// none replaced it, one held after its drivers kept failing, one waiting for a driver only the
     /// builder can unblock or past its deadline, and one at work on another of its tasks.
-    pub fn assignee_on(&self, task: TaskId) -> bool {
+    pub(crate) fn assignee_on(&self, task: TaskId) -> bool {
         use crate::agent::Waiting;
         use crate::driver::{DriverWait, acts_for};
         let Some(assignee) = self.tasks.get(&task).and_then(|t| t.state.worked_by()) else {

@@ -86,7 +86,7 @@ impl ProcessRegistry {
     }
 
     /// Adds a process to the list under `owner`, such as the process that holds a sandbox.
-    pub fn record_named(&self, owner: &str, pid: u32) -> std::io::Result<()> {
+    pub(crate) fn record_named(&self, owner: &str, pid: u32) -> std::io::Result<()> {
         let entry = Entry {
             pid,
             started: start_time(pid).unwrap_or_default(),
@@ -96,7 +96,7 @@ impl ProcessRegistry {
         self.write(&live)
     }
 
-    pub fn forget_named(&self, owner: &str) -> std::io::Result<()> {
+    pub(crate) fn forget_named(&self, owner: &str) -> std::io::Result<()> {
         let mut live = self.live.lock().expect("registry lock");
         live.remove(owner);
         self.write(&live)

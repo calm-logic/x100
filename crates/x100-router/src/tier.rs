@@ -58,6 +58,6 @@ pub fn leaf_tier(parent: Tier) -> Tier {
 }
 
 /// Closest tiers at or below the target come first, then the higher tiers in ascending order.
-pub fn preference(target: Tier, actual: Tier) -> (bool, u8) {
+pub(crate) fn preference(target: Tier, actual: Tier) -> (bool, u8) {
     (actual > target, (target as u8).abs_diff(actual as u8))
 }

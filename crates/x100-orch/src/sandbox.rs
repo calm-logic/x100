@@ -110,7 +110,7 @@ impl LoginFiles {
         )
     }
 
-    pub fn of_login(login: &Login) -> Self {
+    pub(crate) fn of_login(login: &Login) -> Self {
         Self::of(&login.dir, login.files)
     }
 }
@@ -542,7 +542,7 @@ impl Sandboxes {
         self.containment.proxy.as_ref().map(|(proxy, _)| proxy)
     }
 
-    pub fn set_programs(&self, programs: Vec<PathBuf>) {
+    pub(crate) fn set_programs(&self, programs: Vec<PathBuf>) {
         *self.programs.write().expect("programs lock") = programs;
     }
 
@@ -568,7 +568,7 @@ impl Sandboxes {
 
     /// Destroys every sandbox of `project` that does not show what `wanted` says, returning the
     /// processes that ended with each. Called once their agents' drivers have ended.
-    pub async fn destroy_stale(
+    pub(crate) async fn destroy_stale(
         &self,
         project: ProjectId,
         wanted: &[Mount],
@@ -940,7 +940,7 @@ impl Sandboxes {
     /// an agent's sandbox shows read-write. With `run_without_sandbox` on it runs uncontained,
     /// as drivers then do; with no sandbox to be had otherwise, it does not run.
     #[allow(clippy::too_many_arguments)]
-    pub async fn eval_box(
+    pub(crate) async fn eval_box(
         &self,
         settings: &DaemonSettings,
         id: &str,
@@ -1007,7 +1007,7 @@ impl Sandboxes {
     /// dedicated sandbox when containment is enabled, or runs directly in `code_dir` when
     /// `run_without_sandbox` is set.
     #[allow(clippy::too_many_arguments)]
-    pub async fn start_project_preview(
+    pub(crate) async fn start_project_preview(
         &self,
         settings: &DaemonSettings,
         project: ProjectId,
@@ -1173,7 +1173,7 @@ impl Sandboxes {
 
     /// Stops a project's daemon-managed preview server, if one is running. Returns the project's
     /// CEO id when one was stopped.
-    pub async fn stop_project_preview(&self, project: ProjectId) -> Option<AgentId> {
+    pub(crate) async fn stop_project_preview(&self, project: ProjectId) -> Option<AgentId> {
         let preview = self.previews.lock().await.remove(&project)?;
         let ceo = preview.ceo;
         self.destroy_preview(preview).await;
@@ -1181,7 +1181,7 @@ impl Sandboxes {
     }
 
     /// Crosses off a project preview that exited by itself. True if it was still the active one.
-    pub async fn preview_exited(&self, project: ProjectId, id: u64) -> bool {
+    pub(crate) async fn preview_exited(&self, project: ProjectId, id: u64) -> bool {
         let exited = {
             let mut previews = self.previews.lock().await;
             if previews.get(&project).is_some_and(|p| p.id == id) {
@@ -1219,7 +1219,7 @@ impl Sandboxes {
     /// Removes what the daemon made for builds, its shim and its own slots, once every sandbox
     /// that ran them is gone: like the sandboxes' own directories, it does not outlive the
     /// daemon. A folder the settings name for the slots is the builder's and stays.
-    pub fn remove_builds(&self) {
+    pub(crate) fn remove_builds(&self) {
         if let Some(builds) = &self.containment.builds
             && let Err(e) = std::fs::remove_dir_all(builds)
             && e.kind() != std::io::ErrorKind::NotFound
@@ -1230,7 +1230,7 @@ impl Sandboxes {
 
     /// Where `agent`'s builds in its sandboxes leave output on the host: each sandbox's home and
     /// `/tmp`, and the lock file the cargo shim holds in each home while a build runs.
-    pub async fn build_places(&self, agent: AgentId) -> BuildPlaces {
+    pub(crate) async fn build_places(&self, agent: AgentId) -> BuildPlaces {
         let boxes = self.boxes.lock().await;
         let mut places = BuildPlaces::default();
         for (_, b) in boxes.iter().filter(|(k, _)| k.0 == agent) {
@@ -1247,7 +1247,7 @@ impl Sandboxes {
 
     /// Destroys the sandbox of one slot, as when its task is done and its worktree goes,
     /// returning the processes that ended with it.
-    pub async fn destroy_slot(&self, agent: AgentId, task: Option<TaskId>) -> Vec<ProcessName> {
+    pub(crate) async fn destroy_slot(&self, agent: AgentId, task: Option<TaskId>) -> Vec<ProcessName> {
         let removed = self.boxes.lock().await.remove(&(agent, task));
         match removed {
             Some(b) => self.destroy(b).await,
@@ -1255,7 +1255,7 @@ impl Sandboxes {
         }
     }
 
-    pub async fn destroy_project(&self, project: ProjectId) -> Vec<(AgentId, Vec<ProcessName>)> {
+    pub(crate) async fn destroy_project(&self, project: ProjectId) -> Vec<(AgentId, Vec<ProcessName>)> {
         let gone: Vec<(AgentId, Arc<AgentBox>)> = {
             let mut boxes = self.boxes.lock().await;
             let keys: Vec<BoxKey> = boxes

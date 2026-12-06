@@ -306,7 +306,7 @@ impl Tool {
     }
 
     /// Offered to the chief's agents alone, and refused to anyone else.
-    pub fn ceo_only(self) -> bool {
+    pub(crate) fn ceo_only(self) -> bool {
         matches!(
             self,
             Tool::FormTeam
@@ -329,7 +329,7 @@ impl Tool {
 
     /// Offered to managers (chief, leads, and manager workers) only, and refused to non-manager
     /// workers (Rule 7).
-    pub fn manager_only(self) -> bool {
+    pub(crate) fn manager_only(self) -> bool {
         matches!(
             self,
             Tool::RaiseTask
@@ -349,7 +349,7 @@ impl Tool {
 
     /// Whether it only reads, so a driver that does not remember its result can ask again. The
     /// start pack's list of calls that took effect leaves these out.
-    pub fn reads_only(self) -> bool {
+    pub(crate) fn reads_only(self) -> bool {
         matches!(
             self,
             Tool::LoadSkill
@@ -375,7 +375,7 @@ impl Tool {
     }
 
     /// After it, the agent has nothing left to do in the turn.
-    pub fn ends_turn(self) -> bool {
+    pub(crate) fn ends_turn(self) -> bool {
         matches!(self, Tool::Wait | Tool::Report)
     }
 

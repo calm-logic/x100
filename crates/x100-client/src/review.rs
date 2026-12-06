@@ -168,7 +168,7 @@ pub fn card(p: &ProjectState, task: TaskId, seq: x100_core::event::Seq, failed: 
 const INTO: &str = "into main";
 
 /// A run of the check, in words: "`cargo test` passed in 14m 2s".
-pub fn check_words(run: &CheckRun) -> String {
+pub(crate) fn check_words(run: &CheckRun) -> String {
     let how = if let Some(earlier) = &run.reused {
         format!(
             "passed: the same files passed at {}, so it was not run again",

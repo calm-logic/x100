@@ -264,7 +264,7 @@ impl Inbox {
 
     /// The turn on `driver` will not complete: what it was given waits for the next turn. Returns
     /// those items.
-    pub fn turn_lost(&mut self, driver: DriverId) -> Vec<InboxItemId> {
+    pub(crate) fn turn_lost(&mut self, driver: DriverId) -> Vec<InboxItemId> {
         let back: Vec<_> = self.held_by(driver).collect();
         for item in &back {
             if let Some(slot) = self.items.get_mut(item) {

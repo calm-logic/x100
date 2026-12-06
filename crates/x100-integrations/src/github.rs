@@ -53,13 +53,13 @@ pub struct Gh {
 }
 
 impl Gh {
-    pub fn push_url(&self, full_name: &str) -> String {
+    pub(crate) fn push_url(&self, full_name: &str) -> String {
         format!("{}/{full_name}.git", self.git_base.trim_end_matches('/'))
     }
 
     /// The commands `push` runs, for a reader and a test: git with `gh` as its only credential
     /// helper.
-    pub fn push_args(&self, dir: &Path, full_name: &str, branch: &str) -> Vec<String> {
+    pub(crate) fn push_args(&self, dir: &Path, full_name: &str, branch: &str) -> Vec<String> {
         let helper = format!(
             "credential.helper=!'{}' auth git-credential",
             self.program.display()
@@ -80,7 +80,7 @@ impl Gh {
     }
 
     /// The commands `pull` runs: fast-forward only, with `gh` as git's only credential helper.
-    pub fn pull_args(&self, dir: &Path, full_name: &str, branch: &str) -> Vec<String> {
+    pub(crate) fn pull_args(&self, dir: &Path, full_name: &str, branch: &str) -> Vec<String> {
         let helper = format!(
             "credential.helper=!'{}' auth git-credential",
             self.program.display()

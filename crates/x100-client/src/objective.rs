@@ -361,7 +361,7 @@ pub const NETWORK_DETAIL: &str =
     "Shares this machine's network: the internet, and servers running here";
 
 /// Whether the eval's sandbox has the network, as the objective in force says.
-pub fn network_line(on: bool) -> &'static str {
+pub(crate) fn network_line(on: bool) -> &'static str {
     if on {
         "the eval's sandbox has the machine's network"
     } else {

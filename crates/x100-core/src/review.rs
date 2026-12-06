@@ -39,7 +39,7 @@ impl Review {
 }
 
 /// The longest a check may be given.
-pub const MAX_CHECK: Duration = Duration::from_secs(6 * 3600);
+pub(crate) const MAX_CHECK: Duration = Duration::from_secs(6 * 3600);
 /// The limit a check gets unless the builder sets another: room for a long test suite.
 pub const DEFAULT_CHECK_LIMIT: Duration = Duration::from_secs(30 * 60);
 
@@ -484,7 +484,7 @@ pub const PAGE_LINES: u32 = 3_000;
 /// page is one tool result in the agent's context.
 pub const AGENT_PAGE_LINES: u32 = 600;
 /// The most files a report's [`ChangeSummary`] names; the rest are counted.
-pub const SUMMARY_FILES: usize = 12;
+pub(crate) const SUMMARY_FILES: usize = 12;
 
 /// Whether `path` is a file a tool writes rather than a person, by its name: lockfiles and
 /// minified bundles. A file `.gitattributes` marks `linguist-generated` or `-diff` is generated

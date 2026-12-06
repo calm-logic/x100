@@ -612,7 +612,7 @@ fn teams_at_openings(events: &[Envelope<ProjectEvent>]) -> Result<Vec<(u32, Vec<
 }
 
 /// The live team, a line per lead with the workers under it, by the leads' roles.
-pub fn team_lines(p: &ProjectState) -> Vec<String> {
+pub(crate) fn team_lines(p: &ProjectState) -> Vec<String> {
     let Some(project) = p.project() else {
         return Vec::new();
     };

@@ -93,7 +93,7 @@ impl Endpoint {
     }
 
     /// The port a plain call to loopback goes to, which the daemon opens on the proxy.
-    pub fn loopback_port(&self) -> Option<u16> {
+    pub(crate) fn loopback_port(&self) -> Option<u16> {
         (self.scheme == Scheme::Http && self.is_loopback()).then(|| self.port.unwrap_or(80))
     }
 
@@ -151,7 +151,7 @@ pub async fn post(
 }
 
 /// A POST to a form endpoint, such as GitHub's device flow, which answers JSON when asked to.
-pub async fn post_form(
+pub(crate) async fn post_form(
     proxy: &Proxy,
     at: &Endpoint,
     path: &str,

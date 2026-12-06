@@ -428,7 +428,7 @@ pub enum ActionState {
 }
 
 impl ActionState {
-    pub const INITIAL: ActionState = ActionState::Proposed;
+    pub(crate) const INITIAL: ActionState = ActionState::Proposed;
 
     pub fn name(self) -> &'static str {
         match self {

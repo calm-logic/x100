@@ -817,7 +817,7 @@ pub fn bytes(b: ByteCount) -> String {
 }
 
 /// A size the builder typed: a whole number with `G`, `M` or `B`, as [`bytes`] writes one.
-pub fn parse_bytes(text: &str) -> Result<ByteCount, String> {
+pub(crate) fn parse_bytes(text: &str) -> Result<ByteCount, String> {
     let t = text.trim().to_ascii_lowercase();
     let strip = |ends: &[&str]| ends.iter().find_map(|e| t.strip_suffix(e));
     let (number, shift) = if let Some(n) = strip(&["gib", "gb", "g"]) {

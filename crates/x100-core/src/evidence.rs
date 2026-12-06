@@ -73,7 +73,7 @@ pub const MAX_STEPS: usize = 30;
 /// The longest a `wait` step pauses, in milliseconds.
 pub const MAX_WAIT_MS: u32 = 5_000;
 /// The most characters a `type` step types.
-pub const MAX_TYPED: usize = 200;
+pub(crate) const MAX_TYPED: usize = 200;
 
 /// What a recording file shows: which task's work, played from where, and how.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

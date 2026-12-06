@@ -57,7 +57,7 @@ fn default_enabled() -> bool {
 }
 
 impl ConfiguredDecisionModel {
-    pub fn as_model(&self) -> DecisionModel {
+    pub(crate) fn as_model(&self) -> DecisionModel {
         DecisionModel {
             provider: self.provider,
             credential: self.credential,

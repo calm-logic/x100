@@ -328,7 +328,7 @@ pub fn chat_pick(pick: Option<&x100_core::message::ChatPick>) -> String {
 }
 
 /// A chat pick's model and effort, without whether subagents are fixed to it.
-pub fn chat_pick_alone(pick: &x100_core::message::ChatPick) -> String {
+pub(crate) fn chat_pick_alone(pick: &x100_core::message::ChatPick) -> String {
     let model = pick
         .model
         .as_ref()
@@ -616,7 +616,7 @@ pub fn parse_duration(text: &str) -> Option<std::time::Duration> {
 }
 
 /// When one of reflection's triggers starts one, as the end of "Turned on reflection ...".
-pub fn auto_trigger(t: x100_core::signal::AutoTrigger) -> &'static str {
+pub(crate) fn auto_trigger(t: x100_core::signal::AutoTrigger) -> &'static str {
     use x100_core::signal::AutoTrigger as T;
     match t {
         T::RoundEnd => "at the end of each round",

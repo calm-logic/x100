@@ -76,7 +76,7 @@ fn partial_words(why: &[Partial]) -> String {
 }
 
 /// One line for a thread, as a list shows it. `role` names an agent.
-pub fn info_line(t: &ThreadInfo, role: &dyn Fn(AgentId) -> String) -> String {
+pub(crate) fn info_line(t: &ThreadInfo, role: &dyn Fn(AgentId) -> String) -> String {
     let mut out = format!("{}", t.key);
     if t.key.is_child() {
         let what = t.kind.as_deref().unwrap_or("subagent");

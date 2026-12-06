@@ -257,7 +257,7 @@ impl Shared {
 }
 
 /// Name used for a project's daemon-managed preview server process on the CEO agent.
-pub const PREVIEW_PROCESS: &str = "x100-preview";
+pub(crate) const PREVIEW_PROCESS: &str = "x100-preview";
 
 /// Why a project's preview server could not be started or stopped.
 #[derive(Debug, thiserror::Error)]

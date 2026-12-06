@@ -12,7 +12,7 @@ use x100_core::money::Money;
 
 /// Where every curve starts: what a task's starting state scores. The product build's starting
 /// state passes no scenario, which its test checks.
-pub const FLOOR: f64 = 0.0;
+pub(crate) const FLOOR: f64 = 0.0;
 
 /// One scored round: the project's spend when its score was recorded, and its score, `None` when
 /// its eval failed, which improves nothing.

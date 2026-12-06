@@ -50,7 +50,7 @@ pub const NO_REMOTE_REPO: &str = "remote repository is off for this project: ena
      private GitHub repository and enables auto-pull-and-push before cloud deployment.";
 
 /// What the OAuth way cannot do yet.
-pub const OAUTH_NO_PUSH: &str = "GitHub is connected through its OAuth app, and pushing with \
+pub(crate) const OAUTH_NO_PUSH: &str = "GitHub is connected through its OAuth app, and pushing with \
      that token is not built yet: the value would have to leave the vault for git. Connect \
      GitHub with the local gh instead.";
 

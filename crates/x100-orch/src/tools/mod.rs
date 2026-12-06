@@ -581,18 +581,18 @@ impl At<'_> {
         self.me.id
     }
 
-    pub fn driver_tier(&self) -> Option<x100_core::harness::Tier> {
+    pub(crate) fn driver_tier(&self) -> Option<x100_core::harness::Tier> {
         let driver = &self.state.driver(self.ctx.driver?)?.driver;
         self.ctx.daemon?.model_tier(driver.harness, &driver.model)
     }
 
-    pub fn is_ceo(&self) -> bool {
+    pub(crate) fn is_ceo(&self) -> bool {
         self.project.team.ceo() == self.me.id
     }
 
     /// The task the calling driver was started for, whose worktree it works in: none for the
     /// chief's.
-    pub fn driver_task(&self) -> Option<TaskId> {
+    pub(crate) fn driver_task(&self) -> Option<TaskId> {
         self.state.driver(self.ctx.driver?)?.driver.task
     }
 }
@@ -658,7 +658,7 @@ impl At<'_> {
     }
 
     /// The agent, if it is on the team and not retired.
-    pub fn live_agent(&self, agent: AgentId) -> Result<&AgentRecord, Refusal> {
+    pub(crate) fn live_agent(&self, agent: AgentId) -> Result<&AgentRecord, Refusal> {
         match self.state.agent(agent) {
             Some(a) if a.state != AgentState::Retired => Ok(a),
             Some(_) => Err(format!("{agent} is retired")),
@@ -678,11 +678,11 @@ impl At<'_> {
         Appearance::child(self.me.appearance, &siblings, self.ctx.dice.roll())
     }
 
-    pub fn is_my_child(&self, agent: AgentId) -> bool {
+    pub(crate) fn is_my_child(&self, agent: AgentId) -> bool {
         self.project.team.parent(agent) == Some(self.id())
     }
 
-    pub fn files_exist(&self, files: &[FileId]) -> Result<(), Refusal> {
+    pub(crate) fn files_exist(&self, files: &[FileId]) -> Result<(), Refusal> {
         match files.iter().find(|f| self.state.file(**f).is_none()) {
             Some(f) => Err(format!("there is no file {f}")),
             None => Ok(()),

@@ -35,7 +35,7 @@ use crate::task_search::{Matcher, Numbered, TaskFilter};
 use crate::time::Timestamp;
 
 /// The most rows one answer has: a year and more of hours, decades of days.
-pub const MAX_ROWS: u64 = 10_000;
+pub(crate) const MAX_ROWS: u64 = 10_000;
 
 const HOUR_MS: u64 = 60 * 60 * 1000;
 const DAY_MS: u64 = 24 * HOUR_MS;

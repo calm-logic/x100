@@ -26,7 +26,7 @@ use crate::{
 /// The base image: the system a driver needs, and nothing of the builder's. The programs and
 /// toolchains come from the host as read-only mounts, which on Linux run as they are. Remove it
 /// with `docker rmi x100-sandbox-base:1` (or `podman rmi`).
-pub const IMAGE: &str = "x100-sandbox-base:1";
+pub(crate) const IMAGE: &str = "x100-sandbox-base:1";
 
 /// The same release as this machine's host, so programs bound in from the host find the C
 /// library they were built against.

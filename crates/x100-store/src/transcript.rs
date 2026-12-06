@@ -106,7 +106,7 @@ impl Transcripts {
 
     /// Has each entry stored from now on say which event of the project's log it came after,
     /// unless it says already.
-    pub fn anchored_to(&self, anchor: Anchor) {
+    pub(crate) fn anchored_to(&self, anchor: Anchor) {
         let _ = self.anchor.set(anchor);
     }
 

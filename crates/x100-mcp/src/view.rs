@@ -134,7 +134,7 @@ pub fn chief(p: &ProjectState) -> String {
 }
 
 /// The chat's lines after `after`, oldest first.
-pub fn chat_lines(p: &ProjectState, after: Option<Seq>) -> Vec<String> {
+pub(crate) fn chat_lines(p: &ProjectState, after: Option<Seq>) -> Vec<String> {
     let open: Vec<_> = p.open_questions().map(|m| m.message.id).collect();
     p.chat()
         .iter()
@@ -514,7 +514,7 @@ pub fn task_series(series: &x100_core::task_history::Series) -> String {
 }
 
 /// The matches of a task search, one line each in opening order, with how many there were.
-pub fn found_tasks(p: &ProjectState, found: &task_search::Search<'_>) -> String {
+pub(crate) fn found_tasks(p: &ProjectState, found: &task_search::Search<'_>) -> String {
     if found.matches.is_empty() {
         return "No tasks match.".into();
     }
@@ -791,11 +791,11 @@ fn settle(w: &WaitingKind, project: Option<ProjectId>) -> String {
     }
 }
 
-pub fn inbox_lines(s: &Snapshot, only: Option<ProjectId>) -> Vec<String> {
+pub(crate) fn inbox_lines(s: &Snapshot, only: Option<ProjectId>) -> Vec<String> {
     new_inbox_lines(s, only, None, &Default::default())
 }
 
-pub fn new_inbox_lines(
+pub(crate) fn new_inbox_lines(
     s: &Snapshot,
     only: Option<ProjectId>,
     before: Option<&ProjectState>,
@@ -899,7 +899,7 @@ pub fn team(p: &ProjectState, d: &DaemonState) -> String {
 
 /// Rows whose raw events changed since the supplied cursor. A group's first sequence
 /// remains its reference when later pages increase its cumulative count.
-pub fn log_lines(
+pub(crate) fn log_lines(
     events: &[Envelope<ProjectEvent>],
     p: &ProjectState,
     d: &DaemonState,
@@ -1195,7 +1195,7 @@ pub fn diff(p: &ProjectState, d: &x100_core::review::MergeDiff) -> String {
 
 /// One of the daemon's settings as `daemon_settings` lists it: label, value, default, meaning,
 /// and the call that changes it, all in the words the app's and the terminal's daemon page use.
-pub fn daemon_setting(row: &daemon_settings::Row) -> String {
+pub(crate) fn daemon_setting(row: &daemon_settings::Row) -> String {
     let field = row.field;
     let value = if row.typed.is_empty() {
         "...".to_owned()

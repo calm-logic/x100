@@ -26,7 +26,7 @@ pub mod transcript;
 pub use error::{Error, Result};
 pub use files::FileStore;
 pub use git::{Git, short_id};
-pub use log::{DaemonLog, EventLog, Folded, Follow, ProjectLog, fold_read_only};
+pub use log::{DaemonLog, EventLog, Folded, Follow, ProjectLog};
 pub use project::{DATABASE, ProjectStore, database_path, open_daemon_log, project_dir};
 pub use terminal::Terminals;
 pub use transcript::{ThreadSummary, Transcripts};
