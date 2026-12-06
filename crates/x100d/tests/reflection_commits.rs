@@ -17,7 +17,7 @@ fn shared(name: &str) -> SkillRef {
 /// `propose_change` of an edit of a shared skill, tried on the brief.
 fn edit_skill(name: &str, line: &str) -> String {
     format!(
-        r#"  {{ call = {{ propose_change = {{ memory = {{ signals = ["{{{{input:- fake-small at High effort}}}}"], change = {{ edit_skill = {{ skill = {{ scope = "shared", name = "{name}" }}, body = "{}" }} }} }} }} }}, save = "{name}" }},"#,
+        r#"  {{ call = {{ propose_change = {{ memory = {{ change = {{ edit_skill = {{ skill = {{ scope = "shared", name = "{name}" }}, body = "{}" }} }} }} }} }}, save = "{name}" }},"#,
         skill_body(name, line)
     )
 }
@@ -29,12 +29,12 @@ fn compaction(notes: &[(&str, &str)], save: &str) -> String {
         .map(|(n, b)| format!(r#"["{n}", "{b}"]"#))
         .collect();
     format!(
-        r#"  {{ call = {{ propose_change = {{ memory = {{ signals = ["{{{{input:- fake-small at High effort}}}}"], change = {{ compact_memory = {{ agent = "{{{{pack:Your id}}}}", notes = [{}] }} }} }} }} }}, save = "{save}" }},"#,
+        r#"  {{ call = {{ propose_change = {{ memory = {{ change = {{ compact_memory = {{ agent = "{{{{pack:Your id}}}}", notes = [{}] }} }} }} }} }}, save = "{save}" }},"#,
         notes.join(", ")
     )
 }
 
-const CORRECTION: &str = r#"  { call = { propose_change = { correction = { signals = ["{{input:- fake-small at High effort}}"], agent = "{{pack:Your id}}", note = "deploys", body = "Deploys go through `make ship`, never by hand.", sources = [1] } } }, save = "corrected" },"#;
+const CORRECTION: &str = r#"  { call = { propose_change = { correction = { agent = "{{pack:Your id}}", note = "deploys", body = "Deploys go through `make ship`, never by hand.", sources = [1] } } }, save = "corrected" },"#;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn reflection_commits_corrections_skill_edits_and_compaction() {
