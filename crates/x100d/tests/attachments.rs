@@ -39,7 +39,7 @@ price = { input = 1.0, output = 5.0 }
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A message from the builder." }
 steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nPlans." } } },
-  { call = { raise_task = { title = "SHIP", ask = "Read the plan.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { raise_task = { title = "SHIP", ask = "Read the plan.", attachments = ["{{input:Attached}}"], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { message = { to = "builder", body = "{{input}}", attachments = [] } } },
   { call = { form_team = { leads = [{ role = "Tech", charter = "Reads plans.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
@@ -202,11 +202,6 @@ async fn the_builders_attachments_reach_agents_with_their_ids_and_are_passed_on(
         ))),
         "a start pack's chat names the file by its id: {packs:#?}"
     );
-    assert!(
-        packs.iter().any(|s| s.contains("CURRENT TASK:")
-            && s.contains(&format!("Read the plan.\nAttached: {plan} (plan.txt)"))),
-        "the builder's task in a start pack names the file by its id: {packs:#?}"
-    );
 
     // The builder's comment with a screenshot on the finished task alerts the chief.
     let brief = until(&client, project, "the builder's task is done", |p| {
@@ -271,6 +266,15 @@ async fn the_builders_attachments_reach_agents_with_their_ids_and_are_passed_on(
         earlier.contains("This is how it looks.")
             && earlier.contains(&format!("[file: shot.png ({shot})]")),
         "the thread in the item names the first comment's screenshot by its id: {earlier}"
+    );
+
+    // The chief raised the builder's task itself, with the file, so no start pack held it while it
+    // worked. The driver the builder's comment starts is about that task.
+    let packs = start_packs(&client, project, chief).await;
+    assert!(
+        packs.iter().any(|s| s.contains("CURRENT TASK:")
+            && s.contains(&format!("Read the plan.\nAttached: {plan} (plan.txt)"))),
+        "the builder's task in a start pack names the file by its id: {packs:#?}"
     );
     drop(daemon);
 }
