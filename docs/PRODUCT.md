@@ -56,7 +56,7 @@ Every client is a view onto the same daemon, so each shows the same projects, ch
 |---|---|
 | Builder | The person using x100. Say "builder", not "developer". |
 | Project | One body of work with one project lead. Projects are separate from each other. |
-| Worker | A durable member of a project's team: the project lead, a lead, a manager worker, or a leaf worker. It keeps its role, memories, skills, sandbox ownership, and work while agents (drivers) come and go. Stored logs preserve the wire id `agt_` and field name `agent`. |
+| Worker | A durable member of a project's team: the project lead, a lead, a manager worker, or a leaf worker. It keeps its role, sandbox ownership, and work while agents (drivers) come and go. Stored logs preserve the wire id `agt_` and field name `agent`. |
 | Project lead | The project manager-type worker: the single worker a builder talks to in main chat. It owns the outcome, exclusively edits specification documents and specifications, curates tasks, and delegates work. Not "CEO". |
 | Team lead | A standing lead under the project lead, shown by its role (for example "Tech") and called a team lead where a label is empty, repeated or could be taken for the project lead's. **Decided by the owner, 2026-12-05:** the top agent is the project lead, and standing team leads go in phase 3b of the design, when any agent may delegate and only the project's lead is special. |
 | Manager | A worker allowed to create workers under it, raise tasks, delegate, review reports, and update operational project settings, codebases, and environments: the project lead, leads, and workers created with `manager: true`. |
@@ -288,8 +288,8 @@ Each item is tagged:
   attachments. Tool calls, thinking and linked subagent threads appear in agent conversations. Work folds to
   a summary and each call opens to its input and output. The reader can scroll back through previous runs in
   place. Each run starts with its reason and time. Empty completed turns take no space.
-- **v1** Memory, Skills and Events open beside the thread. Memory shows both tiers together. Events shows the
-  outcomes recorded about the agent's work. The terminal keys are `m`, `k` and `g`.
+- **v1** Skills and Events open beside the thread. Events shows the
+  outcomes recorded about the agent's work. The terminal keys are `k` and `g`.
 - **v1** A worker's composer addresses the agent by default. The builder can instead post on its current task.
   In the terminal, `i` writes to the agent, `t` opens its task and `T` writes to the task.
 - **v1** **decided (owner, 2026-12-03)** Every driver of an agent, and every subagent it starts, has a **thread**:
@@ -668,7 +668,7 @@ unknown outcome and the builder checks what happened upstream before another wri
   and a daemon compare before they talk, so two builds of one version are told apart.
 - **v1** Project name (Intent is no longer shown in Settings), Archive project, and Delete project. Archiving hides
   the project under the sidebar's collapsible Archived section with a Restore button. Deleting asks for
-  confirmation and lets the builder select the scope of deletion: local x100 state (memories, specs, linked files,
+  confirmation and lets the builder select the scope of deletion: local x100 state (skills, specs, linked files,
   worktrees, and project-only vault credentials) is removed while the source folder stays; optional checkboxes
   (unchecked by default) clean up remote Homebox infrastructure and delete the remote GitHub repository first.
 - **v1** Ask me about: Nothing, High risk only, Medium and up, Every decision.
@@ -1094,7 +1094,7 @@ The website, x100.dev, has a scripted, interactive demo. Its details illustrate 
 the requirement. These details are not:
 
 - The Fernleaf scenario, its tasks, file names, costs, timings and project lead wording.
-- File paths such as `agents/tech/memories/`, `shared/skills/` and `ui/theme.rs`, and skill names such as
+- File paths such as `shared/skills/` and `ui/theme.rs`, and skill names such as
   `deploy`.
 - The worker names Backend, Frontend, QA, Research, Writer, Designer, Copywriter.
 - The security examples (`ref_7f3a`, the Stripe and Postgres commands).

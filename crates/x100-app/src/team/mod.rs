@@ -30,7 +30,6 @@ pub struct TeamView {
     header: Option<Entity<AgentHeader>>,
     threads: Option<Entity<ThreadPane>>,
     _threads_observer: Option<Subscription>,
-    /// The Memory, Skills and Events pane.
     reflection: Option<Entity<Reflection>>,
     input: Entity<crate::input::TextInput>,
     sending: Option<crate::notice::Outcome>,

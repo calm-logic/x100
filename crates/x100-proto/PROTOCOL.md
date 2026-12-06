@@ -1597,7 +1597,7 @@ Errors: not_found
 
 ### `projects.delete`
 
-Permanently deletes a project and its local x100 data (event log, specs, files, agentic memory, worktrees, and project-scoped credentials). Remote Homebox infrastructure and the remote GitHub repository are preserved unless explicitly requested.
+Permanently deletes a project and its local x100 data (event log, specs, files, skills, worktrees, and project-scoped credentials). Remote Homebox infrastructure and the remote GitHub repository are preserved unless explicitly requested.
 
 Params type `DeleteProject`, result type `Done`.
 

@@ -1234,7 +1234,7 @@ impl Render for SettingsView {
                 "help-project-delete",
                 "Delete project",
                 Some(SharedString::from(
-                    "Permanently removes this project from x100, including its agentic memory, \
+                    "Permanently removes this project from x100, including its skills, \
                      specs, linked files, event log, worktrees, and project secrets. Remote \
                      infrastructure and the remote GitHub repository are preserved by default.",
                 )),
@@ -1282,7 +1282,7 @@ impl Render for SettingsView {
                             .text_color(theme::text())
                             .child(
                                 "Deleting this project permanently removes its x100 event log, \
-                                 agentic memory (.x100/), specs, linked files, worktrees, and \
+                                 skills, specs, linked files, worktrees, and \
                                  project-scoped credentials. By default your remote repository and \
                                  remote infrastructure are left untouched.",
                             ),

@@ -170,7 +170,7 @@ Core entities (aligned with the 20-entity organisation model; the wire names are
 
 | Entity | What it holds |
 |---|---|
-| `Worker` (wire: `Agent`) | Durable org-chart seat: position (`Ceo`, `Lead`, or `Worker { manager, budget }`), parent, role, charter, effort range, `max_concurrency` (default 1; `> 1` enables parallel swarm copies), appearance. No harness, provider or model is pinned to it: the router chooses each driver. Owns memories, skills, inbox, and sandboxes. |
+| `Worker` (wire: `Agent`) | Durable org-chart seat: position (`Ceo`, `Lead`, or `Worker { manager, budget }`), parent, role, charter, effort range, `max_concurrency` (default 1; `> 1` enables parallel swarm copies), appearance. No harness, provider or model is pinned to it: the router chooses each driver. Owns its inbox and sandboxes. |
 | `Agent` (wire: `Driver`) | Swappable runtime driving a worker's turn: one harness running one model at one effort level on one environment/machine, started for one `TaskId` for a lead or a worker (none for the project lead, or for a driver given only items on no task). |
 | `Sandbox` | Isolated workspace owned by `(Worker, Option<TaskId>)` running on an `Environment` (`Local` or `Homebox`). |
 | `Environment` | First-class execution/deployment target (`0..*` per project): `Local` or `Homebox` remote, with `purpose` (`Compute`, `Preview`, `Development`, `Staging`, `Production`), optional `url`, and `status`. |
@@ -180,7 +180,7 @@ Core entities (aligned with the 20-entity organisation model; the wire names are
 | `EvidenceItem` | First-class verification evidence (`BrowserRecording`, `Screenshot`, `CommandLog`, `Metric`, `Artifact`) linked to a `Task` and the `Environment` it was captured on (`captured_on`). |
 | `Codebase`, `Branch`, `CommitRecord` | First-class git repositories (`0..*` per project), per-`(Task, Codebase)` branches (one per agent that works on the task, `x100/<agent>-<task>`, with status `Active`/`Merged`/`Discarded`), and commit records linked to `(Codebase, Branch, Task, Worker)`. |
 | `Vault` & `Secret` (`Credential`) | Explicit `VaultScope::Global` and `VaultScope::Project(ProjectId)` vaults; workers see placeholder refs and scope via `list_secrets` and never raw secret values. |
-| `Action`, `Project`, `Harness`, `Machine`, `Message`, `Inbox`, `Job`, `Wait`, `FileRef`, `Ledger`, `Skill`, `Memory` | Described in the sections below. |
+| `Action`, `Project`, `Harness`, `Machine`, `Message`, `Inbox`, `Job`, `Wait`, `FileRef`, `Ledger`, `Skill` | Described in the sections below. |
 
 ### State machines to make explicit and verify
 
@@ -389,7 +389,7 @@ objective. Ended and the score are each recorded once, so a round is scored at m
 - No agent waits forever, nor sleeps through its inbox. Every wait has a deadline, and anything that reaches the
   waiter's inbox ends its wait.
 - A cancelled job never fires, and a one-off job fires at most once.
-- Every change from reflection to an agent's skills or memories is a commit and an event.
+- Every change from reflection to a skill is a commit and an event.
 
 **decided (owner, 2026-11-11)** Verification is exhaustive model checking of the Rust state machines with
 Stateright, plus property tests.
@@ -419,7 +419,7 @@ the interface.
 | Turn | One round of work. The driver is given input (the start pack, or new inbox items), works with its tools, and ends the turn. |
 
 **proposed** An agent is a record in the daemon: a role, a parent, a charter, an effort range, a budget if it is
-a lead, a sandbox, a memory repository, and its tasks, inbox and waits. It is not a model and not a process. It
+a lead, a sandbox, and its tasks, inbox and waits. It is not a model and not a process. It
 keeps its identity and its work while drivers come and go.
 
 **decided (owner, 2026-11-11)** If a driver crashes mid-task, a new driver of compatible effort takes over, even
@@ -435,7 +435,7 @@ driver works for one worker for its whole life and is never moved to another, si
 worker's. A lead's or a worker's driver is also started for one task, and works for it alone: every task it
 holds has its own `Slot = (AgentId, Some(TaskId))`, its own driver (`Driver.task = Some(task)`), its own
 `(Worker, Task)` sandbox over its own worktree, and its own git branch (`x100/<agent>-<task>`, as below), while
-the worker's memories and skills are shared and serialized. By default (`max_concurrency == 1`) a worker runs
+the worker's inbox and waits are shared and serialized. By default (`max_concurrency == 1`) a worker runs
 one such driver at a time: before a driver for another task starts, its idle driver gives up its slot. A
 driver cannot move into another task's worktree and sandbox, which are fixed when it starts, so the agent's
 conversation moves instead (2026-12-02): the router judges the idle driver for the new task as it would the
@@ -667,7 +667,7 @@ rating names the project lead and no driver, since the project lead has none yet
 
 | Record | What it holds |
 |---|---|
-| The agent | Role, charter, parent, children, effort range, memories and skills. |
+| The agent | Role, charter, parent, children, effort range. |
 | Its tasks | What each asks, where it sits in the task tree, who delegated it, the effort it needs, its status, its progress note and its thread. |
 | Its inbox | Everything delivered to it and not yet handled. |
 | Its open business | Waits, jobs it scheduled, tasks it delegated and has not accepted, messages awaiting a reply, held actions. |
@@ -1252,7 +1252,7 @@ Room comes from `machines.room`, which the tab asks for every five seconds while
   evicts non-project-lead drivers before the project lead. The project lead's system guide instructs it to delegate incoming inbox
   processing to a dedicated inbox-processing subagent so updates arrive while its session stays live. Once all
   tasks are idle, the project lead's warm period expires normally and closes the session cleanly (`RetireReason::WarmTooLong`).
-- **Nothing is lost on retirement.** Anything the agent must keep is written to its memory or its progress note
+- **Nothing is lost on retirement.** Anything the agent must keep is written to its progress note
   before a driver is retired. A warm driver needs no extra turn for this: an idle agent has reported its task,
   and a waiting one wrote its progress note when it called `wait`.
 - **Observability.** `BudgetView` derives project-wide and per-role (Project lead, Leads, Workers) prompt cache hit
@@ -3835,7 +3835,9 @@ materializes embedded skill assets.
 
 - **Library and project overrides.** The daemon manages one machine-wide git repository at `<data dir>/skills/`
   and one per-project override repository at `<data dir>/projects/<project id>/skills/`. Agents load committed
-  revisions from `main`; reading or loading skills does not require a project code directory.
+  revisions from `main`; reading or loading skills does not require a project code directory. The start pack's
+  skill list reads names, versions and descriptions only; the walk of the repository's history that finds each
+  skill's revision runs for the builder's listings.
 - **Resolution and precedence.** Resolving a skill name prefers a project override (`SkillOrigin::Project`) over
   the machine library (`SkillOrigin::Library`) over the shipped built-in default (`SkillOrigin::Shipped`).
   `load_skill` takes `name` only and records `SkillLoaded` with the resolved `origin` and git `revision`
@@ -3845,20 +3847,29 @@ materializes embedded skill assets.
   `<data dir>/skills/`, tagging each seeded commit with an `x100-seeded: <sha256>` trailer. On later starts, if a
   built-in's latest commit carries that trailer, matches the previous shipped hash, and the working tree has no
   uncommitted edits to that skill, seeding commits the new shipped text. Any skill edited by the builder (via
-  `skills.write` or a manual git commit) or dirty in the working tree is left untouched.
+  `skills.write` or a manual git commit) or dirty in the working tree is left untouched, and so is an untracked
+  `SKILL.md` where a missing built-in would go. Seeding runs once, when the orchestrator starts, and nowhere else:
+  loads, listings, pack builds and reflection never seed, and a failed seed is logged and leaves resolution on the
+  shipped text. A built-in removed from the library resolves to its shipped text and returns to the library at
+  the next start.
 - **Built-in skills.** Five skills ship embedded in `x100-skills`: `executive-summary` (always loaded for the
   project lead) and four on-demand skills (`build-and-verify`, `design`, `brand-kit` with `templates/` assets, and
   `brand-voice`).
 - **Base revisions on write.** `skills.write` (used by the app, `x100 skills write`, and builder MCP `write_skill`)
   writes to `SkillScope::Library` or `SkillScope::Project` and requires `base_revision: Option<CommitId>` matching
   the current HEAD commit of that skill (`None` for a new skill, `Some(rev)` to update), refusing stale writes.
-  Reflection's `propose_change` writes only to `SkillScope::Project`.
+  A write is refused while the skill's file has uncommitted edits in the checkout. Project skills are written by the
+  builder and by reflection: the project lead's `propose_change` commits to `SkillScope::Project` directly, with
+  its evidence, and no other agent writes a skill.
 - **Read-only skill assets.** Embedded built-in assets are materialized by the daemon under
   `<data dir>/skill-assets/<skill>/<sha256>/` with `0444` file permissions and mounted read-only into every
   sandbox at `/x100/skills/<skill>` through one shared function, `x100_sandbox::skill_asset_mounts`, called at
   every `SandboxSpec` construction site (`x100-orch`, `x100d`, `x100-bench`). When a loaded skill has assets,
-  `load_skill` prepends `Assets (read-only): /x100/skills/<skill>\n\n`. Project skills cannot replace shipped
-  assets or confer sandbox permissions (unknown front-matter fields are ignored).
+  `load_skill` prepends `Assets (read-only): /x100/skills/<skill>\n\n`. The bytes come only from the binary: a
+  directory that no longer matches is rebuilt at the next mount, and the orchestrator removes directories of
+  earlier digests when it starts, when no sandbox of this daemon exists (sandboxes end with the daemon). Project
+  skills cannot replace shipped assets or confer sandbox permissions: only the name, description and version in
+  the front matter are read, and a skill's assets path comes from its name alone.
 - **Start pack budget.** The static system prompt carries the skills catalogue within `SKILLS_LIMIT` (6 KiB),
   with always-loaded skills in full and on-demand skills listed by name and description.
 
@@ -4360,8 +4371,7 @@ written as paths here. The first four belong to the daemon, the rest to one proj
 | `/specs/` | BRD, PRD and ADD, with author, revision and status. |
 | `/files/` | Files the project holds outside the code, chat attachments included, and evidence: a recording that names the task it shows. Each has a thread of comments. |
 | `/ledger/` | Every charge: driver, agent, lead, tokens, cost. With the budgets on projects and leads, it makes the Budget tab. |
-| `/memories/` | Each agent's notes. Read-only in the agent's view. |
-| `/skills/` | Shared and per-agent skills, with versions. Read-only in the agent's view. |
+| `/skills/` | The machine-wide library and the project's overrides, with revisions. Read-only in the agent's view. |
 
 Agents reach the same resources through their tools, as the table in
 [Delegation](#delegation-the-inbox-and-waiting) shows. Every tool call is also an entry in `/actions/`.
@@ -4437,8 +4447,8 @@ secondary actions) use `widgets::clickable` / `widgets::clickable_active`, resti
 between it and the chat panel, shows each project's agent count as a number beside an agent icon, and opens
 Settings for every project from a gear icon in its bottom-left corner. The project lead's Team page reads its rows from `x100_client::team_view`. Worker and project lead
 conversations assemble run blocks and project messages with `x100_client::thread_view`. Task and spec
-discussions use the same message block and scrolling list in the app. The worker header opens Memory,
-Skills and Events beside the thread, keeping the reader's place. A task link stays above the scrolling area.
+discussions use the same message block and scrolling list in the app. The worker header opens Skills
+and Events beside the thread, keeping the reader's place. A task link stays above the scrolling area.
 `agents.steer` records the builder's message and its inbox delivery in one append under the project writer. For the project lead it is a message in the project's chat, with its history, `@` paths and question tracking.
 The recipient's next turn reads the message and its attachment references through its usual inbox path.
 GPUI has no radial gradient, blur or rounded clip, so the glass's inside
@@ -4529,7 +4539,7 @@ Neither interface holds logic of its own beyond drawing and input.
   why it was woken and when; there is no run selector. Older runs are read in bounded pages as the reader
   scrolls up, and the list keeps its anchor on the row that was on view, so nothing moves. The same message
   block, list and composer (`x100-app/src/thread.rs`) draw the project lead's chat and the task and spec discussions.
-  Memory, Skills and Events are icon buttons on the agent's header row; each opens a pane beside the thread, held
+  Skills and Events are icon buttons on the agent's header row; each opens a pane beside the thread, held
   by the view of that agent, so what is open survives refreshes and resets when another agent is opened.
 - The words for log events and an agent's output log live in `x100-client`, so both clients say the same thing.
   The mapping from state to rows is still written once per client.

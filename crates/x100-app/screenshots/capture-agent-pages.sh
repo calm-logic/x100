@@ -5,7 +5,7 @@
 # the chief forms three leads and they start workers. The shots:
 #   team-chief      the chief's page, a headerless table of the agents working, one grey idle row
 #   agent-worker    a lead's page: its header, its whole thread, a link to its current task
-#   agent-memory, agent-skills, agent-events
+#   agent-skills, agent-events
 #                   the icon buttons of that header, each opening its pane beside the thread
 # Builds nothing: run `cargo build -p x100d -p x100-app -p x100-tui --bins` first.
 # Coordinates assume the app's 1400x900 window at the screen's top left, with no window manager.
@@ -77,7 +77,7 @@ shot team-chief
 drive move 720 131 sleep 0.4 click 720 131 sleep "${PAGES_THREAD_SETTLE:-6}"
 shot agent-worker
 # The icon buttons on its header row each open a pane beside the thread, and the same click closes it.
-for pane in "memory 1331" "skills 1359" "events 1387"; do
+for pane in "skills 1359" "events 1387"; do
   set -- $pane
   drive move "$2" 195 sleep 0.3 click "$2" 195 sleep 1.5
   shot "agent-$1"

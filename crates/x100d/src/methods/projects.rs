@@ -231,9 +231,6 @@ pub async fn archive(hub: &Hub, p: ArchiveProject) -> Result<Done, RpcError> {
     Ok(Done {})
 }
 
-/// Permanently deletes a project and all local x100 data (event log, specs, files, agentic memory,
-/// skills, worktrees, and project-scoped credentials). Remote Homebox infrastructure and the remote
-/// GitHub repository are only cleaned up when explicitly selected by the builder.
 pub async fn delete(hub: &Hub, p: DeleteProject) -> Result<Done, RpcError> {
     let store = project(hub, p.project)?;
     let (code_dir, homebox, repository) = store.log.with_state(|s| {

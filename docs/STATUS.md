@@ -39,7 +39,11 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   removing K1's exemption), `build-and-verify`, `design`, `brand-kit` (with read-only `templates/` assets), and
   `brand-voice`. Added builder skill inspection and editing via builder MCP (`skills`, `read_skill`,
   `write_skill`) and CLI (`x100 skills`, `x100 skills read`, `x100 skills write`). Reflection keeps its project
-  skill edit and team proposal paths. Not verified on macOS.
+  skill edit and team proposal paths.
+  Repair batch (2026-12-06): seeding runs once at the orchestrator's start and its errors are logged; one `read`
+  resolves a skill in any scope; the origin label is `SkillOrigin::as_str`; stale asset directories are pruned at
+  start; a write is refused over uncommitted edits to the skill's file and seeding leaves an untracked file alone.
+  Not verified on macOS.
 
 - **Build K1, the clean slate and "lead" (2026-12-05).** **Decided by the owner, 2026-12-05:** "No backward
   compatibility with existing projects, x100's own included. A change may change any stored shape with no
