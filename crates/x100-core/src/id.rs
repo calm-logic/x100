@@ -134,13 +134,6 @@ ids! {
     EvidenceId => "evi";
 }
 
-/// Domain alias: durable org-chart worker seat (wire prefix `agt_` preserved for stored logs).
-pub type WorkerId = AgentId;
-
-/// Domain alias: swappable coding-agent runtime instance driving a worker (wire prefix `drv_`
-/// preserved for stored logs).
-pub type AgentRunId = DriverId;
-
 impl SpecDocId {
     /// Deterministic document id used when folding legacy BRD/PRD/ADD revisions.
     pub const fn legacy(kind: crate::spec::SpecKind) -> Self {

@@ -25,11 +25,6 @@ pub struct Show {
 }
 
 impl Show {
-    pub const BRIEF: Show = Show {
-        call: 300,
-        result: 400,
-        words: 1_500,
-    };
     pub const FULL: Show = Show {
         call: 4_000,
         result: 6_000,
@@ -46,23 +41,6 @@ pub fn cursor_text(c: Cursor) -> String {
         n(c.transcript.map(|p| p.0)),
         n(c.events.map(|s| s.0))
     )
-}
-
-pub fn parse_cursor(text: &str) -> Result<Cursor, String> {
-    let bad = || format!("{text:?} is not a cursor: it is two numbers with a comma, as `12,345`");
-    let (t, e) = text.trim().split_once(',').ok_or_else(bad)?;
-    let n = |s: &str| -> Result<Option<u64>, String> {
-        let s = s.trim();
-        if s.is_empty() {
-            Ok(None)
-        } else {
-            s.parse().map(Some).map_err(|_| bad())
-        }
-    };
-    Ok(Cursor {
-        transcript: n(t)?.map(x100_core::transcript::Pos),
-        events: n(e)?.map(x100_core::event::Seq),
-    })
 }
 
 fn clip(text: &str, max: usize) -> String {

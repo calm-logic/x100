@@ -104,9 +104,6 @@ macro_rules! scale {
         /// is the owner's (PRD-115).
         pub const MEANINGS: [(u8, &str, &str); 5] = [$(($n, $name, $meaning)),+];
 
-        /// What a size weighs.
-        pub const WHAT_SIZE_IS: &str = $what;
-
         /// What a size is and the scale, as every tool that takes one and the agents'
         /// instructions say it, on one line since a model reads it as a sentence.
         pub const GUIDANCE: &str = concat!(

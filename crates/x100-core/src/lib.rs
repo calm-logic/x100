@@ -70,28 +70,3 @@ mod verify;
 
 pub use machine::{MachineKind, Rejected};
 pub use time::{Clock, FakeClock, Timestamp};
-
-/// Domain terminology aliases: a `Worker` is the durable org-chart seat (stored on the wire under
-/// `agent` for stored-log compatibility).
-pub mod worker {
-    pub use crate::agent::{
-        Agent as Worker, AgentEvent as WorkerEvent, AgentState as WorkerState, Position, Waiting,
-        next,
-    };
-    pub use crate::fold::AgentRecord as WorkerRecord;
-    pub use crate::id::WorkerId;
-}
-
-/// Domain terminology aliases: an `AgentRun` is a swappable coding-agent harness/model instance
-/// driving a worker inside a sandbox (stored on the wire under `driver` for stored-log
-/// compatibility).
-pub mod agent_run {
-    pub use crate::driver::{
-        ContextFill, Driver as AgentRun, DriverEvent as AgentRunEvent,
-        DriverState as AgentRunState, DriverWait, EndReason, FAILURES_BEFORE_HOLDING, Failure,
-        Handoff, HandoffCause, InFlight, Incompatible, PlannedReason, Purpose, RetireReason,
-        StartReason, StopReason, TakeoverCause, Unfit, View, next,
-    };
-    pub use crate::fold::DriverRecord as AgentRunRecord;
-    pub use crate::id::AgentRunId;
-}
