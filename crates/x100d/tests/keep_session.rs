@@ -17,7 +17,8 @@ use x100_core::driver::{BringUnder, ContextFill, DriverEvent, OverShare};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, DriverId, ProjectId, TaskId};
-use x100_core::message::Route;
+use x100_core::effort::Effort;
+use x100_core::message::{ChatPick, Route};
 use x100_core::task::{Progress, TaskEvent, TaskState};
 use x100_core::tool::ToolCall;
 use x100_core::transcript::Item;
@@ -260,10 +261,15 @@ impl Rig {
 
     /// A project whose builder sent `brief`, which the chief sets up and starts on.
     async fn brief(&self, brief: &str) -> (ProjectId, AgentId) {
+        self.brief_with(brief, None).await
+    }
+
+    /// As [`Rig::brief`], with the builder's pick for the chief.
+    async fn brief_with(&self, brief: &str, pick: Option<ChatPick>) -> (ProjectId, AgentId) {
         let project = create_project(&self.client, &self.env, "keep").await;
         let ceo = self.client.project(project).unwrap().project().unwrap().ceo;
         self.client
-            .send_chat(project, &format!("Scenario: {brief}"), vec![], None)
+            .send_chat_with(project, format!("Scenario: {brief}"), vec![], None, pick)
             .await
             .unwrap();
         (project, ceo)
@@ -711,7 +717,15 @@ async fn a_turn_that_neither_reports_nor_waits_still_fails_its_task() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_chief_past_half_its_window_in_a_held_wait_ends_the_turn_and_compacts_before_the_next() {
     let r = Rig::start().await;
-    let (project, ceo) = r.brief("FULL").await;
+    // The chief takes the builder's task at high effort, and a driver at another effort is
+    // replaced when it does. The pick starts it at that effort, so the one driver that takes the
+    // brief is the one that compacts.
+    let high = ChatPick {
+        model: None,
+        effort: Some(Effort::High),
+        fix_subagents: false,
+    };
+    let (project, ceo) = r.brief_with("FULL", Some(high)).await;
     let task = r
         .until(project, "the task exists", |p| task_titled(p, "Fill me"))
         .await;
@@ -726,10 +740,9 @@ async fn a_chief_past_half_its_window_in_a_held_wait_ends_the_turn_and_compacts_
     .await;
 
     let log = events(&r.client, project).await;
-    // The chief's driver in the worktree, after the one that set the project up.
     let chiefs = drivers_of(&log, ceo);
-    assert_eq!(chiefs.len(), 2, "the chief keeps its driver, compacted");
-    let chief = chiefs[1];
+    assert_eq!(chiefs.len(), 1, "the chief keeps its driver, compacted");
+    let chief = chiefs[0];
     assert_eq!(
         count(&log, chief, |e| matches!(e, DriverEvent::ItemsGiven { .. })),
         0,
