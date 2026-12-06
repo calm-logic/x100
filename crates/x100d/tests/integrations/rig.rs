@@ -57,7 +57,7 @@ repeat = true
 steps = [{ call = { upsert_homebox = {} } }]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "ONLY CHANGE" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "From: builder\nONLY CHANGE" }
 steps = [{ call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nA page." } } },
   { call = { raise_task = { title = "ONLY CHANGE", ask = "ONLY CHANGE", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
@@ -99,7 +99,7 @@ steps = [
 # worker make the change and accepts it; the deploy is tried before the report, as a model might,
 # and again after it.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "CHANGE AND DEPLOY" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "From: builder\nCHANGE AND DEPLOY" }
 steps = [{ call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nA page." } } },
   { call = { raise_task = { title = "CHANGE AND DEPLOY", ask = "CHANGE AND DEPLOY", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
