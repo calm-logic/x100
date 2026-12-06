@@ -46,7 +46,7 @@ fn result(arm: Arm, run: u32, rounds: Vec<RoundRow>, ending: Ending) -> RunResul
         vec![
             TeamChangeRow {
                 round: None,
-                by: "the chief, forming the first team".into(),
+                by: "the project lead, forming the first team".into(),
                 steps: vec![
                     "Tech joins: builds it".into(),
                     "Design joins: draws it".into(),
@@ -56,7 +56,7 @@ fn result(arm: Arm, run: u32, rounds: Vec<RoundRow>, ending: Ending) -> RunResul
             },
             TeamChangeRow {
                 round: Some(3),
-                by: "the chief, from a reflection".into(),
+                by: "the project lead, from a reflection".into(),
                 steps: vec!["Product joins: owns search & history".into()],
                 why: "The score stalled <twice>.".into(),
                 signals: vec!["ScoreStalled: no rise in 2 rounds".into()],

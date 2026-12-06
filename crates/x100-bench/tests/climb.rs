@@ -114,7 +114,7 @@ async fn the_three_arms_run_to_their_budget_and_the_report_draws_each_curve() {
     let by_chief: Vec<_> = evolving
         .team_changes
         .iter()
-        .filter(|c| c.by.starts_with("the chief, from"))
+        .filter(|c| c.by.starts_with("the project lead, from"))
         .collect();
     assert_eq!(by_chief.len(), 1, "{:#?}", evolving.team_changes);
     assert_eq!(by_chief[0].round, Some(5));
