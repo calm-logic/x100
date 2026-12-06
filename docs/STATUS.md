@@ -17,10 +17,11 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   The builder's full run before the groups (load 25) took 83 minutes with 37 failures and 2
   timeouts. The full default profile on a quiet machine (load 1.7 at the start, 3.4 at the end,
   Linux/WSL2, 32 cores) took 9 min 39 s by `time` (nextest reported 632 s): 1,808 passed, 10
-  failed, 1 timed out, 40 skipped. The 11 that did not pass all need Claude Code, which is
-  2.1.337 here, and pass with 2.1.332 (`claude_terminal`, `real_terminal`, `real_e2e`,
-  `x100d::terminal` and `sandbox_real`): the driver does not work with 2.1.337 yet, and the same
-  tests fail on main. The run was bounded by `real_e2e` waiting out its 600 s limit.
+  failed, 1 timed out, 40 skipped, bounded by `real_e2e` waiting out its 600 s limit. The 11 that did not pass all need Claude Code, which is
+  2.1.337 here, and passed with 2.1.332. The cause was in the test provider: 2.1.337 streams
+  its session title request, which took a scripted reply (`docs/HARNESSES.md`). With the
+  provider answering it, `claude_terminal` (9), `x100d::terminal`, `x100d::sandbox_real`,
+  `x100-app::real_terminal` and `real_e2e` pass on 2.1.337, and `claude_terminal` on 2.1.332 as well.
   Not verified on macOS.
 
 - **Build K2-A, skills library, read-only assets, and clean deletion of notes/scratchpads (2026-12-06).**
