@@ -27,28 +27,18 @@ Follow [Getting started](README.md#getting-started) in the README: rustup, a few
   after an issue where a maintainer agrees.
 - **Change the code and its document together.** If your change makes a document wrong, fix the document in the
   same pull request. Nothing is kept for compatibility: replace the old form rather than leaving both.
-- **Stored data is not kept compatible before the first release.** Until x100 is released, the rule above
-  covers what projects have stored too: a change may give an event kind or field a new shape or meaning, or
-  remove it, and a log an earlier build wrote may stop being readable. Say so in the pull request.
-  **Decided by the owner, 2026-11-29:** "a change may break the log of a project in use, but only with a tested
-  one-off migration in the same change, named in its report, which the builder runs before restarting." The
-  migration is a script under `scripts/`, run on the daemon's data directory with the daemon stopped, with a test
-  that runs it on a copy of a log in the old shape. It is deleted in the next change after it has been run, and
-  each says its place in the order among the migrations not yet run. A row of the log is never deleted, since
-  its sequence numbers must run on with no gap and other events cite them: a migration replaces it in place with
-  `{"removed":{"migration":"<its date>","what":…}}`, an event that changes nothing and that the Log shows as
-  "Removed by the migration of <its date>: …".
-  `cargo test -p x100-store --test stored_logs` replays the fixtures in `crates/x100-store/tests/stored_logs/`.
-  When your change alters the shape of a stored event, a transcript entry, a terminal chunk or the daemon's log,
-  commit it, then run `scripts/save-stored-log.sh` on that commit with a clean tree. Add the new
-  `crates/x100-store/tests/stored_logs/<commit>/` directory, and delete the fixtures your build can no longer
-  read, in a follow-up commit of the same pull request. `X100_FIXTURES="memory scratchpad"` limits it to
-  the named scenarios when the change touches only some events. The script replaces this machine's paths and stops if
-  anything in the fixtures still names it; read the fixtures before you commit them all the same.
-
-  The planned-task migration ran on both live projects and its script was retired. When upgrading an older
-  store that still contains `list_planned_tasks` calls, retrieve `scripts/migrate-planned-tasks.py` from
-  commit `ce3c43f3` and follow its stopped-daemon instructions before running any recording-evidence migration.
+- **Stored data is not kept compatible.** **Decided by the owner, 2026-12-05:** "No backward compatibility
+  with existing projects, x100's own included. A change may change any stored shape with no migration.
+  Fixtures are regenerated from the current build and checked by a round trip only." A change may give an
+  event kind or field a new shape or meaning, or remove it, and a log an earlier build wrote may stop being
+  readable. Say so in the pull request. Write no migration script and no code that reads the old shape.
+  `cargo test -p x100-store --test stored_logs` plays a daemon through each kind of stored data and reads it
+  back, so a build is checked against what it writes. When your change alters the shape of a stored event, a
+  transcript entry, a terminal chunk or the daemon's log, commit it, then run `scripts/save-stored-log.sh` on
+  that commit with a clean tree. Add the new `crates/x100-store/tests/stored_logs/<commit>/` directory and
+  delete the previous one in a follow-up commit of the same pull request. The script replaces this machine's
+  paths and stops if anything in the fixtures still names it; read the fixtures before you commit them all
+  the same.
 - **Test what users can observe.** Tests run on a scripted fake harness and a fake clock, so they are free and
   repeat exactly. Never make a default test call a real model provider; such tests are marked `#[ignore]`.
 - **Run the four checks** before you open the pull request. CI runs the same on Linux and macOS:
@@ -71,12 +61,16 @@ Follow [Getting started](README.md#getting-started) in the README: rustup, a few
 
 ## Commits and pull requests
 
-- Write commit subjects as a plain sentence about what is now true, for example "The chief deploys without linking
+- Write commit subjects as a plain sentence about what is now true, for example "The lead deploys without linking
   when no existing Homebox project is named".
 - In the pull request, say why the change is needed, what changed, and how you checked it. Paste what you
   observed. If a check could not run on your machine, say so.
-- Prose in documents, comments and pull requests is plain and direct, with no em dashes. Comments say why, not
-  what.
+- Prose in documents and pull requests is plain and direct, with no em dashes.
+- Write no comments in code, doc comments included. A comment stays only where a check fails without it, such
+  as the doc comments on `x100-proto/src/methods.rs` that the `PROTOCOL.md` test reads. A rule that must hold
+  goes into a type, an assertion or a test. Existing comments are removed in a later sweep.
+- When a pattern is about to get a third copy, refactor so the three share one implementation first. Keep
+  code flat: early returns, small functions, no wrapper that only forwards a call.
 
 ## Coding agents
 

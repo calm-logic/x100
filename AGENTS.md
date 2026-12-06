@@ -4,7 +4,7 @@ Guidance for anyone changing this repository, people and coding agents alike. `C
 propose a change.
 
 x100 is an agentic management environment: a Rust desktop app and terminal interface that run teams of coding
-agents as an organisation. You talk to one chief agent per project; the chief forms a team of leads, and leads run
+agents as an organisation. You talk to one lead agent per project, the project lead; it forms a team of team leads, and team leads run
 workers. A local daemon owns the projects and runs the agents; the app and the terminal interface are its
 clients.
 
@@ -77,13 +77,12 @@ pass count and each prerequisite skip. Tests include the rule from
 ## Rules
 
 - Nothing is kept for compatibility. When a design changes, change the code and the document together and
-  delete the old form. Until x100's first release this covers what projects have stored too: a log written by
-  an earlier build may stop being readable. **Decided by the owner, 2026-11-29:** "a change may break the log of
-  a project in use, but only with a tested one-off migration in the same change, named in its report, which the
-  builder runs before restarting." The script is deleted in the next change after it has been run. A change to
-  the shape of a stored event, a transcript entry, a terminal chunk or the daemon's log replaces the saved
-  fixtures with ones from its own build, so `cargo test -p x100-store --test stored_logs` checks that a build
-  reads what it writes. `CONTRIBUTING.md` says how.
+  delete the old form. **Decided by the owner, 2026-12-05:** "No backward compatibility with existing projects,
+  x100's own included. A change may change any stored shape with no migration. Fixtures are regenerated from the
+  current build and checked by a round trip only." A change to the shape of a stored event, a transcript entry,
+  a terminal chunk or the daemon's log regenerates the fixture with `scripts/save-stored-log.sh`, and
+  `cargo test -p x100-store --test stored_logs` checks that the build reads what it writes. `CONTRIBUTING.md`
+  says how.
 - Report what you observed. If a check was not run, or could not run on your machine, say so.
 - Never claim a platform you did not check. Without a Mac, say "not verified on macOS"; hosted CI shows only
   what its jobs run.
@@ -96,7 +95,15 @@ pass count and each prerequisite skip. Tests include the rule from
 - A choice marked **decided** in the documents changes only with a maintainer's agreement.
 - x100 shares no code with any other project. Take ideas, not code.
 - Stop only processes you started. Never kill by port number or name pattern.
-- Prose in documents and comments is plain and direct, with no em dashes. Comments say why, not what.
+- Prose in documents is plain and direct, with no em dashes.
+- **No comments in code. Decided by the owner, 2026-12-05.** Doc comments are included. A comment stays only
+  where a check fails without it, such as the doc comments on `x100-proto/src/methods.rs` that the
+  `PROTOCOL.md` test reads. A rule that must hold goes into a type, an assertion or a test, and a name says
+  what a comment would. Existing comments are removed in a later sweep; do not add new ones.
+- **Rule of three.** When a pattern is about to get a third copy, refactor first so the three share one
+  implementation. Two copies are allowed.
+- **Flat code.** Early returns and small functions over nesting; no wrapper that only forwards a call, no
+  layer between a question and its answer that does not change it.
 - **No hand-built commits. Decided by the owner, 2026-12-01.** Agents only commit their own edits and bring main
   in with an ordinary `git merge`. No `git commit-tree`, `git read-tree`, checking out another ref's tree over
   the worktree, choosing a commit's parents by hand, or rebase or reset of shared history. A conflict is
