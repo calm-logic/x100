@@ -73,20 +73,16 @@ steps = [
 [[turn]]
 when = { input_contains = "A message from the builder." }
 steps = [
-  { call = { set_up_project = { name = "x100", intent = "x100 builds x100.", brief = "One change." } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nx100 builds x100." } } },
+  { call = { raise_task = { title = "Ship it", ask = "One change.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { write_spec = { spec = "brd", status = "draft", body = "- BRD-1: x100 builds x100." } } },
   { call = { write_spec = { spec = "prd", status = "draft", body = "- PRD-1: A change lands on main." } } },
   { call = { write_spec = { spec = "add", status = "draft", body = "- ADD-1: One Cargo workspace." } } },
-  { call = { initialize_project = {} } },
   { call = { message = { to = "builder", body = "set up", attachments = [] } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Ship it" }
-steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the workspace.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build it", ask = "One change.", attachments = [] } }, effort = "low" } }, save = "it" },
-  { call = { wait = { task = "{{input:Task}}", progress = { note = "The change is with Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{requested.task}}", progress = { note = "The change is with Tech.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -103,7 +99,7 @@ steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   # A merge whose check passed before, on the same files, lands in the accept itself, and the
   # report goes up; one still checked refuses the report, and the wait lasts until it lands.
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Shipped." } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Shipped.", coverage = [{ spec = "BRD: Request", requirement = "Build and land the workspace change", met = true, how = "The Rust worker ran the checks and Tech accepted its landing." }] } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The change's merge is checked.", done = 80 } } } },
 ]
 
@@ -111,7 +107,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "It landed on main." }
 repeat = true
 steps = [
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Shipped." } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Shipped.", coverage = [{ spec = "BRD: Request", requirement = "Build and land the workspace change", met = true, how = "The Rust worker ran the checks and Tech accepted its landing." }] } } },
 ]
 
 [[turn]]
@@ -327,7 +323,15 @@ async fn open(
     let client = env.client().await;
     let project = client
         .request(CreateProject {
-            dir: open_on_folder.then(|| repo.display().to_string()),
+            source: if open_on_folder {
+                x100_proto::ProjectSource::Local {
+                    path: repo.display().to_string(),
+                }
+            } else {
+                x100_proto::ProjectSource::New {
+                    name: "Dogfood".into(),
+                }
+            },
             settings: None,
         })
         .await
@@ -660,7 +664,9 @@ async fn a_link_that_leads_to_credentials_is_refused_naming_them() {
     let client = env.client().await;
     let project = client
         .request(CreateProject {
-            dir: None,
+            source: x100_proto::ProjectSource::New {
+                name: "Project".into(),
+            },
             settings: None,
         })
         .await
@@ -718,7 +724,9 @@ async fn a_detached_checkout_is_refused_and_left_as_it_was() {
     let client = env.client().await;
     let refused = client
         .request(CreateProject {
-            dir: Some(repo.display().to_string()),
+            source: x100_proto::ProjectSource::Local {
+                path: repo.display().to_string(),
+            },
             settings: None,
         })
         .await

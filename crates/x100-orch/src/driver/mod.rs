@@ -202,8 +202,6 @@ struct Actor_ {
     ended: bool,
     offer: Option<ModelOffer>,
     turn: Option<Turn>,
-    /// It was started before the project had code, in the scratch directory.
-    scratch: bool,
     /// Its terminal's output, redacted as it arrives.
     screen: redact::Screen,
     /// Tool calls of the turn in progress without their results yet, oldest first.
@@ -278,7 +276,6 @@ pub(crate) async fn run(
         ended: false,
         offer: None,
         turn: None,
-        scratch: false,
         screen: redact::Screen::new(&actor_redactor),
         open: Vec::new(),
         handing_off: None,
@@ -401,8 +398,11 @@ impl Actor_ {
                 (dir, branches::hands_out(s, agent))
             })
             .await;
-        self.scratch = dir.is_none();
-        let dir = dir.unwrap_or_else(|| self.ctx.store.scratch());
+        let Some(dir) = dir else {
+            return self
+                .fail(error("The project has no code directory".into()))
+                .await;
+        };
         // Held to the end of the driver: it holds the driver's way out.
         let placed = match spec::place(
             &self.shared,
@@ -425,12 +425,7 @@ impl Actor_ {
             self.login = spec::login(&self.shared, choice.harness, &*harness)
                 .map(crate::sandbox::ShownLogin::now);
         }
-        let workspace = spec::workspace(
-            self.scratch,
-            hands_out,
-            placed.contained,
-            placed.toolchain.as_deref(),
-        );
+        let workspace = spec::workspace(hands_out, placed.contained, placed.toolchain.as_deref());
         let split = self.start_pack(why, workspace).await;
         self.prompt.initial = split.initial.len();
         // The full pack is recorded in the transcript for the builder; only the static system
@@ -1231,7 +1226,6 @@ impl Actor_ {
             last_text: turn.last_text,
             checkpoint: None,
             limit: (self.shared.settings)().turns_without_progress,
-            scratch: self.scratch,
             observed_cache_ttl: self.observed_cache_ttl,
         };
         let harness = self.record.as_ref().map(|r| r.harness);

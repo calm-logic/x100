@@ -34,7 +34,9 @@ fn held() -> (Run, Client, ProjectId, TaskId) {
     let (project, task) = run.rt.block_on(async {
         let project = client
             .request(CreateProject {
-                dir: None,
+                source: x100_proto::ProjectSource::New {
+                    name: "Project".into(),
+                },
                 settings: None,
             })
             .await

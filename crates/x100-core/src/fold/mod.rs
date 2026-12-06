@@ -16,8 +16,7 @@
 //!
 //! A rule that binds only new events, which a log written before the rule may break, is a rule of
 //! admission instead: [`ProjectState::admit`] judges an event against the state before it, and the
-//! store calls it before `apply` on every append but never on replay. Initialization is one: a log
-//! from before it holds a team and no `ProjectInitialized`, and still folds.
+//! store calls it before `apply` on every append but never on replay.
 
 mod daemon;
 mod project;
@@ -156,22 +155,16 @@ impl std::error::Error for FoldError {}
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Corrupt {
+    #[error("{0}")]
+    InvalidBuilderEdit(String),
     #[error("expected event {} next", .expected.0)]
     OutOfOrder { expected: Seq },
     #[error("the log does not start by creating the project")]
     NotCreated,
     #[error("the project was already created")]
     AlreadyCreated,
-    #[error("the project is not set up yet")]
-    NotSetUp,
-    #[error("the project was already set up")]
-    AlreadySetUp,
-    #[error("the project is not initialized yet: its team waits for `initialize_project`")]
-    NotInitialized,
-    #[error("the project was initialized already")]
-    AlreadyInitialized,
-    #[error("the project cannot be initialized yet: {0}")]
-    NotReadyToInitialize(String),
+    #[error("the project has no code directory")]
+    NoCodeDirectory,
     #[error("the project's code directory is set already, and it never moves")]
     CodeDirAlreadySet,
     #[error(transparent)]

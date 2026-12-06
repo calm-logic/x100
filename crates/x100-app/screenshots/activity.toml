@@ -15,7 +15,9 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { input_contains = "Review the turns" }
 steps = [
-  { call = { set_up_project = { name = "Turns", intent = "A look at how the turns went.", brief = "Review the turns." } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nA look at how the turns went." } } },
+  { call = { raise_task = { title = "Review the turns", ask = "Review the turns.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
   { text = "Looking at how the turns went." },
   { ask = "Bash", input = { command = "ls", description = "Run turns analysis script" } },
   { run = "cat x100d.log" },

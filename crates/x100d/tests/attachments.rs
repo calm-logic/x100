@@ -36,18 +36,15 @@ price = { input = 1.0, output = 5.0 }
 
 # The chief's copy of the builder's message, sent back to the builder whole.
 [[turn]]
-when = { start_pack_contains = "PROJECT: not set up yet" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A message from the builder." }
 steps = [
-  { call = { set_up_project = { name = "plans", intent = "Plans.", brief = "Read the plan." } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nPlans." } } },
+  { call = { raise_task = { title = "SHIP", ask = "Read the plan.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { message = { to = "builder", body = "{{input}}", attachments = [] } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: SHIP" }
-steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Reads plans.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Read the plan", ask = "Read the plan attached.", attachments = ["{{input:Attached}}"] } }, effort = "low" } }, save = "it" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Tech reads it.", done = 10 } } } },
+  { call = { wait = { task = "{{requested.task}}", progress = { note = "Tech reads it.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -55,7 +52,7 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A report on Re
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   # The merge lands in the accept, so the report goes up in the same turn.
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Read." } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Read.", coverage = [{ spec = "BRD: Request", requirement = "Read the plan", met = true, how = "Tech reported the attached plan as evidence." }] } } },
 ]
 
 # The builder's comment on the finished task, sent back to the builder whole.

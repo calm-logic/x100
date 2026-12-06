@@ -18,7 +18,7 @@ opens a spec item's thread and c comments on it. Esc leaves a thread or a review
 
 commands:
   projects                         list projects: id, name, agents, live or idle
-  new [--dir DIR] [MESSAGE|-]      make a project, send MESSAGE to its chief if given, print its id
+  new (--name NAME | --dir DIR | --github OWNER/REPO | --gitlab OWNER/REPO) [MESSAGE|-]      make a project, send MESSAGE to its chief if given, print its id
   send [--project ID] MESSAGE|-    send a message to the project's chief, print its id
   chat [--project ID] [-f] [--until TEXT] [--timeout SECS]
                                    print the chat: seq, who, text
@@ -81,7 +81,7 @@ pub enum Command {
     Help,
     Projects,
     New {
-        dir: Option<String>,
+        source: x100_proto::ProjectSource,
         message: Option<String>,
     },
     Send {
@@ -207,7 +207,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
 
 struct Flags {
     project: Option<ProjectId>,
-    dir: Option<String>,
+    source: Option<x100_proto::ProjectSource>,
     last: Option<usize>,
     all: bool,
     raw: bool,
@@ -237,7 +237,7 @@ macro_rules! named {
 fn flags(rest: Vec<String>) -> Result<Flags, String> {
     let mut f = Flags {
         project: None,
-        dir: None,
+        source: None,
         last: None,
         all: false,
         raw: false,
@@ -261,7 +261,32 @@ fn flags(rest: Vec<String>) -> Result<Flags, String> {
                 let v = value("a project id")?;
                 f.project = Some(v.parse().map_err(|e| format!("{v}: {e}"))?);
             }
-            "--dir" => f.dir = Some(value("a folder")?),
+            "--name" | "--dir" | "--github" | "--gitlab" => {
+                use x100_proto::{ProjectSource, RepositoryProvider};
+                if f.source.is_some() {
+                    return Err("Choose only one project source".into());
+                }
+                let input = value("a project source")?;
+                f.source = Some(match a.as_str() {
+                    "--name" => ProjectSource::New { name: input },
+                    "--dir" => ProjectSource::Local { path: input },
+                    _ => {
+                        let (owner, repo) = input
+                            .rsplit_once('/')
+                            .ok_or("Give a repository as owner/repo")?;
+                        let provider = if a == "--github" {
+                            RepositoryProvider::GitHub
+                        } else {
+                            RepositoryProvider::GitLab
+                        };
+                        ProjectSource::Repository {
+                            provider,
+                            owner: owner.into(),
+                            repo: repo.into(),
+                        }
+                    }
+                });
+            }
             "-n" => {
                 let v = value("a number")?;
                 f.last = Some(v.parse().map_err(|_| format!("{v} is not a number"))?);
@@ -339,7 +364,9 @@ fn command(name: &str, rest: Vec<String>) -> Result<Command, String> {
                 return Err("new takes one message; quote it".into());
             }
             Command::New {
-                dir: f.dir,
+                source: f
+                    .source
+                    .ok_or("Choose --name, --dir, --github or --gitlab")?,
                 message: f.positional.pop(),
             }
         }

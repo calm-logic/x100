@@ -73,6 +73,7 @@ pub enum Setting {
     HomeboxLocal,
     HomeboxAddress,
     GitHub(x100_proto::GitHubMethod),
+    GitLab,
     Disconnect(x100_proto::Integration),
     /// Link the project to the Homebox project of this repository, `owner/name`.
     LinkHomebox(String),

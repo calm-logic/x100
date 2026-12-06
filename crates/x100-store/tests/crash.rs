@@ -42,6 +42,7 @@ fn every_event_and_entry_a_killed_writer_reported_is_there_after_reopening() {
     let ceo = x100_core::id::AgentId::from_u128(1);
     let (mut last_event, mut last_entry) = (0u64, 0u64);
     let mut kills_with_progress = 0;
+    let mut kills_with_transcript = 0;
 
     for round in 0..40u32 {
         let mut child = Command::new(env!("CARGO_BIN_EXE_x100-store-appender"))
@@ -58,9 +59,21 @@ fn every_event_and_entry_a_killed_writer_reported_is_there_after_reopening() {
             }
         });
 
-        // The first round waits for one committed event, so there is a project to reopen however
-        // slow the machine is. Later rounds may kill the child while it is still opening.
-        let first = (round == 0).then(|| rx.recv().unwrap());
+        // In most rounds, let the child get into its write loop before counting down to SIGKILL.
+        // The other rounds also exercise killing it while it opens an existing log.
+        let first = if !round.is_multiple_of(4) || round == 0 {
+            match rx.recv_timeout(Duration::from_secs(30)) {
+                Ok(line) => Some(line),
+                Err(e) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    reader.join().unwrap();
+                    panic!("round {round}, seed {seed}: writer never reported: {e}");
+                }
+            }
+        } else {
+            None
+        };
         thread::sleep(Duration::from_millis(40 + rng.next() % 200));
         child.kill().unwrap();
         child.wait().unwrap();
@@ -113,9 +126,14 @@ fn every_event_and_entry_a_killed_writer_reported_is_there_after_reopening() {
         for (i, (pos, _)) in entries.iter().enumerate() {
             assert_eq!(pos.0, i as u64 + 1);
         }
+        kills_with_transcript += u32::from(entry > last_entry);
         last_event = stored.len() as u64;
         last_entry = entries.len() as u64;
     }
+    assert!(
+        kills_with_transcript > 0,
+        "the child never reported a committed transcript"
+    );
     println!("40 kills: {last_event} events and {last_entry} transcript entries survived");
     assert!(
         kills_with_progress >= 20,

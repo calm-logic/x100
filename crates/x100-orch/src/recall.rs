@@ -279,7 +279,7 @@ fn search_log(store: &ProjectStore, query: &str, limit: usize) -> Result<Vec<Hit
         for e in page {
             if !matches!(
                 &e.event,
-                ProjectEvent::SetUp(_)
+                ProjectEvent::Created { .. }
                     | ProjectEvent::Renamed(_)
                     | ProjectEvent::ObjectiveSet { .. }
                     | ProjectEvent::Round { .. }
@@ -354,9 +354,7 @@ pub(crate) fn readable(event: &ProjectEvent) -> Option<(&'static str, String)> {
                 format!("operation {} proposed", action.id),
             )
         }
-        ProjectEvent::SetUp(i) | ProjectEvent::Renamed(i) => {
-            ("project", format!("{}: {}", i.name, i.intent))
-        }
+        ProjectEvent::Renamed(i) => ("project", format!("{}: {}", i.name, i.intent)),
         // Never the command: it is the builder's and hidden from every agent.
         ProjectEvent::ObjectiveSet { objective, .. } => (
             "objective",

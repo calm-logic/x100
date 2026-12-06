@@ -1,3 +1,4 @@
+mod creation;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -32,7 +33,7 @@ pub fn list(hub: &Hub) -> ProjectList {
                 let project = p.project();
                 ProjectSummary {
                     project: id,
-                    name: project.and_then(|p| p.name()).map(str::to_owned),
+                    name: project.map(|p| p.name()).map(str::to_owned),
                     dir: project
                         .and_then(|p| p.code_dir.as_ref())
                         .map(|d| d.display().to_string()),
@@ -53,15 +54,7 @@ pub fn get(hub: &Hub, p: GetProject) -> Result<ProjectState, RpcError> {
 /// A new project: its store in the daemon's data directory under its id, and its CEO. On an
 /// existing folder, that folder is its code directory from the start.
 pub async fn create(hub: &Hub, p: CreateProject) -> Result<ProjectCreated, RpcError> {
-    let rejected = |m: String| RpcError::new(ErrorCode::Rejected, m);
-    let code_dir = match &p.dir {
-        None => None,
-        Some(dir) => Some(existing_folder(hub, Path::new(dir)).map_err(rejected)?),
-    };
-    let scripted = hub.config.scripts_dir.is_some();
-    let settings = p
-        .settings
-        .unwrap_or_else(|| hub.log.with_state(|d| defaults::settings(d, scripted)));
+    let _creation = hub.creating_project.lock().await;
     if hub
         .log
         .with_state(|d| d.machines().all(|m| m.harnesses.is_empty()))
@@ -71,49 +64,55 @@ pub async fn create(hub: &Hub, p: CreateProject) -> Result<ProjectCreated, RpcEr
             "no harness is available on this machine, so no agent could work",
         ));
     }
-
+    let rejected = |m: String| RpcError::new(ErrorCode::Rejected, m);
+    let scripted = hub.config.scripts_dir.is_some();
+    let settings = p
+        .settings
+        .unwrap_or_else(|| hub.log.with_state(|d| defaults::settings(d, scripted)));
+    let owns_directory = !matches!(p.source, x100_proto::ProjectSource::Local { .. });
+    let (name, code_dir) = creation::prepare(hub, p.source).await.map_err(rejected)?;
     let clock = Arc::clone(&hub.clock);
     let id = new_id(&*clock, ProjectId::new);
-    let (store, opened) = {
-        let (dir, clock) = (project_dir(&hub.config.data_dir, id), Arc::clone(&clock));
-        let code = code_dir.clone();
-        let clean = hub.vault.redactor();
-        blocking(move || {
-            let (store, opened) = open_store(&dir, code.as_deref(), clock)?;
-            store
-                .index_threads(move |s| clean.redact_str(s))
-                .map_err(|e| e.to_string())?;
-            Ok::<_, String>((store, opened))
-        })
-        .await
-        .map_err(rejected)?
-    };
-    // A creation cut short after this leaves an empty log, which the daemon skips on start.
-    let log = hub.log.clone();
-    blocking(move || log.append(Actor::Builder, DaemonEvent::ProjectAdded { project: id }))
-        .await
-        .map_err(|e| store_error(&e))?;
-    let mut events = vec![(
-        Actor::Builder,
-        ProjectEvent::Created {
-            ceo: new_id(&*clock, AgentId::new),
-            charter: "Own this project, from what the builder asks for to a result the builder \
-                          accepts."
-                .into(),
-            effort: defaults::ceo_effort(),
-            settings,
-        },
-    )];
-    if let Some(dir) = code_dir {
-        events.push((Actor::Builder, ProjectEvent::CodeDirSet { dir }));
-    }
-    if let Some(opened) = opened {
-        events.push((Actor::Builder, ProjectEvent::Opened(opened)));
-    }
-    let log = store.log.clone();
-    blocking(move || log.append_all(events))
-        .await
-        .map_err(|e| store_error(&e))?;
+    let clean = hub.vault.redactor();
+    let directory = project_dir(&hub.config.data_dir, id);
+    let daemon_log = hub.log.clone();
+    let store = blocking(move || {
+        let claim = std::fs::create_dir_all(directory.parent().expect("the project's store parent"))
+            .and_then(|()| std::fs::create_dir(&directory));
+        if let Err(error) = claim {
+            if owns_directory {
+                let _ = std::fs::remove_dir_all(&code_dir);
+            }
+            return Err(rejected(error.to_string()));
+        }
+        let persist = || {
+            let (store, opened) = open_store(&directory, &code_dir, Arc::clone(&clock))
+                .map_err(rejected)?;
+            store.index_threads(move |s| clean.redact_str(s)).map_err(|e| rejected(e.to_string()))?;
+            store.log.append_all(vec![
+                (Actor::Builder, ProjectEvent::Created {
+                    name,
+                    ceo: new_id(&*clock, AgentId::new),
+                    charter: "Own this project, from what the builder asks for to a result the builder accepts.".into(),
+                    effort: defaults::ceo_effort(),
+                    settings,
+                }),
+                (Actor::Builder, ProjectEvent::CodeDirSet { dir: code_dir.clone() }),
+                (Actor::Builder, ProjectEvent::Opened(opened)),
+            ]).map_err(|e| store_error(&e))?;
+            daemon_log.append(Actor::Builder, DaemonEvent::ProjectAdded { project: id })
+                .map_err(|e| store_error(&e))?;
+            Ok(store)
+        };
+        let result: Result<_, RpcError> = persist();
+        if result.is_err() {
+            let _ = std::fs::remove_dir_all(directory);
+            if owns_directory {
+                let _ = std::fs::remove_dir_all(code_dir);
+            }
+        }
+        result
+    }).await?;
     hub.open_project(id, store.clone());
     hub.start_project(id, store);
     Ok(ProjectCreated { project: id })
@@ -142,30 +141,24 @@ fn existing_folder(hub: &Hub, dir: &Path) -> Result<PathBuf, String> {
 
 fn open_store(
     dir: &Path,
-    code: Option<&Path>,
+    code: &Path,
     clock: Arc<dyn x100_core::time::Clock>,
-) -> Result<(ProjectStore, Option<Opened>), String> {
-    let opened = match code {
-        Some(code) => {
-            let cannot =
-                |e: x100_store::Error| format!("{} cannot be a project: {e}", code.display());
-            let git = Git::new(code);
-            // Asked before `prepare`, so a refused folder is left as it was. A folder with no
-            // repository yet gets one with a branch.
-            if code.join(".git").exists()
-                && let Err(e) = git.current_branch(code)
-            {
-                return Err(format!(
-                    "{} has no branch checked out, so x100 has nowhere to merge the builder's \
+) -> Result<(ProjectStore, Opened), String> {
+    let cannot = |e: x100_store::Error| format!("{} cannot be a project: {e}", code.display());
+    let git = Git::new(code);
+    // Asked before `prepare`, so a refused folder is left as it was. A folder with no
+    // repository yet gets one with a branch.
+    if code.join(".git").exists()
+        && let Err(e) = git.current_branch(code)
+    {
+        return Err(format!(
+            "{} has no branch checked out, so x100 has nowhere to merge the builder's \
                      work: check out a branch and try again ({e})",
-                    code.display()
-                ));
-            }
-            let (added, held) = git.prepare_holding().map_err(cannot)?;
-            Some(git.opened(added, held).map_err(cannot)?)
-        }
-        None => None,
-    };
+            code.display()
+        ));
+    }
+    let (added, held) = git.prepare_holding().map_err(cannot)?;
+    let opened = git.opened(added, held).map_err(cannot)?;
     let store = ProjectStore::open(dir, clock).map_err(|e| format!("{}: {e}", dir.display()))?;
     Ok((store, opened))
 }

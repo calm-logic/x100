@@ -45,6 +45,7 @@ fn project() -> P {
     b.push(
         Actor::Builder,
         ProjectEvent::Created {
+            name: "Fernleaf".into(),
             ceo,
             charter: "Own the outcome.".into(),
             effort: EffortRange::FULL,
@@ -68,7 +69,7 @@ fn project() -> P {
             dir: "/code/shop".into(),
         },
     );
-    b.set_up(ceo, "Shop", "A shop.");
+    b.rename(ceo, "Shop", "A shop.");
     let lead = b.id(AgentId::new);
     b.push(
         Actor::Agent(ceo),

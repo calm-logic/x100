@@ -149,9 +149,6 @@ pub(crate) fn retired(r: RetireReason) -> &'static str {
         RetireReason::CannotCompact => "it could not compact",
         RetireReason::AgentRetired => "the agent was retired",
         RetireReason::Unfit(why) => unfit(why),
-        RetireReason::ProjectSetUp => {
-            "the project was set up, and work goes on in its code directory"
-        }
         RetireReason::SandboxChanged => {
             "what the project's sandboxes show changed, and a new sandbox shows it"
         }

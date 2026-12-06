@@ -30,7 +30,9 @@ use x100_proto::{
 
 const START: Timestamp = Timestamp::from_millis(1_794_387_600_000);
 const HOUR: Duration = Duration::from_secs(3600);
-const RUN: Duration = Duration::from_secs(30);
+/// How long a step may take before the test gives up: a guard against a hang. With other builds
+/// running on the machine a step took more than the 30 seconds this was.
+const RUN: Duration = Duration::from_secs(90);
 
 /// The chief forms a lead, Dev, which hands four tasks to new workers. The first worker reports
 /// the login's five-hour window at 96 percent and notes its progress, so it is in flight. The
@@ -96,7 +98,9 @@ impl Run {
         };
         let project = client
             .request(CreateProject {
-                dir: None,
+                source: x100_proto::ProjectSource::New {
+                    name: "Project".into(),
+                },
                 settings: Some(settings),
             })
             .await
@@ -365,15 +369,13 @@ efforts = ["low", "medium", "high"]
 price = {{ input = 1.0, output = 5.0 }}
 
 [[turn]]
-when = {{ start_pack_contains = "PROJECT: not set up yet" }}
-steps = [{{ call = {{ set_up_project = {{ name = "Twenty", intent = "Twenty agents at once.", brief = "Start: build it all." }} }} }}]
-
-[[turn]]
-when = {{ start_pack_contains = "ROLE: Chief\n", input_contains = "Start: " }}
-steps = [
+when = {{ start_pack_contains = "ROLE: Chief\n", input_contains = "A message from the builder." }}
+steps = [{{ call = {{ write_spec = {{ spec = "brd", status = "draft", body = "Business requirements\n## Request\nTwenty agents at once." }} }} }},
+  {{ call = {{ raise_task = {{ title = "Start: build it all", ask = "Start: build it all.", attachments = [], serves = {{ spec = "brd", section = "Request" }} }} }}, save = "requested" }},
+  {{ call = {{ start_task = {{ task = "{{{{requested.task}}}}" }} }} }},
   {{ call = {{ form_team = {{ leads = [{{ role = "Dev", charter = "Does the work.", effort = {{ min = "low", max = "high" }}, budget = 20000000 }}] }} }}, save = "team" }},
   {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Dev}}}}" }}, task = {{ new = {{ title = "plan", ask = "Hand out the work.", attachments = [] }} }}, effort = "low" }} }} }},
-  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Handed to Dev." }} }} }},
+  {{ call = {{ report = {{ task = "{{{{requested.task}}}}", outcome = "completed", summary = "Handed to Dev.", coverage = [{{ requirement = "Hand the work out", spec = "BRD: Request", met = true, how = "Delegated the work to Dev." }}] }} }} }},
 ]
 
 [[turn]]
@@ -511,7 +513,9 @@ async fn twenty_agents_run_a_scripted_project_to_the_end_within_the_caps() {
     };
     let project = client
         .request(CreateProject {
-            dir: None,
+            source: x100_proto::ProjectSource::New {
+                name: "Project".into(),
+            },
             settings: Some(settings),
         })
         .await
@@ -688,15 +692,13 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "PROJECT: not set up yet" }
-steps = [{ call = { set_up_project = { name = "Limited", intent = "One login, used up.", brief = "Start: build it." } } }]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Start: " }
-steps = [
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A message from the builder." }
+steps = [{ call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nOne login, used up." } } },
+  { call = { raise_task = { title = "Start: build it", ask = "Start: build it.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { form_team = { leads = [{ role = "Dev", charter = "Does the work.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "build", ask = "Build it.", attachments = [] } }, effort = "low" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Handed to Dev." } } },
+  { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "Handed to Dev.", coverage = [{ requirement = "Hand out the work", spec = "BRD: Request", met = true, how = "Delegated the build to Dev." }] } } },
 ]
 
 [[turn]]
@@ -762,7 +764,10 @@ async fn a_limit_through_the_daemon_spends_the_login_until_the_time_in_the_zone_
 #[tokio::test(flavor = "multi_thread")]
 async fn a_reset_that_fell_due_while_the_daemon_was_stopped_fires_when_it_starts_and_the_queue_drains()
  {
-    const AHEAD: u64 = 20;
+    // The window resets this long after the first worker reports it, on the real clock, and all
+    // four workers must have queued by then, as `sent.elapsed()` checks. Twenty seconds was not
+    // enough with other builds running beside the test.
+    const AHEAD: u64 = 45;
     let env = Env::new();
     let scripts = env.dir.path().join("restart-scripts");
     std::fs::create_dir_all(&scripts).unwrap();
@@ -779,7 +784,9 @@ async fn a_reset_that_fell_due_while_the_daemon_was_stopped_fires_when_it_starts
                 "input_contains = \"Hand out the work.\" }}\nsteps = [\n  {{ windows = [{{ name = \"5-hour\", used = 96, resets_in_secs = {AHEAD} }}] }},\n"
             ),
         );
-    assert!(script.contains("used = 96, resets_in_secs = 20 }] },\n  { call = { delegate"));
+    assert!(script.contains(&format!(
+        "used = 96, resets_in_secs = {AHEAD} }}] }},\n  {{ call = {{ delegate"
+    )));
     std::fs::write(scripts.join("subscription.toml"), script).unwrap();
     let args = vec![
         "--data-dir".into(),
@@ -809,7 +816,9 @@ async fn a_reset_that_fell_due_while_the_daemon_was_stopped_fires_when_it_starts
     };
     let project = client
         .request(CreateProject {
-            dir: None,
+            source: x100_proto::ProjectSource::New {
+                name: "Project".into(),
+            },
             settings: Some(settings),
         })
         .await
@@ -866,24 +875,36 @@ async fn a_reset_that_fell_due_while_the_daemon_was_stopped_fires_when_it_starts
         })
         .await
         .expect("the queue drains after the restart");
-    let log = match client
-        .request(ReadLog {
-            log: LogId::Daemon,
-            page: Page::OldestFirst {
-                after: None,
-                limit: 10_000,
-            },
-        })
-        .await
-        .unwrap()
-    {
-        LogPage::Daemon { events } => events,
-        LogPage::Project { .. } => unreachable!(),
+    // The queue can drain from the window's own state before the job that records the reset has
+    // appended it, so the log is read until the event is in it, not once.
+    let until = std::time::Instant::now() + RUN;
+    let reset = loop {
+        let log = match client
+            .request(ReadLog {
+                log: LogId::Daemon,
+                page: Page::OldestFirst {
+                    after: None,
+                    limit: 10_000,
+                },
+            })
+            .await
+            .unwrap()
+        {
+            LogPage::Daemon { events } => events,
+            LogPage::Project { .. } => unreachable!(),
+        };
+        if let Some(found) = log
+            .into_iter()
+            .find(|e| matches!(&e.event, x100_core::event::DaemonEvent::WindowReset { .. }))
+        {
+            break found;
+        }
+        assert!(
+            std::time::Instant::now() < until,
+            "the overdue reset job fired and recorded the reset"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
     };
-    let reset = log
-        .iter()
-        .find(|e| matches!(&e.event, x100_core::event::DaemonEvent::WindowReset { .. }))
-        .expect("the overdue reset job fired and recorded the reset");
     assert!(reset.at >= resets);
 }
 

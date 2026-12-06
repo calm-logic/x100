@@ -30,21 +30,18 @@ price = { input = 1.0, output = 5.0 }
 when = { input_contains = "In reply to: " }
 steps = [
   { usage = { input = 1000, output = 100, cost_micros = 250000 } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Done.", no_evidence = "Nothing to show." } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Done.", no_evidence = "Nothing to show.", coverage = [{ requirement = "Record the request", spec = "BRD: Request", met = true, how = "Read the draft BRD." }] } } },
 ]
 
 [[turn]]
 when = { input_contains = "A message from the builder." }
 steps = [
-  { call = { set_up_project = { name = "Shelf", intent = "Lend books.", brief = "Lend books." } } },
-]
-
-[[turn]]
-when = { input_contains = "A task for you: Shelf" }
-steps = [
+  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nLend books." } } },
+  { call = { raise_task = { title = "Lend books", ask = "Lend books.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
   { usage = { input = 1000, output = 100, cost_micros = 250000 } },
   { call = { message = { to = "builder", body = "Should the page be green or blue?", attachments = [] } }, save = "q" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Asked.", done = 10 } } } },
+  { call = { wait = { task = "{{requested.task}}", progress = { note = "Asked.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -52,7 +49,7 @@ when = { input_contains = "A task for you: Round" }
 repeat = true
 steps = [
   { usage = { input = 1000, output = 100, cost_micros = 250000 } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Done.", no_evidence = "Nothing to show." } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Done.", no_evidence = "Nothing to show.", coverage = [{ requirement = "Record the request", spec = "BRD: Request", met = true, how = "Read the draft BRD." }] } } },
 ]
 
 [[turn]]
@@ -133,14 +130,11 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { input_contains = "A message from the builder." }
 steps = [
-  { call = { set_up_project = { name = "Shelf", intent = "Lend books.", brief = "Lend books." } } },
-]
-
-[[turn]]
-when = { input_contains = "A task for you: Shelf" }
-steps = [
+  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nLend books." } } },
+  { call = { raise_task = { title = "Lend books", ask = "Lend books.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
   { usage = { input = 1000, output = 100, cost_micros = 250000 } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Done.", no_evidence = "Nothing to show." } } },
+  { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "Done.", no_evidence = "Nothing to show.", coverage = [{ requirement = "Record the request", spec = "BRD: Request", met = true, how = "Read the request back from the draft BRD." }] } } },
 ]
 
 [[turn]]
@@ -162,7 +156,11 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { input_contains = "A message from the builder." }
 steps = [
-  { call = { set_up_project = { name = "Shelf", intent = "Lend books.", brief = "Lend books." } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nLend books." } } },
+  { call = { raise_task = { title = "Lend books", ask = "Lend books.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
+  { usage = { input = 1000, output = 100, cost_micros = 100000 } },
+  { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "Done.", no_evidence = "Nothing to show.", coverage = [{ requirement = "Record the request", spec = "BRD: Request", met = true, how = "Read the draft BRD." }] } } },
 ]
 
 [[turn]]
@@ -170,7 +168,7 @@ when = { input_contains = "A task for you: " }
 repeat = true
 steps = [
   { usage = { input = 1000, output = 100, cost_micros = 100000 } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Done.", no_evidence = "Nothing to show." } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Done.", no_evidence = "Nothing to show.", coverage = [{ requirement = "Record the request", spec = "BRD: Request", met = true, how = "Read the draft BRD." }] } } },
 ]
 
 [[turn]]

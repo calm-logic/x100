@@ -130,10 +130,6 @@ pub enum Stuck {
     /// them or takes work up, or anything new reaches it. A log from before the reminders holds
     /// none, so its old messages are never brought up.
     Unanswered { messages: Vec<MessageId> },
-    /// For the chief: the project has a team and was never initialized, as a project an earlier
-    /// build made before `initialize_project` existed was left, so no lead or worker can join its
-    /// team. Leaves when the chief initializes it.
-    NotInitialized,
 }
 
 /// What tells two items apart across changes, so an item still waiting is the same item.
@@ -149,7 +145,6 @@ pub enum Key {
     Unanswered(AgentId),
     WaitedTooLong(AgentId),
     DriversFailed(AgentId),
-    NotInitialized(AgentId),
     Stopped(StopTarget),
     Paused,
     Harness(HarnessId),
@@ -197,7 +192,6 @@ impl Waiting {
                 Stuck::Unanswered { .. } => Key::Unanswered(*agent),
                 Stuck::WaitedTooLong { .. } => Key::WaitedTooLong(*agent),
                 Stuck::DriversFailed { .. } => Key::DriversFailed(*agent),
-                Stuck::NotInitialized => Key::NotInitialized(*agent),
             },
             WaitingKind::Stopped { target } => Key::Stopped(*target),
             WaitingKind::Paused => Key::Paused,
@@ -369,18 +363,6 @@ impl ProjectState {
     fn stuck(&self, out: &mut Vec<Waiting>) {
         let last = self.builder_last_wrote();
         let ceo = self.project.as_ref().map(|p| p.ceo);
-        if let Some(p) = &self.project
-            && !p.is_initialized()
-            && p.team.members().any(|(a, _)| a != p.ceo)
-        {
-            out.push(Waiting {
-                kind: WaitingKind::Stuck {
-                    agent: p.ceo,
-                    why: Stuck::NotInitialized,
-                },
-                since: p.created,
-            });
-        }
         for a in self.agents.values() {
             let (AgentState::Waiting(AgentWaiting::ForDriver(why)), Some(since)) =
                 (&a.state, self.driver_wait_since.get(&a.id))
@@ -444,7 +426,7 @@ impl ProjectState {
                 .any(|t| self.reflection_of(*t).is_none())
         };
         for a in self.agents.values() {
-            let unread = a.inbox.waiting().next().is_some();
+            let unread = a.inbox.has_waking_item();
             if !unread || a.state == AgentState::Retired || self.stop_holding(a.id).is_some() {
                 continue;
             }
@@ -470,7 +452,7 @@ impl ProjectState {
                 ceo.state,
                 AgentState::Idle | AgentState::Waiting(AgentWaiting::OnWaits)
             )
-            && ceo.inbox.is_empty()
+            && !ceo.inbox.has_waking_item()
         {
             let unread: Vec<_> = self
                 .messages
@@ -523,7 +505,7 @@ impl ProjectState {
     /// still unread, as the list shows it under "drivers failed".
     pub fn held_since(&self, agent: AgentId) -> Option<Timestamp> {
         let a = self.agents.get(&agent)?;
-        let unread = a.inbox.waiting().next().is_some();
+        let unread = a.inbox.has_waking_item();
         if !unread || a.state == AgentState::Retired || self.stop_holding(agent).is_some() {
             return None;
         }

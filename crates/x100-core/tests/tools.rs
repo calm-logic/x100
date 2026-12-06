@@ -237,11 +237,6 @@ fn every_tool_call_round_trips_inside_an_action() {
             team_toml: "[leads]".into(),
             signals: Vec::new(),
         }),
-        ToolCall::SetUpProject {
-            name: "Fernleaf".into(),
-            intent: "A waitlist page for a plant shop.".into(),
-            brief: Some("A landing page with a waitlist.".into()),
-        },
     ];
     for call in calls {
         let action = Action {

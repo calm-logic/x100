@@ -198,6 +198,7 @@ mod tests {
         push(
             &mut state,
             ProjectEvent::Created {
+                name: "Fernleaf".into(),
                 ceo: CEO,
                 charter: "Test".into(),
                 effort: EffortRange::FULL,

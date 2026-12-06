@@ -48,9 +48,11 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "PROJECT: not set up yet", input_contains = "SETUP ENV HTTP" }
+when = { input_contains = "SETUP ENV HTTP" }
 steps = [
-  { call = { set_up_project = { name = "Environment HTTP", intent = "Verify authorized application operations.", brief = "Check the environment HTTP capability." } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nVerify authorized application operations." } } },
+  { call = { raise_task = { title = "Check the environment HTTP capability", ask = "Check the environment HTTP capability.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "setup" },
+  { call = { start_task = { task = "{{setup.task}}" } } },
 ]
 
 [[turn]]
@@ -296,7 +298,12 @@ async fn approve(
 async fn prepared_project(client: &Client, folder: Option<String>) -> ProjectId {
     let project = client
         .request(CreateProject {
-            dir: folder,
+            source: match folder {
+                Some(path) => x100_proto::ProjectSource::Local { path },
+                None => x100_proto::ProjectSource::New {
+                    name: "Environment HTTP".into(),
+                },
+            },
             settings: None,
         })
         .await

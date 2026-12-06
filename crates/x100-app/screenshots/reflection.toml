@@ -89,14 +89,11 @@ steps = [
 [[turn]]
 when = { input_contains = "A message from the builder." }
 steps = [
-  { call = { set_up_project = { name = "Climb", intent = "Raise a number.", brief = "Raise a number." } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nRaise a number." } } },
+  { call = { raise_task = { title = "Raise a number", ask = "Raise a number.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { message = { to = "builder", body = "Set up. Give me an objective and I will climb it.", attachments = [] } } },
-]
-
-[[turn]]
-when = { input_contains = "A task for you: Climb" }
-steps = [
-  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Set up." } } },
+  { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "Set up.", coverage = [{ requirement = "Record the request", spec = "BRD: Request", met = true, how = "Read the request back from the draft BRD." }] } } },
 ]
 
 [[turn]]

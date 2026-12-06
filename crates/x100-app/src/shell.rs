@@ -78,7 +78,11 @@ impl Shell {
     pub fn new(session: Entity<Session>, cx: &mut Context<Self>) -> Self {
         let sidebar = cx.new(|cx| Sidebar::new(session.clone(), cx));
         let subscription = cx.subscribe(&session, |this, _, event, cx| match event {
-            SessionEvent::Selected | SessionEvent::Needs | SessionEvent::Waiting => cx.notify(),
+            SessionEvent::Selected => {
+                this.start = None;
+                cx.notify();
+            }
+            SessionEvent::Needs | SessionEvent::Waiting => cx.notify(),
             SessionEvent::Changed(Change::Project { project, changes })
                 if changes.parts.contains(&ProjectPart::Chat)
                     && Some(*project) == this.session.read(cx).selected() =>
@@ -275,7 +279,7 @@ impl Shell {
             .unwrap_or(false)
     }
 
-    /// "x100" with the selected project's name, or "Untitled" until its CEO names it.
+    /// The window title includes the selected project's name.
     fn title_of(&self, cx: &Context<Self>) -> String {
         let session = self.session.read(cx);
         match session.selected() {
@@ -297,6 +301,7 @@ impl Render for Shell {
         let aside = session.aside();
         let settings_open = session.settings_open();
         let selected = session.selected();
+        let choosing_project = session.choosing_project && self.says(cx).is_none();
         let down = session.connection_notice();
         let instead = self.says(cx);
         self.started = self.selected_started(cx);
@@ -345,7 +350,8 @@ impl Render for Shell {
         }
 
         // A main panel that stops being drawn is told, for the preview's page over it.
-        let drawn = selected.filter(|_| self.started && aside.is_none() && !settings_open);
+        let drawn = selected
+            .filter(|_| self.started && aside.is_none() && !settings_open && !choosing_project);
         if drawn != self.drawn {
             if let Some(views) = self.drawn.and_then(|p| self.projects.get(&p)) {
                 views.main.update(cx, |m, cx| m.hidden(cx));
@@ -382,18 +388,12 @@ impl Render for Shell {
                     .get_or_insert_with(|| cx.new(|cx| NeedsView::new(session, shell.clone(), cx)));
                 body.child(needs.clone())
             }
-            None => {
-                let session = self.session.clone();
-                // The first run is a daemon with no project yet.
-                let first_run = session
-                    .read(cx)
-                    .client()
-                    .with_state(|s| s.projects.is_empty());
-                let start = self.start.get_or_insert_with(|| {
-                    cx.new(|cx| StartView::new(session, first_run, window, cx))
-                });
-                body.child(start.clone())
+            Some((_, main))
+                if choosing_project && main.read(cx).open_tab() == crate::tabs::Tab::Preview =>
+            {
+                body
             }
+            None => body,
             Some((chat, _)) if !self.started => {
                 body.child(chat.cached(StyleRefinement::default().size_full()))
             }
@@ -483,6 +483,12 @@ impl Render for Shell {
             }
         };
 
+        let picker = choosing_project.then(|| {
+            let session = self.session.clone();
+            self.start
+                .get_or_insert_with(|| cx.new(|cx| StartView::new(session, window, cx)))
+                .clone()
+        });
         let modal = settings_open.then(|| {
             let session = self.session.clone();
             self.settings
@@ -602,7 +608,8 @@ impl Render for Shell {
                                 ),
                         ),
                 )
-                .when_some(modal, |d, modal| d.child(modal)),
+                .when_some(modal, |d, modal| d.child(modal))
+                .when_some(picker, |d, picker| d.child(picker)),
         )
     }
 }

@@ -70,6 +70,7 @@ ffmpeg -loglevel error -y -f x11grab -video_size 1400x900 -framerate 10 -i "$DIS
 recorder=$!
 open_app
 # The builder starts the project on Auto.
+create_from_picker "Farm"
 drive click 700 420 sleep 0.5 type "Set up the farm." sleep 0.4 key Return
 for _ in $(seq 60); do [[ -n $(x100 projects) ]] && break; sleep 0.5; done
 project=$(x100 projects | head -1 | cut -f1)

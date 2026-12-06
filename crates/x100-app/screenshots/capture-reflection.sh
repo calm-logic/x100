@@ -68,6 +68,7 @@ shot() {
 }
 
 # The first message; the chief sets the project up as Climb.
+create_from_picker "Climb"
 drive click 785 470 sleep 0.5 type "Climb" key shift+Return type "Raise the number in score.txt." key Return sleep 14
 
 # Settings: the Objective part. A command whose score never moves, and a round's budget; Set is

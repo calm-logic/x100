@@ -48,8 +48,6 @@ pub(crate) enum Tool {
     ReadLog,
     ReadMemories,
     ProposeChange,
-    SetUpProject,
-    InitializeProject,
     ListIntegrations,
     LinkProject,
     UpsertHomebox,
@@ -76,25 +74,6 @@ pub(crate) enum Tool {
     SetTaskSize,
 }
 
-/// What the CEO is told once its call has set the project up and opened a task.
-pub(crate) const SET_UP: &str = "The project is set up and the builder's task is open. Your work \
-     on it continues in the project's own working directory, starting with your next turn, where \
-     the task reaches you. End this turn now, with at most a short line to the builder and no \
-     further tool calls.";
-
-/// What the CEO is told once its call has set up an imported project without opening a task yet.
-pub(crate) const SET_UP_IMPORTED: &str = "The imported project is set up with its name and intent \
-     and no task was opened yet. You are already in its working directory: write the \
-     project-level specs (BRD, PRD and ADD, each with at least one specification) describing the \
-     project itself based on the repository, then call `initialize_project`. Form your initial \
-     team after that if appropriate, and answer the builder with `message`.";
-
-/// What the CEO is told once its call has set up and initialized a project on an empty folder
-/// without opening a task yet.
-pub(crate) const SET_UP_READY: &str = "The project is set up with its name and intent and is \
-     initialized, and no task was opened yet. You are already in its working directory: form your \
-     initial team if appropriate, and answer the builder with `message`.";
-
 /// What whoever writes a task's ask or a spec's requirement is told to name, in the tools that
 /// write them and in the managers' guide: a file converter once passed two reviews while it turned
 /// non-Latin text into "?" and dropped images and tables, which neither its ask nor its PRD named.
@@ -116,7 +95,7 @@ pub(crate) const ON_MAIN: &str = "Your work is on the project's main branch now.
      inbox.";
 
 impl Tool {
-    pub const ALL: [Tool; 66] = [
+    pub const ALL: [Tool; 64] = [
         Tool::Delegate,
         Tool::Review,
         Tool::ReadMergeRequest,
@@ -157,8 +136,6 @@ impl Tool {
         Tool::ReadLog,
         Tool::ReadMemories,
         Tool::ProposeChange,
-        Tool::SetUpProject,
-        Tool::InitializeProject,
         Tool::ListIntegrations,
         Tool::LinkProject,
         Tool::UpsertHomebox,
@@ -227,8 +204,6 @@ impl Tool {
             ToolCall::ReadLog { .. } => Tool::ReadLog,
             ToolCall::ReadMemories { .. } => Tool::ReadMemories,
             ToolCall::ProposeChange(_) => Tool::ProposeChange,
-            ToolCall::SetUpProject { .. } => Tool::SetUpProject,
-            ToolCall::InitializeProject {} => Tool::InitializeProject,
             ToolCall::ListIntegrations {} => Tool::ListIntegrations,
             ToolCall::LinkProject { .. } => Tool::LinkProject,
             ToolCall::UpsertHomebox { .. } => Tool::UpsertHomebox,
@@ -304,8 +279,6 @@ impl Tool {
             Tool::ReadLog => "read_log",
             Tool::ReadMemories => "read_memories",
             Tool::ProposeChange => "propose_change",
-            Tool::SetUpProject => "set_up_project",
-            Tool::InitializeProject => "initialize_project",
             Tool::ListIntegrations => "list_integrations",
             Tool::LinkProject => "link_project",
             Tool::UpsertHomebox => "upsert_homebox",
@@ -347,8 +320,6 @@ impl Tool {
                 | Tool::SetBudget
                 | Tool::ReadLog
                 | Tool::ProposeChange
-                | Tool::SetUpProject
-                | Tool::InitializeProject
                 | Tool::ListIntegrations
                 | Tool::LinkProject
                 | Tool::UpsertHomebox
@@ -520,7 +491,7 @@ impl Tool {
                  changes listed first; with `file`, that file as the commit has it, 400 lines a \
                  page. Before a task is reported it reads its assignee's branch as it is. The \
                  result names the commit, which your sandbox's git also reads: `git show`, `git \
-                 diff` and `git archive` into a scratch directory to run it."
+                 diff` and `git worktree add --detach <dir> <commit>` to run it."
             }
             Tool::Report => {
                 "End a task you were given, as completed or failed, with a summary for whoever \
@@ -830,30 +801,6 @@ impl Tool {
                  applied at once. Each names in \
                  `signals` the event numbers of the signals your reflection task lists that \
                  prompted it, so the builder can see why."
-            }
-            Tool::SetUpProject => {
-                "Chief only. Name a project and say what it is for, once you know enough from the \
-                 builder or, on an imported existing folder, from inspecting the repository. On a \
-                 brand-new project with no code yet, pass `brief` (what the builder asks for) so \
-                 the first call creates the code directory, opens the builder's first task and \
-                 initializes the project; \
-                 your work then continues on your next turn in the project's working directory. \
-                 On an imported existing folder, pass `brief` only if the builder asked for \
-                 specific work to execute right away; leave `brief` out when they only asked to \
-                 import or set up the project so no bogus setup task is created, then write the \
-                 project-level specs describing the project itself and call `initialize_project`. \
-                 A brand-new project is initialized by this call. Call it again later only to \
-                 change the name or the intent; that changes nothing else. Returns the project's \
-                 name and, when opened, the task's id."
-            }
-            Tool::InitializeProject => {
-                "Chief only. Initialize the project once it is ready: it has a name and an intent (from \
-                 `set_up_project`) and, for an imported existing folder, its BRD, PRD and ADD have \
-                 specifications written with `write_spec`. A brand-new project is initialized by \
-                 `set_up_project` itself, so this is for an import, called once its specs are \
-                 written. Until the project is initialized, `form_team`, `create_worker` and \
-                 `delegate` to a `new_worker` are refused, and the refusal names what is missing. \
-                 Returns the project's state."
             }
             Tool::ListIntegrations => {
                 "Chief only. What the builder connected (Homebox, where projects are deployed, and \

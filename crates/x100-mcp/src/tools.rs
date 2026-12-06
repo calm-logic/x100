@@ -28,6 +28,11 @@ pub enum Tool {
     Tasks,
     TasksOverTime,
     Task,
+    CreateTask,
+    UpdateTask,
+    CreateSpecDocument,
+    CreateSpec,
+    UpdateSpec,
     SetTaskSize,
     ReviewReport,
     TaskThroughput,
@@ -50,9 +55,11 @@ pub enum Tool {
 #[derive(Debug, Clone, Copy)]
 pub enum Kind {
     Text,
+    NullableText,
     Number,
     Flag,
     Object,
+    Items,
     List,
     /// One value, text or a whole number, or a list of them.
     OneOrMany,
@@ -114,18 +121,14 @@ pub const TOOLS: &[Spec] = &[
     Spec {
         tool: Tool::NewProject,
         name: "new_project",
-        about: "Start a project, as the app's composer does. With `dir`, an absolute path to an \
-                existing folder, the folder is imported: it is the project's code directory from \
-                the start, a git repository is started there if it has none, and the chief reads \
-                it and writes the project's specs. With `message`, that is sent to the chief as \
-                the first message. Change settings with `change_setting` before the first message \
-                if they matter to it. Returns the project's id.",
+        about: "Create a ready project immediately. The chief starts on the first message.",
         params: &[
-            opt(
-                "dir",
-                Kind::Text,
-                "An existing folder to import, as an absolute path on the daemon's machine.",
-            ),
+            req("kind", Kind::Text, "new, local or repository"),
+            opt("name", Kind::Text, "Name for a new project."),
+            opt("path", Kind::Text, "Absolute path to the local folder."),
+            opt("provider", Kind::Text, "github or gitlab"),
+            opt("owner", Kind::Text, "Repository owner or namespace."),
+            opt("repo", Kind::Text, "Repository name."),
             opt("message", Kind::Text, "The first message to the chief."),
         ],
     },
@@ -579,6 +582,129 @@ pub const TOOLS: &[Spec] = &[
         ],
     },
     Spec {
+        tool: Tool::CreateTask,
+        name: "create_task",
+        about: "Create tasks in order. The chief sees each creation in its inbox on its next turn. Reuse a request_id to retry a creation.",
+        params: &[
+            PROJECT,
+            opt("title", Kind::Text, "Issue title."),
+            opt(
+                "request_id",
+                Kind::NullableText,
+                "Reuse this client id for idempotent retries.",
+            ),
+            opt("specs", Kind::List, "Linked specification ids."),
+            opt("ask", Kind::Text, "Issue body."),
+            opt(
+                "priority",
+                Kind::OneOf(&["later", "normal", "urgent"]),
+                "Issue priority.",
+            ),
+            opt("size", Kind::Number, "Size from 1 to 5."),
+            opt("parent", Kind::NullableText, "Parent task id."),
+            opt("milestone", Kind::NullableText, "Milestone."),
+            opt(
+                "assignee",
+                Kind::OneOf(&["builder", "unassigned"]),
+                "Person assignment.",
+            ),
+            opt(
+                "items",
+                Kind::Items,
+                "One object per task with request_id and title. Optional ask, parent, priority, size, specs, milestone and assignee (builder or unassigned).",
+            ),
+        ],
+    },
+    Spec {
+        tool: Tool::UpdateTask,
+        name: "update_task",
+        about: "Patch tasks in order. The chief sees each edit in its inbox on its next turn. A worker on the task receives its thread notice.",
+        params: &[
+            PROJECT,
+            opt("task", Kind::Text, "Task id."),
+            opt("title", Kind::Text, "New title."),
+            opt("if_revision", Kind::Number, "Expected task revision."),
+            opt("link_specs", Kind::List, "Link specification ids."),
+            opt("unlink_specs", Kind::List, "Unlink specification ids."),
+            opt(
+                "state",
+                Kind::OneOf(&["cancel", "discard", "done", "reopen"]),
+                "State transition.",
+            ),
+            opt("reason", Kind::Text, "Reason for closing."),
+            opt("survivor", Kind::Text, "Surviving task id for a duplicate."),
+            opt("sha", Kind::Text, "Full commit SHA on main."),
+            opt("note", Kind::Text, "Completion note."),
+            opt("ask", Kind::Text, "Issue body."),
+            opt(
+                "priority",
+                Kind::OneOf(&["later", "normal", "urgent"]),
+                "Issue priority.",
+            ),
+            opt("size", Kind::Number, "Size from 1 to 5."),
+            opt("parent", Kind::NullableText, "Parent task id."),
+            opt("milestone", Kind::NullableText, "Milestone."),
+            opt(
+                "assignee",
+                Kind::OneOf(&["builder", "unassigned"]),
+                "Person assignment.",
+            ),
+            opt(
+                "items",
+                Kind::Items,
+                "Each object names task and the fields to change: title, ask, parent, priority, size, link_specs, unlink_specs, milestone, assignee or state. Optional if_revision. Cancel requires reason, discard requires reason and survivor, done requires sha on main. Reopen with state reopen.",
+            ),
+        ],
+    },
+    Spec {
+        tool: Tool::CreateSpecDocument,
+        name: "create_spec_document",
+        about: "Create a specification document. The chief reads its notice at its next turn.",
+        params: &[
+            PROJECT,
+            req("title", Kind::Text, "Document title."),
+            opt("description", Kind::Text, "Document description."),
+        ],
+    },
+    Spec {
+        tool: Tool::CreateSpec,
+        name: "create_spec",
+        about: "Write a specification. The chief sees the revision in its inbox on its next turn.",
+        params: &[
+            PROJECT,
+            req("document", Kind::Text, "Document id."),
+            req("title", Kind::Text, "Specification title."),
+            req("text", Kind::Text, "Specification body."),
+            opt("section", Kind::Text, "Document section."),
+            opt(
+                "status",
+                Kind::OneOf(&["draft", "approved", "withdrawn"]),
+                "Revision status.",
+            ),
+        ],
+    },
+    Spec {
+        tool: Tool::UpdateSpec,
+        name: "update_spec",
+        about: "Revise the named fields of a specification. The chief sees the revision in its inbox on its next turn.",
+        params: &[
+            PROJECT,
+            req("spec", Kind::Text, "Specification id."),
+            opt("title", Kind::Text, "New title."),
+            opt("text", Kind::Text, "New body."),
+            opt(
+                "if_revision",
+                Kind::Number,
+                "Require the specification to have this revision.",
+            ),
+            opt(
+                "status",
+                Kind::OneOf(&["draft", "approved", "withdrawn"]),
+                "New status.",
+            ),
+        ],
+    },
+    Spec {
         tool: Tool::SetTaskSize,
         name: "set_task_size",
         about: "Set or change a task's size, 1 to 5, and say why: the change is an event by you \
@@ -932,10 +1058,12 @@ pub fn schema(spec: &Spec) -> Map<String, Value> {
     let mut properties = Map::new();
     for p in spec.params {
         let mut s = match p.kind {
+            Kind::NullableText => json!({"type":["string","null"]}),
             Kind::Text => json!({ "type": "string" }),
             Kind::Number => json!({ "type": "integer", "minimum": 0 }),
             Kind::Flag => json!({ "type": "boolean" }),
             Kind::Object => json!({ "type": "object" }),
+            Kind::Items => json!({"type":"array","items":{"type":"object"}}),
             Kind::List => json!({ "type": "array", "items": { "type": "string" } }),
             Kind::OneOrMany => json!({ "anyOf": [
                 { "type": "string" },
@@ -983,10 +1111,11 @@ impl Args {
                 Some(v) => v,
             };
             let fits = match p.kind {
-                Kind::Text => v.is_string(),
+                Kind::NullableText | Kind::Text => v.is_string(),
                 Kind::Number => v.is_u64(),
                 Kind::Flag => v.is_boolean(),
                 Kind::Object => v.is_object() || v.is_string(),
+                Kind::Items => v.is_array(),
                 Kind::List => v.as_array().is_some_and(|a| a.iter().all(Value::is_string)),
                 Kind::OneOrMany => {
                     let one = |v: &Value| v.is_string() || v.is_u64();
@@ -1004,6 +1133,12 @@ impl Args {
             }
         }
         Ok(Args(args))
+    }
+
+    pub fn edit_fields(&self) -> Map<String, Value> {
+        let mut out = self.0.clone();
+        out.remove("project");
+        out
     }
 
     pub fn text(&self, name: &str) -> Option<&str> {
@@ -1062,10 +1197,12 @@ impl Args {
 
 fn kind_words(kind: Kind) -> &'static str {
     match kind {
+        Kind::NullableText => "text or null",
         Kind::Text => "text",
         Kind::Number => "a whole number of 0 or more",
         Kind::Flag => "true or false",
         Kind::Object => "an object",
+        Kind::Items => "a list of edits",
         Kind::List => "a list of text",
         Kind::OneOrMany => "a value or a list of values",
         Kind::OneOf(_) => "one of its values",
@@ -1075,6 +1212,23 @@ fn kind_words(kind: Kind) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn editable_issue_fields_allow_explicit_null_in_the_published_schema() {
+        for (name, fields) in [
+            ("update_task", &["parent", "milestone"][..]),
+            ("create_task", &["request_id"][..]),
+        ] {
+            let spec = Tool::named(name).unwrap();
+            let schema = schema(spec);
+            for field in fields {
+                assert_eq!(
+                    schema["properties"][field]["type"],
+                    json!(["string", "null"])
+                );
+            }
+        }
+    }
 
     #[test]
     fn names_are_unique_and_plain() {

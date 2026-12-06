@@ -22,6 +22,7 @@ fn created() -> LogBuilder {
     b.push(
         Actor::Builder,
         ProjectEvent::Created {
+            name: "Fernleaf".into(),
             ceo: CEO,
             charter: "c".into(),
             effort: EffortRange::new(Effort::Low, Effort::Medium).unwrap(),

@@ -15,9 +15,11 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "PROJECT: not set up yet", input_contains = "Compare the two lookups" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Compare the two lookups" }
 steps = [
-  { call = { set_up_project = { name = "Lookups", intent = "Compare an index scan with a hash lookup.", brief = "Compare the two lookups." } }, save = "setup" },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nCompare an index scan with a hash lookup." } } },
+  { call = { raise_task = { title = "Compare the two lookups", ask = "Compare the two lookups.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "setup" },
+  { call = { start_task = { task = "{{setup.task}}" } } },
   { thinking = "I'm checking how the two lookups differ before I start: an index scan reads in order, a hash lookup goes straight to the row." },
   { text = "I'll ask a subagent how the users table is indexed, then write the comparison down." },
   { child = "toolu_a", start = "Explore", detail = "Look at how the users table is indexed" },

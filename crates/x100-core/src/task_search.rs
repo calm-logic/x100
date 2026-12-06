@@ -44,7 +44,7 @@ impl TaskStatus {
             TaskState::Pending(_) => TaskStatus::Pending,
             TaskState::InProgress(_) => TaskStatus::InProgress,
             TaskState::InReview(..) => TaskStatus::InReview,
-            TaskState::Done(..) => TaskStatus::Done,
+            TaskState::PersonDone { .. } | TaskState::Done(..) => TaskStatus::Done,
         }
     }
 
@@ -324,7 +324,9 @@ impl Matcher {
         } else {
             let mut ids = Vec::new();
             for named in &filter.assignee {
-                ids.extend(assignees(state, named)?);
+                if !named.eq_ignore_ascii_case("builder") {
+                    ids.extend(assignees(state, named)?);
+                }
             }
             Some(ids)
         };
@@ -360,7 +362,10 @@ impl Matcher {
         }
         if let Some(ids) = &self.assignees {
             let holder = task.state.assignment().map(|a| a.assignee);
-            if !holder.is_some_and(|h| ids.contains(&h)) {
+            if !(task.assigned_to_builder
+                && f.assignee.iter().any(|s| s.eq_ignore_ascii_case("builder"))
+                || !task.assigned_to_builder && holder.is_some_and(|h| ids.contains(&h)))
+            {
                 return false;
             }
         }

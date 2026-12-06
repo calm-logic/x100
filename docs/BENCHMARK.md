@@ -498,3 +498,17 @@ owner's say-so first.
 - **Three runs are few.** Results between runs vary. Report the range, and say plainly when arms overlap.
 - **The operator is a variable.** A person who knows one tool better will use it better. The script limits this
   and does not remove it.
+
+## Automated benchmark tests
+
+After `cargo build --workspace`, run `scripts/test.sh bench`. It selects the `climb`,
+`endings`, `fair`, `reach` and `suite` binaries from `x100-bench` with
+`cargo nextest run --workspace --profile bench`. The default profile excludes these
+binaries and the Docker tests of the sandbox contract. CI pairs the default job with
+`scripts/test.sh ci`, which runs the same benchmark binaries plus the Docker contract.
+The bubblewrap contract and the benchmark's small tests run in the default profile.
+
+Use `cargo nextest list --workspace --profile bench` to inspect benchmark selection.
+Use `--profile default` and `--profile ci` to inspect the groups CI runs. The union of
+those two profiles is the full non-doctest suite. Ignored real-provider tests require
+`--run-ignored only` and their own explicit opt-in.

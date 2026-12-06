@@ -99,8 +99,6 @@ pub(crate) struct Close {
     pub last_text: Option<String>,
     pub checkpoint: Option<CommitId>,
     pub limit: u32,
-    /// The driver works in the scratch directory, from before the project had code.
-    pub scratch: bool,
     /// Longer cache TTL observed from provider usage (for example 1h when `cache_write_long > 0`).
     pub observed_cache_ttl: Option<std::time::Duration>,
 }
@@ -133,15 +131,12 @@ pub(crate) fn close(
         accepted: false,
         compacted: false,
     };
-    let set_up = state.project().is_some_and(|p| p.code_dir.is_some());
     let waited = waits_opened(state, c.driver) > c.waits_before;
     let carries_on = carries_on(state, c.agent, c.driver, &c.given, waited, c.limit);
     let hand_off = carries_on
         .then(|| route::hand_off_in(shared, state, c.driver, clock.now()))
         .flatten();
     let end: Option<RetireReason> = match route::upkeep_in(shared, state, &warm, clock.now()) {
-        // It cannot move into the code directory, so the agent's next turn is on a new driver.
-        _ if c.scratch && set_up => Some(RetireReason::ProjectSetUp),
         _ if hand_off.is_some() => None,
         Upkeep::End(why) => Some(why),
         Upkeep::Keep => None,
@@ -255,8 +250,8 @@ fn unfinished(
     let to_come = a
         .inbox
         .waiting()
-        .any(|i| a.items.get(&i) == Some(&InboxItem::Task { task }));
-    let answer_to_come = waited && a.inbox.waiting().next().is_some();
+        .any(|i| a.inbox.wakes(i) && a.items.get(&i) == Some(&InboxItem::Task { task }));
+    let answer_to_come = waited && a.inbox.has_waking_item();
     (!answer_to_come && a.waits.is_empty() && !to_come).then_some(task)
 }
 
@@ -345,7 +340,7 @@ pub(crate) fn ended(state: &ProjectState, clock: &dyn Clock, e: Ending) -> Event
         };
         // After `TurnEnded` the inbox holds only what waits for a turn, since this turn's items
         // are then handled.
-        let nothing_waiting = a.inbox.waiting().next().is_none();
+        let nothing_waiting = !a.inbox.has_waking_item();
         // An agent woken from its waits that did not wait again still has them open.
         let next = if !a.waits.is_empty() {
             Some(AgentEvent::StillWaiting)

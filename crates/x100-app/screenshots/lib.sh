@@ -28,3 +28,9 @@ stop_private_bus() {
   for child in $(pgrep -P "$x100_bus" || true); do kill "$child" 2>/dev/null || true; done
   kill "$x100_bus" 2>/dev/null || true
 }
+
+
+# A fresh window focuses the source list. Enter selects New project, then submits its name.
+create_from_picker() {
+  drive key Return sleep 0.2 type "$1" key Return sleep 2
+}

@@ -77,16 +77,10 @@ pub type Endpoints = Arc<Mutex<HashMap<DriverId, ToolEndpoint>>>;
 /// How the project begins.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Start {
-    /// Already set up as Fernleaf, with its code directory, for tests about what comes after.
-    SetUp,
-    /// New: no name, no intent, no code directory, as the builder's first message finds it.
-    New,
+    /// Fernleaf, with its own code directory and intent.
+    Fernleaf,
     /// New, on the existing folder `existing` in the test's directory, which holds a README.
     Existing,
-    /// Set up as Fernleaf by a build from before `initialize_project`: named, with a lead Dev on
-    /// its team, and never initialized. The lead is written into the stored log as that build
-    /// wrote it, which a new append would refuse.
-    BeforeInitialization,
 }
 
 /// One script, and more for more providers. Every provider's harness is allowed unless the setup
@@ -127,7 +121,7 @@ impl<'a> Setup<'a> {
             reflection: Default::default(),
             serve: false,
             logins: &[],
-            start: Start::SetUp,
+            start: Start::Fernleaf,
             serial: true,
             redactor: x100_vault::Redactor::for_values(&[]),
         }
@@ -356,6 +350,7 @@ impl World {
             .collect();
         let ceo = x100_orch::new_id(&*shared, AgentId::new);
         let created = ProjectEvent::Created {
+            name: "Fernleaf".into(),
             ceo,
             charter: "Own Fernleaf's launch, from brief to a live site.".into(),
             effort: EffortRange::FULL,
@@ -374,62 +369,27 @@ impl World {
         };
         let mut events = vec![(Actor::Builder, created)];
         let code_dir = match setup.start {
-            Start::SetUp | Start::BeforeInitialization => {
-                Some(dir.path().join("projects").join("fernleaf"))
-            }
+            Start::Fernleaf => dir.path().join("projects").join("fernleaf"),
             Start::Existing => {
                 let existing = dir.path().join("existing");
                 std::fs::create_dir_all(&existing).expect("the folder");
                 std::fs::write(existing.join("README.md"), "# Shop\nAn old shop.\n")
                     .expect("its README");
-                Some(existing)
+                existing
             }
-            Start::New => None,
         };
-        if let Some(code) = code_dir {
-            x100_store::Git::new(code.clone())
-                .prepare()
-                .expect("a repository");
-            events.push((Actor::Builder, ProjectEvent::CodeDirSet { dir: code }));
-        }
-        if matches!(setup.start, Start::SetUp | Start::BeforeInitialization) {
+        x100_store::Git::new(code_dir.clone())
+            .prepare()
+            .expect("a repository");
+        events.push((Actor::Builder, ProjectEvent::CodeDirSet { dir: code_dir }));
+        if setup.start == Start::Fernleaf {
             let identity = x100_core::project::Identity {
                 name: "Fernleaf".into(),
                 intent: "A waitlist page for Fernleaf, a plant shop.".into(),
             };
-            events.push((Actor::Agent(ceo), ProjectEvent::SetUp(identity)));
-        }
-        if setup.start == Start::SetUp {
-            // As `set_up_project` leaves a new project: initialized, so its team can be formed.
-            events.push((Actor::Agent(ceo), ProjectEvent::ProjectInitialized));
+            events.push((Actor::Agent(ceo), ProjectEvent::Renamed(identity)));
         }
         store.log.append_all(events).expect("created");
-        let store = match setup.start {
-            Start::BeforeInitialization => {
-                let lead = x100_core::agent::Agent {
-                    id: x100_orch::new_id(&*shared, AgentId::new),
-                    role: "Dev".into(),
-                    charter: "Builds.".into(),
-                    position: x100_core::agent::Position::Lead {
-                        effort: EffortRange::FULL,
-                        budget: Money::from_dollars(10),
-                    },
-                    appearance: Default::default(),
-                    max_concurrency: 1,
-                };
-                let seq = store.log.last().map_or(1, |s| s.0 + 1);
-                drop(store);
-                stored_before_admission(
-                    &store_dir,
-                    seq,
-                    clock.now(),
-                    Actor::Agent(ceo),
-                    ProjectEvent::AgentAdded(lead),
-                );
-                ProjectStore::open(&store_dir, Arc::clone(&shared)).expect("the store again")
-            }
-            _ => store,
-        };
 
         let (daemon, daemon_jobs) = daemon_log(
             &dir.path().join("daemon"),
@@ -584,10 +544,8 @@ impl World {
             .message
     }
 
-    /// A message to a project that is set up, which the chief takes up as new work: the builder's
-    /// task, as `start_task` would make it, then the message, which wakes the chief with that task
-    /// current. A message alone opens no task; this stands in for the chief's decision, for tests
-    /// about what comes after it.
+    /// Opens a task as `start_task` would, then sends a message to wake the chief with that task
+    /// current. This stands in for the chief's decision to start work.
     pub async fn send(&self, body: &str) -> TaskId {
         let task = TaskId::new(x100_core::id::Ulid::from_parts(
             self.clock.now().as_millis(),
@@ -703,14 +661,19 @@ impl World {
         self.store.log.read_after(None, 100_000).expect("the log")
     }
 
-    /// The log read back from the store folds into the state the store holds.
+    /// The log read back from the store folds into the state the store holds. The orchestrator
+    /// goes on appending while this reads, so the state is taken first and the log is folded as
+    /// far as that state had got.
     pub fn assert_log_folds(&self) {
-        let folded = ProjectState::fold(&self.log()).expect("the log folds");
-        assert_eq!(
-            folded,
-            self.state(),
-            "the stored log folds into the live state"
-        );
+        let state = self.state();
+        let upto = state.seq();
+        let events: Vec<_> = self
+            .log()
+            .into_iter()
+            .take_while(|e| Some(e.seq) <= upto)
+            .collect();
+        let folded = ProjectState::fold(&events).expect("the log folds");
+        assert_eq!(folded, state, "the stored log folds into the live state");
     }
 
     pub fn agent(&self, role: &str) -> AgentId {

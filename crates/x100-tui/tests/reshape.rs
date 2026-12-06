@@ -46,7 +46,9 @@ fn the_setting_is_turned_on_in_settings_and_the_chiefs_change_is_shown_and_rever
     let project = run
         .rt
         .block_on(client.request(CreateProject {
-            dir: None,
+            source: x100_proto::ProjectSource::New {
+                name: "Project".into(),
+            },
             settings: None,
         }))
         .expect("the project is created")
@@ -66,20 +68,6 @@ fn the_setting_is_turned_on_in_settings_and_the_chiefs_change_is_shown_and_rever
     });
 
     run.rt.block_on(async {
-        client
-            .send_chat(project, "SETUP", vec![], None)
-            .await
-            .unwrap();
-        client
-            .wait_for(WAIT, |s| {
-                let p = s.projects.get(&project)?;
-                let reported = p
-                    .tasks()
-                    .all(|t| !matches!(t.state, x100_core::task::TaskState::InProgress(_)));
-                (p.project()?.is_set_up() && reported && p.tasks().count() > 0).then_some(())
-            })
-            .await
-            .expect("the chief sets the project up and reports its first task");
         client
             .set_objective(
                 project,
@@ -116,7 +104,6 @@ fn the_setting_is_turned_on_in_settings_and_the_chiefs_change_is_shown_and_rever
         "The chief, by the project's setting",
         "The chief formed the team",
         "The first team is not reverted",
-        "x reverts it.",
         "Why: The best score has been 5 for three rounds.",
         &format!("Signal #{} score stalled", stall.0),
     ] {
@@ -139,6 +126,9 @@ fn the_setting_is_turned_on_in_settings_and_the_chiefs_change_is_shown_and_rever
         }))
         .expect("the change can be reverted once Research is idle");
     assert!(screen.select(&Target::TeamChange(seq)));
+    // Offered only once Research has nothing at work, which the screen catches up to after the
+    // client does.
+    screen.wait_for("the revert is offered", |s| s.contains("x reverts it."));
     screen.press(KeyCode::Char('x'));
     screen.press(KeyCode::Char('y'));
     screen.press(KeyCode::Enter);

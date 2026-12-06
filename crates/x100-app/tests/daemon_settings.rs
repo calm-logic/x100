@@ -108,6 +108,8 @@ fn every_daemon_setting_is_shown_set_refused_and_reset_in_the_modal() {
     pump_until(&mut vcx, "the sidebar is drawn", |vcx| {
         bounds(vcx, "daemon-settings-open").is_some()
     });
+    vcx.simulate_keystrokes("escape");
+    pump(&mut vcx);
     click(&mut vcx, "daemon-settings-open");
     pump_until(&mut vcx, "the modal opens", |vcx| {
         bounds(vcx, "daemon-settings-modal").is_some()
@@ -236,6 +238,8 @@ fn running_without_a_sandbox_asks_before_it_turns_on_from_the_modal() {
     pump_until(&mut vcx, "the sidebar is drawn", |vcx| {
         bounds(vcx, "daemon-settings-open").is_some()
     });
+    vcx.simulate_keystrokes("escape");
+    pump(&mut vcx);
     click(&mut vcx, "daemon-settings-open");
     let view = vcx
         .read(|cx| window.read(cx).unwrap().daemon_settings().cloned())

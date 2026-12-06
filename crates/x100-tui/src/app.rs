@@ -299,9 +299,7 @@ pub struct App {
     pub(crate) tx: UnboundedSender<Msg>,
     pub at: Where,
     pub list_sel: usize,
-    pub new_input: Input,
-    pub new_dir: Option<String>,
-    pub new_prompt: Option<Prompt>,
+    pub picker: x100_client::project_picker::ProjectPicker,
     pub notice: Option<Notice>,
     pub quit: bool,
     /// The size of the area the body is drawn in, as last drawn.
@@ -331,9 +329,7 @@ impl App {
             tx,
             at: Where::Projects,
             list_sel: 0,
-            new_input: Input::default(),
-            new_dir: None,
-            new_prompt: None,
+            picker: Default::default(),
             notice: None,
             quit: false,
             body: (100, 30),
@@ -519,11 +515,13 @@ impl App {
             },
             Msg::Started(Ok(id)) => {
                 self.notice = None;
-                self.new_input.clear();
-                self.new_dir = None;
+                self.picker = Default::default();
                 self.open_project(id);
             }
-            Msg::Started(Err(e)) => self.fail(e.to_string()),
+            Msg::Started(Err(e)) => {
+                self.picker.busy = false;
+                self.picker.error = Some(e.to_string());
+            }
             Msg::Uploaded(file) => {
                 self.info(format!("Attached {}", file.name));
                 if let Some(ui) = self.project_ui_mut() {
@@ -767,18 +765,12 @@ impl App {
         self.sync_log_for(project);
     }
 
-    /// Starts a project with `message` as its first, on `dir` if one was named.
-    pub fn start_project(&mut self, message: String, dir: Option<String>) {
+    pub fn start_project(&mut self, source: x100_proto::ProjectSource) {
+        self.picker.busy = true;
         let client = self.client.clone();
         let tx = self.tx.clone();
         self.handle.spawn(async move {
-            let made = async {
-                let id = client.create_project(dir).await?;
-                client.send_chat(id, message, vec![], None).await?;
-                Ok(id)
-            }
-            .await;
-            let _ = tx.send(Msg::Started(made));
+            let _ = tx.send(Msg::Started(client.create_project(source).await));
         });
     }
 }

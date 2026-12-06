@@ -885,6 +885,7 @@ mod tests {
             decision_model: None,
             decision_models: Vec::new(),
             homebox: None,
+            gitlab: false,
             github: None,
             decision_threshold: Percent::new(80).unwrap(),
             desktop_notifications: false,

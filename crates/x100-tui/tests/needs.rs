@@ -33,7 +33,9 @@ fn project(run: &Run) -> x100_core::id::ProjectId {
     let p = run
         .rt
         .block_on(run.client.request(CreateProject {
-            dir: None,
+            source: x100_proto::ProjectSource::New {
+                name: "Project".into(),
+            },
             settings: None,
         }))
         .unwrap()
@@ -123,7 +125,7 @@ fn the_list_spans_projects_marks_what_is_new_and_resumes_from_its_row() {
     assert_eq!(left, 0, "left: {out}");
 }
 
-/// The chief sets the project up and waits on the builder's answer, so its task stays in
+/// The chief takes up the request and waits on the builder's answer, so its task stays in
 /// progress for S to stop.
 const WAITS: &str = r#"
 [harness]
@@ -136,16 +138,13 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { input_contains = "A task for you: KEYS" }
-steps = [
-  { call = { message = { to = "builder", body = "Which one?", attachments = [] } }, save = "q" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Asked.", done = 10 } } } },
-]
-
-[[turn]]
 when = { input_contains = "\nKEYS" }
 steps = [
-  { call = { set_up_project = { name = "Keys", intent = "Wait.", brief = "KEYS: the work." } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nWait." } } },
+  { call = { raise_task = { title = "KEYS", ask = "KEYS.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
+  { call = { message = { to = "builder", body = "Which one?", attachments = [] } }, save = "q" },
+  { call = { wait = { task = "{{requested.task}}", progress = { note = "Asked.", done = 10 } } } },
 ]
 
 [[turn]]

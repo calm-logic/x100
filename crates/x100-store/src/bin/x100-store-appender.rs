@@ -39,6 +39,7 @@ fn main() {
     let ceo = AgentId::from_u128(1);
     if store.log.last().is_none() {
         let created = ProjectEvent::Created {
+            name: "Fernleaf".into(),
             ceo,
             charter: "survive".into(),
             effort: EffortRange::FULL,

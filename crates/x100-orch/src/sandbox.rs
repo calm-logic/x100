@@ -710,6 +710,7 @@ impl Sandboxes {
             None => short(agent),
         };
         let name = format!("{}-{suffix}", self.containment.tag);
+        let sandbox_dir = self.containment.dir.join(&suffix);
         let mut paths = Vec::new();
         if dir.join(".git").is_file() {
             let git = git.ok_or_else(|| {
@@ -718,9 +719,10 @@ impl Sandboxes {
                     dir.display()
                 )
             })?;
-            paths.extend(x100_sandbox::git_paths(dir, &git).map_err(|e| e.to_string())?);
+            paths.extend(
+                x100_sandbox::git_paths(dir, &git, &sandbox_dir).map_err(|e| e.to_string())?,
+            );
         }
-        let sandbox_dir = self.containment.dir.join(&suffix);
         let (login_paths, login_place) =
             login_view(&self.containment.dir, login.as_ref(), &sandbox_dir)
                 .map_err(|e| format!("the agent's sandbox could not be made: {e}"))?;

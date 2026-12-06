@@ -48,8 +48,7 @@ when = { input_contains = "AFTER" }
 repeat = true
 steps = [{ run = "ls %ALBUM% 2>&1; cat %PHOTO% 2>&1; echo MARK-{{input:After}}" }]
 
-# The task `set_up_project` opens from the message is titled after it, and reaches the chief in a
-# turn of its own, with nothing to do but go on waiting.
+# An assignment reaches the chief in a turn of its own.
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: " }
 repeat = true
@@ -63,7 +62,9 @@ repeat = true
 steps = [
   { run = "cat %PHOTO%; echo chief-wrote >> %PHOTO%; cat %ALBUM%/inside.txt; echo chief > %ALBUM%/from-chief.txt; echo MARK-at" },
   { call = { start_process = { name = "watch", command = "while true; do date +%s%N > %ALBUM%/alive; sleep 0.1; done" } } },
-  { call = { set_up_project = { name = "Pictures", intent = "The builder's pictures.", brief = "Look at them." } }, save = "setup" },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nThe builder's pictures." } } },
+  { call = { raise_task = { title = "Inspect the pictures", ask = "Look at them.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "setup" },
+  { call = { start_task = { task = "{{setup.task}}" } } },
   { call = { form_team = { leads = [{ role = "Ops", charter = "Looks at pictures.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Ops}}" }, task = { new = { title = "Look at them", ask = "LOOK", attachments = [] } }, effort = "low" } }, save = "look" },
   { call = { wait = { task = "{{setup.task}}", progress = { note = "Ops looks.", done = 20 } } } },
@@ -913,18 +914,15 @@ steps = [
 ]
 
 [[turn]]
-when = { input_contains = "A message from the builder." }
+when = { input_contains = "\nShip it, with @" }
 steps = [
-  { call = { set_up_project = { name = "Site", intent = "A site.", brief = "One page." } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nA site." } } },
+  { call = { raise_task = { title = "One page", ask = "One page.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { message = { to = "builder", body = "set up", attachments = [] } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Ship it" }
-steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the site.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
-  { call = { wait = { task = "{{input:Task}}", progress = { note = "With Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{requested.task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -935,9 +933,9 @@ steps = [
 ]
 
 [[turn]]
-when = { input_contains = "A task for you: Climb" }
+when = { input_contains = "\nClimb, with @" }
 steps = [
-  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Set up." } } },
+  { call = { message = { to = "builder", body = "Ready to climb.", attachments = [], in_reply_to = "{{input:Message}}" } } },
 ]
 
 [[turn]]
@@ -1063,10 +1061,9 @@ async fn the_objectives_eval_reads_what_is_granted_and_shown_until_a_grant_is_ta
     run.client
         .wait_for(WAIT, |s| {
             let p = s.projects.get(&a)?;
-            let reported = p
-                .tasks()
-                .all(|t| !matches!(t.state, x100_core::task::TaskState::InProgress(_)));
-            (p.project()?.is_set_up() && reported && p.tasks().count() > 0).then_some(())
+            p.messages()
+                .any(|m| m.message.body == "Ready to climb.")
+                .then_some(())
         })
         .await
         .unwrap_or_else(|_| panic!("the chief sets the project up\n{}", dump(&run.client, a)));

@@ -139,6 +139,10 @@ impl App {
                 &format!("Disconnect {}? (y/n)", name(which)),
                 Then::Integration(Asked::Disconnect(which)),
             ),
+            Setting::GitLab => self.spawn(async move {
+                client.connect_gitlab().await?;
+                Ok("Connected GitLab".into())
+            }),
             Setting::GitHub(way) => {
                 self.integrations.github_code = None;
                 let tx = self.tx.clone();
@@ -228,6 +232,7 @@ pub fn name(which: Integration) -> &'static str {
     match which {
         Integration::Homebox => "Homebox",
         Integration::GitHub => "GitHub",
+        Integration::GitLab => "GitLab",
     }
 }
 

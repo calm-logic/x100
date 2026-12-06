@@ -109,7 +109,7 @@ pub(super) fn write_spec_doc(
         title: title.to_owned(),
         description: description.trim().to_owned(),
         status,
-        author: at.id(),
+        author: Some(at.id()),
         revision,
     };
     Ok(one(at, ProjectEvent::SpecDocumentWritten(doc)))
@@ -185,7 +185,7 @@ pub(super) fn upsert_spec(
         subcategory,
         order: order.unwrap_or(default_order),
         status,
-        author: at.id(),
+        author: Some(at.id()),
         revision,
     };
     Ok(one(at, ProjectEvent::SpecificationWritten(spec)))

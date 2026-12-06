@@ -53,7 +53,7 @@ steps = [{ text = "about to crash" }, { crash = 4 }]
 when = { input_contains = "Report on: " }
 repeat = true
 steps = [
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The crasher's report is in." } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The crasher's report is in.", coverage = [{ spec = "BRD: Request", requirement = "Hand work between drivers", met = true, how = "The work described by the task reached the reported state." }] } } },
 ]
 "#;
 
@@ -143,7 +143,7 @@ when = { input_contains = "A task for you: SCENARIO RESTART" }
 steps = [
   { call = { form_team = { leads = [{ role = "Parts", charter = "Runs both parts.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Parts}}" }, task = { new = { title = "Both parts", ask = "Parts A and B.", attachments = [] } }, effort = "low" } } },
-  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Both parts are with Parts." } } },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Both parts are with Parts.", coverage = [{ spec = "BRD: Request", requirement = "Hand work between drivers", met = true, how = "The work described by the task reached the reported state." }] } } },
 ]
 
 [[turn]]

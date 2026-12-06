@@ -269,7 +269,7 @@ async fn until_told(w: &World, agent: AgentId, n: usize) {
 
 /// Queued work stuck past the threshold tells the worker's manager once, with the queue's depth,
 /// since when it has waited, and the order its tasks start in.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn work_stuck_in_a_full_workers_queue_is_told_to_its_manager_with_depth_wait_and_order() {
     let (w, tech, coder, [_, b, c]) = queued(["normal", "later", "urgent"]).await;
     assert!(told(&w.log(), tech).is_empty(), "nothing is stuck yet");
@@ -295,7 +295,7 @@ async fn work_stuck_in_a_full_workers_queue_is_told_to_its_manager_with_depth_wa
 }
 
 /// Reports left in review are told most urgent first, and a failed one says so.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn reports_left_in_review_are_told_most_urgent_first() {
     let script = script(["later", "urgent", "normal"], REPORTS);
     let w = World::new(setup(&script)).await;
@@ -333,7 +333,7 @@ async fn reports_left_in_review_are_told_most_urgent_first() {
 
 /// Within the window an unchanged set is not told again, even by a tick that fires in it; after
 /// the window it is.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_unchanged_set_is_not_told_again_within_the_window() {
     let (w, tech, _, _) = queued(["normal", "normal", "normal"]).await;
     w.clock_to(START + HOUR).await;
@@ -383,7 +383,7 @@ async fn an_unchanged_set_is_not_told_again_within_the_window() {
 
 /// Something new stuck under a manager is told at once, with what was told before, though the
 /// window since the last nudge is not over.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_new_piece_of_stuck_work_is_told_at_once_with_the_rest() {
     let (w, tech, coder, [_, b, c]) = queued(["normal", "normal", "urgent"]).await;
     w.clock_to(START + HOUR).await;
@@ -427,7 +427,7 @@ async fn a_new_piece_of_stuck_work_is_told_at_once_with_the_rest() {
 
 /// A restart keeps what was told, so nobody is told again, keeps the one tick, and promotes what
 /// a slot freed while the daemon was down took.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_restart_tells_nobody_again_and_promotes_what_a_slot_freed_meanwhile() {
     let (mut w, tech, coder, [a, b, c]) = queued(["normal", "normal", "urgent"]).await;
     w.clock_to(START + HOUR).await;
@@ -471,7 +471,7 @@ async fn a_restart_tells_nobody_again_and_promotes_what_a_slot_freed_meanwhile()
 
 /// A paused project has no tick scheduled and tells nothing however long it waits; the resume
 /// schedules one, which tells what is stuck.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_paused_project_schedules_no_tick() {
     let (w, tech, _, _) = queued(["normal", "normal", "normal"]).await;
     assert_eq!(ticks(&w.state()), [START + HOUR]);
@@ -492,7 +492,7 @@ async fn a_paused_project_schedules_no_tick() {
 }
 
 /// Work that flows is never stuck: nothing is told, and at rest no tick is scheduled.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn nothing_is_told_when_nothing_is_stuck() {
     let script = script(["normal", "normal", "normal"], FLOWING);
     let w = World::new(setup(&script)).await;

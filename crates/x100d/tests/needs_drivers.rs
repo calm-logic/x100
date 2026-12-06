@@ -196,13 +196,10 @@ const ROUND: &str = r#"
 [[turn]]
 when = { input_contains = "\nSCENARIO ROUND" }
 steps = [
-  { call = { set_up_project = { name = "Round", intent = "Score.", brief = "ROUND: the work." } } },
-]
-
-[[turn]]
-when = { input_contains = "A task for you: SCENARIO ROUND" }
-steps = [
-  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Set up." } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nScore." } } },
+  { call = { raise_task = { title = "ROUND: the work", ask = "ROUND: the work.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
+  { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "Set up.", coverage = [{ requirement = "Record the request", spec = "BRD: Request", met = true, how = "Read the request back from the draft BRD." }] } } },
 ]
 
 [[turn]]
@@ -231,7 +228,7 @@ async fn the_rounds_end_is_not_listed_though_a_harness_is_disallowed() {
         let reported = p
             .tasks()
             .all(|t| !matches!(t.state, x100_core::task::TaskState::InProgress(_)));
-        (p.project()?.is_set_up() && reported && p.tasks().count() > 0).then_some(())
+        (p.project()?.code_dir.is_some() && reported && p.tasks().count() > 0).then_some(())
     })
     .await;
     disallow(&rig, DEAR).await;

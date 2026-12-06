@@ -12,6 +12,7 @@
 #   NAME  the fixture directory, by default the short hash of HEAD.
 # Environment: X100_FIXTURES="memory scratchpad" saves only the named scenarios, for a change that
 #   touches the shape of some events and not the rest.
+#   X100_CAPTURED_STORES can name databases already kept by passing tests of this build.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -27,10 +28,12 @@ out=$root/crates/x100-store/tests/stored_logs/$name
 # fixture  test file  test: the daemon tests whose logs between them hold the most kinds of
 # event. A test missing from an older checkout is skipped.
 scenarios="
+sources        project_sources sources_are_ready_on_return_and_creation_spends_no_turn
+builder-issues protocol paused_builder_edits_record_revisions_and_notices_without_starting_a_turn
 questions      questions     decision_cards_and_their_options_survive_restart_and_only_the_answered_card_closes
 fernleaf       fernleaf      fernleaf_runs_through_the_daemon
 discard        discard_planned the_chief_discards_a_planned_branch_and_keeps_its_history
-beginning      beginning     the_first_message_creates_a_project_that_survives_a_restart_before_it_is_set_up
+beginning      beginning     the_project_is_ready_before_chat_and_its_conversation_survives_restart
 held           gate          a_held_action_survives_a_restart_and_can_be_decided
 high-risk      gate          at_high_risk_only_a_deploy_waits_for_the_builder_and_the_rest_goes_through
 memory         memory        remember_and_load_skill_round_trip_through_the_files_and_each_is_a_commit_and_an_event
@@ -82,8 +85,10 @@ while read -r fixture file test; do
     echo "skipped $fixture: no test $test here"
     continue
   fi
-  X100_KEEP_STORES=$kept cargo test -q -p x100d --test "$file" -- --exact "$test" </dev/null
-  cargo run -q -p x100-store --example save_stored_log -- "$kept/$test" "$out/$fixture"
+  if [[ -z ${X100_CAPTURED_STORES:-} ]]; then
+    X100_KEEP_STORES=$kept cargo test -q -p x100d --test "$file" -- --exact "$test" </dev/null
+  fi
+  cargo run -q -p x100-store --example save_stored_log -- "${X100_CAPTURED_STORES:-$kept}/$test" "$out/$fixture"
 done <<<"$scenarios"
 
 git log -1 --format='%H %cs %s' >"$out/BUILD"

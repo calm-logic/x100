@@ -1,5 +1,4 @@
-# Fernleaf, modelled on the demo: the builder's first message to a new project, which the CEO sets
-# up from it, a BRD, three leads, workers under each of them and a
+# Fernleaf, modelled on the demo: the builder's first message to a new project, a BRD, three leads, workers under each of them and a
 # worker with a worker of its own, a lead asking another lead, a question to the builder, a worker
 # waiting on a job of its own, a daily job delegating smoke tests, and the final report. Only
 # workers write files: the chief and the leads hand the work out.
@@ -29,29 +28,15 @@ cache_lifetime_secs = 300
 efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0, cache_read = 0.1 }
 
-# The project is new: the CEO, on a driver in the scratch directory, sets it up from the builder's
-# first message, which opens its task. Its next turn is on a new driver in the code directory.
+# The builder asks for work. The chief records the requirement and takes up the task.
 [[turn]]
-when = { start_pack_contains = "PROJECT: not set up yet", input_contains = "Launch Fernleaf" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "\nLaunch Fernleaf" }
 steps = [
-  { text = "The builder wants a waitlist page for a plant shop." },
-  { call = { message = { to = "builder", body = "Fernleaf it is: a waitlist page for a plant shop. Setting it up now.", attachments = [], in_reply_to = "{{input:Message}}" } } },
-  { call = { set_up_project = { name = "Fernleaf", intent = "A waitlist page for Fernleaf, a plant shop.", brief = "Launch Fernleaf\nA landing page for Fernleaf, a plant shop, with a waitlist." } } },
-  { usage = { input = 900, output = 120, cost_micros = 9000 } },
-]
-
-# Anything else said before the project is set up tells the CEO nothing yet, so it only answers.
-[[turn]]
-when = { start_pack_contains = "PROJECT: not set up yet" }
-repeat = true
-steps = [{ call = { message = { to = "builder", body = "Hello! What would you like to build?", attachments = [], in_reply_to = "{{input:Message}}" } } }]
-
-# The CEO answers, writes the BRD and initial PRD, forms the team, delegates to two leads and asks the builder.
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Launch Fernleaf" }
-steps = [
+  { call = { message = { to = "builder", body = "Fernleaf it is: a waitlist page for a plant shop.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Launch\n- BRD-1: A waitlist page for Fernleaf, a plant shop." } } },
+  { call = { raise_task = { title = "Launch Fernleaf", ask = "Build a waitlist page for Fernleaf.", attachments = [], serves = { spec = "brd", section = "Launch" } } }, save = "launch" },
+  { call = { start_task = { task = "{{launch.task}}" } } },
   { text = "Reading the brief: the BRD first, then a team." },
-  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n- BRD-1: A waitlist page for Fernleaf, a plant shop." } } },
   { call = { write_spec = { spec = "prd", status = "draft", body = "# PRD\n- PRD-1: Waitlist signup form and plant showcase." } } },
   { call = { form_team = { leads = [
       { role = "Tech", charter = "Tech for Fernleaf.", effort = { min = "medium", max = "max" }, budget = 15000000 },
@@ -61,7 +46,7 @@ steps = [
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the site", ask = "An Astro site with a waitlist.", attachments = [] } }, effort = "medium", size = 3 } }, save = "site" },
   { call = { delegate = { to = { child = "{{team.Product}}" }, task = { new = { title = "Write the PRD", ask = "From the BRD.", attachments = [] } }, effort = "low" } }, save = "prd" },
   { call = { message = { to = "builder", body = "Forest greens or ocean blues?", attachments = [] } }, save = "question" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "BRD drafted, team formed. Waiting on the palette.", done = 15 } } } },
+  { call = { wait = { task = "{{launch.task}}", progress = { note = "BRD drafted, team formed. Waiting on the palette.", done = 15 } } } },
   { usage = { input = 4200, output = 900, cost_micros = 42000 } },
 ]
 
@@ -196,8 +181,8 @@ steps = [
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Forest greens." }
 steps = [
   { call = { write_spec = { spec = "brd", status = "approved", body = "# BRD\nForest greens." } } },
-  { call = { delegate = { to = { child = "{{team.Marketing}}" }, task = { new = { title = "Write the launch copy", ask = "Short and warm.", attachments = [] } }, effort = "low" } }, save = "copy" },
-  { call = { schedule = { when = { every = { first = 1794394800000, every = { secs = 86400, nanos = 0 } } }, does = { delegate = { to = "{{team.Tech}}", title = "Run the smoke tests", ask = "Every morning.", effort = "low" } } } }, save = "smoke" },
+  { call = { delegate = { to = { child = "{{pack:Lead Marketing}}" }, task = { new = { title = "Write the launch copy", ask = "Short and warm.", attachments = [] } }, effort = "low" } }, save = "copy" },
+  { call = { schedule = { when = { every = { first = 1794394800000, every = { secs = 86400, nanos = 0 } } }, does = { delegate = { to = "{{pack:Lead Tech}}", title = "Run the smoke tests", ask = "Every morning.", effort = "low" } } } }, save = "smoke" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "BRD approved; smoke tests daily.", done = 40 } } } },
   { usage = { input = 2000, output = 400, cost_micros = 20000 } },
 ]
@@ -259,7 +244,7 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "PRD proposed f
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { write_spec = { spec = "prd", status = "approved", body = "# PRD\n- PRD-1: Waitlist signup form and plant grid." } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Fernleaf is ready: the site, the copy and the PRD are in." } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Fernleaf is ready: the site, the copy and the PRD are in.", coverage = [{ requirement = "Launch Fernleaf", spec = "BRD: Launch", met = true, how = "Reviewed the site, launch copy and approved PRD." }] } } },
   { usage = { input = 1200, output = 200, cost_micros = 12000 } },
 ]
 
@@ -279,3 +264,9 @@ steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { usage = { input = 500, output = 50, cost_micros = 1000 } },
 ]
+
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "\nhi" }
+repeat = true
+steps = [{ call = { message = { to = "builder", body = "Hello! What would you like to build?", attachments = [], in_reply_to = "{{input:Message}}" } } }]

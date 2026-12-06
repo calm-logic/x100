@@ -1,8 +1,5 @@
 //! Cards in the terminal use the same order and answer text as the app and MCP.
 mod common;
-#[path = "../../x100d/tests/common/dump.rs"]
-mod diagnostic;
-use diagnostic::dump;
 #[path = "../../x100d/tests/common/until.rs"]
 #[allow(dead_code)]
 mod until;
@@ -21,7 +18,9 @@ fn cards_show_numbered_options_and_accept_number_then_text() {
     let project = run
         .rt
         .block_on(run.client.request(CreateProject {
-            dir: None,
+            source: x100_proto::ProjectSource::New {
+                name: "Project".into(),
+            },
             settings: None,
         }))
         .unwrap()

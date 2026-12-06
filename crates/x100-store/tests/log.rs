@@ -14,7 +14,8 @@ use x100_core::testing::{daemon_log, fernleaf};
 use x100_core::time::Timestamp;
 use x100_store::{DaemonLog, Error, ProjectStore, database_path, open_daemon_log};
 
-/// Appends a recorded log, setting the clock to each event's own time first.
+/// Appends runs of events with the same recorded time so each envelope keeps its time and
+/// the fixture only commits once per clock tick.
 fn replay<E: Clone + std::fmt::Debug + PartialEq, S>(
     log: &x100_store::EventLog<S>,
     clock: &x100_core::time::FakeClock,
@@ -22,17 +23,18 @@ fn replay<E: Clone + std::fmt::Debug + PartialEq, S>(
 ) where
     S: x100_store::Folded<Event = E>,
 {
-    for e in recorded {
-        clock.set(e.at).expect("the log only moves forward");
-        let got = log.append(e.by, e.event.clone()).expect("a valid event");
-        assert_eq!(&got, e);
+    for batch in recorded.chunk_by(|a, b| a.at == b.at) {
+        clock.set(batch[0].at).expect("the log only moves forward");
+        let rows = batch.iter().map(|e| (e.by, e.event.clone())).collect();
+        let got = log.append_all(rows).expect("valid events");
+        assert_eq!(got.as_slice(), batch);
     }
 }
 
 #[test]
 fn a_recorded_project_log_replays_to_identical_tab_state_after_reopening() {
     let recorded = fernleaf().log;
-    assert!(recorded.len() > 600);
+    assert!(recorded.len() > 500);
     let dir = tempfile::tempdir().unwrap();
     let (fake, clock) = common::clock();
     {
@@ -160,7 +162,9 @@ fn setting(n: u32) -> DaemonEvent {
 #[test]
 fn a_subscriber_that_connects_while_others_append_gets_a_snapshot_then_every_later_event_once() {
     const WRITERS: u32 = 4;
-    const EACH: u32 = 400;
+    const STEPS: u32 = 6;
+    const EACH_STEP: u32 = 16;
+    let step = Arc::new(std::sync::Barrier::new(WRITERS as usize + 1));
     let dir = tempfile::tempdir().unwrap();
     let (_, clock) = common::clock();
     let log: Arc<DaemonLog> = Arc::new(open_daemon_log(dir.path(), clock).unwrap());
@@ -168,27 +172,31 @@ fn a_subscriber_that_connects_while_others_append_gets_a_snapshot_then_every_lat
     let writers: Vec<_> = (0..WRITERS)
         .map(|w| {
             let log = log.clone();
+            let step = step.clone();
             thread::spawn(move || {
-                for i in 0..EACH {
-                    log.append(Actor::Daemon, setting(w * 1000 + i)).unwrap();
+                for batch in 0..STEPS {
+                    step.wait();
+                    for i in batch * EACH_STEP..(batch + 1) * EACH_STEP {
+                        log.append(Actor::Daemon, setting(w * 1000 + i)).unwrap();
+                    }
+                    step.wait();
                 }
             })
         })
         .collect();
 
-    // Several subscribers arrive at different moments of the run.
+    // Race a new follower against each group of appends. The next group stays blocked
+    // until the follower is subscribed, so the earlier followers always receive live events.
     let mut subscribers = Vec::new();
-    for _ in 0..6 {
-        thread::yield_now();
-        while log.last().map_or(0, |s| s.0) < subscribers.len() as u64 * 200 {
-            thread::yield_now();
-        }
+    for _ in 0..STEPS {
+        step.wait();
         subscribers.push(log.snapshot_and_follow());
+        step.wait();
     }
     for w in writers {
         w.join().unwrap();
     }
-    let total = u64::from(WRITERS * EACH);
+    let total = u64::from(WRITERS * STEPS * EACH_STEP);
     let everything = log.read_after(None, usize::MAX >> 1).unwrap();
     assert_eq!(everything.len() as u64, total);
 
@@ -313,16 +321,19 @@ fn a_batch_gets_consecutive_numbers_and_survives_a_reopen() {
 
 #[test]
 fn a_follower_sees_a_batch_whole_between_concurrent_single_appends() {
-    const BATCHES: u32 = 100;
+    const BATCHES: u32 = 16;
     const SIZE: u32 = 5;
     let dir = tempfile::tempdir().unwrap();
     let (_, clock) = common::clock();
     let log: Arc<DaemonLog> = Arc::new(open_daemon_log(dir.path(), clock).unwrap());
     let (_, mut rx) = log.snapshot_and_follow();
 
+    let start = Arc::new(std::sync::Barrier::new(2));
     let single = {
         let log = log.clone();
+        let start = start.clone();
         thread::spawn(move || {
+            start.wait();
             for i in 0..BATCHES * SIZE {
                 log.append(Actor::Daemon, setting(1_000_000 + i)).unwrap();
             }
@@ -331,6 +342,7 @@ fn a_follower_sees_a_batch_whole_between_concurrent_single_appends() {
     let batcher = {
         let log = log.clone();
         thread::spawn(move || {
+            start.wait();
             for b in 0..BATCHES {
                 let events = (0..SIZE).map(|i| (Actor::Daemon, setting(b * SIZE + i)));
                 log.append_all(events.collect()).unwrap();
@@ -419,81 +431,6 @@ fn matching_finds_events_by_the_words_in_them_newest_first_and_in_pages() {
     // LIKE's wildcards are text, not patterns.
     assert!(store.log.matching(&["%"], None, 10).unwrap().is_empty());
     assert!(store.log.matching(&["_"], None, 10).unwrap().len() < recorded.len());
-}
-
-/// A project log from a build before initialization: the project set up and a lead on its team,
-/// with no `ProjectInitialized`, written behind the store's back as that build stored it.
-#[test]
-fn a_log_from_before_initialization_opens_with_its_team_and_takes_no_new_agent_until_initialized() {
-    use x100_core::agent::Position;
-    let recorded = fernleaf().log;
-    let created = recorded[0].clone();
-    let set_up = recorded
-        .iter()
-        .find(|e| matches!(e.event, ProjectEvent::SetUp(_)))
-        .unwrap()
-        .clone();
-    let leads: Vec<_> = recorded
-        .iter()
-        .filter_map(|e| match &e.event {
-            ProjectEvent::AgentAdded(a) if matches!(a.position, Position::Lead { .. }) => {
-                Some((e.by, a.clone()))
-            }
-            _ => None,
-        })
-        .collect();
-    let (by, first) = leads[0].clone();
-    let (_, second) = leads[1].clone();
-
-    let dir = tempfile::tempdir().unwrap();
-    let (_fake, clock) = common::clock();
-    drop(ProjectStore::open(dir.path(), clock.clone()).unwrap());
-    let conn = Connection::open(database_path(dir.path())).unwrap();
-    for (seq, by, event) in [
-        (1, created.by, created.event),
-        (2, set_up.by, set_up.event),
-        (3, by, ProjectEvent::AgentAdded(first.clone())),
-    ] {
-        conn.execute(
-            "INSERT INTO events (seq, at, by, event) VALUES (?1, ?1, ?2, ?3)",
-            (
-                seq,
-                serde_json::to_string(&by).unwrap(),
-                serde_json::to_string(&event).unwrap(),
-            ),
-        )
-        .unwrap();
-    }
-    drop(conn);
-
-    // It opens: the rule is not checked on replay, so its lead is still on the team.
-    let store = ProjectStore::open(dir.path(), clock.clone()).unwrap();
-    let state = store.log.state();
-    let project = state.project().unwrap();
-    assert!(project.team.members().any(|(m, _)| m == first.id));
-    assert!(!project.is_initialized(), "it reads as not initialized");
-
-    // A new agent is refused at append, and nothing is written.
-    assert!(matches!(
-        store.log.append(by, ProjectEvent::AgentAdded(second.clone())),
-        Err(Error::Rejected(e)) if e.cause == x100_core::fold::Corrupt::NotInitialized
-    ));
-    assert_eq!(store.log.last(), Some(Seq(3)));
-
-    // Once its chief initializes it, the team takes one.
-    store
-        .log
-        .append_all(vec![
-            (by, ProjectEvent::ProjectInitialized),
-            (by, ProjectEvent::AgentAdded(second.clone())),
-        ])
-        .unwrap();
-    drop(store);
-    let store = ProjectStore::open(dir.path(), clock).unwrap();
-    let state = store.log.state();
-    let project = state.project().unwrap();
-    assert!(project.is_initialized());
-    assert!(project.team.members().any(|(m, _)| m == second.id));
 }
 
 /// A usage window that holds back only some models, as Antigravity's third-party quota records

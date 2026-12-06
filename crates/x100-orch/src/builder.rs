@@ -1,9 +1,7 @@
 //! What the builder's requests do to a project's log. There is one chat per project, with the
 //! CEO: the builder's messages go to the CEO only.
 //!
-//! A message opens no task. A new project is not set up, and the chief answers until it knows
-//! enough to set the project up, which opens the builder's first task from the conversation
-//! ([`crate::tools`]). After that the chief decides, message by message, whether one is answered
+//! The chief decides whether to answer a message
 //! in the chat, joins work under way, or opens new work, which it raises at the top of the tree
 //! and takes up with `start_task`. Only the last makes a task, so a short answer leaves the task
 //! list as it was.
@@ -67,38 +65,6 @@ fn ceo(state: &ProjectState) -> Result<AgentId, Refused> {
         .project()
         .map(|p| p.ceo)
         .ok_or_else(|| Refused::NotFound("the project has no chief".into()))
-}
-
-/// How long a title made from the builder's words may be, so it fits a row of the Tasks tab and a
-/// line of the log.
-const TITLE: usize = 60;
-
-/// A task title in the builder's own words: the first line of `words` with anything on it, cut on
-/// a word boundary, with no closing full stop and a capital first letter. `None` when `words` is
-/// blank.
-pub(crate) fn title(words: &str) -> Option<String> {
-    let line = words.lines().map(str::trim).find(|l| !l.is_empty())?;
-    let line = match line.strip_suffix('.') {
-        Some(rest) if !rest.ends_with('.') => rest,
-        _ => line,
-    };
-    let cut = match line.char_indices().nth(TITLE) {
-        None => line.to_owned(),
-        Some((end, _)) => {
-            let head = &line[..end];
-            // A word cut in half reads as a typo, so the cut goes back to the last space, unless
-            // that would leave too little to recognise.
-            let head = match head.rfind(char::is_whitespace) {
-                Some(space) if space >= TITLE / 2 => &head[..space],
-                _ => head,
-            };
-            let head = head.trim_end_matches(|c: char| c.is_whitespace() || ",;:-(".contains(c));
-            format!("{head}\u{2026}")
-        }
-    };
-    let mut chars = cut.chars();
-    let first = chars.next()?;
-    Some(first.to_uppercase().chain(chars).collect())
 }
 
 /// A task the builder delegates to the CEO, at the top of the tree. `title` is what the builder
@@ -315,10 +281,8 @@ pub(crate) fn rename(ctx: &ProjectCtx, name: String) -> Result<(), Refused> {
         if name.is_empty() {
             return refused(Refused::Rejected("a project's name cannot be empty".into()));
         }
-        let Some(identity) = s.project().and_then(|p| p.identity.clone()) else {
-            return refused(Refused::WrongState(
-                "the project is not set up yet: its chief names it first".into(),
-            ));
+        let Some(identity) = s.project().map(|p| p.identity.clone()) else {
+            return refused(Refused::WrongState("the project does not exist".into()));
         };
         let renamed = Identity {
             name: name.to_owned(),

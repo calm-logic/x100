@@ -41,7 +41,6 @@ use x100_app::tabs::{MainPanel, Tab};
 use x100_app::team::TeamView;
 use x100_client::{Client, Options};
 use x100_core::agent::{AgentState, Position};
-use x100_core::driver::{DriverState, EndReason, RetireReason};
 use x100_core::id::{ProjectId, TaskId};
 use x100_core::message::Route;
 use x100_core::spec::SpecKind;
@@ -142,38 +141,55 @@ impl Models {
                     .env("X100_NO_KEYCHAIN", "1")
                     // No Homebox or gh of the builder's is looked for.
                     .env("X100_DOCKER", "/nonexistent/x100-test/docker")
-                    .env("X100_GH", "/nonexistent/x100-test/gh");
+                    .env("X100_GH", "/nonexistent/x100-test/gh")
+                    .env("X100_GLAB", "/nonexistent/x100-test/glab");
             }
         }
     }
 
-    /// What the fake model says to "hi" in a project that is not set up: hello, sent with
+    /// What the fake model says to "hi" in a newly created project: hello, sent with
     /// `message` as the guide tells it, since the text of its turn does not reach the builder.
     fn greet(&self) {
         if let Models::Fake { provider, .. } = self {
-            provider.reply(Reply::Tool {
-                name: "mcp__x100__message".into(),
-                input: json!({
-                    "to": "builder",
-                    "body": "Hello! What would you like to build?",
-                    "attachments": [],
-                }),
-            });
-            provider.reply(Reply::Text("Said hello.".into()));
+            provider.reply_for(
+                "ROLE: Chief\n",
+                Reply::Tool {
+                    name: "mcp__x100__message".into(),
+                    input: json!({
+                        "to": "builder",
+                        "body": "Hello! What would you like to build?",
+                        "attachments": [],
+                    }),
+                },
+            );
+            provider.reply_for("ROLE: Chief\n", Reply::Text("Said hello.".into()));
         }
     }
 
-    /// What the fake model does with the brief before the project is set up: sets it up, with
-    /// the brief as it understood it, and ends the turn.
-    fn set_up(&self) {
+    /// The fake chief turns the brief into a task it can delegate.
+    fn take_up_brief(&self) {
         let Models::Fake { provider, .. } = self else {
             return;
         };
-        provider.reply(Reply::Tool {
-            name: "mcp__x100__set_up_project".into(),
-            input: json!({ "name": "Todo app", "intent": "A todo list in one page.", "brief": BRIEF }),
-        });
-        provider.reply(Reply::Text("A todo app: setting it up now.".into()));
+        for (name, input) in [
+            (
+                "write_spec",
+                json!({"spec":"brd","status":"draft","body":"# Todo app\n## Request\nBuild a todo app."}),
+            ),
+            (
+                "raise_task",
+                json!({"title":"Todo app","ask":BRIEF,"attachments":[],"serves":{"spec":"brd","section":"Request"}}),
+            ),
+            ("start_task", json!({"task":"{{last:\"task\":\"}}"})),
+        ] {
+            provider.reply_for(
+                "ROLE: Chief\n",
+                Reply::Tool {
+                    name: format!("mcp__x100__{name}"),
+                    input,
+                },
+            );
+        }
     }
 
     /// What the fake models do with the brief, as models told what the start pack says would. The
@@ -182,7 +198,7 @@ impl Models {
     /// report, then reports. Each worker writes its part with a shell command and reports; the
     /// UI's worker says why its page has no recording. Ids are read from each request as a model
     /// would.
-    fn script(&self) {
+    fn script(&self, task: TaskId) {
         let Models::Fake { provider, .. } = self else {
             return;
         };
@@ -240,10 +256,16 @@ impl Models {
                 "Build the todo app",
                 "index.html and its API, server.js, as the brief says.",
             ),
-            wait_on_it("The app is with Tech."),
+            tool(
+                "wait",
+                json!({"task":task,"progress":{"note":"The app is with Tech.","done":30}}),
+            ),
             Reply::Text("Waiting on Tech.".into()),
             accept(),
-            report("The todo app is built: index.html and its API, server.js."),
+            tool(
+                "report",
+                json!({"task":task,"outcome":"completed","summary":"The todo app is built: index.html and its API, server.js.","coverage":[{"requirement":"Todo app with an API","spec":"BRD: Request","met":true,"how":"Reviewed the accepted UI and API work together."}]}),
+            ),
             Reply::Text("Done: the todo app is on main. Run node server.js.".into()),
             // The builder's task accepted, the chief reflects by itself and reports it.
             tool(
@@ -252,7 +274,7 @@ impl Models {
             ),
             Reply::Text("Reflected.".into()),
         ] {
-            provider.reply(reply);
+            provider.reply_for("ROLE: Chief\n", reply);
         }
         for reply in [
             delegate(
@@ -397,14 +419,10 @@ fn build_from_the_brief(rt: &tokio::runtime::Runtime, models: Models) {
         .expect("a window");
     let mut vcx = VisualTestContext::from_window(window.into(), &cx);
 
-    // No project: the window opens on the box for the first message. "hi" creates the project,
-    // and the CEO only answers, since it does not know what the project is yet.
-    common::pump_until(&mut vcx, "the message box is drawn", |vcx| {
-        bounds(vcx, "composer-input").is_some()
-    });
+    common::new_from_picker(&mut vcx, "Todo app");
     models.greet();
     say(&mut vcx, "hi");
-    // Waited for by pumping: the app creates the project and sends in steps the window runs.
+    // Pump the window while the chief handles the greeting.
     let project = common::pump_for(
         &mut vcx,
         &client,
@@ -418,17 +436,16 @@ fn build_from_the_brief(rt: &tokio::runtime::Runtime, models: Models) {
         },
     );
     let p = client.project(project).expect("the project");
-    assert!(!p.project().unwrap().is_set_up(), "set up from a greeting");
+    assert!(p.project().unwrap().code_dir.as_ref().unwrap().is_dir());
     assert_eq!(p.tasks().count(), 0, "a greeting opened a task");
 
-    // The brief: the CEO sets the project up, which opens its task, and its work goes on in the
-    // project's worktree on a new driver.
-    models.set_up();
+    // The chief takes up the brief in the existing project.
+    models.take_up_brief();
     say(&mut vcx, BRIEF);
     let (task, ceo, project_dir) = common::pump_for(
         &mut vcx,
         &client,
-        ("the set-up", Duration::from_secs(600)),
+        ("the brief becomes a task", Duration::from_secs(600)),
         |s| {
             let p = s.projects.get(&project)?;
             let task = p.tasks().next()?.task.id;
@@ -436,7 +453,7 @@ fn build_from_the_brief(rt: &tokio::runtime::Runtime, models: Models) {
             Some((task, pr.ceo, pr.code_dir.clone()?))
         },
     );
-    models.script();
+    models.script(task);
     common::pump_until(&mut vcx, "the main panel opens", |vcx| {
         bounds(vcx, "tab-Team").is_some()
     });
@@ -526,15 +543,6 @@ fn build_from_the_brief(rt: &tokio::runtime::Runtime, models: Models) {
         Err(e2e::Browser::Failed(why)) => panic!("in headless Chromium: {why}"),
     }
 
-    let drivers = &p.agent(ceo).unwrap().drivers;
-    assert!(drivers.len() >= 2, "the work went on on a new driver");
-    assert_eq!(
-        p.driver(drivers[0]).map(|d| d.state.clone()),
-        Some(DriverState::Ended(EndReason::Retired(
-            RetireReason::ProjectSetUp
-        ))),
-        "the driver that set the project up retired"
-    );
     assert!(project_dir.starts_with(&projects));
 
     drop(vcx);

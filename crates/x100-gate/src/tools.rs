@@ -150,8 +150,6 @@ pub fn rule(
         | T::Promote { .. }
         | T::ReadLog { .. }
         | T::ReadMemories { .. }
-        | T::SetUpProject { .. }
-        | T::InitializeProject {}
         | T::UpdateProjectSettings { .. }
         | T::WriteSpecDoc { .. }
         | T::DeleteSpecDoc { .. }

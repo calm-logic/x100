@@ -123,7 +123,9 @@ impl Open {
         let project = run.rt.block_on(async {
             let project = client
                 .request(CreateProject {
-                    dir: Some(folder.to_string_lossy().into_owned()),
+                    source: x100_proto::ProjectSource::Local {
+                        path: folder.to_string_lossy().into_owned(),
+                    },
                     settings: None,
                 })
                 .await

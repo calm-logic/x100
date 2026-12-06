@@ -1,11 +1,9 @@
-//! The first run, the project list, and quitting and reopening against a real daemon: the box for
-//! the first message is the whole of the first screen, sending it makes the project, and the next
-//! run opens on the same project and tab.
+//! Creating a project, chatting, and reopening the saved project and tab.
 
 mod common;
 
 use common::*;
-use ratatui::crossterm::event::KeyCode;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use x100_tui::app::{Tab, Where};
 use x100_tui::remember::Remember;
 
@@ -16,7 +14,7 @@ fn type_brief(screen: &mut Screen) {
 }
 
 #[test]
-fn the_first_message_makes_the_project_and_the_next_run_reopens_it() {
+fn creation_opens_a_ready_project_and_the_next_run_reopens_it() {
     let run = Run::start();
     run.long_waits();
     let remember = || Remember::in_dir(run.daemon.socket().parent().map(Into::into));
@@ -24,14 +22,44 @@ fn the_first_message_makes_the_project_and_the_next_run_reopens_it() {
     let mut first = run.tui(remember());
     let text = first.text();
     assert!(matches!(first.tui.app.at, Where::New), "{text}");
+    assert!(text.contains("Sources"), "{text}");
+    for row in ["New project", "Local folder", "Repository"] {
+        assert!(text.contains(row));
+    }
+    capture("project-sources", &text);
+    first.type_text("repos");
+    assert!(!first.text().contains("Local folder"));
+    first.press(KeyCode::Enter);
+    let providers = first.text();
     assert!(
-        text.contains("Tell the chief what you want to build."),
-        "{text}"
+        providers.contains("GitHub")
+            && providers.contains("GitLab")
+            && providers.contains("Setup Required")
     );
+    capture("project-providers", &providers);
+    first.press(KeyCode::Down);
+    first.press(KeyCode::Enter);
+    assert!(first.text().contains("glab auth login"));
+    first.press(KeyCode::Backspace);
+    first.press(KeyCode::Esc);
+    assert!(matches!(first.tui.app.at, Where::Projects));
+    first.press(KeyCode::Char('n'));
+    first.press(KeyCode::Enter);
+    first.type_text("Fernleaf");
+    first.ctrl('u');
+    first
+        .tui
+        .app
+        .key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::ALT));
+    assert_eq!(first.tui.app.picker.text, "Fernleaf");
+    first.press(KeyCode::Enter);
+    first.wait_for("ready project", |s| s.contains("x100 · Fernleaf"));
+    let id = first.tui.app.project_ui().unwrap().id;
+    assert_eq!(run.client.project(id).unwrap().drivers().count(), 0);
     type_brief(&mut first);
     first.press(KeyCode::Enter);
     let text = first.wait_for("the project is open on its chat", |s| {
-        s.contains("x100 · Fernleaf") && s.contains("Setting it up now.")
+        s.contains("x100 · Fernleaf") && s.contains("Fernleaf it is")
     });
     assert!(text.contains("You    Launch Fernleaf"), "{text}");
     let project = first.tui.app.project_ui().expect("a project is open").id;
@@ -60,14 +88,10 @@ fn the_first_message_makes_the_project_and_the_next_run_reopens_it() {
     second.press(KeyCode::Enter);
     assert_eq!(second.tui.app.project_ui().unwrap().tab, Tab::Chat);
 
-    // `n` is a second project: no name until its CEO sets it up.
+    // The project list can open the source picker again.
     second.ctrl('o');
     second.press(KeyCode::Char('n'));
-    assert!(
-        second
-            .text()
-            .contains("Tell the chief what you want to build.")
-    );
+    assert!(second.text().contains("Sources"));
 }
 
 #[test]
@@ -77,12 +101,12 @@ fn a_project_can_start_on_an_existing_folder() {
     let folder = run.daemon.dir.path().join("existing");
     std::fs::create_dir_all(&folder).unwrap();
     let mut screen = run.tui(Remember::none());
-    screen.ctrl('d');
-    assert!(screen.text().contains("Start on an existing folder"));
-    screen.type_text(folder.to_str().unwrap());
+    screen.press(KeyCode::Down);
     screen.press(KeyCode::Enter);
-    assert!(screen.text().contains("Starts on the folder"));
-    screen.type_text("Work on what is here");
+    assert!(screen.text().contains("Absolute folder path"));
+    screen.type_text(folder.with_file_name("exis").to_str().unwrap());
+    screen.press(KeyCode::Tab);
+    assert!(screen.tui.app.picker.text.ends_with("existing/"));
     screen.press(KeyCode::Enter);
     screen.wait_for("the project is open", |s| s.contains("1 Chat"));
     let project = screen.tui.app.project_ui().unwrap().id;

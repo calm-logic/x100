@@ -75,6 +75,7 @@ Errors: rejected
         "desktop_notifications": true,
         "disk_floor": 53687091200,
         "github": null,
+        "gitlab": false,
         "homebox": null,
         "last_turn_limit": {
           "nanos": 0,
@@ -195,7 +196,7 @@ Errors: rejected
           "code_dir": null,
           "created": 1794387601000,
           "homebox": null,
-          "identity": null,
+          "identity": {"name":"Fernleaf","intent":""},
           "objective": null,
           "paused": null,
           "preview": null,
@@ -323,6 +324,7 @@ Errors: not_found
             "max": "max",
             "min": "low"
           },
+          "name": "Fernleaf",
           "settings": {
             "allowed": [
               "hns_00000000000000000000000002",
@@ -356,15 +358,8 @@ Errors: not_found
       "at": 1794387602000,
       "by": "builder",
       "event": {
-        "file_added": {
-          "added_by": "builder",
-          "attached_to": "msg_01M74XBSK80000000000000002",
-          "evidence": null,
-          "hash": "sha256:sketch",
-          "id": "fil_01M74XBSK80000000000000003",
-          "media_type": "image/png",
-          "name": "sketch.png",
-          "size": 48213
+        "code_dir_set": {
+          "dir": "/home/builder/x100/fernleaf"
         }
       },
       "seq": 2
@@ -783,6 +778,7 @@ Errors: none
     "desktop_notifications": true,
     "disk_floor": 53687091200,
     "github": null,
+    "gitlab": false,
     "homebox": null,
     "last_turn_limit": {
       "nanos": 0,
@@ -981,7 +977,7 @@ Errors: rejected, unavailable
 {
   "auth": {
     "login": {
-      "dir": "/home/ada/.claude-work"
+      "dir": "/home/builder/.claude-work"
     }
   },
   "label": "Work Max",
@@ -1197,6 +1193,10 @@ Errors: none
       "local_gh"
     ]
   },
+  "gitlab": {
+    "connected": false,
+    "logged_in": false
+  },
   "homebox": {
     "connected": {
       "address": "http://127.0.0.1:7765",
@@ -1241,6 +1241,22 @@ Errors: rejected, unavailable
     "way": "address"
   }
 }
+```
+
+### `integrations.connect_gitlab`
+
+Connects the local glab installation after checking its login status for gitlab.com.
+
+Params type `ConnectGitLab`, result type `Done`.
+
+Errors: rejected
+
+```json params
+{}
+```
+
+```json result
+{}
 ```
 
 ### `integrations.connect_github`
@@ -1420,7 +1436,7 @@ Errors: not_found
     "code_dir": null,
     "created": 1794387601000,
     "homebox": null,
-    "identity": null,
+    "identity": {"name":"Fernleaf","intent":""},
     "objective": null,
     "paused": null,
     "preview": null,
@@ -1493,7 +1509,10 @@ Errors: not_found
 
 ### `projects.create`
 
-Creates a project, and with it the chief. A new project has no name, no intent and no code directory: the chief sets it up once the builder's messages say what it is. With `dir`, it starts on that existing folder, which is its code directory from the start, and a git repository is started there if there is none. `settings` defaults to the daemon's. A client creates one as the builder sends its first message, then sends that message.
+Creates a ready project without starting a chief turn. The source has kind `new` and a name,
+`local` and an absolute path, or `repository` and a provider (github or gitlab), owner and repo.
+A disconnected provider returns a setup instruction. Settings default to the daemon's.
+Creation requires an available harness.
 
 Params type `CreateProject`, result type `ProjectCreated`.
 
@@ -1501,7 +1520,7 @@ Errors: rejected, unavailable
 
 ```json params
 {
-  "dir": null,
+  "source": { "kind": "new", "name": "Project" },
   "settings": {
     "allowed": [
       "hns_01M74XBRM00000000000000002"
@@ -1537,7 +1556,7 @@ Errors: rejected, unavailable
 
 ### `projects.rename`
 
-Renames a project that is set up. Its intent and its code directory stay.
+Renames a project. Its intent and code directory stay.
 
 Params type `RenameProject`, result type `Done`.
 
@@ -2103,6 +2122,138 @@ Errors: not_found, wrong_state, rejected
 
 ```json result
 {}
+```
+
+### `tasks.update`
+
+Patch named fields in order. Each item has its own result. A stale if_revision refuses the patch and reports the current revision.
+
+Errors: not_found, wrong_state, rejected
+
+```json params
+{
+  "items": [
+    {
+      "task": "tsk_01M74XBRM00000000000000005",
+      "ask": "Save edits."
+    }
+  ],
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+[
+  {
+    "task": "tsk_01M74XBRM00000000000000005",
+    "number": 1,
+    "revision": 10
+  }
+]
+```
+
+### `specs.create_document`
+
+Create a document for first-class specifications.
+
+Errors: not_found, wrong_state, rejected
+
+```json params
+{"project":"prj_01M74XBRM00000000000000001","title":"Release","description":""}
+```
+
+```json result
+{"id":"sdc_01M74XBRM0000000000000000D","title":"Release","description":"","status":"draft","author":null,"revision":1}
+```
+
+### `specs.create`
+
+Write an individual specification in a document as the builder.
+
+Errors: not_found, wrong_state, rejected
+
+```json params
+{
+  "document": "sdc_01M74XBRM0000000000000000D",
+  "section": null,
+  "title": "Save edits",
+  "text": "Persist each edit.",
+  "status": null,
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{
+  "id": "spc_01M74XBRM0000000000000000C",
+  "doc": "sdc_01M74XBRM0000000000000000D",
+  "title": "Save edits",
+  "body": "Persist each edit.",
+  "category": "",
+  "order": 0,
+  "status": "draft",
+  "author": null,
+  "revision": 1
+}
+```
+
+### `specs.update`
+
+Write the next revision from the current specification and the named fields.
+
+Errors: not_found, wrong_state, rejected
+
+```json params
+{
+  "spec": "spc_01M74XBRM0000000000000000C",
+  "if_revision": 1,
+  "title": null,
+  "text": null,
+  "status": "withdrawn",
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{
+  "id": "spc_01M74XBRM0000000000000000C",
+  "doc": "sdc_01M74XBRM0000000000000000D",
+  "title": "Save edits",
+  "body": "Persist each edit.",
+  "category": "",
+  "order": 0,
+  "status": "withdrawn",
+  "author": null,
+  "revision": 2
+}
+```
+
+### `tasks.create`
+
+Create raised tasks. Reuse a request_id to retrieve the existing task on retry.
+
+Errors: not_found, wrong_state, rejected
+
+```json params
+{
+  "items": [
+    {
+      "request_id": "edit-001",
+      "title": "Save edits"
+    }
+  ],
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+[
+  {
+    "task": "tsk_01M74XBRM00000000000000005",
+    "number": 1,
+    "revision": 8
+  }
+]
 ```
 
 ### `tasks.set_size`
@@ -2767,14 +2918,15 @@ One event of the daemon's log or a project's, on an events subscription.
     "at": 1794387603000,
     "by": "builder",
     "event": {
-      "message_sent": {
-        "attachments": [
-          "fil_01M74XBSK80000000000000003"
-        ],
-        "body": "A landing page for Fernleaf, a plant shop, with a waitlist. Sketch attached.",
-        "id": "msg_01M74XBSK80000000000000002",
-        "in_reply_to": null,
-        "route": "builder_to_ceo"
+      "file_added": {
+        "added_by": "builder",
+        "attached_to": "msg_01M74XBTJG0000000000000002",
+        "evidence": null,
+        "hash": "sha256:sketch",
+        "id": "fil_01M74XBTJG0000000000000003",
+        "media_type": "image/png",
+        "name": "sketch.png",
+        "size": 48213
       }
     },
     "seq": 3
@@ -2876,11 +3028,11 @@ The daemon ended a subscription itself.
 The client says hello with its protocol version and build. The daemon is the same build, so it welcomes it with its own.
 
 ```json client
-{"jsonrpc":"2.0","id":1,"method":"hello","params":{"build":"3f9a1c2e5d4b","client":"x100-app","protocol":3,"replace_if_idle":false}}
+{"jsonrpc":"2.0","id":1,"method":"hello","params":{"client":"x100-app","protocol":3,"build":"3f9a1c2e5d4b","replace_if_idle":false}}
 ```
 
 ```json daemon
-{"jsonrpc":"2.0","id":1,"result":{"build":"3f9a1c2e5d4b","pid":4242,"protocol":3,"replacing":false}}
+{"jsonrpc":"2.0","id":1,"result":{"protocol":3,"build":"3f9a1c2e5d4b","pid":4242,"replacing":false}}
 ```
 
 The client subscribes with no cursor. The result carries the snapshot: the daemon's state and each project's, here a project at its first event.
@@ -2890,23 +3042,23 @@ The client subscribes with no cursor. The result carries the snapshot: the daemo
 ```
 
 ```json daemon
-{"jsonrpc":"2.0","id":2,"result":{"snapshot":{"daemon":{"allowances":[],"blocked":{},"cool_offs":[],"credentials":{},"harnesses":{},"jobs":{},"machines":{},"projects":{},"seq":null,"settings":{"accounts":[],"build_cleanup_margin":21474836480,"build_memory_floor":8589934592,"build_output_cap":32212254720,"build_slots":2,"build_slots_dir":null,"chief_and_leads_below":97,"compact_at_context":40,"cool_off":{"nanos":0,"secs":600},"decision_model":null,"decision_threshold":70,"default_wait_deadline":{"nanos":0,"secs":86400},"desktop_notifications":true,"disk_floor":53687091200,"github":null,"homebox":null,"last_turn_limit":{"nanos":0,"secs":180},"limit_fallback":{"nanos":0,"secs":3600},"memory_floor":2147483648,"minimum_repeat":{"nanos":0,"secs":300},"new_work_below":90,"projects_root":null,"retire_after_age":{"nanos":0,"secs":14400},"retire_after_tasks":10,"retire_at_context":50,"run_without_sandbox":false,"sandbox_programs":[],"stall_timeout":{"nanos":0,"secs":300},"start_pack_share":50,"stuck_driver_after":{"nanos":0,"secs":3600},"stuck_queue_after":{"nanos":0,"secs":7200},"stuck_renudge_after":{"nanos":0,"secs":14400},"stuck_review_after":{"nanos":0,"secs":3600},"terminal_drivers_per_login":4,"turns_without_progress":3,"upgrade_wait":{"nanos":0,"secs":1200}}},"projects":{"prj_01M74XBRM00000000000000001":{"access":{"denied":{},"grants":{}},"actions":{},"agents":{"agt_01M74XBRM00000000000000001":{"appearance":{"hue":null,"outline":"circle"},"charter":"Own Fernleaf's launch, from brief to a live site.","drivers":[],"id":"agt_01M74XBRM00000000000000001","inbox":{"items":{}},"items":{},"joined":1794387601000,"memories":{},"open_tasks":[],"processes":{},"role":"Chief","skills":[],"spent":{"cost":0,"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}},"state":"planned","waits":{}}},"budgets_reached":[],"chat":[],"chief_range_set":false,"driver_wait_overdue":{},"driver_wait_since":{},"drivers":{},"environments":{"env_00000000000000000000000001":{"id":"env_00000000000000000000000001","kind":{"local":{}},"name":"Local","purpose":"compute","status":"active"}},"failures_in_row":{},"files":{},"first_message":"awaited","jobs":{},"messages":{},"project":{"ceo":"agt_01M74XBRM00000000000000001","code_dir":null,"created":1794387601000,"homebox":null,"identity":null,"objective":null,"paused":null,"preview":null,"repository":null,"settings":{"allowed":["hns_00000000000000000000000002","hns_00000000000000000000000003"],"ask_me_about":"high_risk_only","budget":50000000,"reflection":{"after_accepted":false,"at_round_end":false,"every":"off","reshape_team":false,"when_stalled":false},"remote_repo":false,"review":{"check":null,"merges":null},"sandbox":{"build_room":null,"env":{},"show":[]}},"team":{"ceo":"agt_01M74XBRM00000000000000001","members":{"agt_01M74XBRM00000000000000001":{"position":{"ceo":{"effort":{"max":"max","min":"low"}}},"retired":false}}}},"reflections":[],"reminded":[],"rounds":{},"seq":1,"signals":[],"skills":[],"specs":{},"spend":{"leads":{},"project":0},"stops":[],"tasks":{},"team_history":[],"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}}}},"subscription":1}}
+{"jsonrpc":"2.0","id":2,"result":{"subscription":1,"snapshot":{"daemon":{"seq":null,"machines":{},"harnesses":{},"cool_offs":[],"blocked":{},"allowances":[],"credentials":{},"projects":{},"settings":{"retire_at_context":50,"compact_at_context":40,"retire_after_tasks":10,"retire_after_age":{"secs":14400,"nanos":0},"stall_timeout":{"secs":300,"nanos":0},"upgrade_wait":{"secs":1200,"nanos":0},"default_wait_deadline":{"secs":86400,"nanos":0},"minimum_repeat":{"secs":300,"nanos":0},"start_pack_share":50,"last_turn_limit":{"secs":180,"nanos":0},"turns_without_progress":3,"stuck_review_after":{"secs":3600,"nanos":0},"stuck_queue_after":{"secs":7200,"nanos":0},"stuck_driver_after":{"secs":3600,"nanos":0},"stuck_renudge_after":{"secs":14400,"nanos":0},"cool_off":{"secs":600,"nanos":0},"terminal_drivers_per_login":4,"new_work_below":90,"chief_and_leads_below":97,"limit_fallback":{"secs":3600,"nanos":0},"memory_floor":2147483648,"disk_floor":53687091200,"projects_root":null,"run_without_sandbox":false,"sandbox_programs":[],"build_slots":2,"build_slots_dir":null,"build_memory_floor":8589934592,"build_output_cap":32212254720,"build_cleanup_margin":21474836480,"decision_model":null,"decision_threshold":70,"homebox":null,"github":null,"gitlab":false,"desktop_notifications":true,"accounts":[]},"jobs":{}},"projects":{"prj_01M74XBRM00000000000000001":{"seq":1,"project":{"identity":{"name":"Fernleaf","intent":""},"code_dir":null,"ceo":"agt_01M74XBRM00000000000000001","created":1794387601000,"settings":{"ask_me_about":"high_risk_only","budget":50000000,"allowed":["hns_00000000000000000000000002","hns_00000000000000000000000003"],"reflection":{"at_round_end":false,"when_stalled":false,"after_accepted":false,"every":"off","reshape_team":false},"review":{"merges":null,"check":null},"sandbox":{"show":[],"env":{},"build_room":null},"remote_repo":false},"preview":null,"team":{"ceo":"agt_01M74XBRM00000000000000001","members":{"agt_01M74XBRM00000000000000001":{"position":{"ceo":{"effort":{"min":"low","max":"max"}}},"retired":false}}},"homebox":null,"repository":null,"objective":null,"paused":null},"agents":{"agt_01M74XBRM00000000000000001":{"id":"agt_01M74XBRM00000000000000001","role":"Chief","charter":"Own Fernleaf's launch, from brief to a live site.","joined":1794387601000,"appearance":{"outline":"circle","hue":null},"state":"planned","inbox":{"items":{}},"items":{},"waits":{},"open_tasks":[],"drivers":[],"memories":{},"skills":[],"processes":{},"spent":{"cost":0,"usage":{"input":0,"output":0,"cache_read":0,"cache_write_short":0,"cache_write_long":0}}}},"drivers":{},"tasks":{},"messages":{},"chat":[],"jobs":{},"actions":{},"specs":{},"files":{},"skills":[],"spend":{"project":0,"leads":{}},"usage":{"input":0,"output":0,"cache_read":0,"cache_write_short":0,"cache_write_long":0},"rounds":{},"signals":[],"reflections":[],"first_message":"awaited","chief_range_set":false,"stops":[],"budgets_reached":[],"driver_wait_since":{},"reminded":[],"driver_wait_overdue":{},"failures_in_row":{},"team_history":[],"access":{"grants":{},"denied":{}},"environments":{"env_00000000000000000000000001":{"id":"env_00000000000000000000000001","name":"Local","kind":{"local":{}},"purpose":"compute","status":"active"}}}}}}}
 ```
 
 Every event after the snapshot follows as a notification, in order, once. The next two events of the project's log are 2 and 3.
 
 ```json daemon
-{"jsonrpc":"2.0","method":"events.event","params":{"envelope":{"at":1794387602000,"by":"builder","event":{"file_added":{"added_by":"builder","attached_to":"msg_01M74XBSK80000000000000002","evidence":null,"hash":"sha256:sketch","id":"fil_01M74XBSK80000000000000003","media_type":"image/png","name":"sketch.png","size":48213}},"seq":2},"log":"project","project":"prj_01M74XBRM00000000000000001","subscription":1}}
+{"jsonrpc":"2.0","method":"events.event","params":{"log":"project","subscription":1,"project":"prj_01M74XBRM00000000000000001","envelope":{"seq":2,"at":1794387602000,"by":"builder","event":{"code_dir_set":{"dir":"/home/builder/x100/fernleaf"}}}}}
 ```
 
 ```json daemon
-{"jsonrpc":"2.0","method":"events.event","params":{"envelope":{"at":1794387603000,"by":"builder","event":{"message_sent":{"attachments":["fil_01M74XBSK80000000000000003"],"body":"A landing page for Fernleaf, a plant shop, with a waitlist. Sketch attached.","id":"msg_01M74XBSK80000000000000002","in_reply_to":null,"route":"builder_to_ceo"}},"seq":3},"log":"project","project":"prj_01M74XBRM00000000000000001","subscription":1}}
+{"jsonrpc":"2.0","method":"events.event","params":{"log":"project","subscription":1,"project":"prj_01M74XBRM00000000000000001","envelope":{"seq":3,"at":1794387603000,"by":"builder","event":{"file_added":{"id":"fil_01M74XBTJG0000000000000003","name":"sketch.png","media_type":"image/png","size":48213,"hash":"sha256:sketch","added_by":"builder","attached_to":"msg_01M74XBTJG0000000000000002","evidence":null}}}}}
 ```
 
 The builder opens an agent. The client follows its transcript from the start. The same connection carries both subscriptions.
 
 ```json client
-{"jsonrpc":"2.0","id":3,"method":"transcript.subscribe","params":{"after":null,"agent":"agt_01M74XBRM00000000000000001","project":"prj_01M74XBRM00000000000000001"}}
+{"jsonrpc":"2.0","id":3,"method":"transcript.subscribe","params":{"project":"prj_01M74XBRM00000000000000001","agent":"agt_01M74XBRM00000000000000001","after":null}}
 ```
 
 ```json daemon
@@ -2914,13 +3066,13 @@ The builder opens an agent. The client follows its transcript from the start. Th
 ```
 
 ```json daemon
-{"jsonrpc":"2.0","method":"transcript.entry","params":{"entry":{"at":1794387630000,"driver":"drv_01M74XBRM00000000000000004","item":{"call":"toolu_01","input":{"command":"cargo test"},"name":"bash","type":"tool_call"}},"position":42,"subscription":2}}
+{"jsonrpc":"2.0","method":"transcript.entry","params":{"subscription":2,"position":42,"entry":{"at":1794387630000,"driver":"drv_01M74XBRM00000000000000004","item":{"type":"tool_call","call":"toolu_01","name":"bash","input":{"command":"cargo test"}}}}}
 ```
 
 The builder denies an action that was already decided. The daemon answers with a typed error.
 
 ```json client
-{"jsonrpc":"2.0","id":4,"method":"actions.decide","params":{"action":"act_01M74XBRM0000000000000000A","decision":"denied","project":"prj_01M74XBRM00000000000000001"}}
+{"jsonrpc":"2.0","id":4,"method":"actions.decide","params":{"project":"prj_01M74XBRM00000000000000001","action":"act_01M74XBRM0000000000000000A","decision":"denied"}}
 ```
 
 ```json daemon

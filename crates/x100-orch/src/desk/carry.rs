@@ -20,7 +20,7 @@ use crate::gate;
 use crate::ids::new_id;
 use crate::sandbox::Sandboxes;
 use crate::settle::deliver;
-use crate::tools::{self, Ctx, END_THE_TURN, ON_MAIN, SET_UP, SET_UP_IMPORTED, SET_UP_READY, Tool};
+use crate::tools::{self, Ctx, END_THE_TURN, ON_MAIN, Tool};
 use crate::{Shared, branches};
 
 /// Why a call came to nothing: its caller may not act, or the call itself was refused, which the
@@ -416,12 +416,6 @@ pub(super) fn execute(
             .into_iter()
             .map(|e| (x100_core::party::Actor::Agent(agent), e)),
     );
-    if let Some(new) = &plan.code_dir {
-        match crate::workdir::make_code_dir(new) {
-            Ok(dir) => events.insert(0, (x100_core::party::Actor::Agent(agent), dir)),
-            Err(e) => return fail(head, e),
-        }
-    }
     let mut own: Vec<ProjectEvent> = events.iter().map(|(_, e)| e.clone()).collect();
     head.extend(events);
     let reply = match plan.merge {
@@ -480,7 +474,13 @@ pub(super) fn execute(
     }
     // The comment that asked for it is in the log first, so it waits for the next turn.
     if let Some(agent) = plan.interrupt {
-        ctx.interrupt(agent);
+        ctx.interrupt(
+            agent,
+            match call {
+                ToolCall::CancelTask { task, .. } => Some(*task),
+                _ => None,
+            },
+        );
     }
     Ok(Done::Reply(reply))
 }
@@ -525,21 +525,7 @@ fn answer(call: &ToolCall, events: &[ProjectEvent]) -> String {
                 }
             )
         });
-    let next = if events.iter().any(|e| matches!(e, ProjectEvent::SetUp(_))) {
-        if events
-            .iter()
-            .any(|e| matches!(e, ProjectEvent::TaskOpened { .. }))
-        {
-            SET_UP
-        } else if events
-            .iter()
-            .any(|e| matches!(e, ProjectEvent::ProjectInitialized))
-        {
-            SET_UP_READY
-        } else {
-            SET_UP_IMPORTED
-        }
-    } else if on_main {
+    let next = if on_main {
         ON_MAIN
     } else if Tool::of(call).ends_turn() || ends_report {
         END_THE_TURN

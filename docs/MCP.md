@@ -23,7 +23,7 @@ longer for it. The server answers its client at once and reaches the daemon on t
 
 ## The loop
 
-1. `new_project` with `dir` imports an existing folder, and with `message` sends the first message. Change
+1. `new_project` with `kind=local` and `path` opens an existing folder, and with `message` sends the first message. Change
    what matters first with `settings` and `change_setting`.
 2. `send` talks to the chief. A message answers the chief's oldest open question unless `in_reply_to` names
    another or `new_thread` is set, as the app and the terminal do (**proposed (chief, 2026-11-28)**).
@@ -50,10 +50,10 @@ the server's own build answers again, the calls answer from it.
 
 | Tool | What it does |
 |---|---|
-| `projects` | Lists every project with its folder, whether it is initialized, agents, state and how much waits. |
-| `new_project` | Starts a project, on an existing folder with `dir`, with an optional first message. |
+| `projects` | Lists every project with its folder, agents, state and how much waits. |
+| `new_project` | Immediately creates a ready project. Use `kind=new` with `name`, `kind=local` with an absolute `path`, or `kind=repository` with `provider`, `owner` and `repo`. An optional `message` starts the chief. |
 | `delete_project` | Deletes a project and x100's data for it. Remote cleanup is off unless asked for. |
-| `settings` | Reads a project's settings, whether it is set up and initialized, each setting with the change that sets it, the chat pick the chief runs on, and the harness accounts with their models. |
+| `settings` | Reads a project's settings, each setting with the change that sets it, the chat pick the chief runs on, and the harness accounts with their models. |
 | `change_setting` | Changes one setting, in the protocol's `SettingChange` form. |
 | `environments` | Lists project environments, HTTP policies and vault references. |
 | `set_environment_http`, `remove_environment_http` | Configure or remove a capability on an existing environment. |
@@ -148,3 +148,11 @@ Decision cards carry their header, question and numbered options in `inbox`. Ans
 `send {in_reply_to: "msg_…", choice: 1}` or `send {in_reply_to: "msg_…", message: "Another answer"}`.
 Choices start at one. Send one of `choice` and `message`; a choice records its option label and a typed
 card answer records `free-form: <text>`. With no explicit reply, the oldest open card is answered.
+
+### Direct task and specification edits
+
+Use `create_task` with a title, or pass an `items` array for a batch. Supply a client request id when the caller may retry. MCP supplies one for a one-time creation. Reuse the request id when retrying. Each successful item returns its task id, roadmap number and revision. Assign work you are doing outside x100 with `"assignee":"builder"`. The chief can comment on that work. To clear the parent or milestone, pass null for that field. Reopening a cancelled issue makes it Open and releases its former agent assignment.
+
+Use `update_task` with an array of field patches. Omitted fields retain their values. A caller can send `if_revision` from a read to refuse an edit when another writer has changed the task. The result at each position describes that item. A refusal leaves the other items in effect. To discard a duplicate, supply its reason and survivor task id. To complete a task assigned to you, supply a full commit SHA reachable from main.
+
+Use `create_spec_document` to start a document. Use `create_spec` with a document id, title and text. Use `update_spec` with a specification id and the fields to revise. Draft, approved and withdrawn revisions retain the specification id and existing task links. The chief reads edit notices at its next turn. An agent working on an edited task receives the change in its task thread.

@@ -415,9 +415,9 @@ fn invalid(setting: &DaemonSetting) -> Option<&'static str> {
         DaemonSetting::DecisionModel(_) | DaemonSetting::DecisionModels(_) => Some(
             "configure a decision model with decision_model.connect, .disconnect or .set_enabled",
         ),
-        DaemonSetting::Homebox(_) | DaemonSetting::GitHub(_) => Some(
+        DaemonSetting::Homebox(_) | DaemonSetting::GitHub(_) | DaemonSetting::GitLab(_) => Some(
             "connect or disconnect an integration with integrations.connect_homebox, \
-             .connect_github or .disconnect",
+             .connect_github, .connect_gitlab or .disconnect",
         ),
         DaemonSetting::HarnessAccounts(_) => {
             Some("connect or disconnect a provider account with harnesses.connect or .disconnect")

@@ -26,7 +26,9 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Try two strategies" }
 steps = [
-  { call = { set_up_project = { name = "Strategies", intent = "Try two strategies.", brief = "Compare A and B." } }, save = "setup" },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nTry two strategies." } } },
+  { call = { raise_task = { title = "Compare A and B", ask = "Compare A and B.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "setup" },
+  { call = { start_task = { task = "{{setup.task}}" } } },
   { call = { form_team = { leads = [{ role = "Tech", charter = "Runs the strategies.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Try two strategies", ask = "Try A and B.", attachments = [] } }, effort = "medium" } }, save = "opt" },
   { call = { wait = { task = "{{setup.task}}", progress = { note = "Tech is on it.", done = 10 } } } },
@@ -79,7 +81,9 @@ fn started() -> Open {
     std::fs::create_dir_all(&dir).expect("the project's folder");
     let project = run
         .rt
-        .block_on(run.client.create_project(Some(dir.display().to_string())))
+        .block_on(run.client.create_project(x100_proto::ProjectSource::Local {
+            path: dir.display().to_string(),
+        }))
         .expect("a project");
     run.rt
         .block_on(
@@ -173,6 +177,29 @@ impl Open {
             .map_or(0, |a| a.thread.path.len())
     }
 
+    /// The thread knows the run that started each of these calls. The first run to arrive makes
+    /// `load_history` stop, so the others are waited for here.
+    fn wait_for_runs_of(&mut self, calls: &[&str]) {
+        let until = std::time::Instant::now() + WAIT;
+        loop {
+            self.screen.text();
+            let ui = self.screen.tui.app.project_ui().unwrap();
+            let infos = ui.agent.as_ref().unwrap().thread.infos();
+            if calls.iter().all(|call| {
+                infos
+                    .iter()
+                    .any(|i| i.key.call.as_ref().is_some_and(|c| c == call))
+            }) {
+                return;
+            }
+            assert!(
+                std::time::Instant::now() < until,
+                "the runs of {calls:?} did not arrive"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
     fn load_history(&mut self) {
         self.screen
             .wait_for("the newest run is drawn", |s| s.contains("under way."));
@@ -208,6 +235,7 @@ fn two_runs_share_one_thread_and_an_earlier_card_opens_its_own_child() {
     let mut o = started();
     o.open_down_to(&["Optimizer"]);
     o.load_history();
+    o.wait_for_runs_of(&["toolu_a", "toolu_b"]);
     let agent = &o
         .screen
         .tui

@@ -42,6 +42,10 @@ const SCRIPTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../x100-orch/tests/s
 mod binary_helper;
 pub use binary_helper::binary;
 
+#[path = "../../../x100d/tests/common/dump.rs"]
+mod dump;
+pub use dump::dump;
+
 pub struct Daemon {
     pub dir: tempfile::TempDir,
     child: Option<Child>,
@@ -108,6 +112,7 @@ impl Daemon {
             .env("X100_NO_KEYCHAIN", "1")
             .env("X100_DOCKER", "/nonexistent/x100-test/docker")
             .env("X100_GH", "/nonexistent/x100-test/gh")
+            .env("X100_GLAB", "/nonexistent/x100-test/glab")
             .envs(env.iter().map(|(k, v)| (k, v)))
             .stdin(Stdio::null())
             .spawn()
@@ -228,7 +233,9 @@ impl Run {
             };
             let project = client
                 .request(CreateProject {
-                    dir: None,
+                    source: x100_proto::ProjectSource::New {
+                        name: "Fernleaf".into(),
+                    },
                     settings: Some(settings),
                 })
                 .await
@@ -252,13 +259,31 @@ impl Run {
                 .await
                 .expect("the project")
                 .seq();
-            client
-                .wait_for(WAIT, |s| {
-                    let p = s.projects.get(&project)?;
-                    (p.seq() >= after && quiet(p)).then_some(())
-                })
-                .await
-                .expect("the run settles");
+            let deadline = Instant::now() + Duration::from_secs(600);
+            let mut seen = None;
+            loop {
+                // Work can take longer under parallel test load. Still bound stalls between
+                // project events and cap the total so endless activity fails as well.
+                let timeout = WAIT.min(deadline.saturating_duration_since(Instant::now()));
+                let (seq, settled) = client
+                    .wait_for(timeout, |s| {
+                        let p = s.projects.get(&project)?;
+                        let seq = p.seq();
+                        let settled = seq >= after && quiet(p);
+                        (settled || seq > seen).then_some((seq, settled))
+                    })
+                    .await
+                    .unwrap_or_else(|_| panic!("the run never settled\n{}", dump(client, project)));
+                if settled {
+                    break;
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "the run never settled\n{}",
+                    dump(client, project)
+                );
+                seen = seq;
+            }
         });
     }
 

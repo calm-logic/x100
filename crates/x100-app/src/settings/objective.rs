@@ -173,7 +173,7 @@ impl ObjectivePart {
         let now = self.client(cx).with_state(|s| {
             let p = s.projects.get(&project)?.project()?;
             Some(ObjectiveModel {
-                set_up: p.is_set_up() && p.code_dir.is_some(),
+                set_up: p.code_dir.is_some(),
                 code_dir: p.code_dir.clone(),
                 record: p.objective.clone(),
             })

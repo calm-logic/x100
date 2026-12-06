@@ -24,7 +24,9 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { input_contains = "TWO FEATURES" }
 steps = [
-  { call = { set_up_project = { name = "Two", intent = "Two features.", brief = "Ship A and B." } }, save = "setup" },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nTwo features." } } },
+  { call = { raise_task = { title = "Ship A and B", ask = "Ship A and B.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "setup" },
+  { call = { start_task = { task = "{{setup.task}}" } } },
   { call = { form_team = { leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Two features", ask = "A and B.", attachments = [] } }, effort = "low" } }, save = "both" },
   { call = { wait = { task = "{{setup.task}}", progress = { note = "With Tech.", done = 20 } } } },

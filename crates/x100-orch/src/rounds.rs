@@ -68,13 +68,6 @@ fn setting(
     let project = s
         .project()
         .ok_or_else(|| Refused::NotFound("no project".into()))?;
-    if project.code_dir.is_none() || !project.is_set_up() {
-        return Err(Refused::WrongState(
-            "the project is not set up yet: an objective scores its main branch, which it does \
-             not have until its chief sets it up"
-                .into(),
-        ));
-    }
     if objective.round_budget > project.settings.budget {
         return Err(Refused::Rejected(format!(
             "a round's budget of {} is more than the project's whole budget of {}",

@@ -142,6 +142,7 @@ fn the_ceos_view_shows_its_terminal_drivers_screen_as_recorded() {
         .env("X100_NO_KEYCHAIN", "1")
         .env("X100_DOCKER", "/nonexistent/x100-test/docker")
         .env("X100_GH", "/nonexistent/x100-test/gh")
+        .env("X100_GLAB", "/nonexistent/x100-test/glab")
         .stdin(Stdio::null())
         .spawn()
         .expect("x100d starts");
@@ -150,8 +151,7 @@ fn the_ceos_view_shows_its_terminal_drivers_screen_as_recorded() {
     options.startup_timeout = PATIENCE;
     let client = rt.block_on(Client::connect(options)).unwrap();
 
-    // A first message the CEO sets the project up from, then writes the BRD for and reports, on
-    // Claude Code's terminal.
+    // The chief writes and reports the requested BRD on Claude Code's terminal.
     let (project, ceo, driver) = rt.block_on(async {
         client
             .request(SetDaemonSetting {
@@ -173,7 +173,9 @@ fn the_ceos_view_shows_its_terminal_drivers_screen_as_recorded() {
         };
         let project = client
             .request(CreateProject {
-                dir: None,
+                source: x100_proto::ProjectSource::New {
+                    name: "Project".into(),
+                },
                 settings: Some(settings),
             })
             .await
@@ -200,15 +202,13 @@ fn the_ceos_view_shows_its_terminal_drivers_screen_as_recorded() {
             })
             .await
             .unwrap();
-        provider.reply(Reply::Tool {
-            name: "mcp__x100__set_up_project".into(),
-            input: json!({
-                "name": "Todo app",
-                "intent": "A todo list in the browser.",
-                "brief": "Write the BRD for a todo app, then report.",
-            }),
-        });
-        provider.reply(Reply::Text("Setting it up.".into()));
+        for (name, input) in [
+            ("write_spec", json!({"spec":"brd","status":"draft","body":"# Todo app\n## Request\nBuild a todo app."})),
+            ("raise_task", json!({"title":"Todo app","ask":"Write the BRD for a todo app, then report.","attachments":[],"serves":{"spec":"brd","section":"Request"}})),
+            ("start_task", json!({"task":"{{last:\"task\":\"}}"})),
+        ] {
+            provider.reply(Reply::Tool {name: format!("mcp__x100__{name}"), input});
+        }
         let harness = client
             .with_state(|s| {
                 let terminal = HarnessKind::ClaudeCodeTerminal;
@@ -223,8 +223,7 @@ fn the_ceos_view_shows_its_terminal_drivers_screen_as_recorded() {
             allowed: true,
         };
         client.change_setting(project, allow).await.unwrap();
-        // The task's id is known once the project is set up, seconds before the next driver
-        // starts and asks for its replies.
+        // Use the daemon's task id to report the work in the same conversation.
         let task = client
             .wait_for(PATIENCE, |s| {
                 s.projects.get(&project)?.tasks().next().map(|t| t.task.id)
@@ -238,7 +237,7 @@ fn the_ceos_view_shows_its_terminal_drivers_screen_as_recorded() {
             },
             Reply::Tool {
                 name: "mcp__x100__report".into(),
-                input: json!({ "task": task, "outcome": "completed", "summary": "Done." }),
+                input: json!({ "task": task, "outcome": "completed", "summary": "Done.", "coverage": [{"requirement":"Write the BRD","spec":"BRD: Request","met":true,"how":"Read the saved BRD."}] }),
             },
             Reply::Text("The BRD is written.".into()),
         ] {

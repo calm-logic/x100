@@ -166,6 +166,7 @@ fn spawn(dir: &Path, scripts: &Path, at: Timestamp, env: &[(String, String)]) ->
         .env("X100_NO_KEYCHAIN", "1")
         .env("X100_DOCKER", "/nonexistent/x100-test/docker")
         .env("X100_GH", "/nonexistent/x100-test/gh")
+        .env("X100_GLAB", "/nonexistent/x100-test/glab")
         .envs(env.iter().map(|(k, v)| (k, v)))
         .stdin(Stdio::null())
         .spawn()
@@ -204,6 +205,67 @@ impl Run {
         let cx = TestAppContext::single();
         cx.update(x100_app::init);
         Run { rt, daemon, cx }
+    }
+
+    /// Settings only needs a project with a name so the shell shows its tabs.
+    pub fn settings_project() -> (Run, Client, ProjectId) {
+        let run = Run::scripted(
+            r#"
+[harness]
+name = "fake-settings"
+
+[[model]]
+model = "fake-one"
+context_window = 200000
+efforts = ["low", "medium", "high"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+repeat = true
+steps = [{ text = "Noted." }]
+"#,
+        );
+        let client = run.client();
+        let project = run.rt.block_on(async {
+            let project = client
+                .request(CreateProject {
+                    source: x100_proto::ProjectSource::New {
+                        name: "Settings".into(),
+                    },
+                    settings: None,
+                })
+                .await
+                .expect("the project is created")
+                .project;
+            client
+                .send_chat(project, "Configure the project.", vec![], None)
+                .await
+                .expect("the first message is sent");
+            project
+        });
+        run.settle(&client, project);
+        (run, client, project)
+    }
+
+    /// Adds a scale fixture with the daemon stopped, then starts it against the saved events.
+    /// The UI still reads from the daemon while the fixture avoids an RPC and sync per row.
+    pub fn seed_events(
+        &mut self,
+        project: ProjectId,
+        at: Timestamp,
+        events: Vec<(x100_core::party::Actor, x100_core::event::ProjectEvent)>,
+    ) {
+        self.daemon.stop();
+        let data = self.daemon.dir.path().join("data");
+        let dir = x100_store::project_dir(&data, project);
+        let clock = std::sync::Arc::new(x100_core::time::FakeClock::new(at));
+        let store = x100_store::ProjectStore::open(&dir, clock).expect("the project store");
+        store
+            .log
+            .append_all(events)
+            .expect("the fixture events are stored");
+        drop(store);
+        self.daemon.restart(at);
     }
 
     pub fn client(&self) -> Client {
@@ -264,7 +326,9 @@ impl Run {
             };
             let project = client
                 .request(CreateProject {
-                    dir: None,
+                    source: x100_proto::ProjectSource::New {
+                        name: "Fernleaf".into(),
+                    },
                     settings: Some(settings),
                 })
                 .await
@@ -380,6 +444,35 @@ pub fn bounds(vcx: &mut VisualTestContext, selector: &'static str) -> Option<Bou
 /// Clicks what is drawn as `selector`, first scrolling the page under the pointer, as the wheel
 /// would, until its centre is inside the window: a part added above it must not leave it under
 /// the fold.
+pub fn new_from_picker(vcx: &mut VisualTestContext, name: &str) {
+    pump_until(vcx, "project sources appear", |vcx| {
+        bounds(vcx, "project-source-New project").is_some()
+    });
+    click(vcx, "project-source-New project");
+    vcx.simulate_input(name);
+    vcx.simulate_keystrokes("enter");
+    pump_until(vcx, "the new project opens", |vcx| {
+        bounds(vcx, "composer-input").is_some()
+    });
+}
+
+pub fn selected_composer(
+    window: WindowHandle<Shell>,
+    vcx: &VisualTestContext,
+) -> gpui::Entity<x100_app::chat::Composer> {
+    vcx.read(|cx| {
+        let shell = window.read(cx).unwrap();
+        let project = shell.session().read(cx).selected().unwrap();
+        shell
+            .project(project)
+            .unwrap()
+            .chat
+            .read(cx)
+            .composer()
+            .clone()
+    })
+}
+
 pub fn click(vcx: &mut VisualTestContext, selector: &'static str) {
     let drawn = |vcx: &mut VisualTestContext| {
         vcx.debug_bounds(selector)

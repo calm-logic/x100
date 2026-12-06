@@ -351,6 +351,10 @@ impl ProjectState {
         self.tasks.insert(
             task.id,
             TaskRecord {
+                revision: s.seq.0,
+                builder_request_id: None,
+                milestone: None,
+                assigned_to_builder: false,
                 task: task.clone(),
                 state,
                 opened: s.at,
@@ -400,7 +404,50 @@ impl ProjectState {
     ) -> Result<(), Fail> {
         let record = Record::Task(id);
         let rec = self.tasks.get(&id).ok_or(unknown(record))?;
+        if matches!(
+            event,
+            TaskEvent::BuilderReopened | TaskEvent::BuilderCompleted { .. }
+        ) && (s.by != Actor::Builder
+            || matches!(event, TaskEvent::BuilderCompleted { .. }) && !rec.assigned_to_builder)
+        {
+            return Err((
+                Some(record),
+                crate::fold::Corrupt::InvalidBuilderEdit("builder authority required".into()),
+            ));
+        }
+        if rec.assigned_to_builder
+            && (matches!(s.by, Actor::Agent(_))
+                && matches!(
+                    event,
+                    TaskEvent::Cancelled { .. } | TaskEvent::SizeSet { .. }
+                )
+                || matches!(
+                    event,
+                    TaskEvent::Delegated(_) | TaskEvent::Reassigned { .. }
+                ))
+        {
+            return Err((
+                Some(record),
+                crate::fold::Corrupt::InvalidBuilderEdit(
+                    "this task is assigned to the builder".into(),
+                ),
+            ));
+        }
         let next = task::next(&rec.state, event).map_err(on(record))?;
+        // A new delegation to the same worker reuses its task worktree.
+        if matches!(rec.state, TaskState::Open)
+            && let TaskEvent::Delegated(a) = event
+        {
+            for branch in self.branches.values_mut().filter(|b| {
+                b.task == id
+                    && b.worker == a.assignee
+                    && b.status == crate::codebase::BranchStatus::Discarded
+            }) {
+                branch.status = crate::codebase::BranchStatus::Active;
+                ch.record(Record::Branch(branch.id));
+            }
+        }
+
         // A note from an agent the task was handed on from is that agent's, not the task's.
         let noted_above = match (s.by, rec.state.assignment()) {
             (Actor::Agent(by), Some(a)) if a.assignee != by && a.handed_on_by(by) => Some(by),
@@ -417,6 +464,7 @@ impl ProjectState {
         }
         let (was_queued, now_queued) = (queued_with(&rec.state), queued_with(&next));
         let scheduled = match event {
+            TaskEvent::BuilderReopened => None,
             TaskEvent::Scheduled => next.assignment().map(|a| a.assignee),
             TaskEvent::Delegated(_) if matches!(next, TaskState::Pending(_)) => None,
             // Its new assignee has not been started on it: the scheduler tells it.
@@ -465,6 +513,7 @@ impl ProjectState {
         }
         let automatic = reflection == Some(true);
         let rec = self.tasks.get_mut(&id).ok_or(unknown(record))?;
+        rec.revision = s.seq.0;
         match event {
             TaskEvent::ProgressNoted(p) => match noted_above {
                 Some(by) => {
@@ -554,6 +603,11 @@ impl ProjectState {
                 rec.merged = Some(commit.clone());
                 rec.merges.push(commit.clone());
             }
+            TaskEvent::BuilderReopened => {
+                rec.discarded = None;
+                rec.done_at = None;
+                rec.returns += 1;
+            }
             TaskEvent::Reopened { note } => {
                 rec.discarded = None;
                 rec.sent_back = Some(note.clone());
@@ -562,7 +616,12 @@ impl ProjectState {
             }
             _ => {}
         }
-        if matches!(next, TaskState::Done(..)) && !matches!(rec.state, TaskState::Done(..)) {
+        if matches!(next, TaskState::PersonDone { .. } | TaskState::Done(..))
+            && !matches!(
+                rec.state,
+                TaskState::PersonDone { .. } | TaskState::Done(..)
+            )
+        {
             rec.done_at = Some(s.at);
         }
         if !next.approved() {

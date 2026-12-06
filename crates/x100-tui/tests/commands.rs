@@ -57,7 +57,7 @@ fn a_pipeline_makes_a_project_talks_to_its_ceo_and_reads_the_log() {
     let run = Run::start();
     run.long_waits();
     // The project is made by a command.
-    let made = x100(&run, &["new"]);
+    let made = x100(&run, &["new", "--name", "Fernleaf"]);
     assert_eq!(code(&made), 0, "{}", err(&made));
     let id = out(&made).trim().to_owned();
     let project: x100_core::id::ProjectId = id.parse().expect("a project id on stdout");
@@ -87,7 +87,7 @@ fn a_pipeline_makes_a_project_talks_to_its_ceo_and_reads_the_log() {
     // The daemon holds what the commands said.
     run.settle(project);
     let p = run.client.project(project).expect("the project");
-    assert_eq!(p.project().unwrap().name(), Some("Fernleaf"));
+    assert_eq!(p.project().unwrap().name(), "Fernleaf");
 
     // The audit log: every event once, oldest first, four fields, the last event last.
     let all = x100(&run, &["log", "--project", &id, "--all", "--raw"]);
@@ -278,8 +278,8 @@ fn exit_codes_say_how_a_command_ended() {
         .unwrap();
     assert_eq!(code(&gone), 3, "{}", err(&gone));
     // Two projects: the command must be told which.
-    let a = out(&x100(&run, &["new"]));
-    let b = out(&x100(&run, &["new"]));
+    let a = out(&x100(&run, &["new", "--name", "Fernleaf"]));
+    let b = out(&x100(&run, &["new", "--name", "Fernleaf"]));
     assert_ne!(a, b);
     let which = x100(&run, &["chat"]);
     assert_eq!(code(&which), 2);
@@ -361,7 +361,7 @@ fn new_takes_its_first_message_from_a_pipe_and_prints_the_project_id() {
     run.long_waits();
     let o = pipeline(
         &run,
-        "printf 'Hello there' | x100 new - | xargs -I{} \"$X100\" --socket \"$SOCK\" chat --project {} -f --until 'Hello there' --timeout 30",
+        "printf 'Hello there' | x100 new --name Greetings - | xargs -I{} \"$X100\" --socket \"$SOCK\" chat --project {} -f --until 'Hello there' --timeout 30",
     );
     assert_eq!(code(&o), 0, "{}", err(&o));
     let line = out(&o);
@@ -380,6 +380,6 @@ fn new_takes_its_first_message_from_a_pipe_and_prints_the_project_id() {
     assert_eq!(list.lines().count(), 1);
     let fields: Vec<&str> = list.trim_end().split('\t').collect();
     assert_eq!(fields[0], listed[0].project.to_string());
-    assert_eq!(fields[1], "Untitled");
+    assert_eq!(fields[1], "Greetings");
     assert_eq!(fields[2], p.agent_count().to_string());
 }

@@ -302,7 +302,7 @@ impl ProjectState {
             .get(&task)
             .ok_or_else(|| format!("there is no task {task}"))?;
         match &rec.state {
-            TaskState::Done(..) => {
+            TaskState::PersonDone { .. } | TaskState::Done(..) => {
                 return Err(format!(
                     "task {task} is Done: its size is the estimate it was worked to"
                 ));
@@ -313,6 +313,9 @@ impl ProjectState {
                 ));
             }
             _ => {}
+        }
+        if rec.assigned_to_builder && matches!(by, Actor::Agent(_)) {
+            return Err("task is assigned to the builder".into());
         }
         let me = match by {
             Actor::Builder => return Ok(()),

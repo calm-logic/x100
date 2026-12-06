@@ -227,7 +227,15 @@ async fn contained(program: Program) {
     let ceo = r.ceo(project);
     idle_on(&r, ceo, 1).await;
     let said = results(&r, project, ceo).await;
-    assert!(said.contains("host-x100"), "{said}");
+    let model_saw_probe = r
+        .provider
+        .requests()
+        .iter()
+        .any(|request| request.body["messages"].to_string().contains("host-x100"));
+    assert!(
+        said.contains("host-x100"),
+        "the fake provider saw the sandbox probe: {model_saw_probe}; transcript results: {said}"
+    );
     let wrote = texts(&r, project, ceo).await;
     assert!(wrote.contains("Probed."), "the model's text: {wrote}");
     for escaped in ["wrote-outside", "reached-the-host", "online"] {

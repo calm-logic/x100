@@ -11,9 +11,7 @@ fn the_composer_maximizes_restores_and_follows_a_drag_of_its_top_edge() {
     let mut run = Run::start();
     let client = run.client();
     let (_window, mut vcx) = run.open(client);
-    pump_until(&mut vcx, "composer is drawn", |vcx| {
-        bounds(vcx, "composer-input").is_some()
-    });
+    new_from_picker(&mut vcx, "Composer");
     let height = |vcx: &mut VisualTestContext| {
         f32::from(bounds(vcx, "composer-input").expect("composer").size.height)
     };

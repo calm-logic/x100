@@ -287,11 +287,9 @@ fn comment_text(c: &Comment, n: &Names, on: Option<String>) -> String {
 fn text(event: &ProjectEvent, n: &Names) -> String {
     use ProjectEvent as P;
     match event {
-        P::Created { .. } => "Started a new project, not set up yet".into(),
+        P::Created { name, .. } => format!("Created project {}", quote(name)),
         P::CodeDirSet { dir } => format!("Keeps the project's code in {}", dir.display()),
         P::Opened(o) => opened(o),
-        P::SetUp(i) => format!("Set the project up as {}: {}", quote(&i.name), i.intent),
-        P::ProjectInitialized => "Initialized the project: its team can be formed".into(),
         P::Renamed(i) => format!("Renamed the project {}: {}", quote(&i.name), i.intent),
         P::SettingChanged(change) => setting(n, change),
         P::PreviewSet { url } => format!("Set the preview address to {url}"),
@@ -462,6 +460,8 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             BudgetReached::Project => "The project reached its budget".into(),
             BudgetReached::Lead(lead) => format!("{} reached its budget", n.agent(*lead)),
         },
+        P::BuilderNotice { agent, .. } => format!("Builder notified {}", n.agent(*agent)),
+        P::BuilderTaskEdited { task, .. } => format!("Builder edited {}", n.task(*task)),
         P::TaskOpened { task, opening } => {
             let links = task.spec_links();
             let for_specs = || {
@@ -1124,6 +1124,7 @@ pub fn inbox(n: &Names, item: &InboxItem) -> String {
         }
         InboxItem::Nudge { task, .. } => format!("a nudge on {}", n.task(*task)),
         InboxItem::Scored { round } => format!("the score of round {round}"),
+        InboxItem::BuilderDocument { document } => format!("Builder created document {document}"),
         InboxItem::TeamReverted { change } => {
             format!("word that the builder reverted team change #{}", change.0)
         }
@@ -1173,6 +1174,10 @@ pub fn waiting_on_inbox(deadline: Timestamp) -> String {
 fn task_event(n: &Names, task: TaskId, event: &TaskEvent) -> String {
     let title = n.task(task);
     match event {
+        TaskEvent::BuilderReopened => format!("Builder reopened {}", n.task(task)),
+        TaskEvent::BuilderCompleted { commit, .. } => {
+            format!("Builder completed {} at {}", n.task(task), commit.0)
+        }
         TaskEvent::Delegated(a) if a.starts_at_once() => {
             format!("Gave {title} to {}", n.agent(a.assignee))
         }

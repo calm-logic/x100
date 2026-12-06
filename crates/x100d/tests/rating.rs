@@ -560,14 +560,11 @@ steps = [
 [[turn]]
 when = {{ input_contains = "Fix the typo" }}
 steps = [
-  {{ call = {{ set_up_project = {{ name = "Typo", intent = "Fixes things.", brief = "TYPO: fix it." }} }} }},
-]
-
-[[turn]]
-when = {{ input_contains = "TYPO: fix it." }}
-steps = [
+  {{ call = {{ write_spec = {{ spec = "brd", status = "draft", body = "Business requirements\n## Request\nFixes things." }} }} }},
+  {{ call = {{ raise_task = {{ title = "TYPO: fix it", ask = "TYPO: fix it.", attachments = [], serves = {{ spec = "brd", section = "Request" }} }} }}, save = "requested" }},
+  {{ call = {{ start_task = {{ task = "{{{{requested.task}}}}" }} }} }},
   {{ call = {{ write_spec = {{ spec = "brd", status = "draft", body = "# Typo\n## Kernel\nAn OS.\n## Compiler\nA compiler." }} }} }},
-  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "The typo is fixed." }} }} }},
+  {{ call = {{ report = {{ task = "{{{{requested.task}}}}", outcome = "completed", summary = "The typo is fixed.", coverage = [{{ requirement = "Fix the typo", spec = "BRD: Request", met = true, how = "Corrected the draft." }}] }} }} }},
 ]
 {os}{compiler}
 [[turn]]
