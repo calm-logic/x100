@@ -434,7 +434,7 @@ async fn environment_operations_are_scoped_approved_disclosed_and_recovered() {
                 commands: BTreeSet::new(),
                 projects: Projects::Only(BTreeSet::from([project])),
             },
-            vault: None,
+            vault: x100_core::credential::VaultScope::Project(project),
         })
         .await
         .unwrap()

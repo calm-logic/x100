@@ -221,11 +221,7 @@ impl Credentials {
         cx.notify();
         notice::run(
             cx,
-            async move {
-                client
-                    .add_credential_in_vault(name, value, scope, Some(vault))
-                    .await
-            },
+            async move { client.add_credential(name, value, scope, vault).await },
             |this, result, cx| {
                 match result {
                     Ok(_) => {

@@ -465,7 +465,7 @@ pub fn samples() -> Vec<Sample> {
                 name: "Stripe test key".into(),
                 value: Secret::new("sk_test_not_a_real_key"),
                 scope: scope(),
-                vault: None,
+                vault: x100_core::credential::VaultScope::Global,
             },
             CredentialAdded {
                 credential: reference,

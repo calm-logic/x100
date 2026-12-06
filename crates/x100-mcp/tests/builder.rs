@@ -301,7 +301,7 @@ async fn the_builder_adds_edits_and_removes_an_environment_http_capability() {
                 commands: Default::default(),
                 projects: x100_core::credential::Projects::Only([project_id].into()),
             },
-            vault: None,
+            vault: x100_core::credential::VaultScope::Project(project_id),
         })
         .await
         .unwrap()

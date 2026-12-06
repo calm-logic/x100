@@ -21,7 +21,7 @@ use common::{DaemonProc, Env, WAIT, create_project};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use x100_client::Client;
-use x100_core::credential::{CredentialScope, Projects, Refusal, UseOutcome, Via};
+use x100_core::credential::{CredentialScope, Projects, Refusal, UseOutcome, VaultScope, Via};
 use x100_core::event::ProjectEvent;
 use x100_core::id::{CredentialRef, ProjectId};
 use x100_core::transcript::Item;
@@ -248,7 +248,7 @@ async fn a_reference_works_only_where_allowed_and_the_value_is_found_nowhere() {
                 commands: Default::default(),
                 projects: Projects::All,
             },
-            vault: None,
+            vault: x100_core::credential::VaultScope::Global,
         })
         .await
         .expect("the credential is added");
@@ -269,7 +269,7 @@ async fn a_reference_works_only_where_allowed_and_the_value_is_found_nowhere() {
             name: "short".into(),
             value: Secret::new("abc"),
             scope: listed.credential.scope.clone(),
-            vault: None,
+            vault: x100_core::credential::VaultScope::Global,
         })
         .await;
     assert!(short.is_err());
@@ -426,4 +426,40 @@ async fn a_reference_works_only_where_allowed_and_the_value_is_found_nowhere() {
     daemon.terminate();
     let found = holding(&env.data, &forms);
     assert!(found.is_empty(), "{found:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_credential_added_for_one_project_is_kept_in_that_projects_vault() {
+    let env = Env::new();
+    std::fs::write(env.scripts.join("fake.toml"), SCRIPT).unwrap();
+    let _daemon = spawn(&env);
+    let client = env.client().await;
+    let project = create_project(&client, &env, "alone").await;
+
+    let scope = CredentialScope {
+        hosts: [ALLOWED.to_owned()].into(),
+        commands: Default::default(),
+        projects: Projects::Only([project].into()),
+    };
+    let reference = client
+        .add_credential(
+            "Project API",
+            VALUE,
+            scope.clone(),
+            VaultScope::Project(project),
+        )
+        .await
+        .expect("the credential is added");
+
+    let listed = client
+        .wait_for(WAIT, |s| {
+            s.daemon
+                .credentials()
+                .find(|c| c.credential.reference == reference)
+                .cloned()
+        })
+        .await
+        .unwrap();
+    assert_eq!(listed.credential.vault, VaultScope::Project(project));
+    assert_eq!(listed.credential.scope, scope);
 }

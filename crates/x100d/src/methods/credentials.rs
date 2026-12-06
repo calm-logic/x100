@@ -33,14 +33,14 @@ pub async fn add(hub: &Hub, p: AddCredential) -> Result<CredentialAdded, RpcErro
         ));
     }
     let mut scope = p.scope;
-    if let Some(VaultScope::Project(pid)) = p.vault {
+    if let VaultScope::Project(pid) = p.vault {
         scope.projects = Projects::Only(std::collections::BTreeSet::from([pid]));
     }
     let credential = Credential {
         reference: x100_orch::new_id(&*hub.clock, CredentialRef::new),
         name: p.name,
         scope,
-        vault: p.vault.unwrap_or(VaultScope::Global),
+        vault: p.vault,
     };
     let reference = credential.reference;
     let value = SecretValue::from(p.value.expose());

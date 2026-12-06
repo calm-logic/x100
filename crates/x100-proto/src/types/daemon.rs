@@ -143,10 +143,7 @@ pub struct AddCredential {
     #[serde(with = "secret::wire")]
     pub value: Secret,
     pub scope: CredentialScope,
-    /// Optional explicit vault scope (`global` or `project`). When omitted, inferred from
-    /// `scope.projects`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub vault: Option<x100_core::credential::VaultScope>,
+    pub vault: x100_core::credential::VaultScope,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

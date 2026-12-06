@@ -238,7 +238,14 @@ impl App {
                 };
                 // The value leaves here; the only copy kept is the one in this task.
                 self.spawn(async move {
-                    client.add_credential(name, text, scope).await?;
+                    client
+                        .add_credential(
+                            name,
+                            text,
+                            scope,
+                            x100_core::credential::VaultScope::Project(project),
+                        )
+                        .await?;
                     Ok("Added the credential".into())
                 });
             }

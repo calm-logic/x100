@@ -469,17 +469,7 @@ impl Client {
         name: impl Into<String>,
         value: impl Into<String>,
         scope: CredentialScope,
-    ) -> Result<CredentialRef, ClientError> {
-        self.add_credential_in_vault(name, value, scope, None).await
-    }
-
-    /// Adds a credential scoped explicitly to the global vault or a specific project vault.
-    pub async fn add_credential_in_vault(
-        &self,
-        name: impl Into<String>,
-        value: impl Into<String>,
-        scope: CredentialScope,
-        vault: Option<x100_core::credential::VaultScope>,
+        vault: x100_core::credential::VaultScope,
     ) -> Result<CredentialRef, ClientError> {
         let added = self
             .request(AddCredential {

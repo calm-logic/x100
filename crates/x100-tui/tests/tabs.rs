@@ -394,6 +394,11 @@ fn settings_change_what_the_daemon_holds_and_a_credential_value_is_never_shown()
     assert_eq!(held.len(), 1);
     assert_eq!(held[0].credential.name, "github");
     assert!(held[0].credential.scope.commands.contains("git"));
+    let project = o.screen.tui.app.project_ui().unwrap().id;
+    assert_eq!(
+        held[0].credential.vault,
+        x100_core::credential::VaultScope::Project(project)
+    );
     assert!(
         frames.iter().all(|f| !f.contains(secret)),
         "the value was drawn"
