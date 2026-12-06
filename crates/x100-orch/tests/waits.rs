@@ -709,3 +709,72 @@ steps = [
     ));
     w.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wait_whose_deadline_fired_in_a_daemon_that_stopped_before_closing_it_is_closed_when_it_starts_again()
+ {
+    let script = script(
+        r#"
+[[turn]]
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Wait for it" }
+steps = [
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting." } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Lead\n" }
+repeat = true
+steps = [{ text = "Noted." }]
+"#,
+    );
+    let mut w = World::new(Setup::new(&script)).await;
+    w.send("Wait for it").await;
+    w.settle().await;
+    let s = w.state();
+    let wait = s
+        .agent(w.ceo)
+        .unwrap()
+        .waits
+        .values()
+        .next()
+        .expect("the chief waits")
+        .clone();
+    w.restart_with(|store| {
+        let fired = ProjectEvent::Job {
+            job: wait.deadline_job,
+            event: x100_core::job::JobEvent::Fired { at: wait.deadline },
+        };
+        store
+            .log
+            .append(Actor::Daemon, fired)
+            .expect("the firing is written");
+    })
+    .await;
+    w.until("the wait is closed", |s| {
+        !s.agent(w.ceo).unwrap().waits.contains_key(&wait.id)
+    })
+    .await;
+    let log = w.log();
+    let ended: Vec<_> = log
+        .iter()
+        .filter_map(|e| match &e.event {
+            ProjectEvent::Agent {
+                event: AgentEvent::WaitEnded { wait: id, end },
+                ..
+            } if *id == wait.id => Some(*end),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(ended, [WaitEnd::Expired]);
+    assert!(log.iter().any(|e| matches!(
+        &e.event,
+        ProjectEvent::Agent {
+            event: AgentEvent::Delivered {
+                what: InboxItem::WaitEnded { wait: id, end: WaitEnd::Expired },
+                ..
+            },
+            ..
+        } if *id == wait.id
+    )));
+    w.finish().await;
+}

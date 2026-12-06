@@ -55,9 +55,9 @@ use crate::Shared;
 use crate::ctx::ProjectCtx;
 use crate::driver::{self, Cmd, Exit, How, Resume, Start};
 use crate::ids::new_id;
-use crate::jobs;
 use crate::route::{self, Planned};
 use crate::store::blocking;
+use crate::{jobs, settle};
 
 mod builds;
 mod sweep;
@@ -459,10 +459,10 @@ impl Loop {
         mut ctl: mpsc::UnboundedReceiver<Ctl>,
         mut msgs: mpsc::UnboundedReceiver<Msg>,
     ) {
-        // Approvals a stopped daemon did not carry out.
         let limits = crate::watchdog::Limits::of(&(self.shared.settings)());
         self.commit(move |s, clock| {
-            let mut events = crate::decide::unfinished(s, clock);
+            let mut events = settle::reconcile(s, clock);
+            events.extend(crate::decide::unfinished(s, clock));
             events.extend(crate::reflect::schedule_job(s, clock));
             // Promotions a daemon stopped before it appended them.
             events.extend(crate::tools::promoted(s, clock));

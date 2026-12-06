@@ -76,6 +76,20 @@ pub(crate) fn settle(state: &ProjectState, batch: &Events, clock: &dyn Clock) ->
     out
 }
 
+pub(crate) fn reconcile(state: &ProjectState, clock: &dyn Clock) -> Events {
+    let mut out = Vec::new();
+    for (agent, wait) in open_waits(state) {
+        let expired = matches!(
+            state.job(wait.deadline_job).map(|j| j.state),
+            None | Some(JobState::Done | JobState::Cancelled)
+        );
+        if expired {
+            close(state, agent, wait, WaitEnd::Expired, true, clock, &mut out);
+        }
+    }
+    out
+}
+
 fn open_waits(state: &ProjectState) -> impl Iterator<Item = (AgentId, &Wait)> {
     state
         .agents()
@@ -213,5 +227,12 @@ mod tests {
             message: x100_core::id::MessageId::from_u128(900),
         };
         assert!(settle(&state, &vec![deliver(&clock, other, message)], &clock).is_empty());
+    }
+
+    #[test]
+    fn a_settled_log_has_nothing_to_reconcile() {
+        let (state, _, _) = waiting_chief();
+        let clock = FakeClock::new(Timestamp::from_millis(1));
+        assert!(reconcile(&state, &clock).is_empty());
     }
 }
