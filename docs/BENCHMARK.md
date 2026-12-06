@@ -37,10 +37,10 @@ model and hides the orchestration. A climb is different in three ways.
   a different team: a new role, a different split of the work, a corrected measurement. Its supervisor never
   writes the solution. Its only output each round is a team.
 - **Flat tools have no move to make at a plateau.** Orca, T3 Code, Orchestrator and Conductor run parallel
-  workers that a person directs. Between rounds, only the person can change who does what. x100's chief is meant
+  workers that a person directs. Between rounds, only the person can change who does what. x100's project lead is meant
   to do that itself, so this is where the designs differ most.
 
-x100 maps onto EAT's loop closely. The chief is the supervisor, and since 2026-11-14 it is forbidden to do the
+x100 maps onto EAT's loop closely. The project lead is the supervisor, and since 2026-11-14 it is forbidden to do the
 work itself, as EAT's is. Leads and workers are the team. Reflection is EAT's reflect step, a team change is its
 evolve step, and each agent's notes and the project's skills are the file system that carries learnings from one
 team to the next.
@@ -82,8 +82,8 @@ direct measure of breaking a plateau. Every figure is the median of three runs, 
 **The arms**, each on the same models, harnesses, machine and budget:
 
 1. **Solo.** One coding agent with the whole budget and a loop that says "improve the score".
-2. **x100, fixed team.** The team the chief first forms, never changed, reflection off.
-3. **x100, evolving.** The chief reflects at every round and reshapes the team.
+2. **x100, fixed team.** The team the project lead first forms, never changed, reflection off.
+3. **x100, evolving.** The project lead reflects at every round and reshapes the team.
 4. **Each competitor**, set up as its own documentation recommends.
 
 Arm 3 against arm 2 is the result that shows whether x100's mechanism works. Arm 3 against arm 1 shows whether
@@ -134,10 +134,10 @@ None of this exists yet. It is the same work as closing the learning loop.
 
 1. **A project objective.** An eval command the daemon runs outside the sandboxes, whose result is an event and
    shows in the app as a curve.
-2. **Rounds.** A boundary at which work is merged, the eval runs and the chief is woken with the result.
-3. **Reflection without a button.** The chief reflects at each round and when a score stalls. Built by R2, with
+2. **Rounds.** A boundary at which work is merged, the eval runs and the project lead is woken with the result.
+3. **Reflection without a button.** The project lead reflects at each round and when a score stalls. Built by R2, with
    the outcome signals it reflects on.
-4. **The chief applies team changes itself** in a project that allows it. Today each is held for the builder.
+4. **The project lead applies team changes itself** in a project that allows it. Today each is held for the builder.
 5. **A round's budget,** so one round cannot spend the run.
 6. **A runner** that drives each arm from the operator script and collects scores and usage. Built by R4.
 
@@ -159,9 +159,9 @@ none of the daemon's internals.
   clock and a fixed seed, and stops it at the end. On a real provider it attaches to a daemon the operator started
   for the pilot (`--attach SOCKET`), since that daemon holds the credential the operator connected.
 - **The project.** The runner copies the task's starting state into the run's directory and creates the project
-  on it, with the arm's settings. It sends the brief as the operator's first message. Once the chief has set the
+  on it, with the arm's settings. It sends the brief as the operator's first message. Once the project lead has set the
   project up, the runner pauses the project, sets the objective, copies the suite into the objective's hidden
-  directory and resumes. The pause makes every arm start the same way: the chief holds the brief's task when
+  directory and resumes. The pause makes every arm start the same way: the project lead holds the brief's task when
   round 1 opens, and no round can end before the suite is in place.
 - **The objective.** The command is the runner's own copy of itself, `x100-bench score`, given the hidden
   directory, the copy of main and the browser. The daemon shows that copy and the browser's directory to every
@@ -173,11 +173,11 @@ none of the daemon's internals.
   provider) with money left. *Blocked*: something waits for the builder that the operator's script has no answer
   for; the run ends at once and says what. *Wall clock*: the run passed its limit (30 minutes on the fake
   harness, 12 hours on a real provider). *Failed*: the run could not go on, such as when its daemon went away.
-- **How each round ended** is in the result: the chief reported, the solo agent ended its turn, it spent its
+- **How each round ended** is in the result: the project lead reported, the solo agent ended its turn, it spent its
   round's budget first, its time ran out, or it was open when the run ended. The report counts, for each run, the
-  rounds that ended by their budget (R4 round 2, 2026-11-19): such a round ends before the chief reports, so its
+  rounds that ended by their budget (R4 round 2, 2026-11-19): such a round ends before the project lead reports, so its
   work is not on main when it is scored and the score lags a round.
-- **A round left open at the end** is not scored. Main changes only when a round ends with the chief's report,
+- **A round left open at the end** is not scored. Main changes only when a round ends with the project lead's report,
   so the open round's main is the last scored round's, and scoring it would add a point at the same score.
 - **A run killed part way** leaves `running.json` and no result, so it is told from a finished one. It is not
   resumed: a curve pieced together from two runs would be neither. The next run of the same arm and number stops
@@ -195,7 +195,7 @@ sets a check command, so none arises, and the product build's script has no rule
 run blocked, naming it (R4 round 3, 2026-11-19). The first message is the task's brief, sent as it is. The product build's script runs at "High risk
 only", answers a question with one fixed sentence ("I am away and cannot answer. Decide as you think best, say
 what you decided, and carry on."), denies held actions, approves held merges (none is held, see "The arms"), nudges a task given up or messages
-left unanswered with "Please carry on with the brief.", and leaves a lead's budget to the chief.
+left unanswered with "Please carry on with the brief.", and leaves a lead's budget to the project lead.
 Every message sent and every decision made is counted in the result with what it answered and how long that
 waited. The script holds no design hints.
 
@@ -204,7 +204,7 @@ waited. The script holds no design hints.
 Each arm is a named set of settings, the same budget, round budget, model and approval level for all three.
 
 **The x100 arms' review settings** (R4 round 3, 2026-11-19) are the same for both and stated, not left unset: no
-merge waits for the builder (`review.merges` set to none), and no check command. Unset, which merges wait would
+merge waits for the builder (`review.merges` set to off), and no check command. Unset, which merges wait would
 follow the approval level, and at "High risk only" none does, so the numbers are the ones R4 was verified on; it
 is set so that a later build's reading of an unset rule cannot change a run, and the run's `result.json` records
 it. None waits because nobody reads a merge in a run: the operator's script would answer each one unread, which
@@ -215,11 +215,11 @@ define.
 | Arm | What runs | Settings that differ |
 |---|---|---|
 | Solo | One coding agent, outside x100 | No project. One agent, one sandbox, a loop |
-| Fixed team | x100 | Reflection off: no trigger, no schedule, the chief does not reshape the team |
-| Evolving | x100 | Reflection at a round's end, on a stall and after accepted work; the chief reshapes the team |
+| Fixed team | x100 | Reflection off: no trigger, no schedule, the project lead does not reshape the team |
+| Evolving | x100 | Reflection at a round's end, on a stall and after accepted work; the project lead reshapes the team |
 
-Solo runs outside x100, because x100's chief always works through a lead (decided by the owner on
-2026-11-14), so no x100 project is one agent, and asking the chief not to form a team would not be enforced.
+Solo runs outside x100, because x100's project lead always works through a lead (decided by the owner on
+2026-11-14), so no x100 project is one agent, and asking the project lead not to form a team would not be enforced.
 The runner drives one harness itself, through the same driver code (`x100-drivers`) and the same sandbox
 (`x100-sandbox`) the daemon uses: the agent is told the brief once, and each round is one turn, "Round N.
 Improve the score.", with the best so far and the last round's public summary. A round's budget, or the run's,
@@ -248,15 +248,15 @@ The solo arm still differs from the x100 arms in these ways, which the report sh
 
 | Solo | Why it is fair, or what it costs the comparison |
 |---|---|
-| It is one agent with no team, no tools of x100's and no chief. | Fair: it is what the arm is. x100's chief always works through a lead, so solo runs outside x100, on x100's own driver, sandbox, vault, proxy and gate rules. |
-| It works at one fixed effort, Medium, every turn. | Costs: the x100 arms choose an effort per lead within a range, and the chief's is rated from the brief, so they can spend less on easy work and more on hard; solo cannot. |
+| It is one agent with no team, no tools of x100's and no project lead. | Fair: it is what the arm is. x100's project lead always works through a lead, so solo runs outside x100, on x100's own driver, sandbox, vault, proxy and gate rules. |
+| It works at one fixed effort, Medium, every turn. | Costs: the x100 arms choose an effort per lead within a range, and the project lead's is rated from the brief, so they can spend less on easy work and more on hard; solo cannot. |
 | It keeps one conversation, on one driver, for the whole run. | Not measured, and it may cut either way: an x100 agent's turns are handed off, its driver compacted after each accepted task or retired, and the next starts from its start pack, notes and inbox; solo carries all it has seen, until its harness compacts it. |
 | Its commands and its tool calls inside its sandbox are not put to the gate. | Small cost: an x100 agent's high-risk command waits for the builder and the operator's script denies it; solo's runs. Its sandbox holds only its worktree and has no way out but the proxy, where its requests are ruled as an x100 agent's are. |
 | Its work reaches the branch it is scored on with no merge: the runner commits it after each turn. | Fair: in the x100 arms no merge waits for the builder and no check command is set, so in no arm does the builder's review or a check stand between the work and its score. |
 | A host no rule names is judged with no decision model connected. | Fair, since the pilot's daemon has none connected either (the owner's decision of 2026-11-28): a read goes and a write is denied. A daemon with a decision model would have it judge such requests for the x100 arms. |
 | A round is one turn, and the round's budget, or the run's, interrupts that turn. | Costs: in x100 a turn running when a budget is reached finishes, so an x100 arm can go over by the turns then running, and solo cannot. A round ended by its budget is counted in each run's result for every arm. |
 | Its spend is the sum of the harness's own reports of usage, priced by x100's table. | Fair: the x100 arms' ledger charges the same reports at the same prices. Whether Claude Code reports usage during a turn, which the round's interrupt needs, has not been run; the provider's own figures are the check on both. |
-| It is told the score and the failures' names after each round directly, not through a round's report and a chief. | Fair: it is told what the x100 chief is told, the count and at most nineteen names, never a step. |
+| It is told the score and the failures' names after each round directly, not through a round's report and a project lead. | Fair: it is told what the x100 project lead is told, the count and at most nineteen names, never a step. |
 
 
 A test compares the arms' recorded settings: the two x100 projects are equal but for their reflection settings,
@@ -333,7 +333,7 @@ else a Chromium that Playwright downloaded. Without one it says what to install.
 During an x100 run the suite is in two places: the task's directory in the repository, which no sandbox shows,
 and the objective's hidden directory in the daemon's data directory, which only the eval's sandbox shows (R1).
 For solo, its copy is in the run's directory, readable by the builder's user alone, and shown only to each
-round's eval sandbox. A test runs, as the chief of an x100 arm and as the solo agent, a probe that reads each of
+round's eval sandbox. A test runs, as the project lead of an x100 arm and as the solo agent, a probe that reads each of
 those paths, searches every disk its sandbox shows for the suite's files by name and for a line of a scenario's
 steps by content, checks the program the eval runs, and asks the project's log through `search_log` and
 `read_log`. It finds nothing, and the log does not show the eval's command. After a round an agent is told the
@@ -360,7 +360,7 @@ the round was scored, the round's own spend, its score, the best so far, the eva
 gave no score, and the team when it opened (the log folded to the round's opening, a line per lead with its
 workers). Per run it records each change to the team with its round, who made it, its steps, its reasons and the
 signals it cites in words, each reflection with the round it started in and why, everything the operator did,
-what still waited for the builder at the end, how the chief's model and effort were chosen (R5), and the usage
+what still waited for the builder at the end, how the project lead's model and effort were chosen (R5), and the usage
 windows the harnesses reported (R9).
 
 The pilot needs the provider's own count beside the ledger: "money is metered outside the platform". The
@@ -407,7 +407,7 @@ and say nothing about the mission.
 `bench/tasks/product-build/fake` holds the scripts. One script serves both x100 arms, so what differs between
 their runs is their settings alone. Its workers write the reference solution's parts as files: the books in
 round 1 and the loans in round 2, then Tech's polishing leaves the score at 15 of 25. Reflection off, the score
-stays there. With reflection and reshaping on, the stall at round 4 starts a reflection in which the chief adds a
+stays there. With reflection and reshaping on, the stall at round 4 starts a reflection in which the project lead adds a
 Product lead citing the stall, and Product builds search and removal in round 5 and the history in round 6. Solo
 builds the books and the loans in its first turn and only polishes after. Every round costs fifty cents, so a
 budget of three dollars is six rounds.
@@ -438,7 +438,7 @@ arms, one run each, on Claude Code with `claude-sonnet-5-5`, each with a budget 
 
 **decided (owner, 2026-11-28)** The pilot spends at most $150, runs with no decision model connected to the x100
 arms' daemon, and lets a round's reporting turn finish past the round's budget, the round then counted in the
-score. As built, the last is not so yet: a round that spends its budget ends before the chief reports and is
+score. As built, the last is not so yet: a round that spends its budget ends before the project lead reports and is
 scored on main as it was, and a round scored past the run's budget is left out of every number (below and under
 "The curve and the numbers"). Bringing the build in line is work of its own, before the pilot runs.
 
@@ -463,7 +463,7 @@ scored on main as it was, and a round scored past the run's budget is left out o
 - **Rounds that end by their budget.** `x100-bench pilot --task bench/tasks/product-build --out PILOT`, run
   after an arm, reads the runs so far and says how many rounds ended by their budget and what the median round
   spent of its round's budget, and warns when any round ended by its budget or the median round spent four fifths
-  of it or more. The round's budget is R1's: a round that spends it ends before the chief reports, so the score
+  of it or more. The round's budget is R1's: a round that spends it ends before the project lead reports, so the score
   lags a round and the curve measures the budget, not the team. On the fake harness a round budget of $0.50 did
   just that: every round ended by its budget and the scores lagged a round (0, 8, 8, 15, 15, 15).
 - **Before the results are trusted:** the provider's own figures beside the ledger's, as above. The pilot's solo

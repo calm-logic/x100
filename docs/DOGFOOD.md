@@ -53,12 +53,12 @@ Then, in the project's Settings, before the first message:
 | The project's sandboxes, shown read-only | `~/.cargo/bin:~/.cargo/registry:~/.cargo/git:~/.rustup`, written out in full | The toolchain pinned by `rust-toolchain.toml` and the crates already fetched. Never `~/.cargo` whole, which x100 refuses: it would show a registry token. |
 | Variables | `CARGO_HOME=/home/ant/.cargo RUSTUP_HOME=/home/ant/.rustup CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=8` | Without the first two, `cargo` in a sandbox finds no toolchain, and rustup downloads 1.5 GB of one into each driver's home through x100's proxy (seen in R12). The jobs keep four builds from taking the machine down, as on 2026-11-17.  |
 | Disk for each build | 70G | See above. |
-| Review before merge, merges that wait | Into main | The chief's report into main waits for you; merges between agents go through. |
+| Review before merge, merges that wait | Into main | The project lead's report into main waits for you; merges between agents go through. |
 | Check command | see below | |
 | Check time limit | 90m | A build, clippy and the test suite from nothing took 17 to 27 minutes in a sandbox with nothing else building (STATUS, R12), and longer beside other work. |
 | The check runs before | Into main only | Your decision of 2026-11-18. |
 | Ask me about | High risk only | |
-| Harnesses | Claude Code, with every model it offers | The classifier gives the chief Opus for hard work; leads and workers get the cheapest offered model that meets their effort, the newest at a tie. A project allows harnesses, not single models, so Fable cannot be left off on its own. |
+| Harnesses | Claude Code, with every model it offers | The classifier gives the project lead Opus for hard work; leads and workers get the cheapest offered model that meets their effort, the newest at a tie. A project allows harnesses, not single models, so Fable cannot be left off on its own. |
 | Budget | $40, and $15 for each lead | Twice the estimate below. |
 | Reflection | off | One milestone is too short to learn from. |
 
@@ -131,7 +131,7 @@ reruns the four checks, removes the fix to see the test fail, reads the diff. Re
 A guess at list price, before any real run: a worker of Sonnet 5.5 building a one-function fix with a test reads
 its context about 150 times, at 60,000 to 100,000 tokens, mostly from cache: about 12 million tokens read from cache
 ($1.20), 2 million written ($5) and 150,000 out ($1.50), so $6 to $8. The verifying worker is about the same. Two
-leads of Sonnet that hand out and review: $1 to $2 each. The chief on Opus 5.5, about 30 turns: $3 to $5. In all
+leads of Sonnet that hand out and review: $1 to $2 each. The project lead on Opus 5.5, about 30 turns: $3 to $5. In all
 $17 to $25, which the budget of $40 covers twice. The check runs on your machine and costs nothing but an hour of
 it per merge into main.
 
@@ -143,10 +143,10 @@ As far as can be told before running it:
 - Read the merge into main in Review and approve it. The diff, the check's last 200 lines, the file with its
   whole output and each task's thread are there.
 - Pull the merged work into your checkout and push it. x100 never pushes.
-- Tell the chief which milestone to build. It reads `docs/V1_PLAN.md` from its worktree, and its start pack
+- Tell the project lead which milestone to build. It reads `docs/V1_PLAN.md` from its worktree, and its start pack
   carries `AGENTS.md` (shown in R12); `CLAUDE.local.md` is not in git, so no agent sees its rules: the rules it
   holds that an agent needs (one cargo command at a time, the build jobs) are in the variables above.
-- Record the run in `docs/STATUS.md`, unless the brief asks the chief to.
+- Record the run in `docs/STATUS.md`, unless the brief asks the project lead to.
 - Watch the first long command: a real Claude Code driver stops a command it runs itself after its own limit (two
   minutes unless the command asks for up to ten). The suite is longer, so a worker must run it with
   `start_process` and read its log, or leave it to the check. The start pack says the first; whether a real model

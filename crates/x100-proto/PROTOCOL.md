@@ -66,7 +66,7 @@ Errors: rejected
           "nanos": 0,
           "secs": 600
         },
-        "decision_model": null,
+        "decision_models": [],
         "decision_threshold": 70,
         "default_wait_deadline": {
           "nanos": 0,
@@ -769,7 +769,7 @@ Errors: none
       "nanos": 0,
       "secs": 600
     },
-    "decision_model": null,
+    "decision_models": [],
     "decision_threshold": 70,
     "default_wait_deadline": {
       "nanos": 0,

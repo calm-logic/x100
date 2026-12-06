@@ -2,16 +2,16 @@
 # evolving arm, so what differs between their runs is their settings alone.
 #
 # The work is the reference solution's parts, written as files by the workers, so the score is
-# what the hidden suite gives them. The chief forms Tech, which builds the books in round 1 and
+# what the hidden suite gives them. The project lead forms Tech, which builds the books in round 1 and
 # the loans in round 2. After that Tech only polishes, so the score stalls at 15 of 25 from round 3.
 # With reflection and reshaping on, the stall's reflection in round 5 adds a Product lead, which
 # builds search and removal in round 5 and the history in round 6. Reflection off, nothing changes.
 #
-# Each delegation's title carries the best score so far, read from the chief's input, so a lead
+# Each delegation's title carries the best score so far, read from the project lead's input, so a lead
 # picks its work by where the score stands. Every turn costs ten cents but the set-up, so each round
 # costs fifty and a budget of three dollars is six rounds.
 #
-# A name saved with `save` lives only in the driver that saved it, so the chief's turns read a
+# A name saved with `save` lives only in the driver that saved it, so the project lead's turns read a
 # lead's id from the start pack when its driver is newer than the lead.
 
 [harness]
@@ -23,7 +23,7 @@ context_window = 200000
 efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
-# The chief.
+# The project lead.
 
 [[turn]]
 when = { input_contains = "A message from the builder." }
@@ -57,7 +57,7 @@ repeat = true
 steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
   { call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Read the signals." } } },
-  { call = { delegate = { to = { child = "{{pack:Lead Product}}" }, task = { new = { title = "Raise the score from {{input:Best so far}}", ask = "Find what the brief asks for that is missing, and build it.", attachments = [] } }, effort = "low" } }, save = "work" },
+  { call = { delegate = { to = { child = "{{pack:Team lead Product}}" }, task = { new = { title = "Raise the score from {{input:Best so far}}", ask = "Find what the brief asks for that is missing, and build it.", attachments = [] } }, effort = "low" } }, save = "work" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Product.", done = 10 } } } },
 ]
 
@@ -78,7 +78,7 @@ repeat = true
 steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
   { call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Read the signals." } } },
-  { call = { delegate = { to = { child = "{{pack:Lead Tech}}" }, task = { new = { title = "Raise the score from {{input:Best so far}}", ask = "Raise the score.", attachments = [] } }, effort = "low" } }, save = "work" },
+  { call = { delegate = { to = { child = "{{pack:Team lead Tech}}" }, task = { new = { title = "Raise the score from {{input:Best so far}}", ask = "Raise the score.", attachments = [] } }, effort = "low" } }, save = "work" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
@@ -97,7 +97,7 @@ when = { start_pack_contains = "Lead Tech: ", input_contains = "A task for you: 
 repeat = true
 steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
-  { call = { delegate = { to = { child = "{{pack:Lead Tech}}" }, task = { new = { title = "Raise the score from {{input:Best so far}}", ask = "Raise the score.", attachments = [] } }, effort = "low" } }, save = "work" },
+  { call = { delegate = { to = { child = "{{pack:Team lead Tech}}" }, task = { new = { title = "Raise the score from {{input:Best so far}}", ask = "Raise the score.", attachments = [] } }, effort = "low" } }, save = "work" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 

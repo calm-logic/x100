@@ -1,7 +1,7 @@
 # The builder's MCP server
 
 `x100-mcp` lets an outside agent, such as Claude Code, be a project's builder. Over MCP it does what the builder
-does in the app or the terminal interface: it imports a folder as a project, talks to the chief, reads the specs,
+does in the app or the terminal interface: it imports a folder as a project, talks to the project lead, reads the specs,
 the tasks and their evidence, and settles what waits for the builder. The app shows the same project live
 meanwhile, since both are clients of one daemon.
 
@@ -25,8 +25,8 @@ longer for it. The server answers its client at once and reaches the daemon on t
 
 1. `new_project` with `kind=local` and `path` opens an existing folder, and with `message` sends the first message. Change
    what matters first with `settings` and `change_setting`.
-2. `send` talks to the chief. A message answers the chief's oldest open question unless `in_reply_to` names
-   another or `new_thread` is set, as the app and the terminal do (**proposed (chief, 2026-11-28)**).
+2. `send` talks to the project lead. A message answers the project lead's oldest open question unless `in_reply_to` names
+   another or `new_thread` is set, as the app and the terminal do (**proposed (project lead, 2026-11-28)**).
 3. `wait` returns when something new happens: any event, a chat line that is not yours (`until=chat`),
    something new waiting for you (`until=inbox`), or the team going idle (`until=idle`). It reports the new chat
    and log lines and what waits, and ends with the `after=` to pass next time.
@@ -51,9 +51,9 @@ the server's own build answers again, the calls answer from it.
 | Tool | What it does |
 |---|---|
 | `projects` | Lists every project with its folder, agents, state and how much waits. |
-| `new_project` | Immediately creates a ready project. Use `kind=new` with `name`, `kind=local` with an absolute `path`, or `kind=repository` with `provider`, `owner` and `repo`. An optional `message` starts the chief. |
+| `new_project` | Immediately creates a ready project. Use `kind=new` with `name`, `kind=local` with an absolute `path`, or `kind=repository` with `provider`, `owner` and `repo`. An optional `message` starts the project lead. |
 | `delete_project` | Deletes a project and x100's data for it. Remote cleanup is off unless asked for. |
-| `settings` | Reads a project's settings, each setting with the change that sets it, the chat pick the chief runs on, and the harness accounts with their models. |
+| `settings` | Reads a project's settings, each setting with the change that sets it, the chat pick the project lead runs on, and the harness accounts with their models. |
 | `change_setting` | Changes one setting, in the protocol's `SettingChange` form. |
 | `environments` | Lists project environments, HTTP policies and vault references. |
 | `set_environment_http`, `remove_environment_http` | Configure or remove a capability on an existing environment. |
@@ -61,27 +61,27 @@ the server's own build answers again, the calls answer from it.
 | `daemon_settings` | Reads the daemon's own settings, which hold for every project: each with its value, whether it is the default and what the default is, what it does, and the `change_daemon_setting` call that changes it, in the words of the app's and the terminal's daemon page. Also the decision models connected and whether each is on, with no credential. |
 | `change_daemon_setting` | Changes one daemon setting by `name`, with `value` as it would be typed (`70`, `4`, `10m`, `50G`, an absolute path, `on`/`off`) or `reset: true` for its default, and answers with its new line. What the daemon refuses comes back in its words. `name=decision_model value="gemini off"` turns a connected decision model on or off. A switch that asks first, today `run_without_sandbox`, is never turned on by one call: see below. |
 | `release_window` | Ends a usage window's hold that x100 set wrongly, on a login (`login`, its directory) or a key's harness (`harness`), by the window's name (`window`), and says what the window held and the words it was held on. The window reads as unknown until its harness next reports it. A window that holds no work back is refused. The daemon's `harnesses.release_window`, which no agent can reach. |
-| `send` | Sends a message to the chief, with attachments. A `model`, an `effort` or both set the project's chat pick, which the chief runs on until it is picked again; `model: "auto"` sets it back to Auto, and neither leaves it as it is. `fix_subagents: true` runs every lead and worker on the picked model too, each at its own effort, overriding a task's list of models; `false` lets the router choose theirs again. It needs a model, given now or picked before; left out, it stays as it is, and alone it changes only that. `settings` shows the pick. |
-| `chat` | Reads the chat after a point, with open questions marked, and the chief's state. |
-| `activity` | Reads an agent's live steps from its transcript: the chief's unless named. |
-| `thread` | Search agent, chief, task and specification threads, or read a bounded page using a returned reference. Before starting or resuming work, use `query` with `task_state=done` and `landed=true` to find earlier landed work. Use `kind=subagent` to list recent children and pass the returned child thread to read it. Other block kinds are message, thinking and tool. Filters include author, role, agent, task and time range. Each passage quotes evidence at its source position. Agents use the scope of their authenticated run. The builder uses `threads.search`. |
+| `send` | Sends a message to the project lead, with attachments. A `model`, an `effort` or both set the project's chat pick, which the project lead runs on until it is picked again; `model: "auto"` sets it back to Auto, and neither leaves it as it is. `fix_subagents: true` runs every lead and worker on the picked model too, each at its own effort, overriding a task's list of models; `false` lets the router choose theirs again. It needs a model, given now or picked before; left out, it stays as it is, and alone it changes only that. `settings` shows the pick. |
+| `chat` | Reads the chat after a point, with open questions marked, and the project lead's state. |
+| `activity` | Reads an agent's live steps from its transcript: the project lead's unless named. |
+| `thread` | Search agent, project lead, task and specification threads, or read a bounded page using a returned reference. Before starting or resuming work, use `query` with `task_state=done` and `landed=true` to find earlier landed work. Use `kind=subagent` to list recent children and pass the returned child thread to read it. Other block kinds are message, thinking and tool. Filters include author, role, agent, task and time range. Each passage quotes evidence at its source position. Agents use the scope of their authenticated run. The builder uses `threads.search`. |
 | `specs` | Lists the spec documents and their specifications. |
 | `spec` | Reads a document whole, or one specification with its thread. |
 | `comment` | Comments on a task, a specification, a legacy spec item, a file, or a line of a merge. |
 | `tasks` | Reads the task tree as the Tasks tab shows it. With any of `query` (words in the number, id, title, description, comments or linked specs), `status`, `assignee`, `parent`, `under` (any task above), `spec`, `priority`, `size`, `level`, `opened_after`, `opened_before` or `limit`, lists the matching tasks in opening order with their roadmap numbers instead, across every state. The filter is the Tasks tab's and the agents' `search_tasks`'s, read by the same matcher in `x100_core::task_search`; a field that takes a list also takes one value alone. |
 | `tasks_over_time` | How many tasks stood in each status at the end of each bucket over `24h`, `7d`, `30d` or `all`, oldest first: the Tasks tab's chart, from the daemon's `tasks.series`. `bucket_minutes` sets the bucket; left out, it follows the range. |
 | `task` | Reads a task by its id or number (`T-004`): assignee, status (Open, Pending, In progress, In review with its review state, Done, Cancelled), progress, thread, evidence and merge, and the latest report's merge request (branch, reported commit, files and lines) and coverage, the requirements not met first, as its reviewer reads them. The agents' `read_task` reads the same record. It ends with the threads that acted for the task, each with the key `thread` reads. |
-| `review_report` | Approves or cancels a report that waits on the builder's review: the chief's report on the builder's own task, which stays In review when it reports the work failed. `approve` lands what the task holds and it is Done; `cancel` closes it Cancelled with a `reason`. The daemon's `tasks.review`. |
+| `review_report` | Approves or cancels a report that waits on the builder's review: the project lead's report on the builder's own task, which stays In review when it reports the work failed. `approve` lands what the task holds and it is Done; `cancel` closes it Cancelled with a `reason`. The daemon's `tasks.review`. |
 | `set_task_size` | Sets or changes a task's size, 1 to 5, with the reason its timeline shows. `tasks` and `task` show the size next to the priority. |
 | `task_throughput` | Reads the project's tasks over time, the daemon's `tasks.throughput`, as a table: for each UTC `day` (the default) or `hour`, opened, done (once, at a task's first merge), cancelled, reflections closed (never in done) and open at the end, with totals. `from` and `to` take `2026-12-01` or `2026-12-01T13:00`, and `to` covers the day or hour it names; left out, the range is the project's whole life. It takes the `tasks` tool's filters (`query`, `status`, `assignee`, `parent`, `under`, `spec`, `priority`, `size`, `level`), read at each bucket's end as the Tasks view's chart reads them. `x100 tasks throughput` gives the same numbers. |
 | `merge_diff` | Reads a page of a task's merge with the comments on its lines. |
 | `review_merge` | Approves a merge, sends it back with a note, or runs its check again. |
 | `files` | Lists the project's files and evidence. |
 | `read_file` | Returns a text file inline, and saves a binary one on this machine and gives its path. |
-| `inbox` | Lists what waits for the builder across projects: every question of the chief's not yet answered, one line each, with the `in_reply_to` that answers it, and the rest of the list `x100 waiting` and the app show. |
+| `inbox` | Lists what waits for the builder across projects: every question of the project lead's not yet answered, one line each, with the `in_reply_to` that answers it, and the rest of the list `x100 waiting` and the app show. |
 | `decide` | Approves or denies a held action. |
 | `team` | Reads the team tree with each agent's state, task and driver, and what its builds take on the disk once measured (`builds 12.3 GB`, and past the daemon's `build_output_cap`, `over the 30.0 GB cap`). |
-| `memory` | Reads an agent's memory (the chief's unless named) as two separate sections, `## Long-term memory` and `## Short-term scratchpad`, as the app and the terminal show them: each note or entry with its text, the scratchpad's bounds and when each entry expires, and under each section its history from the log (the newest 2000 events, and it says when older changes are left out). A promotion is in the history of both tiers, a prune in the scratchpad's. |
+| `memory` | Reads an agent's memory (the project lead's unless named) as two separate sections, `## Long-term memory` and `## Short-term scratchpad`, as the app and the terminal show them: each note or entry with its text, the scratchpad's bounds and when each entry expires, and under each section its history from the log (the newest 2000 events, and it says when older changes are left out). A promotion is in the history of both tiers, a prune in the scratchpad's. |
 | `log` | Reads the Log after a point, or its latest lines. |
 | `pause`, `resume` | Pauses or resumes a project. |
 | `stop`, `start_again` | Stops a task or an agent, or starts stopped work again. |
@@ -151,8 +151,8 @@ card answer records `free-form: <text>`. With no explicit reply, the oldest open
 
 ### Direct task and specification edits
 
-Use `create_task` with a title, or pass an `items` array for a batch. Supply a client request id when the caller may retry. MCP supplies one for a one-time creation. Reuse the request id when retrying. Each successful item returns its task id, roadmap number and revision. Assign work you are doing outside x100 with `"assignee":"builder"`. The chief can comment on that work. To clear the parent or milestone, pass null for that field. Reopening a cancelled issue makes it Open and releases its former agent assignment.
+Use `create_task` with a title, or pass an `items` array for a batch. Supply a client request id when the caller may retry. MCP supplies one for a one-time creation. Reuse the request id when retrying. Each successful item returns its task id, roadmap number and revision. Assign work you are doing outside x100 with `"assignee":"builder"`. The project lead can comment on that work. To clear the parent or milestone, pass null for that field. Reopening a cancelled issue makes it Open and releases its former agent assignment.
 
 Use `update_task` with an array of field patches. Omitted fields retain their values. A caller can send `if_revision` from a read to refuse an edit when another writer has changed the task. The result at each position describes that item. A refusal leaves the other items in effect. To discard a duplicate, supply its reason and survivor task id. To complete a task assigned to you, supply a full commit SHA reachable from main.
 
-Use `create_spec_document` to start a document. Use `create_spec` with a document id, title and text. Use `update_spec` with a specification id and the fields to revise. Draft, approved and withdrawn revisions retain the specification id and existing task links. The chief reads edit notices at its next turn. An agent working on an edited task receives the change in its task thread.
+Use `create_spec_document` to start a document. Use `create_spec` with a document id, title and text. Use `update_spec` with a specification id and the fields to revise. Draft, approved and withdrawn revisions retain the specification id and existing task links. The project lead reads edit notices at its next turn. An agent working on an edited task receives the change in its task thread.

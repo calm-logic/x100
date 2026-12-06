@@ -9,13 +9,13 @@ Revised 2026-11-11 with the owner's answers. Builds on `docs/PRODUCT.md` (what) 
 
 ## What v1 is
 
-One builder, on one machine, gives a brief to a chief and watches a real team of agents carry it out safely,
+One builder, on one machine, gives a brief to a project lead and watches a real team of agents carry it out safely,
 from the desktop app or from the terminal.
 
 v1 is done when all of this is true on a clean machine, on Linux, on macOS and under WSL:
 
 1. Create a project, write a brief with an attachment, and send it.
-2. The chief replies, writes a BRD, forms a team, and leads delegate to workers. At least two different
+2. The project lead replies, writes a BRD, forms a team, and leads delegate to workers. At least two different
    providers' harnesses do real work in the same project.
 3. The Team tab shows the tree live, and lists every driver with its harness, model, effort and machine.
    Opening any agent shows its own agents or the thread of its work.
@@ -28,9 +28,9 @@ v1 is done when all of this is true on a clean machine, on Linux, on macOS and u
 10. A driver killed mid-task is replaced by a compatible driver from another provider, which finishes the
     task from where the work stood. The agent's view shows one continuous output with the handoff marked. The
     same holds when the daemon is killed mid-task.
-11. An agent schedules a job and waits, a lead waits for its worker's report, and the chief waits for the
+11. An agent schedules a job and waits, a lead waits for its worker's report, and the project lead waits for the
     builder's answer, each on its inbox. Each is woken when what it waits for arrives, and the ledger shows nothing spent while it waited.
-12. The chief commits a skill edit during reflection. The next task can load the committed skill.
+12. The project lead commits a skill edit during reflection. The next task can load the committed skill.
 13. Closing and reopening a client loses nothing, and agents kept working meanwhile.
 14. Points 1 to 13 hold in the desktop app and in the terminal interface.
 15. Published memory and CPU figures for a stated workload, and sandbox timings for both backends.
@@ -199,15 +199,15 @@ Check:
 
 ### M6. Orchestration: agents, delegation and waiting
 
-- The chief, lead and worker behaviour, and the tools the daemon serves to agents.
+- The project lead, lead and worker behaviour, and the tools the daemon serves to agents.
 - Delegation down the tree, with each report going back to the delegator.
 - The inbox, where an item counts as handled only when its turn completes.
 - Waits with deadlines, on jobs, reports, replies and decisions. `schedule`, and jobs that wake an agent or
   delegate a task.
 - The start pack, from which every driver starts. An agent with work and no running driver gets one.
 - Lazy leads. Lead to lead messages.
-- The chief messaging the builder and waiting for the answer without blocking other work.
-- One chat per project: a builder's message goes to the chief only.
+- The project lead messaging the builder and waiting for the answer without blocking other work.
+- One chat per project: a builder's message goes to the project lead only.
 
 Check, with the fake harness and a script modelled on the Fernleaf demo from the website:
 - The event log shows a BRD written, three leads formed, workers started under two of them, one worker with its
@@ -223,7 +223,7 @@ Check, with the fake harness and a script modelled on the Fernleaf demo from the
 
 ### M7. Terminal interface
 
-A full client in the terminal: projects, the first-run brief, chat with the chief, all the tabs, the drivers
+A full client in the terminal: projects, the first-run brief, chat with the project lead, all the tabs, the drivers
 list, opening an agent to read its thread (what it was given, said, thought and did, its subagents as links), its waits and jobs, its memories and skills, held
 actions with approve and deny, settings and credentials. It also runs single commands without the full screen,
 for scripts and tests: create a project, send a message, follow the log.
@@ -349,7 +349,7 @@ Check, with a stand-in server for each of the three APIs:
   with one way to connect each: OAuth where the service offers it, a pasted key only where it does not. The
   credential stays in the vault and the daemon makes every call to the service, so no agent holds it.
 - A project setting links the project to something in an integration.
-- Chief tools do what the builder can: list integrations, link the project ("connect this to the Homebox project
+- Project lead tools do what the builder can: list integrations, link the project ("connect this to the Homebox project
   called foobar"), and deploy.
 - Homebox, a self-hostable platform with no OAuth yet, is first. "Use local" is the default when a Homebox
   server is found on the builder's machine. It uses Homebox's own direct local access and needs no key.
@@ -366,7 +366,7 @@ Check, with a stand-in for Homebox's API:
 - "Use local" is offered first when a local server is found and connects with no key. Without one, the builder
   gives a host and a key.
 - Connecting with a key stores it in the vault, and the key is in no event, transcript or reply.
-- The builder links a project from Settings, and the chief links one by name from the chat.
+- The builder links a project from Settings, and the project lead links one by name from the chat.
 - A deploy asked for in the chat is held at "High risk only", runs on Approve, and reports the deployed
   address. A deploy that fails says why.
 - When asked to, the second part of the end-to-end run, on the builder's logins and the builder's own Homebox:
@@ -389,14 +389,14 @@ Check:
 
 ### M14. Reflection
 
-The chief corrects notes, edits skills and compacts memory during reflection. Each change is a commit and an
+The project lead corrects notes, edits skills and compacts memory during reflection. Each change is a commit and an
 event. A compaction must reduce the size of memory and keep its index within the limit. A proposed team
 change carries the telemetry that prompted it.
 
 ### M15. Desktop app: shell, chat and Team
 
 Built on `x100-client`, like the terminal interface. The window, the projects sidebar, the first-run state with
-the chief and the brief box, chat with attachments, and the tab bar with change dots. The Team tab: rows with
+the project lead and the brief box, chat with attachments, and the tab bar with change dots. The Team tab: rows with
 task, progress, driver, effort and range, the drivers list, opening an agent, the trail back, and an agent's own
 agents or its thread.
 
@@ -446,9 +446,9 @@ a real provider waits for the owner's yes.
 | R0 | Saved logs replay, and builds that differ say so | `x100-store`, `x100-proto`, `x100-client` | |
 | R1 | A project objective, scored in rounds | `x100-core`, `x100-orch`, `x100d`, clients | R0 |
 | R2 | Outcome signals, and reflection without a button | `x100-core`, `x100-orch`, `x100-memory` | R1 |
-| R3 | The chief reshapes the team itself where allowed | `x100-orch`, `x100-gate`, clients | R2 |
+| R3 | The project lead reshapes the team itself where allowed | `x100-orch`, `x100-gate`, clients | R2 |
 | R4 | The benchmark runner and the climb, end to end | new `x100-bench` | R3 |
-| R5 | A classifier picks the chief's model and effort | `x100-router`, `x100-gate`, `x100-orch` | |
+| R5 | A classifier picks the project lead's model and effort | `x100-router`, `x100-gate`, `x100-orch` | |
 | R6 | Nested tasks and comments, in two parts | `x100-core`, `x100-orch`, then clients | R0 |
 | R7 | Review before merge | `x100-orch`, `x100-store`, clients | R6 |
 | R8 | What needs the builder, and stop and pause | `x100-orch`, `x100d`, clients | |
@@ -471,7 +471,7 @@ clean copy of the project's main branch, in a sandbox of its own that no agent c
 number. The copy is code that agents wrote, so the command is contained as a driver is: no credentials, and no
 network unless the builder allows it for the objective. Work goes in rounds. At a round's end the daemon merges
 what was accepted, runs the command, records the score and the money spent so far as an event, and wakes the
-chief with the result. A round has a budget of its own. Check: on the fake harness, a scripted project runs
+project lead with the result. A round has a budget of its own. Check: on the fake harness, a scripted project runs
 three rounds and the log holds three scores with their spend; an agent cannot read or change the command or its
 hidden files from its sandbox; the command cannot read the builder's home, write outside its own scratch space
 or reach the network unless allowed; a round stops starting work at its budget; the app and the terminal
@@ -486,10 +486,10 @@ have signals too, with a test that produces it and one that shows a near miss do
 a reflection task with no "Reflect now", and its start pack carries the signals since the last one; turning
 the triggers off in Settings stops them.
 
-**R3. The chief reshapes the team itself where allowed.** A project setting lets the chief apply team changes
+**R3. The project lead reshapes the team itself where allowed.** A project setting lets the project lead apply team changes
 without asking: add a lead or a role, fold one into another, retire one, rewrite a charter. Each change is an
 event with the signals that prompted it, can be reverted, and shows in a history of the team. With the
-setting off, changes are held for the builder as today. Check: with it on, a scripted chief adds a role after
+setting off, changes are held for the builder as today. Check: with it on, a scripted project lead adds a role after
 a stalled round and the next round runs with it; with it off the same change waits for Approve; a revert
 restores the earlier team.
 
@@ -500,10 +500,10 @@ their budget and the runner writes each arm's curve and area under it, with the 
 between rounds; the suite's files are never visible to an agent; a report of the run is written. The same
 runs on a real provider are the pilot and wait for the owner's yes.
 
-**R5. A classifier picks the chief's model and effort.** The owner's request of 2026-11-14. The first message
-of a project is rated for difficulty, and the chief's model is chosen from those the builder allows: the mid
+**R5. A classifier picks the project lead's model and effort.** The owner's request of 2026-11-14. The first message
+of a project is rated for difficulty, and the project lead's model is chosen from those the builder allows: the mid
 tier (Sonnet's class) at least, the top tier (Opus's or Fable's class) only for hard and very hard work. The
-rating also sets the chief's effort. With no decision model connected, the chief gets the mid tier at a
+rating also sets the project lead's effort. With no decision model connected, the project lead gets the mid tier at a
 default effort. Check: scripted ratings of easy, hard and very hard give the stated model and effort; a
 harness with other model names maps onto the same tiers; the choice and its reason are in the Log.
 
@@ -529,7 +529,7 @@ What the owner asked for, in their words:
   produced by agents should live in these threads)".
 
 **R6a. The task tree, its threads and their rules** (`x100-core`, `x100-orch`, `x100-memory` where a start pack
-reads them). Tasks form a tree the chief organises. A task at the top of the tree names the part of a spec it
+reads them). Tasks form a tree the project lead organises. A task at the top of the tree names the part of a spec it
 serves, and every other task descends from one that does, so nothing in the list is detached from what the
 project is for. Small steps of an agent's own work are progress on its task, not tasks. A short answer to
 the builder opens no task. Every task has a thread: comments from the builder and from agents, and every
@@ -553,13 +553,13 @@ real window is looked at.
 
 **R7. Review before merge.** The builder can see what a task changed before it reaches the project's main
 branch: the diff, the checks that ran and the evidence. A line comment goes back to the worker that wrote
-the line. A project setting says which merges wait for the builder: none, the chief's report on the
+the line. A project setting says which merges wait for the builder: none, the project lead's report on the
 builder's task, or all. A project may name a check command that must pass before any merge. Check: a held
 merge shows its diff and merges on Approve; a line comment reaches the worker and its next report carries
 the change; a failing check command stops a merge and the worker is told why.
 
-decided (owner, 2026-11-18): the check gates merges into main unless the builder chooses every merge; with every
-merge chosen the worker whose merge fails is told why, and by default the chief is, at main.
+decided (owner, 2026-11-18, changed 2026-12-05): the check runs on every landing, and the worker whose merge fails
+is told why.
 
 **R8. What needs the builder, and stop and pause.** One view, across projects, lists what waits for the
 builder: held actions, questions, merges to review, budgets reached, agents stuck. The desktop notifies when
@@ -582,12 +582,12 @@ picks the dearer one for that kind and the cheaper one elsewhere, and the Log sa
 
 **R11. The builder's own memory, across projects.** Notes about the builder (how they like work done, what
 they corrected) live outside any project, are written by reflection with the events they came from, and are
-in every chief's start pack. A skill can be shared to other projects with the builder's approval. Check: a
+in every project lead's start pack. A skill can be shared to other projects with the builder's approval. Check: a
 correction in one project is in a new project's first start pack; the builder can read, edit and remove
 every such note; a shared skill loads in a second project.
 
 **R12. x100 builds x100.** The owner's goal of 2026-11-17: x100's own repository is a project in x100, and
-its chief, leads and workers do the roadmap's work under the rules in `AGENTS.md`. Check, first on the fake
+its project lead, leads and workers do the roadmap's work under the rules in `AGENTS.md`. Check, first on the fake
 harness: the repository opens as a project on its existing folder, a worker builds and tests the workspace
 inside its sandbox, and a change reaches a branch with its checks' output as evidence. Then, with the
 owner's yes for real providers: one small milestone is built, verified and reviewed in x100 from brief to
@@ -623,7 +623,7 @@ carry continuous sessions across a period of work so prompt caching pays off to 
    `thread/resume`, with automatic fallback to a fresh start if resume fails).
 2. **Cache-TTL-aware warm and resume lifetimes.** A driver's warm and resumable lifetime honours the actual
    cache TTL the provider wrote: observing `cache_write_long > 0` extends the lifetime to one hour rather than
-   ending at five minutes. Chief and lead drivers request extended cache TTL where the harness supports it,
+   ending at five minutes. Project lead and lead drivers request extended cache TTL where the harness supports it,
    while workers keep the short sliding cache.
 3. **Context-gated post-task compaction.** Post-task compaction runs only when a warm driver's reported context
    fill is at or above the daemon setting `compact_at_context` (default 40% since 2026-11-30), rather than
@@ -633,7 +633,7 @@ carry continuous sessions across a period of work so prompt caching pays off to 
    agent-static sections (role, id, charter, team), and a volatile initial-turn context block (memory index,
    current task, open business, inbox, handoff reason, tool calls, diff, transcript tail) prepended to the
    driver's first user turn only. Claude Code drivers pass `--exclude-dynamic-system-prompt-sections`.
-5. **Cache-efficiency observability.** `BudgetView` derives project-wide and per-role (Chief, Leads, Workers)
+5. **Cache-efficiency observability.** `BudgetView` derives project-wide and per-role (Project lead, Leads, Workers)
    prompt cache hit rates, warm vs total turns, and cold vs resumed driver starts directly from the folded log,
    shown in the Budget tab of both clients and recorded in `x100-bench` reports.
 

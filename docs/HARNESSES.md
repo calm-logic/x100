@@ -71,7 +71,7 @@ M3's real runs settle the unknowns; delete each from this file once it is settle
   Haiku 5.5: 0.10 and 0.50, five times that above 100K tokens of prompt. Cache writes cost 1.25 times input
   for five minutes, twice input for an hour. Build the table from `list_models` and the live pricing page.
 - **Tiers** (R5, x100's own reading). Fable and Opus are the top tier, Sonnet the mid tier, Haiku below it. The
-  chief's model is chosen by tier, so the catalogue states each one's.
+  project lead's model is chosen by tier, so the catalogue states each one's.
 
 ### Codex
 
@@ -210,7 +210,7 @@ The real binaries, run with a dummy key and their base URL on localhost. No prov
   commands, patches and MCP tools. It reports a window of 258,400 tokens.
 - The model a turn runs on decides how Codex offers tools, so a fake provider's script is written for one model.
   Codex 0.171 on gpt-5.5 offers `exec_command`, `apply_patch` and a `tool_search` behind which the MCP tools
-  wait, and refuses a free-form `exec` call. The daemon's real-program tests pick gpt-6-luna for the chief in
+  wait, and refuses a free-form `exec` call. The daemon's real-program tests pick gpt-6-luna for the project lead in
   the chat, since a project may run every model a harness reports.
 - Asking a program for its models (`model/list`, `initialize`, `agy models`) makes its home directory where it
   runs: `~/.codex`, `~/.claude`, `~/.gemini/antigravity-cli`. The daemon takes such a directory for a login, so
