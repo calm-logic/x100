@@ -381,7 +381,7 @@ pub fn page(c: &Ctx, ig: &crate::integrations::Integrations) -> Page {
     page.row(
         spans(vec![
             span(
-                cell("  The project lead reshapes the team", 32),
+                cell("  The project lead reshapes the team", 38),
                 Default::default(),
             ),
             span(

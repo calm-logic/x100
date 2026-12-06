@@ -468,7 +468,7 @@ fn a_task_opens_to_its_thread_and_a_comment_left_there_reaches_its_owner() {
         answer,
         (
             Party::Agent(site),
-            "The story is finished, so a bigger hero is new work: the chief will hand it out."
+            "The story is finished, so a bigger hero is new work: the project lead will hand it out."
                 .to_owned()
         ),
         "the comment reached Site, the story's owner, and its answer joined the thread"

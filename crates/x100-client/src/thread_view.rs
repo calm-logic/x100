@@ -433,7 +433,7 @@ pub fn with_posts_from(
                     if let Some(m) = project.message(*id) {
                         let who = match m.message.route {
                             Route::BuilderToCeo => "You",
-                            Route::CeoToBuilder => "Project lead",
+                            Route::CeoToBuilder => "Lead",
                             _ => "x100",
                         };
                         posts.push(message(m, who));

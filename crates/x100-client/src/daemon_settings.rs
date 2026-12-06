@@ -246,7 +246,7 @@ impl Field {
             F::CoolOff => "Cool-off after a provider fails",
             F::TerminalDriversPerLogin => "Terminal drivers per login",
             F::NewWorkBelow => "New work waits past",
-            F::ChiefAndLeadsBelow => "The project lead and team leads wait past",
+            F::ChiefAndLeadsBelow => "Project lead and team leads wait past",
             F::LimitFallback => "A limit with no reset time lasts",
             F::MemoryFloor => "Free memory, at least",
             F::DiskFloor => "Free disk, at least",
@@ -315,7 +315,7 @@ impl Field {
             }
             F::NewWorkBelow => {
                 "Past this share of any of a login's usage windows, new work below the project lead \
-                 and the leads waits until the window resets."
+                 and the team leads waits until the window resets."
             }
             F::ChiefAndLeadsBelow => {
                 "Past this share, the project lead's and the team leads' turns wait as well. What is left \

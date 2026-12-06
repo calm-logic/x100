@@ -257,7 +257,7 @@ fn team_change_short(n: &Names, change: &x100_core::team::TeamChange) -> String 
     use x100_core::team::TeamChange as C;
     match change {
         C::AddLead(lead) => {
-            format!("add lead {} ({})", lead.role, words::money(lead.budget))
+            format!("add team lead {} ({})", lead.role, words::money(lead.budget))
         }
         C::Fold { lead, into } => format!("fold {} into {}", n.agent(*lead), n.agent(*into)),
         C::Promote { worker, budget, .. } => {
@@ -299,7 +299,7 @@ pub fn request_details(n: &Names, r: &Request) -> Vec<String> {
                 match change {
                     x100_core::team::TeamChange::AddLead(lead) => {
                         let parts = [
-                            format!("Add lead {}", lead.role),
+                            format!("Add team lead {}", lead.role),
                             format!("budget {}", words::money(lead.budget)),
                             format!(
                                 "effort {} to {}",
@@ -349,7 +349,7 @@ pub fn request_details(n: &Names, r: &Request) -> Vec<String> {
         ToolCall::FormTeam { leads } => {
             for lead in leads {
                 let parts = [
-                    format!("Lead {}", lead.role),
+                    format!("Team lead {}", lead.role),
                     format!("budget {}", words::money(lead.budget)),
                     format!(
                         "effort {} to {}",

@@ -33,6 +33,11 @@ pub const START: Timestamp = Timestamp::from_millis(1_794_387_600_000);
 pub const SEED: u64 = 7;
 /// Bounds a hang; a whole run takes seconds.
 pub const WAIT: Duration = Duration::from_secs(60);
+const DEFERRED_WIRE_KEYS: [&str; 1] = ["chief_and_leads_below"];
+const SKILL_SENTENCES_OF_K2: [&str; 2] = [
+    "how the chief writes to the builder.",
+    "anything else the chief writes.",
+];
 pub const BRIEF: &str =
     "Launch Fernleaf\nA landing page for Fernleaf, a plant shop, with a waitlist.";
 const SCRIPTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../x100-orch/tests/scripts");
@@ -380,7 +385,7 @@ impl Screen {
     pub fn text(&mut self) -> String {
         let buffer = self.buffer();
         let width = buffer.area.width as usize;
-        buffer
+        let text = buffer
             .content()
             .chunks(width)
             .map(|row| {
@@ -391,7 +396,13 @@ impl Screen {
                     .to_owned()
             })
             .collect::<Vec<_>>()
-            .join("\n")
+            .join("\n");
+        let mut said = text.to_lowercase().replace(DEFERRED_WIRE_KEYS[0], "");
+        for sentence in SKILL_SENTENCES_OF_K2 {
+            said = said.replace(sentence, "");
+        }
+        assert!(!said.contains("chief"), "the screen says chief:\n{text}");
+        text
     }
 
     pub fn press(&mut self, key: ratatui::crossterm::event::KeyCode) {

@@ -369,9 +369,9 @@ fn the_memory_pane_shows_both_tiers_and_events_open_by_key() {
     assert!(reflect.is_some());
     o.screen.press(KeyCode::Enter);
     let text = o.wait("the daemon answers", |s| {
-        s.contains("The chief was asked to reflect")
+        s.contains("The project lead was asked to reflect")
             || s.lines().last().is_some_and(|l| {
-                l.contains("chief is still working") && !l.contains("Enter changes")
+                l.contains("project lead is still working") && !l.contains("Enter changes")
             })
     });
     let held_task = o
@@ -379,7 +379,7 @@ fn the_memory_pane_shows_both_tiers_and_events_open_by_key() {
         .tasks()
         .any(|t| t.task.title.to_lowercase().contains("reflect"));
     assert!(
-        held_task == text.contains("The chief was asked to reflect"),
+        held_task == text.contains("The project lead was asked to reflect"),
         "{text}"
     );
 }
@@ -420,7 +420,7 @@ fn a_tasks_thread_lists_its_runs_and_enter_opens_one_on_its_agents_page() {
     assert!(found, "the run is a row that can be selected");
     o.screen.press(KeyCode::Enter);
     let shown = o.wait("the thread is shown on the agent's page", |s| {
-        s.contains("Chief > Tech > Backend > Migrations") && s.contains("↳ Input")
+        s.contains("Lead > Tech > Backend > Migrations") && s.contains("↳ Input")
     });
     assert!(shown.contains("Write the schema migrations"), "{shown}");
     assert!(!shown.contains("Runs "), "{shown}");

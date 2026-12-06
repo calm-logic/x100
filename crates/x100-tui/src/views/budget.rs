@@ -532,7 +532,7 @@ mod tests {
         assert!(text.contains("74% cache hit"), "{text}");
         assert!(text.contains("13 of 24 turns warm"), "{text}");
         assert!(text.contains("Project lead"), "{text}");
-        assert!(text.contains("Leads"), "{text}");
+        assert!(text.contains("Team leads"), "{text}");
         assert!(text.contains("Workers"), "{text}");
     }
 }

@@ -69,7 +69,7 @@ fn approve_and_deny_on_the_held_tab_reach_the_daemon() {
         let a = p.action(id).unwrap();
         let what = wording::request(&names, &a.action.request);
         assert!(
-            text.contains(&format!("Chief wants to {what}")),
+            text.contains(&format!("Lead wants to {what}")),
             "{what} is not on\n{text}"
         );
     }

@@ -466,7 +466,7 @@ pub fn score(s: x100_core::objective::Score) -> String {
 /// Why a round ended.
 pub fn round_end(end: &x100_core::objective::RoundEnd) -> &'static str {
     match end {
-        x100_core::objective::RoundEnd::Reported { .. } => "the project lead reported",
+        x100_core::objective::RoundEnd::Reported { .. } => "the lead reported",
         x100_core::objective::RoundEnd::Budget => "its budget was spent",
         x100_core::objective::RoundEnd::Time => "its time ran out",
     }

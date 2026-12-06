@@ -204,7 +204,7 @@ fn team(
                     .any(|(a, _)| role_of(a) == Some(lead.role.as_str()))
                 {
                     return Err(format!(
-                        "the team has a lead {} already: a new lead takes a role of its own",
+                        "the team has a team lead {} already: a new team lead takes a role of its own",
                         lead.role
                     ));
                 }

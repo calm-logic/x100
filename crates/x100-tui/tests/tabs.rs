@@ -171,7 +171,7 @@ fn specs_tasks_files_budget_and_preview_show_the_held_state() {
     shows(&text, "SPEC ITEMS");
     o.screen.press(KeyCode::Enter);
     let thread_text = o.screen.text();
-    shows(&thread_text, "A comment reaches Chief");
+    shows(&thread_text, "A comment reaches Lead");
     o.screen.press(KeyCode::Char('c'));
     o.screen.type_text("Include mobile signup too.");
     o.screen.press(KeyCode::Enter);

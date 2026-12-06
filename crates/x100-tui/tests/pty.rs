@@ -208,16 +208,16 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
     capture("agent-chief", &text);
     open_row(&mut x, "Tech");
     // A lead opens on its thread; `c` lists the agents under it.
-    x.wait_for("Tech's page", |s| s.contains("Chief > Tech"));
+    x.wait_for("Tech's page", |s| s.contains("Lead > Tech"));
     x.send("c");
     x.wait_for("its agents", |s| s.contains("[c agents]"));
     open_row(&mut x, "Backend");
-    x.wait_for("Backend's page", |s| s.contains("Chief > Tech > Backend"));
+    x.wait_for("Backend's page", |s| s.contains("Lead > Tech > Backend"));
     x.send("c");
     x.wait_for("its agents", |s| s.contains("[c agents]"));
     open_row(&mut x, "Migrations");
     let text = x.wait_for("Migrations' thread", |s| {
-        s.contains("Chief > Tech > Backend > Migrations") && s.contains("Turn 1 ended")
+        s.contains("Lead > Tech > Backend > Migrations") && s.contains("Turn 1 ended")
     });
     assert!(text.contains("↳ Input"), "{text}");
     capture("agent-thread", &text);

@@ -128,7 +128,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Site\n", input_contains = "Make the hero bigger" }
 steps = [
-  { call = { comment = { on = "{{input:On}}", body = "The story is finished, so a bigger hero is new work: the chief will hand it out.", in_reply_to = "{{input:Comment}}" } } },
+  { call = { comment = { on = "{{input:On}}", body = "The story is finished, so a bigger hero is new work: the project lead will hand it out.", in_reply_to = "{{input:Comment}}" } } },
 ]
 
 

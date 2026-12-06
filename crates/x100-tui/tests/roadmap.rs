@@ -226,7 +226,7 @@ fn enter_opens_a_tasks_thread_and_a_comment_left_there_reaches_its_owner() {
     let text = o.screen.text();
     for said in [
         "Landing page",
-        "Chief asked",
+        "Lead asked",
         "The shop's front page, with the plants of the month.",
         "Site reported it done",
         "The landing page is up.",
@@ -235,7 +235,7 @@ fn enter_opens_a_tasks_thread_and_a_comment_left_there_reaches_its_owner() {
         assert!(text.contains(said), "{said:?} is not on\n{text}");
     }
     assert!(
-        text.find("Chief asked") < text.find("Site reported it done"),
+        text.find("Lead asked") < text.find("Site reported it done"),
         "oldest first:\n{text}"
     );
     o.screen.press(KeyCode::Char('c'));

@@ -695,7 +695,7 @@ async fn a_change_held_twice_by_a_restart_adds_its_lead_once_when_both_are_appro
     assert_eq!(second.state, ActionState::Failed);
     let why = second.error.as_deref().unwrap_or_default();
     assert!(
-        why.contains("the team has a lead Research already"),
+        why.contains("the team has a team lead Research already"),
         "{why}"
     );
 }
@@ -750,7 +750,7 @@ async fn with_the_setting_on_a_change_played_again_after_a_restart_is_applied_on
         .find_map(|a| a.error.clone())
         .unwrap();
     assert!(
-        second.contains("the team has a lead Research already"),
+        second.contains("the team has a team lead Research already"),
         "{second}"
     );
 }

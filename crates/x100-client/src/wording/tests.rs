@@ -394,13 +394,13 @@ fn held_team_change_names_what_it_changes_and_its_details() {
     let headline = request(&names, &req);
     assert!(
         headline.contains("propose a change to the team")
-            && headline.contains("add lead Design")
+            && headline.contains("add team lead Design")
             && headline.contains("$5.00"),
         "{headline}"
     );
     let details = request_details(&names, &req);
     assert!(
-        details.iter().any(|l| l.contains("Add lead Design")),
+        details.iter().any(|l| l.contains("Add team lead Design")),
         "{details:?}"
     );
     assert!(

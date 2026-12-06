@@ -1078,7 +1078,7 @@ fn agent_event(n: &Names, agent: AgentId, event: &AgentEvent) -> String {
         AgentEvent::BudgetSet(m) => format!("Set {who}'s budget to {}", words::money(*m)),
         AgentEvent::Moved { under } => format!("Moved {who} under {}", n.agent(*under)),
         AgentEvent::Promoted { effort, budget } => format!(
-            "Made {who} a lead, effort {} to {}, budget {}",
+            "Made {who} a team lead, effort {} to {}, budget {}",
             words::effort(effort.min()),
             words::effort(effort.max()),
             words::money(*budget)

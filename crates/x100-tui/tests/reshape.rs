@@ -1,5 +1,5 @@
 //! R3 in the terminal interface, against a real daemon on the fake harness: the builder turns on
-//! "The chief reshapes the team" in Settings, a climb stalls and the chief adds a Research lead by
+//! "The project lead reshapes the team" in Settings, a climb stalls and the chief adds a Research lead by
 //! itself, the Team tab's history shows that change with the stall's signal, and `x` reverts it.
 
 mod common;
@@ -58,13 +58,13 @@ fn the_setting_is_turned_on_in_settings_and_the_chiefs_change_is_shown_and_rever
     screen.tui.app.set_tab(Tab::Settings);
     screen.wait_for("the setting is off", |s| {
         s.lines()
-            .any(|l| l.contains("The chief reshapes the team") && l.trim_end().ends_with("Off"))
+            .any(|l| l.contains("The project lead reshapes the team") && l.trim_end().ends_with("Off"))
     });
     assert!(screen.select(&Target::Setting(Setting::ReshapeTeam)));
     screen.press(KeyCode::Enter);
     screen.wait_for("the setting is on", |s| {
         s.lines()
-            .any(|l| l.contains("The chief reshapes the team") && l.trim_end().ends_with("On"))
+            .any(|l| l.contains("The project lead reshapes the team") && l.trim_end().ends_with("On"))
     });
 
     run.rt.block_on(async {
@@ -101,8 +101,8 @@ fn the_setting_is_turned_on_in_settings_and_the_chiefs_change_is_shown_and_rever
         s.contains("HISTORY OF THE TEAM") && s.contains("added Research as a lead")
     });
     for what in [
-        "The chief, by the project's setting",
-        "The chief formed the team",
+        "The project lead, by the project's setting",
+        "The project lead formed the team",
         "The first team is not reverted",
         "Why: The best score has been 5 for three rounds.",
         &format!("Signal #{} score stalled", stall.0),

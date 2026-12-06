@@ -220,7 +220,7 @@ fn the_ceo_is_drawn_like_its_leads_and_its_look_changes_from_its_page() {
             log.read(cx)
                 .lines()
                 .iter()
-                .any(|l| l.text == "Made Chief a teal hexagon")
+                .any(|l| l.text == "Made Lead a teal hexagon")
         })
     });
     pump_until(&mut o.vcx, "a row by the CEO shows its face", |vcx| {

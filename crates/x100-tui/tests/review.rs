@@ -342,7 +342,7 @@ fn a_merge_is_reviewed_commented_on_sent_back_and_approved_in_the_terminal() {
     screen.text();
     let chat = screen.tui.app.page(160).unwrap().plain();
     assert!(
-        chat.contains("Chief report on Ship the Fernleaf site · Done"),
+        chat.contains("Project lead report on Ship the Fernleaf site · Done"),
         "{chat}"
     );
 }
