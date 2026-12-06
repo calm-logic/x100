@@ -38,31 +38,31 @@ price = { input = 1.0, output = 5.0 }
 
 # A chief that reads a request and does nothing about it, however often it is reminded.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Add a search box" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Add a search box" }
 repeat = true
 steps = [{ text = "Thinking about a search box." }]
 
 # An update that asks nothing, which the chief rightly leaves without a word.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The check passed" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "The check passed" }
 repeat = true
 steps = [{ text = "Noted." }]
 
 # A turn long enough for the builder to write again before it ends, that does nothing.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Add a footer" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Add a footer" }
 repeat = true
 steps = [{ sleep_ms = 1500 }, { text = "Thinking about a footer." }]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Add a header" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Add a header" }
 repeat = true
 steps = [{ text = "Thinking about a header." }]
 
 # A question answered in a line, at the end of a turn long enough for a second message to arrive
 # during it.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "What colour is the button?" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "What colour is the button?" }
 steps = [
   { sleep_ms = 1500 },
   { call = { message = { to = "builder", body = "Green.", attachments = [], in_reply_to = "{{input:Message}}" } } },
@@ -71,25 +71,25 @@ steps = [
 # Reminded about the banner, the chief answers. Listed first: the reminder quotes the message,
 # which the next entry also matches.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "- Add a banner" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "- Add a banner" }
 steps = [
   { call = { message = { to = "builder", body = "A banner is new work: I will open it when the form is done.", attachments = [] } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Add a banner" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Add a banner" }
 steps = [{ text = "Thinking about a banner." }]
 
 # The chief answers the builder's comment, and nothing else.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Is the waitlist live?" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Is the waitlist live?" }
 steps = [
   { call = { comment = { on = "{{input:On}}", body = "Yes.", in_reply_to = "{{input:Comment}}" } } },
 ]
 
 # Work under way: the chief hands it to Tech, Tech to a worker that takes its time.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Build the waitlist" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Build the waitlist" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Waitlist form", ask = "A form for the waitlist.", attachments = [] } }, effort = "low" } }, save = "story" },
@@ -113,7 +113,7 @@ steps = [
 
 # The builder adds to the work under way: the chief comments on Tech's task and keeps waiting.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Make the button green" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Make the button green" }
 steps = [
   { call = { comment = { on = "{{story.task}}", body = "The builder wants the button green." } } },
 ]
@@ -130,7 +130,7 @@ when = { start_pack_contains = "ROLE: Tech\n", input_contains = "The builder wan
 steps = [{ text = "Noted." }]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The waitlist form is in." }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "The waitlist form is in." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The waitlist is live." } } },
@@ -195,7 +195,7 @@ async fn a_chief_that_never_answers_is_reminded_up_to_the_limit_then_the_builder
     assert_eq!(
         notices(&s),
         [
-            "The chief ended its turns without answering \"Add a search box, please.\". Ask again, \
+            "The project lead ended its turns without answering \"Add a search box, please.\". Ask again, \
           or see the Log for what it did."
         ]
     );
@@ -287,7 +287,7 @@ async fn a_second_message_before_the_first_is_handled_does_not_double_the_remind
     assert_eq!(
         notices(&s),
         [
-            "The chief ended its turns without answering \"Add a footer.\" and \"Add a header.\". \
+            "The project lead ended its turns without answering \"Add a footer.\" and \"Add a header.\". \
           Ask again, or see the Log for what it did."
         ]
     );
@@ -496,21 +496,21 @@ price = { input = 1.0, output = 5.0 }
 # Reminded once round 1 is scored, the chief answers and stops round 2 the same way. Listed
 # first: the reminder quotes the message, which the entry after the next also matches.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "has had no answer" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "has had no answer" }
 steps = [
   { call = { message = { to = "builder", body = "Noted: a chart comes after the climb.", attachments = [] } } },
   { call = { report = { task = "{{input:Current task}}", outcome = { failed = { reason = "Not now." } }, summary = "Stopping." } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Round 1 of the objective" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "A task for you: Round 1 of the objective" }
 steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = { failed = { reason = "Not now." } }, summary = "Waiting." } } },
 ]
 
 # Spends past the round's budget, and says nothing to the builder.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Add a chart too" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Add a chart too" }
 steps = [
   { usage = { input = 300000, output = 0 } },
   { text = "Thinking about a chart." },

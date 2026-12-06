@@ -68,7 +68,7 @@ steps = [
 # The chief can create and delegate directly to a non-manager worker; that non-manager worker is
 # refused if it tries to delegate further.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Make the list" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Make the list" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "List", charter = "Writes the list." } }, task = { new = { title = "Write the list", ask = "One list.", attachments = [] } }, effort = "low" } }, save = "list" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "The list is with List.", done = 20 } } } },
@@ -83,7 +83,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The list is written." }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "The list is written." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The list is in." } } },

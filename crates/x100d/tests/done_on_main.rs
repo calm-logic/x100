@@ -28,7 +28,7 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A message from the builder." }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "A message from the builder." }
 steps = [{ call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nShip a page." } } },
   { call = { raise_task = { title = "SHIP", ask = "{{input}}", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
@@ -38,7 +38,7 @@ steps = [{ call = { write_spec = { spec = "brd", status = "draft", body = "Busin
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A report on Ship the page" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "A report on Ship the page" }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "shipped.txt is in.", coverage = [{ spec = "BRD: Request", requirement = "Ship a page", met = true, how = "The page worker wrote shipped.txt and the change landed on main." }] } } },

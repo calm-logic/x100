@@ -27,7 +27,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Build the waitlist" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Build the waitlist" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Waitlist form", ask = "A form for the waitlist.", attachments = [] } }, effort = "low", size = 3 } }, save = "story" },
@@ -62,7 +62,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A report on Waitlist form" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "A report on Waitlist form" }
 steps = [
   { call = { set_task_size = { task = "{{input:Report on}}", size = 4, why = "It took two areas." } } },
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
@@ -203,7 +203,7 @@ async fn a_size_is_set_at_raise_and_delegate_and_changed_only_by_the_delegator_o
     assert_eq!(worker.len(), 1, "{worker:?}");
     assert_eq!(
         worker[0],
-        "only managers (chief, leads, and manager workers) call `set_task_size`: non-manager \
+        "only managers (the project lead, team leads and manager workers) call `set_task_size`: non-manager \
          workers cannot create workers, raise tasks, delegate, or review reports (though your \
          driving agent may still use its own internal subagents inside your sandbox)"
     );

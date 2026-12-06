@@ -152,7 +152,7 @@ impl Models {
     fn greet(&self) {
         if let Models::Fake { provider, .. } = self {
             provider.reply_for(
-                "ROLE: Chief\n",
+                "ROLE: Lead\n",
                 Reply::Tool {
                     name: "mcp__x100__message".into(),
                     input: json!({
@@ -162,7 +162,7 @@ impl Models {
                     }),
                 },
             );
-            provider.reply_for("ROLE: Chief\n", Reply::Text("Said hello.".into()));
+            provider.reply_for("ROLE: Lead\n", Reply::Text("Said hello.".into()));
         }
     }
 
@@ -183,7 +183,7 @@ impl Models {
             ("start_task", json!({"task":"{{last:\"task\":\"}}"})),
         ] {
             provider.reply_for(
-                "ROLE: Chief\n",
+                "ROLE: Lead\n",
                 Reply::Tool {
                     name: format!("mcp__x100__{name}"),
                     input,
@@ -274,7 +274,7 @@ impl Models {
             ),
             Reply::Text("Reflected.".into()),
         ] {
-            provider.reply_for("ROLE: Chief\n", reply);
+            provider.reply_for("ROLE: Lead\n", reply);
         }
         for reply in [
             delegate(

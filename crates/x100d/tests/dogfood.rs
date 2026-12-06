@@ -93,7 +93,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The change is in." }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "The change is in." }
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
@@ -104,7 +104,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "It landed on main." }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "It landed on main." }
 repeat = true
 steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Shipped.", coverage = [{ spec = "BRD: Request", requirement = "Build and land the workspace change", met = true, how = "The Rust worker ran the checks and Tech accepted its landing." }] } } },

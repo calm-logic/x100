@@ -26,7 +26,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Launch the Fernleaf shop" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Launch the Fernleaf shop" }
 steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nA plant shop." } } },
   { call = { raise_task = { title = "Launch the Fernleaf shop", ask = "Launch the Fernleaf shop: a landing page, a waitlist, checkout and reviews.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
@@ -45,7 +45,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Record the todo page" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Record the todo page" }
 steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nA todo page." } } },
   { call = { raise_task = { title = "Record the todo page", ask = "Record the todo page working.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
@@ -58,28 +58,28 @@ steps = [
 
 # The chief hands out one story at a time, so each of its turns reads one report.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The landing page is up." }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "The landing page is up." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { raise_task = { title = "Add a newsletter link", ask = "Under the hero.", attachments = [], parent = "{{input:Report on}}" } } },
-  { call = { delegate = { to = { child = "{{pack:Lead Forms}}" }, task = { new = { title = "Waitlist form", ask = "Collect emails before launch.", attachments = [] } }, effort = "low" } }, save = "form" },
+  { call = { delegate = { to = { child = "{{pack:Team lead Forms}}" }, task = { new = { title = "Waitlist form", ask = "Collect emails before launch.", attachments = [] } }, effort = "low" } }, save = "form" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waitlist form with Forms.", done = 30 } } } },
 ]
 
 # Forms' failure stays in review; the copy goes to Copy.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Cannot collect emails yet." }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Cannot collect emails yet." }
 steps = [
-  { call = { delegate = { to = { child = "{{pack:Lead Copy}}" }, task = { new = { title = "Launch copy", ask = "The words on the landing page.", attachments = [] } }, effort = "low" } }, save = "copy" },
+  { call = { delegate = { to = { child = "{{pack:Team lead Copy}}" }, task = { new = { title = "Launch copy", ask = "The words on the landing page.", attachments = [] } }, effort = "low" } }, save = "copy" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Copy with Copy.", done = 40 } } } },
 ]
 
 # Copy's failure is accepted: the copy waits for the brand. Then Deploy, and a question.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "No copy yet." }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "No copy yet." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { delegate = { to = { child = "{{pack:Lead Ops}}" }, task = { new = { title = "Deploy", ask = "Put the shop online.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { to = { child = "{{pack:Team lead Ops}}" }, task = { new = { title = "Deploy", ask = "Put the shop online.", attachments = [] } }, effort = "low" } } },
   { call = { message = { to = "builder", body = "Forest greens or ocean blues for the shop?", attachments = [] } }, save = "question" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Deploy with Ops; waiting on the palette.", done = 50 } } } },
 ]
@@ -155,7 +155,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The todo feature is built." }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "The todo feature is built." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { message = { to = "builder", body = "The todo page is built and recorded. Anything to change?", attachments = [] } }, save = "question" },
@@ -176,7 +176,7 @@ steps = [
 
 # A turn that only noted something is nudged, and the chief waits again on its inbox.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "neither reported nor waited on" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "neither reported nor waited on" }
 repeat = true
 steps = [
   { call = { wait = { task = "{{input:Task}}", progress = { note = "Waiting on the team and the builder.", done = 50 } } } },
@@ -184,7 +184,7 @@ steps = [
 
 # Anything else the chief is told, such as a planned epic it raised, waits for a later round.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n" }
+when = { start_pack_contains = "ROLE: Lead\n" }
 repeat = true
 steps = [{ text = "Noted." }]
 

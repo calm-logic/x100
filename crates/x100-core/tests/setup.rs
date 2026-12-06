@@ -83,7 +83,7 @@ fn creation_records_the_name_and_chief_before_the_first_message() {
     assert_eq!(project.name(), "Fernleaf");
     assert!(project.identity.intent.is_empty());
     assert_eq!(project.ceo, CEO);
-    assert_eq!(state.agent(CEO).unwrap().role, "Chief");
+    assert_eq!(state.agent(CEO).unwrap().role, "Lead");
     assert_eq!(state.tasks().count(), 0);
     assert_eq!(state.chat().len(), 1);
 }

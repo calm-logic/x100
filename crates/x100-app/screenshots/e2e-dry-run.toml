@@ -21,7 +21,7 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0, cache_read = 0.1 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "\nCreate a todo app" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "\nCreate a todo app" }
 steps = [
   { call = { message = { to = "builder", body = "A todo app with an API. Setting it up now.", attachments = [], in_reply_to = "{{input:Message}}" } } },
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nA todo list with a small API." } } },
@@ -36,7 +36,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "\nhi" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "\nhi" }
 repeat = true
 steps = [
   { call = { message = { to = "builder", body = "Hello! What would you like to build?", attachments = [], in_reply_to = "{{input:Message}}" } } },
@@ -167,7 +167,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The todo app is built" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "The todo app is built" }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { update_task = { task = "{{input:Current task}}", progress = { note = "The API and the UI are in.", done = 95 } } } },
@@ -180,7 +180,7 @@ steps = [
 # it is on main. The message opens no task, so the chief's warm driver plays this turn: Tech's id
 # is the one it saved when it formed the team, and the epic is in the pack it started from.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "then deploy it with Homebox" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "then deploy it with Homebox" }
 steps = [
   { call = { message = { to = "builder", body = "Adding a Clear completed button, then deploying it with Homebox.", attachments = [] } } },
   { call = { raise_task = { title = "Clear completed, then a deploy", ask = "A Clear completed button that deletes the done todos, deployed with Homebox.", attachments = [], parent = "{{requested.task}}" } }, save = "followup" },
@@ -264,7 +264,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The Clear completed button is in" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "The Clear completed button is in" }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { update_task = { task = "{{input:Current task}}", progress = { note = "Clear completed accepted.", done = 90 } } } },
@@ -289,7 +289,7 @@ steps = [{ call = { message = { to = "builder", body = "{{input}}", attachments 
 # The chief reflects by itself once the builder's task is accepted. Last, so a builder's message in
 # the same turn is answered first; a reflection left over is reported when the daemon nudges it.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Reflection: " }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Reflection: " }
 repeat = true
 steps = [
   { call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Read the signals; nothing to change." } } },
@@ -297,7 +297,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "neither reported nor waited on" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "neither reported nor waited on" }
 repeat = true
 steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Read the signals; nothing to change." } } },

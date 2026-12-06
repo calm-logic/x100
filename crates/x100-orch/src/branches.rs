@@ -49,7 +49,7 @@ pub(crate) fn worktree_dir(git: &Git, agent: AgentId, task: Option<TaskId>) -> P
     }
 }
 
-/// Whether the agent hands all of its work out to agents below it: only the chief, which works
+/// Whether the agent hands all of its work out to agents below it: only the project lead, which works
 /// on no task of its own, so nothing it changes lands. Other managers are encouraged to delegate
 /// in prompts but may change code on a task they hold, which lands as any task's does.
 pub(crate) fn hands_out(state: &ProjectState, agent: AgentId) -> bool {

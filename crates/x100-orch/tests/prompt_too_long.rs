@@ -81,7 +81,7 @@ steps = [{ text = "The comment came on my next turn." }]
 
 const TURNS: &str = r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Start: " }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Start: " }
 steps = [
   { call = { form_team = { leads = [{ role = "Dev", charter = "Does the work.", effort = { min = "low", max = "high" }, budget = 1000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "{{input:Start}}", ask = "As named.", attachments = [] } }, effort = "low" } }, save = "dev" },
@@ -89,7 +89,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n" }
+when = { start_pack_contains = "ROLE: Lead\n" }
 repeat = true
 steps = [{ text = "Noted." }]
 "#;
@@ -373,7 +373,7 @@ repeat = true
 steps = [{ text = "The comment came on my next turn." }]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Start: " }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Start: " }
 steps = [
   { call = { form_team = { leads = [{ role = "Dev", charter = "Does the work.", effort = { min = "low", max = "high" }, budget = 1000000 }] } }, save = "team" },
   { run = "until [ -e '@GATE@' ]; do sleep 0.02; done" },
@@ -383,7 +383,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n" }
+when = { start_pack_contains = "ROLE: Lead\n" }
 repeat = true
 steps = [{ text = "Noted." }]
 "#;

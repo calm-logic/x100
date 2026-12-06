@@ -1231,6 +1231,18 @@ mod tests {
     }
 
     #[test]
+    fn no_tool_says_chief() {
+        for spec in TOOLS {
+            let text = format!("{} {} {}", spec.name, spec.about, Value::Object(schema(spec)));
+            assert!(
+                !text.to_lowercase().contains("chief"),
+                "`{}` says chief to the builder",
+                spec.name
+            );
+        }
+    }
+
+    #[test]
     fn names_are_unique_and_plain() {
         for (i, s) in TOOLS.iter().enumerate() {
             assert!(

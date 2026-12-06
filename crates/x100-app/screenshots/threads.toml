@@ -15,7 +15,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Compare the two lookups" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Compare the two lookups" }
 steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nCompare an index scan with a hash lookup." } } },
   { call = { raise_task = { title = "Compare the two lookups", ask = "Compare the two lookups.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "setup" },

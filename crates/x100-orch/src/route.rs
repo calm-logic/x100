@@ -931,7 +931,7 @@ mod tests {
     }
 
     /// Work paid from a lead's spent budget, on a harness that is cooling off too, waits on the
-    /// budget, which only the chief or the builder raises: the agent's parent is told, as for the
+    /// budget, which only the project lead or the builder raises: the agent's parent is told, as for the
     /// budget alone. The cool-off alone is queued work that clears by itself, and nobody is told.
     #[test]
     fn work_out_of_its_leads_budget_whose_harness_is_also_cooling_off_is_told_to_its_parent() {

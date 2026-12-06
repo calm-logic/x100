@@ -25,7 +25,7 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A message from the builder." }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "A message from the builder." }
 steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nA todo page." } } },
   { call = { raise_task = { title = "Make a todo page", ask = "Build the todo page.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
@@ -58,7 +58,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Evidence: " }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Evidence: " }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The todo page is built.", coverage = [{ requirement = "Fulfil the request", spec = "BRD: Request", met = true, how = "The recording shows a todo added to the list." }] } } },

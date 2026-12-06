@@ -36,7 +36,7 @@ price = { input = 1.0, output = 5.0 }
 
 # The chief's copy of the builder's message, sent back to the builder whole.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A message from the builder." }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "A message from the builder." }
 steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nPlans." } } },
   { call = { raise_task = { title = "SHIP", ask = "Read the plan.", attachments = ["{{input:Attached}}"], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
@@ -48,7 +48,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A report on Read the plan" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "A report on Read the plan" }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   # The merge lands in the accept, so the report goes up in the same turn.
@@ -57,7 +57,7 @@ steps = [
 
 # The builder's comment on the finished task, sent back to the builder whole.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A comment from the builder" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "A comment from the builder" }
 repeat = true
 steps = [
   { call = { message = { to = "builder", body = "{{input}}", attachments = [] } } },

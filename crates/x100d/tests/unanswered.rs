@@ -51,7 +51,7 @@ async fn a_message_the_chief_leaves_unanswered_brings_a_reminder_then_a_notice_i
         .expect("the chat tells the builder");
     assert_eq!(
         notice,
-        "The chief ended its turns without answering \"TOOL\". Ask again, or see the Log for \
+        "The project lead ended its turns without answering \"TOOL\". Ask again, or see the Log for \
          what it did."
     );
     let page = client

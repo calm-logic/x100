@@ -550,7 +550,7 @@ fn a_tasks_thread_is_its_ask_then_its_evidence_reports_and_comments_in_order() {
     assert_eq!(
         said,
         [
-            ("Chief", "asked Form story, please.".to_owned()),
+            ("Lead", "asked Form story, please.".to_owned()),
             ("Tech", "recorded form.gif 1".to_owned()),
             ("Tech", format!("reported {FORM} reported. false")),
             ("You", "said Ask for the email only. None".to_owned()),
@@ -938,7 +938,7 @@ fn spec_items_list_numbered_lettered_and_bulleted_points_with_threads() {
     let thread = Thread::read(&log.state, prd1.clone()).expect("spec item thread");
     assert_eq!(thread.title, "PRD-1: Passwordless login");
     assert_eq!(thread.about, "PRD \u{b7} Auth");
-    assert_eq!(thread.reaches, "Chief");
+    assert_eq!(thread.reaches, "Lead");
     assert_eq!(thread.entries.len(), 2);
 
     // Revising the spec to drop PRD-1 keeps the thread visible as removed.

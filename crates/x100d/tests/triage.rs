@@ -61,7 +61,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "COMMENT TEST" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "COMMENT TEST" }
 steps = [{ call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nTriage test." } } },
   { call = { raise_task = { title = "COMMENT TEST", ask = "COMMENT TEST", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },
@@ -85,7 +85,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "FLAKE TEST" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "FLAKE TEST" }
 steps = [{ call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nFlake test." } } },
   { call = { raise_task = { title = "FLAKE TEST", ask = "FLAKE TEST", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
   { call = { start_task = { task = "{{requested.task}}" } } },

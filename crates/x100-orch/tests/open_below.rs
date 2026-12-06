@@ -26,7 +26,7 @@ price = { input = 1.0, output = 5.0 }
 
 # The chief hands the page to a lead and reports the builder's task at once, as if it were done.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Make the page" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Make the page" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Tech.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the page", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "page" },
@@ -42,7 +42,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The page is built." }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "The page is built." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The page is made." } } },
@@ -50,7 +50,7 @@ steps = [
 
 # The chief hands the list to a lead and gives up on the builder's task with the lead's still out.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Make the list" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Make the list" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Tech.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the list", ask = "One list.", attachments = [] } }, effort = "low" } } },
@@ -64,7 +64,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "No list." }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "No list." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = { discard = { reason = "The builder's task was given up." } } } } },
 ]

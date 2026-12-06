@@ -22,7 +22,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Convert files" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Convert files" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the converter.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the converter", ask = "Markdown to text.", attachments = [] } }, effort = "low" } } },

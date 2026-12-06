@@ -33,7 +33,7 @@ price = { input = 1.0, output = 5.0 }
 # The chief hands each kind of trouble to an Ops lead, which hands it to a new worker; each
 # waits on the report from below.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Trouble: " }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Trouble: " }
 steps = [
   { call = { form_team = { leads = [{ role = "Ops", charter = "Runs what it is given.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Ops}}" }, task = { new = { title = "{{input:Trouble}}", ask = "As the brief says.", attachments = [] } }, effort = "low" } }, save = "job" },
@@ -41,7 +41,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Report on: " }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Report on: " }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Ops's report is in." } } },

@@ -30,7 +30,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Build the waitlist" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Build the waitlist" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Waitlist form", ask = "A form for the waitlist.", attachments = [] } }, effort = "low" } }, save = "story" },
@@ -59,7 +59,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A report on Waitlist form" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "A report on Waitlist form" }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The waitlist is live." } } },
@@ -76,16 +76,16 @@ steps = [
 
 # The raised change reaches the chief, which takes it up for the builder and hands it to Tech.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task was raised for you to hand out: Email only" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "A task was raised for you to hand out: Email only" }
 steps = [
   { call = { start_task = { task = "{{input:Task}}" } } },
-  { call = { delegate = { to = { child = "{{pack:Lead Tech}}" }, task = { new = { title = "Make the form email-only", ask = "Drop the name field.", attachments = [], parent = "{{input:Task}}" } }, effort = "low" } }, save = "fix" },
+  { call = { delegate = { to = { child = "{{pack:Team lead Tech}}" }, task = { new = { title = "Make the form email-only", ask = "Drop the name field.", attachments = [], parent = "{{input:Task}}" } }, effort = "low" } }, save = "fix" },
   { call = { wait = { task = "{{input:Task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
 # Supervisor alert when Tech replies on the story thread: noted without ping-ponging.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "That form is finished, so this is new work" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "That form is finished, so this is new work" }
 steps = [
   { text = "Noted Tech's reply." },
 ]
@@ -112,7 +112,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Email only now." }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Email only now." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The form asks for the email only." } } },
@@ -120,7 +120,7 @@ steps = [
 
 # A comment on a specification reaches the chief, which answers in the spec's thread.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Is this the final copy?" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Is this the final copy?" }
 steps = [
   { call = { comment = { on = "{{input:On}}", body = "Yes, that is the final copy.", in_reply_to = "{{input:Comment}}" } } },
 ]

@@ -40,7 +40,7 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "\nScenario: KEEP" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "\nScenario: KEEP" }
 steps = [
   # Open the scenario task.
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
@@ -49,7 +49,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Report on: " }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Report on: " }
 repeat = true
 steps = [
   { call = { message = { to = "builder", body = "HANDLED IN THE SAME TURN", attachments = [] } } },
@@ -63,7 +63,7 @@ steps = [
 
 # 2. The chief's comment reaches Tech, busy, on its next tool result.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "\nScenario: STEER" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "\nScenario: STEER" }
 steps = [
   # Open the scenario task.
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
@@ -72,7 +72,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "READY FOR A STEER" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "READY FOR A STEER" }
 steps = [
   { call = { comment = { on = "{{story.task}}", body = "STEER THIS WAY" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Steered Tech.", done = 20 } } } },
@@ -89,7 +89,7 @@ steps = [
 
 # 2b. The chief's direct message reaches Tech, busy, on its next tool result.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "\nScenario: DIRECT" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "\nScenario: DIRECT" }
 steps = [
   # Open the scenario task.
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
@@ -98,7 +98,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "READY FOR A MESSAGE" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "READY FOR A MESSAGE" }
 steps = [
   { call = { message = { to = { agent = "{{team.Tech}}" }, body = "MESSAGE THIS WAY", attachments = [] } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Messaged Tech.", done = 20 } } } },
@@ -115,7 +115,7 @@ steps = [
 
 # 3. The chief stops Tech's turn, and Tech's next turn starts with the comment.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "\nScenario: STOP" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "\nScenario: STOP" }
 steps = [
   # Open the scenario task.
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
@@ -124,7 +124,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "READY TO BE STOPPED" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "READY TO BE STOPPED" }
 steps = [
   { call = { comment = { on = "{{story.task}}", body = "STOP NOW", stop = true } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Stopped Tech.", done = 20 } } } },
@@ -147,7 +147,7 @@ steps = [
 
 # 4. Tech's wait outlasts the bound, resumes, and takes the builder's comment.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "\nScenario: BOUND" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "\nScenario: BOUND" }
 steps = [
   # Open the scenario task.
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
@@ -171,7 +171,7 @@ steps = [
 
 # 5. The chief hands its own task on and waits on its report in it.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "\nScenario: HELD" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "\nScenario: HELD" }
 steps = [
   # Open the scenario task.
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
@@ -187,7 +187,7 @@ steps = [
 
 # 6. A turn that neither reports nor waits is still nudged and, at the limit, fails its task.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "\nScenario: IDLE" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "\nScenario: IDLE" }
 steps = [
   # Open the scenario task.
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
@@ -202,7 +202,7 @@ steps = [{ text = "Thinking about it." }]
 # 7. The chief's context passes half its window inside a held wait: the wait ends the turn, and
 # the chief compacts before the turn Tech's report brings.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "\nScenario: FULL" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "\nScenario: FULL" }
 steps = [
   # Open the scenario task.
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },

@@ -33,7 +33,7 @@ price = { input = 1.0, output = 5.0 }
 # Chief creates first-class specs, registers local + Homebox environments, forms Tech, and
 # delegates the optimization task linked to the latency specification.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Optimize the query engine" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Optimize the query engine" }
 steps = [
   { call = { write_spec_doc = { title = "Query Engine Performance", description = "Latency and memory targets.", status = "approved" } }, save = "doc" },
   { call = { upsert_spec = { doc = "{{doc.doc}}", code = "PERF-1", title = "P99 query latency", body = "Keep p99 latency under 20ms.", category = "Performance", subcategory = "Latency", order = 0, status = "approved" } }, save = "lat" },
@@ -123,7 +123,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Strategy B won" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Strategy B won" }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Vectorized hash optimization landed (11ms p99)." } } },
@@ -241,7 +241,7 @@ async fn swarm_worker_runs_parallel_strategies_accepts_winner_and_discards_loser
         s.actions().any(|a| a.action.agent == tech
             && a.error
                 .as_deref()
-                .is_some_and(|e| e.contains("only the chief"))),
+                .is_some_and(|e| e.contains("only the project lead"))),
         "non-chief spec doc write must be refused"
     );
 

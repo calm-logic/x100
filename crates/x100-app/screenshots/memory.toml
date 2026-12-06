@@ -15,7 +15,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Remember the shop" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Remember the shop" }
 steps = [
   { call = { message = { to = "builder", body = "On it.", attachments = [], in_reply_to = "{{input:Message}}" } } },
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nA shop whose workers keep two kinds of memory." } } },
@@ -58,7 +58,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The deploy needs the VPN." }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "The deploy needs the VPN." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Learned the deploy." } } },

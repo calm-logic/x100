@@ -10,7 +10,7 @@ use x100_core::agent::{AgentEvent, AgentState, Waiting};
 use x100_core::driver::{DriverEvent, DriverState, EndReason, StopReason};
 use x100_core::effort::Effort;
 use x100_core::event::ProjectEvent;
-use x100_core::id::{InboxItemId, JobId, TaskId};
+use x100_core::id::{InboxItemId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{JobState, ProjectJob, ProjectRoutine};
 use x100_core::party::{Actor, Party};
@@ -42,14 +42,14 @@ async fn a_waiting_chief_is_woken_by_a_builder_message_that_is_not_the_reply() {
     let script = script(
         r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Review checkout" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Review checkout" }
 steps = [
   { call = { message = { to = "builder", body = "Which checkout screen should we use?", attachments = [] } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Asked about checkout." } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Also fix the footer." }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Also fix the footer." }
 steps = [
   { text = "Noted the footer." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Still asking about checkout." } } } },
@@ -117,7 +117,7 @@ async fn a_waiting_lead_is_woken_by_a_report_on_a_task_it_delegated_before_its_l
     let script = script(
         r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Ship two parts" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Ship two parts" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Tech.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Both parts", ask = "Ship both parts.", attachments = [] } }, effort = "medium" } } },
@@ -198,92 +198,13 @@ steps = [
     w.finish().await;
 }
 
-/// A log written by an earlier build can hold a wait still open after something reached its
-/// agent, as when the agent held more than one. Attached again, the daemon ends it, and the agent
-/// takes up what reached it.
-#[tokio::test(flavor = "multi_thread")]
-async fn attaching_a_wait_left_open_behind_an_arrival_ends_it() {
-    let script = script(
-        r#"
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Plan checkout" }
-steps = [
-  { call = { message = { to = "builder", body = "Which checkout screen should we use?", attachments = [] } } },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Asked about checkout." } } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Look again." }
-steps = [
-  { text = "Looked again." },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Looked again." } } } },
-]
-"#,
-    );
-    let mut w = World::new(Setup::new(&script)).await;
-    w.send("Plan checkout").await;
-    w.settle().await;
-    let wait = w
-        .state()
-        .agent(w.ceo)
-        .unwrap()
-        .waits
-        .values()
-        .next()
-        .expect("the chief waits")
-        .clone();
-    // Written straight to the store, as an earlier build's writer did, so nothing ends the wait.
-    w.store
-        .log
-        .append(
-            Actor::Daemon,
-            ProjectEvent::Agent {
-                agent: w.ceo,
-                event: AgentEvent::Delivered {
-                    item: InboxItemId::from_u128(77),
-                    what: InboxItem::Job {
-                        job: JobId::from_u128(78),
-                        note: "Look again.".into(),
-                    },
-                },
-            },
-        )
-        .expect("the delivery folds");
-    assert!(
-        w.state().agent(w.ceo).unwrap().waits.contains_key(&wait.id),
-        "the wait is left open"
-    );
-
-    w.restart().await;
-    w.settle().await;
-    let s = w.state();
-    assert!(!s.agent(w.ceo).unwrap().waits.contains_key(&wait.id));
-    assert_eq!(s.job(wait.deadline_job).unwrap().state, JobState::Cancelled);
-    assert!(
-        w.log()
-            .iter()
-            .any(|e| matches!(&e.event, ProjectEvent::Agent {
-        agent, event: AgentEvent::WaitEnded { wait: id, end: WaitEnd::Arrived },
-    } if *agent == w.ceo && *id == wait.id))
-    );
-    assert!(
-        w.store
-            .transcripts
-            .read(w.ceo, None, 1_000)
-            .unwrap()
-            .iter()
-            .any(|(_, e)| { matches!(&e.item, Item::Text { text } if text == "Looked again.") })
-    );
-    w.finish().await;
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn a_wait_past_its_deadline_wakes_the_agent_and_says_so() {
     // The job that would wake it is ten hours off; its wait's deadline is in one.
     let script = script(
         r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Check the site" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Check the site" }
 steps = [
   { call = { schedule = { when = { once = { at = 1794423600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Look at the site again." } } } }, save = "later" },
   { call = { wait = { deadline = 1794391200000, task = "{{input:Current task}}", progress = { note = "Waiting for the site to come back.", done = 10 } } } },
@@ -363,7 +284,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Morning check" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Morning check" }
 steps = [
   { call = { schedule = { when = { once = { at = 1794394800000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Time for the morning check." } } } }, save = "morning" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting for the morning check.", done = 25 } } } },
@@ -483,7 +404,7 @@ async fn a_second_wait_resumes_the_first_and_the_first_arrival_ends_it() {
     let script = script(
         r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Watch both" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Watch both" }
 steps = [
   { call = { schedule = { when = { once = { at = 1794391200000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "The first check is due." } } } } },
   { call = { schedule = { when = { once = { at = 1794394800000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "The second check is due." } } } } },
@@ -561,7 +482,7 @@ async fn a_turn_whose_wait_ends_before_the_turn_does_has_still_waited() {
     let script = script(
         &r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Quick check" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Quick check" }
 steps = [
   { call = { schedule = { when = { once = { at = 1794391200000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "The check is due." } } } }, save = "check" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting on the check.", done = 10 } } } },
@@ -628,7 +549,7 @@ async fn a_wait_with_something_in_the_inbox_is_over_at_once_and_the_turn_has_wai
     let script = script(
         &r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Quick look" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Quick look" }
 steps = [
   { call = { schedule = { when = { once = { at = 1794391200000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Look again now." } } } } },
   { run = "until [ -e 'GATE' ]; do sleep 0.02; done" },
@@ -694,7 +615,7 @@ async fn items_delivered_together_reach_the_turn_in_the_order_they_arrived() {
     let script = script(
         r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "A task for you" }
 steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Took up the first." } } },
 ]

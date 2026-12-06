@@ -10,7 +10,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Ask me three things" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Ask me three things" }
 steps = [
   { call = { message = { to = "builder", body = "Setting it up.", attachments = [], in_reply_to = "{{input:Message}}" } } },
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nThree questions." } } },

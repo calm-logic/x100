@@ -28,7 +28,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Build feature R" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Build feature R" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Feature R", ask = "Build R in three parts.", attachments = [] } }, effort = "medium" } }, save = "r" },
@@ -37,14 +37,14 @@ steps = [
 
 # The first report on R is sent back for a follow-up; the second is accepted.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Feature R is done." }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Feature R is done." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = { send_back = { note = "X needs a follow-up part." } } } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "R is back with Tech.", done = 50 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Feature R is done." }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Feature R is done." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
 ]
@@ -320,7 +320,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Ship it" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Ship it" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Ship it", ask = "Ship it.", attachments = [] } }, effort = "medium" } }, save = "r" },
@@ -465,7 +465,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Ship both" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Ship both" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Ship both", ask = "Ship both.", attachments = [] } }, effort = "medium" } }, save = "r" },

@@ -69,7 +69,7 @@ steps = [{ call = { report = { task = "{{input:Task}}", outcome = "completed", s
 
 const TURNS: &str = r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Start: " }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Start: " }
 steps = [
   { call = { form_team = { leads = [{ role = "Dev", charter = "Does the work.", effort = { min = "low", max = "high" }, budget = 1000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "{{input:Start}}", ask = "As named.", attachments = [] } }, effort = "low" } }, save = "dev" },
@@ -77,7 +77,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Report on: " }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Report on: " }
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
@@ -85,7 +85,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n" }
+when = { start_pack_contains = "ROLE: Lead\n" }
 repeat = true
 steps = [{ text = "Noted." }]
 "#;
@@ -872,7 +872,7 @@ async fn a_queued_agent_whose_wait_passes_its_deadline_keeps_its_task_and_starts
     let script = format!(
         r#"{KEY}
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Chief\n", input_contains = "Start: " }}
+when = {{ start_pack_contains = "ROLE: Lead\n", input_contains = "Start: " }}
 steps = [
   {{ call = {{ form_team = {{ leads = [{{ role = "Dev", charter = "Does the work.", effort = {{ min = "low", max = "max" }}, budget = 1000000 }}] }} }}, save = "team" }},
   {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Dev}}}}" }}, task = {{ new = {{ title = "{{{{input:Start}}}}", ask = "As named.", attachments = [] }} }}, effort = "low" }} }} }},

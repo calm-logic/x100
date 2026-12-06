@@ -111,7 +111,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Built." }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Built." }
 repeat = true
 steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },

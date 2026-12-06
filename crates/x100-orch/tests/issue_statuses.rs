@@ -33,7 +33,7 @@ price = { input = 1.0, output = 5.0 }
 
 const FORWARD: &str = r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Build feature R" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Build feature R" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Feature R", ask = "Build R.", attachments = [] } }, effort = "medium" } }, save = "r" },
@@ -41,7 +41,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Feature R is done." }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Feature R is done." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
@@ -288,7 +288,7 @@ async fn a_task_goes_forward_from_pending_to_done_through_review_rounds_and_wake
 /// Coder has no room; Coder2 waits for work. On a wake, Tech does `{THEN}`.
 const TEAM: &str = r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Two parts" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Two parts" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Two parts", ask = "Build P and Q.", attachments = [] } }, effort = "medium" } }, save = "k" },
@@ -489,7 +489,7 @@ fn delivered_in(s: &ProjectState, agent: AgentId) -> impl Iterator<Item = &Inbox
 
 const OPEN: &str = r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Some ideas" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Some ideas" }
 steps = [
   { call = { raise_task = { title = "Idea one", ask = "Maybe.", attachments = [], parent = "{{input:Current task}}" } } },
   { call = { raise_task = { title = "Idea two", ask = "Maybe.", attachments = [], parent = "{{input:Current task}}" } } },
@@ -514,7 +514,7 @@ async fn tasks_open_too_long_reach_the_chief_in_one_batched_nudge() {
     })
     .await;
     w.settle().await;
-    let ceo = w.agent("Chief");
+    let ceo = w.agent("Lead");
     let nudges = |w: &World| {
         delivered(&w.log(), ceo)
             .into_iter()
@@ -562,7 +562,7 @@ fn x100s_reasons_for_changes_read_as_the_board_shows_them() {
 
 const GIVES_UP: &str = r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Try the impossible" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Try the impossible" }
 steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = { failed = { reason = "It cannot be done here." } }, summary = "No way to do it." } } },
 ]

@@ -1260,3 +1260,17 @@ fn a_lead_paces_the_build_and_a_worker_bounds_its_tests() {
         assert!(!lead.contains(what), "the lead is told {what:?}");
     }
 }
+
+#[test]
+fn no_guide_says_chief() {
+    for position in [
+        guide::Position::Ceo,
+        guide::Position::Lead,
+        guide::Position::Worker,
+    ] {
+        assert!(
+            !guide::guide(position).to_lowercase().contains("chief"),
+            "the guide of {position:?} says chief"
+        );
+    }
+}

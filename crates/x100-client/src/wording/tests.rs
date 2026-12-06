@@ -249,7 +249,7 @@ fn a_reflection_reads_with_its_trigger_and_what_it_changed() {
 /// and why first: for a rating, without one, and when the builder allows nothing on the rated
 /// tier. The chief's later drivers say nothing of it.
 #[test]
-fn the_chiefs_first_driver_after_its_rating_says_its_tier_and_why() {
+fn the_project_leads_first_driver_after_its_rating_says_its_tier_and_why() {
     use x100_core::effort::{Effort, EffortRange};
     use x100_core::id::{AgentId, MessageId, OneOffCallId};
     use x100_core::message::{Message, Route};
@@ -337,25 +337,25 @@ fn the_chiefs_first_driver_after_its_rating_says_its_tier_and_why() {
     assert_eq!(
         lines(hard.clone(), opus()),
         [
-            "Rated the builder's first message hard, 86% sure: the chief gets the top tier at \
+            "Rated the builder's first message hard, 86% sure: the project lead gets the top tier at \
              high effort",
             "Chose the top tier for a first message rated hard: Claude Code \u{b7} claude-opus \
-             at high effort for Chief to wake it",
-            "Chose Claude Code \u{b7} claude-opus at high effort for Chief to wake it",
+             at high effort for Lead to wake it",
+            "Chose Claude Code \u{b7} claude-opus at high effort for Lead to wake it",
         ]
     );
     assert_eq!(
         lines(hard, sonnet())[1],
         "Chose the mid tier for a first message rated hard, as the builder allows nothing on \
-         the top tier: Claude Code \u{b7} claude-sonnet at high effort for Chief to wake it"
+         the top tier: Claude Code \u{b7} claude-sonnet at high effort for Lead to wake it"
     );
     assert_eq!(
         lines(Rated::NotConnected, sonnet())[..2],
         [
             "Did not rate the builder's first message, as no decision model is connected: the \
-             chief gets the mid tier at the effort of its range",
+             project lead gets the mid tier at the effort of its range",
             "Chose the mid tier, as the first message was not rated: Claude Code \u{b7} \
-             claude-sonnet at high effort for Chief to wake it",
+             claude-sonnet at high effort for Lead to wake it",
         ]
     );
 }
@@ -483,7 +483,7 @@ fn a_driver_stopped_on_a_spent_account_names_the_account_why_and_until_when() {
     assert_eq!(
         text(Some(until), None),
         format!(
-            "Chief's driver stopped because the Claude Code account is out of usage, and it is \
+            "Lead's driver stopped because the Claude Code account is out of usage, and it is \
              skipped until {}: {said}",
             crate::words::moment(until)
         )
@@ -502,7 +502,7 @@ fn a_driver_stopped_on_a_spent_account_names_the_account_why_and_until_when() {
     assert_eq!(
         text(Some(held), Some(backoff)),
         format!(
-            "Chief's driver stopped because the Claude Code account is out of usage, and it is \
+            "Lead's driver stopped because the Claude Code account is out of usage, and it is \
              skipped until {}, a cool-off of 8m, number 3 in a row with no reset given: {said}",
             crate::words::moment(held)
         )
@@ -605,10 +605,10 @@ fn the_log_says_what_chose_each_drivers_model_and_when_the_pick_changes() {
     let lines: Vec<String> = log[1..].iter().map(|e| line(e, &names).text).collect();
     assert_eq!(
         lines[0],
-        "Picked claude-opus at high effort for the chief, until the pick is changed"
+        "Picked claude-opus at high effort for the project lead, until the pick is changed"
     );
     assert!(
-        lines[1].starts_with("Set the chief back to Auto"),
+        lines[1].starts_with("Set the project lead back to Auto"),
         "{}",
         lines[1]
     );
@@ -636,7 +636,7 @@ fn the_log_says_what_chose_each_drivers_model_and_when_the_pick_changes() {
     );
     assert_eq!(
         lines[12],
-        "Picked claude-haiku at the router's choice of effort for the chief, with every other \
+        "Picked claude-haiku at the router's choice of effort for the project lead, with every other \
          agent fixed to its model, until the pick is changed"
     );
 }

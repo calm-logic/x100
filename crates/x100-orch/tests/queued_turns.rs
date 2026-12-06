@@ -114,7 +114,7 @@ fn queued_script(gate: &std::path::Path) -> String {
     let far = millis(START + 30 * 24 * HOUR);
     let turns = r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Start: build" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Start: build" }
 steps = [
   { call = { form_team = { leads = [{ role = "Dev", charter = "Builds.", effort = { min = "low", max = "high" }, budget = 1000000 }] } }, save = "team" },
   { call = { schedule = { when = { once = { at = @AT@ } }, does = { delegate = { to = "{{team.Dev}}", title = "build", ask = "Build it.", effort = "low" } } } } },
@@ -122,11 +122,11 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Dev needs a look." }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Dev needs a look." }
 steps = [{ call = { message = { to = "builder", body = "Looked at what Dev asked.", attachments = [] } } }]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n" }
+when = { start_pack_contains = "ROLE: Lead\n" }
 repeat = true
 steps = [{ text = "Noted." }]
 
@@ -243,7 +243,7 @@ async fn a_wait_that_runs_out_starts_the_agents_turn() {
     let far = millis(START + 30 * 24 * HOUR);
     let turns = r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Start: wait" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Start: wait" }
 steps = [
   { call = { form_team = { leads = [{ role = "Dev", charter = "Builds.", effort = { min = "low", max = "high" }, budget = 1000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "build", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "build" },
@@ -251,14 +251,14 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "ran out" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "ran out" }
 steps = [
   { call = { message = { to = "builder", body = "Dev is slow; I stopped waiting.", attachments = [] } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Dev still builds it." } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n" }
+when = { start_pack_contains = "ROLE: Lead\n" }
 repeat = true
 steps = [{ text = "Noted." }]
 

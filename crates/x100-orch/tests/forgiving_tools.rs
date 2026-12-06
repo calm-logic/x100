@@ -25,7 +25,7 @@ price = { input = 1.0, output = 5.0 }
 
 # The chief gives Tech a task and waits.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Retry it" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Retry it" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Report twice", ask = "Report.", attachments = [] } }, effort = "medium" } } },
@@ -44,7 +44,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Observe now" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Observe now" }
 steps = [
   { call = { schedule = { when = { once = { at = 1794391200000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Far." } } } }, save = "j" },
   { call = { cancel_job = { job = "{{j.job}}" } } },

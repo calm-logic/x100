@@ -1070,7 +1070,7 @@ shared by every project on it, so a per-project threshold would let one project 
 | Setting | Default | What |
 |---|---|---|
 | `new_work_below` | 90% | New work below the chief and the leads starts only while every window of its login is below this. |
-| `chief_and_leads_below` | 97% | The chief's and the leads' turns start only below this. |
+| `chief_and_leads_below` | 97% | The project lead's and the team leads' turns start only below this. |
 | (work in flight) | 100% | A task already begun (a turn of it ran, a progress note was written, or its driver ended mid-task) goes on until the window is spent. |
 
 The 90 matches where the drivers used to warn. Of the last tenth, seven points are for work already in flight

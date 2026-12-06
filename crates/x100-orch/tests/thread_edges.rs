@@ -32,7 +32,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Build the waitlist" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Build the waitlist" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Waitlist form", ask = "A form for the waitlist.", attachments = [] } }, effort = "low" } }, save = "story" },
@@ -61,7 +61,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The waitlist form is in." }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "The waitlist form is in." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The waitlist is live." } } },
@@ -76,7 +76,7 @@ steps = [
 
 # The builder's upload is on no task, so a comment on it reaches the chief.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Use this logo" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Use this logo" }
 steps = [
   { call = { comment = { on = "{{input:On}}", body = "Noted: the logo goes in with the next change to the page.", in_reply_to = "{{input:Comment}}" } } },
 ]
@@ -84,12 +84,12 @@ steps = [
 # Woken because the builder's request has had no answer, the chief opens it as work and takes it
 # up. Listed first: the reminder quotes the request, which the next entry also matches.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "- Add a dark mode" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "- Add a dark mode" }
 steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "# Waitlist\n## Dark mode\nA dark theme." } } },
   { call = { raise_task = { title = "Dark mode", ask = "A dark theme for the page.", attachments = [], serves = { spec = "brd", section = "Dark mode" } } }, save = "dark" },
   { call = { start_task = { task = "{{dark.task}}" } } },
-  { call = { delegate = { to = { child = "{{pack:Lead Tech}}" }, task = { new = { title = "Theme the page", ask = "Dark colours.", attachments = [], parent = "{{dark.task}}" } }, effort = "low" } }, save = "theme" },
+  { call = { delegate = { to = { child = "{{pack:Team lead Tech}}" }, task = { new = { title = "Theme the page", ask = "Dark colours.", attachments = [], parent = "{{dark.task}}" } }, effort = "low" } }, save = "theme" },
   { call = { wait = { task = "{{dark.task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
@@ -100,7 +100,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The page is dark." }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "The page is dark." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Dark mode is live.", coverage = [{ requirement = "A dark theme", spec = "BRD: Dark mode", met = true, how = "opened the page", ran = { command = "open index.html", result = "dark" } }] } } },
@@ -109,9 +109,9 @@ steps = [
 # A chief that hands new work straight to a lead, never taking it up with `start_task`, and ends
 # its turn believing it did.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Add a dark mode" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Add a dark mode" }
 steps = [
-  { call = { delegate = { to = { child = "{{pack:Lead Tech}}" }, task = { new = { title = "Dark mode", ask = "A dark theme for the page.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { to = { child = "{{pack:Team lead Tech}}" }, task = { new = { title = "Dark mode", ask = "A dark theme for the page.", attachments = [] } }, effort = "low" } } },
   { text = "Handed dark mode to Tech." },
 ]
 "##;

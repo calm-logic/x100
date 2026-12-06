@@ -38,7 +38,7 @@ efforts = ["low", "medium", "high"]
 price = { input = 10.0, output = 50.0, cache_read = 1.0 }
 {HEAD}
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Fix the defects" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Fix the defects" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Fix the defects", ask = "Fix them all.", attachments = [] } }, effort = "medium" } } },

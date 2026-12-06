@@ -24,7 +24,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "\nShip the Fernleaf site" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "\nShip the Fernleaf site" }
 steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nA farm's site." } } },
   { call = { raise_task = { title = "Ship the Fernleaf site", ask = "Ship the Fernleaf site: one page and its styles.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
@@ -76,14 +76,14 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Reopened: " }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Reopened: " }
 repeat = true
 steps = [
   { call = { wait = { task = "{{input:Task}}", progress = { note = "The change is with the team.", done = 80 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Go ahead" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Go ahead" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the site.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the site", ask = "One page and its styles.", attachments = [] } }, effort = "low" } }, save = "site" },
@@ -122,7 +122,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The site is built." }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "The site is built." }
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },

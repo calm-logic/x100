@@ -5,7 +5,7 @@
 #
 # Every agent plays this one script; a turn is picked by the role in its start pack and by what its
 # input says. Ids come from labelled lines, as a model would read them: `{{pack:Your id}}` and
-# `{{pack:Lead Tech}}` from the start pack, `{{input:Current task}}`, `{{input:Task}}`,
+# `{{pack:Team lead Tech}}` from the start pack, `{{input:Current task}}`, `{{input:Task}}`,
 # `{{input:Report on}}` and `{{input:Message}}` from the turn's input. A value saved from a call
 # lasts only as long as the driver that made it, so a turn after the clock moves uses lookups.
 # Times are on a fake clock that starts at 1794387600000. The orchestrator's test runs this script
@@ -30,7 +30,7 @@ price = { input = 1.0, output = 5.0, cache_read = 0.1 }
 
 # The builder asks for work. The chief records the requirement and takes up the task.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "\nLaunch Fernleaf" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "\nLaunch Fernleaf" }
 steps = [
   { call = { message = { to = "builder", body = "Fernleaf it is: a waitlist page for a plant shop.", attachments = [], in_reply_to = "{{input:Message}}" } } },
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Launch\n- BRD-1: A waitlist page for Fernleaf, a plant shop." } } },
@@ -66,7 +66,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Product\n", input_contains = "Write the PRD" }
 steps = [
-  { call = { delegate = { to = { child = "{{pack:Lead Tech}}" }, task = { new = { title = "Pick the stack", ask = "For the PRD.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { to = { child = "{{pack:Team lead Tech}}" }, task = { new = { title = "Pick the stack", ask = "For the PRD.", attachments = [] } }, effort = "low" } } },
   { call = { delegate = { to = { new_worker = { role = "Research", charter = "Research for the PRD." } }, task = { new = { title = "Research competitors", ask = "Three plant shops.", attachments = [] } }, effort = "low" } }, save = "competitors" },
   { call = { comment = { on = "{{input:Current task}}", body = "@Tech Which framework is the site on?" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Outline done; asked Tech for the stack.", done = 20 } } } },
@@ -75,7 +75,7 @@ steps = [
 
 # Supervisor alert when Product comments on its task: the chief notes it without ping-ponging.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Which framework is the site on?" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Which framework is the site on?" }
 steps = [
   { text = "Noted Product's question to Tech." },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Product and Tech are talking.", done = 20 } } } },
@@ -168,7 +168,7 @@ steps = [
 # The CEO accepts the site while its question to the builder is still open, and records Tech's
 # proposed architecture in the ADD.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The site is built." }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "The site is built." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { write_spec = { spec = "add", status = "draft", body = "# ADD\n- ADD-1: Astro, Tailwind, Workers." } } },
@@ -178,11 +178,11 @@ steps = [
 
 # The builder's answer: the BRD is approved, Marketing gets its first work, smoke tests go daily.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Forest greens." }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Forest greens." }
 steps = [
   { call = { write_spec = { spec = "brd", status = "approved", body = "# BRD\nForest greens." } } },
-  { call = { delegate = { to = { child = "{{pack:Lead Marketing}}" }, task = { new = { title = "Write the launch copy", ask = "Short and warm.", attachments = [] } }, effort = "low" } }, save = "copy" },
-  { call = { schedule = { when = { every = { first = 1794394800000, every = { secs = 86400, nanos = 0 } } }, does = { delegate = { to = "{{pack:Lead Tech}}", title = "Run the smoke tests", ask = "Every morning.", effort = "low" } } } }, save = "smoke" },
+  { call = { delegate = { to = { child = "{{pack:Team lead Marketing}}" }, task = { new = { title = "Write the launch copy", ask = "Short and warm.", attachments = [] } }, effort = "low" } }, save = "copy" },
+  { call = { schedule = { when = { every = { first = 1794394800000, every = { secs = 86400, nanos = 0 } } }, does = { delegate = { to = "{{pack:Team lead Tech}}", title = "Run the smoke tests", ask = "Every morning.", effort = "low" } } } }, save = "smoke" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "BRD approved; smoke tests daily.", done = 40 } } } },
   { usage = { input = 2000, output = 400, cost_micros = 20000 } },
 ]
@@ -213,7 +213,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Launch copy written." }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Launch copy written." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "Copy in; waiting on the PRD.", done = 60 } } } },
@@ -240,7 +240,7 @@ steps = [
 # The final report, which updates the PRD with Product's proposal and merges the CEO's branch into
 # the project's main branch.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "PRD proposed for approval" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "PRD proposed for approval" }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { write_spec = { spec = "prd", status = "approved", body = "# PRD\n- PRD-1: Waitlist signup form and plant grid." } } },
@@ -258,7 +258,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Smoke tests pass." }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Smoke tests pass." }
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
@@ -267,6 +267,6 @@ steps = [
 
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "\nhi" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "\nhi" }
 repeat = true
 steps = [{ call = { message = { to = "builder", body = "Hello! What would you like to build?", attachments = [], in_reply_to = "{{input:Message}}" } } }]

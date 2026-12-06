@@ -31,7 +31,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Reflection: " }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Reflection: " }
 repeat = true
 steps = [
   { call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Read the signals." } } },
@@ -48,7 +48,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Round" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "A task for you: Round" }
 repeat = true
 steps = [
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Raise the score", ask = "Add a line.", attachments = [] } }, effort = "low" } }, save = "raise" },
@@ -88,7 +88,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Raised." }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Raised." }
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },

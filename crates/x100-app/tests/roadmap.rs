@@ -405,7 +405,7 @@ fn a_task_opens_to_its_thread_and_a_comment_left_there_reaches_its_owner() {
         said(&o.vcx),
         [
             (
-                "Chief".to_owned(),
+                "Lead".to_owned(),
                 "asked: The shop's front page, with the plants of the month.".to_owned()
             ),
             (
@@ -518,7 +518,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A message from the builder." }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "A message from the builder." }
 steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nLarge tree." } } },
   { call = { raise_task = { title = "Build large tree", ask = "Build large tree.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },

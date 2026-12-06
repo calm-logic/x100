@@ -177,7 +177,7 @@ fn a_task_that_names_no_spec_and_has_no_parent_is_refused() {
 
     let why = s.refused(s.f.tech, &raise("Dark mode", None, brd(Some("Waitlist"))));
     assert!(
-        why.contains("Only the chief opens work at the top"),
+        why.contains("Only the project lead opens work at the top"),
         "{why}"
     );
     assert!(
@@ -298,7 +298,7 @@ fn the_chief_takes_up_work_at_the_top_or_under_finished_work_only() {
     assert!(why.contains("not finished"), "{why}");
     // A lead cannot take up the builder's work at all.
     let why = s.refused(s.f.tech, &ToolCall::StartTask { task: gift });
-    assert!(why.contains("only the chief"), "{why}");
+    assert!(why.contains("only the project lead"), "{why}");
     // A planned epic cannot be given to a lead whole: the chief takes it up first.
     s.state = s.folds(s.f.ceo, &raise("Waitlist", None, brd(Some("Waitlist"))));
     let epic = opened(&s.state, "Waitlist");

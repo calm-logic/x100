@@ -255,18 +255,18 @@ fn a_run_of_routine_egress_shows_as_one_line_with_a_count() {
     log.egress(ceo, "GET", NPM);
 
     let mut want = vec![
-        "Chief: Sent 7 read requests to registry.npmjs.org (low risk, by rule). Downloads packages.".to_owned(),
+        "Lead: Sent 7 read requests to registry.npmjs.org (low risk, by rule). Downloads packages.".to_owned(),
     ];
     want.push(
         "Tech: Sent a GET request to crates.io (low risk, by rule). Downloads packages.".into(),
     );
     want.push(
-        "Chief: Sent a POST request to registry.npmjs.org (low risk, by rule). Downloads packages."
+        "Lead: Sent a POST request to registry.npmjs.org (low risk, by rule). Downloads packages."
             .into(),
     );
-    want.push("Chief: Chief read the memory note stack".into());
+    want.push("Lead: Lead read the memory note stack".into());
     want.push(
-        "Chief: Sent a GET request to registry.npmjs.org (low risk, by rule). Downloads packages."
+        "Lead: Sent a GET request to registry.npmjs.org (low risk, by rule). Downloads packages."
             .into(),
     );
     assert_eq!(log.shown(), want);
@@ -284,7 +284,7 @@ fn successful_low_risk_actions_are_one_line_and_repeat_counts_keep_actors_distin
     assert_eq!(
         shown,
         [
-            "Chief: Completed twice: list the integrations (low risk, by rule). Downloads packages.",
+            "Lead: Completed twice: list the integrations (low risk, by rule). Downloads packages.",
             "Tech: Completed: list the integrations (low risk, by rule). Downloads packages.",
         ]
     );
@@ -309,7 +309,7 @@ fn successful_low_risk_actions_fold_across_pages_but_raw_rows_remain_available()
     assert_eq!(
         text(&lines),
         [
-            "Chief: Completed 3 times: list the integrations (low risk, by rule). Downloads packages."
+            "Lead: Completed 3 times: list the integrations (low risk, by rule). Downloads packages."
         ]
     );
     assert_eq!(lines.raw_iter().count(), newer.len() + older.len());
@@ -325,7 +325,7 @@ fn successful_low_risk_actions_fold_across_pages_but_raw_rows_remain_available()
     assert_eq!(
         text(&appended),
         [
-            "Chief: Completed 3 times: list the integrations (low risk, by rule). Downloads packages."
+            "Lead: Completed 3 times: list the integrations (low risk, by rule). Downloads packages."
         ]
     );
 }
@@ -342,7 +342,7 @@ fn medium_actions_keep_their_rating_and_lifecycle_rows() {
     assert_eq!(
         log.shown(),
         [
-            format!("Chief: Chief wants to {what}"),
+            format!("Lead: Lead wants to {what}"),
             format!(
                 "x100: Rated as something else (medium risk), by rule: {what}. Downloads packages."
             ),
@@ -382,28 +382,28 @@ fn held_denied_and_failed_egress_never_folds_and_ends_the_run() {
     );
 
     let what = "send a GET request to registry.npmjs.org";
-    let twice = "Chief: Sent 2 read requests to registry.npmjs.org (low risk, by rule). Downloads packages.";
+    let twice = "Lead: Sent 2 read requests to registry.npmjs.org (low risk, by rule). Downloads packages.";
     let rated =
         format!("x100: Rated as something else (low risk), by rule: {what}. Downloads packages.");
     let mut want = vec![twice.to_owned()];
     want.extend([
-        format!("Chief: Chief wants to {what}"),
+        format!("Lead: Lead wants to {what}"),
         rated.clone(),
         format!("x100: Held for the builder: {what}"),
         format!("You: The builder denied: {what}"),
         twice.to_owned(),
-        format!("Chief: Chief wants to {what}"),
+        format!("Lead: Lead wants to {what}"),
         rated.clone(),
         format!("x100: Held for the builder: {what}"),
         format!("You: The builder approved: {what}"),
         format!("x100: Carried out: {what}"),
     ]);
     want.push(
-        "Chief: Sent a GET request to registry.npmjs.org (low risk, by rule). Downloads packages."
+        "Lead: Sent a GET request to registry.npmjs.org (low risk, by rule). Downloads packages."
             .into(),
     );
     want.extend([
-        format!("Chief: Chief wants to {what}"),
+        format!("Lead: Lead wants to {what}"),
         rated,
         format!("x100: Let through: {what}"),
         format!("x100: Failed: {what}. connection reset"),
@@ -426,8 +426,8 @@ fn a_request_still_under_way_shows_its_lines_then_joins_the_run_once_carried_out
     let mut lines = LogLines::default();
     add(&mut lines, &then, &log.events[log.from..so_far], true);
     let mut want =
-        vec!["Chief: Sent 2 read requests to registry.npmjs.org (low risk, by rule). Downloads packages.".to_owned()];
-    want.extend(four("Chief", "GET", NPM).into_iter().take(3));
+        vec!["Lead: Sent 2 read requests to registry.npmjs.org (low risk, by rule). Downloads packages.".to_owned()];
+    want.extend(four("Lead", "GET", NPM).into_iter().take(3));
     assert_eq!(text(&lines), want, "while the third is under way");
 
     log.step(late, Actor::Daemon, ActionEvent::CarriedOut);
@@ -435,7 +435,7 @@ fn a_request_still_under_way_shows_its_lines_then_joins_the_run_once_carried_out
     assert_eq!(
         text(&lines),
         [
-            "Chief: Sent 3 read requests to registry.npmjs.org (low risk, by rule). Downloads packages."
+            "Lead: Sent 3 read requests to registry.npmjs.org (low risk, by rule). Downloads packages."
         ],
         "once it is carried out"
     );
@@ -457,7 +457,7 @@ fn a_run_read_in_two_pages_shows_as_one_line_where_it_began() {
     assert_eq!(
         text(&lines),
         [
-            "Chief: Sent 6 read requests to registry.npmjs.org (low risk, by rule). Downloads packages."
+            "Lead: Sent 6 read requests to registry.npmjs.org (low risk, by rule). Downloads packages."
         ]
     );
     let first = lines.front().expect("a line");
@@ -498,7 +498,7 @@ fn a_run_recorded_one_event_a_request_folds_as_the_step_by_step_one_did() {
 
     let run = |count| {
         format!(
-            "Chief: Sent {count} read requests to registry.npmjs.org (low risk, by rule). Downloads packages."
+            "Lead: Sent {count} read requests to registry.npmjs.org (low risk, by rule). Downloads packages."
         )
     };
     let mut want = vec![run(7)];
@@ -506,7 +506,7 @@ fn a_run_recorded_one_event_a_request_folds_as_the_step_by_step_one_did() {
         "Tech: Sent a GET request to crates.io (low risk, by rule). Downloads packages.".into(),
     );
     want.push(
-        "Chief: Sent a POST request to registry.npmjs.org (low risk, by rule). Downloads packages."
+        "Lead: Sent a POST request to registry.npmjs.org (low risk, by rule). Downloads packages."
             .into(),
     );
     assert_eq!(old.shown(), want, "step by step");
@@ -516,7 +516,7 @@ fn a_run_recorded_one_event_a_request_folds_as_the_step_by_step_one_did() {
         "Tech: Sent a GET request to crates.io (low risk, by rule). Downloads packages.".into(),
     ];
     want.push(
-        "Chief: Sent a POST request to registry.npmjs.org (low risk, by rule). Downloads packages."
+        "Lead: Sent a POST request to registry.npmjs.org (low risk, by rule). Downloads packages."
             .into(),
     );
     assert_eq!(new.shown(), want, "one event a request");
@@ -536,11 +536,11 @@ fn a_routine_request_that_failed_shows_on_its_own_line_and_ends_the_run() {
     assert_eq!(
         log.shown(),
         [
-            "Chief: Sent 2 read requests to registry.npmjs.org (low risk, by rule). Downloads packages.".to_owned(),
-            "Chief: Sent a GET request to registry.npmjs.org, let through at low risk by rule, and \
+            "Lead: Sent 2 read requests to registry.npmjs.org (low risk, by rule). Downloads packages.".to_owned(),
+            "Lead: Sent a GET request to registry.npmjs.org, let through at low risk by rule, and \
              it failed: connection reset. Downloads packages."
                 .to_owned(),
-            "Chief: Sent 2 read requests to registry.npmjs.org (low risk, by rule). Downloads packages.".to_owned(),
+            "Lead: Sent 2 read requests to registry.npmjs.org (low risk, by rule). Downloads packages.".to_owned(),
         ]
     );
 }
@@ -566,13 +566,13 @@ fn reads_of_different_paths_share_a_host_count_and_writes_keep_each_method_and_p
     assert_eq!(
         log.shown(),
         [
-            "Chief: Sent 3 read requests to registry.npmjs.org (low risk, by rule [egress.registry_read]). Registry read.",
-            "Chief: Sent POST /beta to registry.npmjs.org (low risk, by rule [egress.registry_write]). Registry write.",
+            "Lead: Sent 3 read requests to registry.npmjs.org (low risk, by rule [egress.registry_read]). Registry read.",
+            "Lead: Sent POST /beta to registry.npmjs.org (low risk, by rule [egress.registry_write]). Registry write.",
             "Tech: Sent GET /alpha to registry.npmjs.org (low risk, by rule [egress.registry_read]). Registry read.",
-            "Chief: Sent POST /beta to registry.npmjs.org (low risk, by rule [egress.registry_write]). Registry write.",
-            "Chief: Sent GET /metadata to crates.io (low risk, by rule [egress.registry_read]). Registry read.",
-            "Chief: Sent POST /alpha to registry.npmjs.org (low risk, by rule [egress.registry_write]). Registry write.",
-            "Chief: Sent GET /beta to registry.npmjs.org (low risk, by rule [egress.registry_read]). Registry read.",
+            "Lead: Sent POST /beta to registry.npmjs.org (low risk, by rule [egress.registry_write]). Registry write.",
+            "Lead: Sent GET /metadata to crates.io (low risk, by rule [egress.registry_read]). Registry read.",
+            "Lead: Sent POST /alpha to registry.npmjs.org (low risk, by rule [egress.registry_write]). Registry write.",
+            "Lead: Sent GET /beta to registry.npmjs.org (low risk, by rule [egress.registry_read]). Registry read.",
         ]
     );
 }
@@ -607,7 +607,7 @@ fn different_search_filters_are_distinct_but_log_pages_share_one_count() {
             .enumerate()
             .map(|(i, what)| {
                 let count = if i == 2 { " twice" } else { "" };
-                format!("Chief: Completed{count}: {what} (low risk, by rule). Downloads packages.")
+                format!("Lead: Completed{count}: {what} (low risk, by rule). Downloads packages.")
             })
             .collect::<Vec<_>>()
     );
@@ -704,7 +704,7 @@ fn a_task_comments_own_row_is_the_rated_outcome_even_across_pages() {
         [
             format!("You: Commented on “{title}”: {body}"),
             format!(
-                "Chief: Commented on T-{number:03} “{title}” (low risk, by rule [tool.routine]): {body} · Routine project work."
+                "Lead: Commented on T-{number:03} “{title}” (low risk, by rule [tool.routine]): {body} · Routine project work."
             ),
         ]
     );

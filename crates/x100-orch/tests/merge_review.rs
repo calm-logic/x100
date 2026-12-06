@@ -108,14 +108,14 @@ steps = [{before}
 
 # The chief's task back from the builder: it waits for the work to come up again.
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Chief\n", input_contains = "Reopened: " }}
+when = {{ start_pack_contains = "ROLE: Lead\n", input_contains = "Reopened: " }}
 repeat = true
 steps = [
   {{ call = {{ wait = {{ task = "{{{{input:Task}}}}", progress = {{ note = "The change is with the team.", done = 80 }} }} }} }},
 ]
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Chief\n", input_contains = "Ship it" }}
+when = {{ start_pack_contains = "ROLE: Lead\n", input_contains = "Ship it" }}
 steps = [
   {{ call = {{ form_team = {{ leads = [{{ role = "Tech", charter = "Builds the site.", effort = {{ min = "low", max = "high" }}, budget = 5000000 }}] }} }}, save = "team" }},
   {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Tech}}}}" }}, task = {{ new = {{ title = "Build the site", ask = "One page.", attachments = [] }} }}, effort = "low" }} }}, save = "site" }},
@@ -171,7 +171,7 @@ steps = [
 
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Chief\n", input_contains = "The site is built." }}
+when = {{ start_pack_contains = "ROLE: Lead\n", input_contains = "The site is built." }}
 repeat = true
 steps = [
   {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
@@ -1020,7 +1020,7 @@ async fn the_repositorys_rules_reach_every_roles_start_pack() {
     })
     .await;
     let s = w.state();
-    for role in ["Chief", "Tech", "Site"] {
+    for role in ["Lead", "Tech", "Site"] {
         let driver = s.agent(agent(&s, role)).unwrap().drivers[0];
         let pack = w.orch.start_pack(w.project, driver).unwrap();
         assert!(
@@ -1471,7 +1471,7 @@ steps = [
 ]
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Chief\n", input_contains = "Ship it" }}
+when = {{ start_pack_contains = "ROLE: Lead\n", input_contains = "Ship it" }}
 steps = [
   {{ call = {{ form_team = {{ leads = [{{ role = "Tech", charter = "Builds the site.", effort = {{ min = "low", max = "high" }}, budget = 5000000 }}] }} }}, save = "team" }},
   {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Tech}}}}" }}, task = {{ new = {{ title = "Build the site", ask = "One page.", attachments = [] }} }}, effort = "low" }} }}, save = "site" }},
@@ -1486,7 +1486,7 @@ steps = [
 ]
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Chief\n", input_contains = "The site is built." }}
+when = {{ start_pack_contains = "ROLE: Lead\n", input_contains = "The site is built." }}
 repeat = true
 steps = [
   {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
@@ -1813,7 +1813,7 @@ efforts = ["low", "medium", "high", "max"]
 price = {{ input = 1.0, output = 5.0 }}
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Chief\n", input_contains = "Ship it" }}
+when = {{ start_pack_contains = "ROLE: Lead\n", input_contains = "Ship it" }}
 steps = [
   {{ call = {{ form_team = {{ leads = [{{ role = "Tech", charter = "Builds the site.", effort = {{ min = "low", max = "high" }}, budget = 5000000 }}] }} }}, save = "team" }},
   {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Tech}}}}" }}, task = {{ new = {{ title = "Build the site", ask = "One page.", attachments = [] }} }}, effort = "low" }} }}, save = "site" }},

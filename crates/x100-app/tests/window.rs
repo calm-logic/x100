@@ -360,7 +360,7 @@ fn the_first_message_starts_work_and_the_team_tab_follows_the_organisation() {
 
     assert_eq!(
         p.trail(role(&p, "Backend")),
-        [role(&p, "Chief"), role(&p, "Tech"), role(&p, "Backend")]
+        [role(&p, "Lead"), role(&p, "Tech"), role(&p, "Backend")]
     );
     assert!(bounds(&mut vcx, "crumb-1").is_some() && bounds(&mut vcx, "crumb-2").is_none());
     click(&mut vcx, "crumb-0");
@@ -620,7 +620,7 @@ fn a_project_keeps_its_chosen_name_and_another_waits_for_its_first_message() {
         bounds(vcx, "team-table").is_some()
     });
     assert_eq!(vcx.read(|cx| team.read(cx).focus()), None);
-    assert_eq!(corner_name(&vcx, &team), "Chief");
+    assert_eq!(corner_name(&vcx, &team), "Lead");
     assert!(bounds(&mut vcx, "crumb-0").is_none());
     assert!(bounds(&mut vcx, "stop-agent").is_none());
 

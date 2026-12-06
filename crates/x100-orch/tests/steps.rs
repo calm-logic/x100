@@ -23,7 +23,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Build the sign-up" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Build the sign-up" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Sign-up page", ask = "A page to sign up.", attachments = [] } }, effort = "low" } }, save = "story" },
@@ -57,7 +57,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The sign-up page is in." }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "The sign-up page is in." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Sign-up is live." } } },

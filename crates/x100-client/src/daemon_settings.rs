@@ -318,7 +318,7 @@ impl Field {
                  and the leads waits until the window resets."
             }
             F::ChiefAndLeadsBelow => {
-                "Past this share, the project lead's and the leads' turns wait as well. What is left \
+                "Past this share, the project lead's and the team leads' turns wait as well. What is left \
                  is kept for work already in flight."
             }
             F::LimitFallback => {
@@ -846,6 +846,18 @@ pub(crate) fn parse_bytes(text: &str) -> Result<ByteCount, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_setting_words_say_chief() {
+        let words = |f: Field| format!("{} {}", f.label(), f.about());
+        for field in Field::ALL {
+            let text = words(field).replace(field.name(), "").to_lowercase();
+            assert!(!text.contains("chief"), "`{}` says chief", field.name());
+        }
+        for group in Group::ALL {
+            assert!(!group.title().to_lowercase().contains("chief"));
+        }
+    }
 
     /// Every field set to something other than its default. Written out whole, so a field added
     /// to the daemon's settings stops this compiling until it is here too.

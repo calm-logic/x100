@@ -1325,3 +1325,31 @@ mod inbox_delta_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod lead_tests {
+    use super::*;
+    use x100_core::testing::fernleaf;
+
+    const DEFERRED_WIRE_KEYS: [&str; 1] = ["chief_and_leads_below"];
+
+    #[test]
+    fn no_view_of_the_project_says_chief() {
+        let f = fernleaf();
+        let p = ProjectState::fold(&f.log).expect("the scenario folds");
+        let d = DaemonState::default();
+        let views = [
+            ("chief", chief(&p)),
+            ("chat", chat(&p, None)),
+            ("specs", specs(&p)),
+            ("team", team(&p, &d)),
+            ("tasks", tasks(&p, false)),
+            ("settings", settings(&p, &d).unwrap_or_default()),
+            ("daemon_settings", daemon_settings(&d)),
+        ];
+        for (name, text) in views {
+            let text = text.replace(DEFERRED_WIRE_KEYS[0], "").to_lowercase();
+            assert!(!text.contains("chief"), "`{name}` says chief: {text}");
+        }
+    }
+}

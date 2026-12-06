@@ -112,7 +112,7 @@ fn an_agent_three_levels_down_shows_its_thread_as_it_arrives() {
         s.contains("Turn 1 ended")
     });
     assert!(seen.len() > 1, "the thread arrived in one piece: {seen:#?}");
-    shows_trail(&text, &["Chief", "Tech", "Backend", "Migrations"]);
+    shows_trail(&text, &["Lead", "Tech", "Backend", "Migrations"]);
     // The run it is in, what it was given, its call folded to a row, and its turn's end.
     in_order(
         &text,
@@ -212,7 +212,7 @@ fn an_agent_that_runs_agents_opens_on_its_own_thread() {
             .mode,
         AgentMode::Thread
     );
-    shows_trail(&text, &["Chief", "Product"]);
+    shows_trail(&text, &["Lead", "Product"]);
     let text = o.wait("Product's own thread", |s| {
         s.contains("↳ Input") && s.contains("Turn 1 ended")
     });

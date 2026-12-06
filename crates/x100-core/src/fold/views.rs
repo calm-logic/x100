@@ -742,6 +742,15 @@ impl ProjectState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_role_group_says_chief() {
+        for group in RoleGroup::ALL {
+            assert!(!group.label().to_lowercase().contains("chief"));
+        }
+        assert_eq!(RoleGroup::Chief.label(), "Project lead");
+        assert_eq!(RoleGroup::Leads.label(), "Team leads");
+    }
     use crate::driver::{Driver, DriverEvent, RetireReason, View};
     use crate::effort::Effort;
     use crate::event::{Envelope, ProjectEvent, Seq};

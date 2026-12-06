@@ -89,7 +89,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Reopened: " }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Reopened: " }
 repeat = true
 steps = [
   { call = { wait = { task = "{{input:Task}}", progress = { note = "The change is with the team.", done = 80 } } } },
@@ -141,7 +141,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The site is built." }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "The site is built." }
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
@@ -558,7 +558,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The site is built." }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "The site is built." }
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },

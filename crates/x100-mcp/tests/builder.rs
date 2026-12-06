@@ -37,7 +37,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Build the MCP demo" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Build the MCP demo" }
 steps = [
   { text = "The builder wants a demo." },
   { call = { message = { to = "builder", body = "A demo it is. Setting it up.", attachments = [], in_reply_to = "{{input:Message}}" } } },
@@ -59,7 +59,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Green." }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Green." }
 steps = [
   { call = { message = { to = "builder", body = "Green it is.", attachments = [] } } },
 ]
@@ -427,7 +427,7 @@ async fn the_builder_runs_a_project_over_mcp() {
         json!({ "after": after(&sent), "until": "chat" }),
     )
     .await;
-    assert!(answer.contains("chief"), "{answer}");
+    assert!(answer.contains("lead msg_"), "{answer}");
     assert!(answer.contains("A demo it is. Setting it up."), "{answer}");
     let question = call(
         &mcp,
@@ -436,7 +436,7 @@ async fn the_builder_runs_a_project_over_mcp() {
     )
     .await;
     assert!(
-        question.contains("The chief asks: Blue or green?"),
+        question.contains("The project lead asks: Blue or green?"),
         "{question}"
     );
     assert!(question.contains("settle with `send`"), "{question}");
@@ -449,7 +449,7 @@ async fn the_builder_runs_a_project_over_mcp() {
         let unchanged = call(&mcp, "wait", args).await;
         assert!(unchanged.contains("No new inbox items."), "{unchanged}");
         assert!(
-            !unchanged.contains("The chief asks: Blue or green?"),
+            !unchanged.contains("The project lead asks: Blue or green?"),
             "{unchanged}"
         );
     }
@@ -575,7 +575,7 @@ async fn the_builder_runs_a_project_over_mcp() {
     );
     assert!(task.contains("asked: Demo page"), "{task}");
     assert!(task.contains("One page that says hello."), "{task}");
-    assert!(task.contains("Chief: Start with the header."), "{task}");
+    assert!(task.contains("Lead: Start with the header."), "{task}");
     assert!(
         task.contains("Comments, to answer with `comment`"),
         "{task}"
@@ -627,7 +627,7 @@ async fn the_builder_runs_a_project_over_mcp() {
     let action = id_in(&held, "action=act_", "act_");
     let decided = call(&mcp, "decide", json!({ "action": action, "approve": true })).await;
     assert!(
-        decided.starts_with(&format!("Approved {action}: Chief wants to")),
+        decided.starts_with(&format!("Approved {action}: Lead wants to")),
         "{decided}"
     );
     let reply = call(
@@ -645,7 +645,7 @@ async fn the_builder_runs_a_project_over_mcp() {
 
     // The rest of the builder's view reads the same project.
     let team = call(&mcp, "team", json!({})).await;
-    assert!(team.starts_with("Chief agt_"), "{team}");
+    assert!(team.starts_with("Lead agt_"), "{team}");
     let log = call(&mcp, "log", json!({ "last": 20 })).await;
     assert!(log.contains("Next: `log` after="), "{log}");
     let raw = call(&mcp, "log", json!({ "after": 0, "raw": true })).await;
@@ -1013,7 +1013,7 @@ async fn the_daemons_settings_are_read_and_changed_over_mcp() {
     .await;
     assert!(refused, "{why}");
     assert!(
-        why.contains("new work must stop at or below where the chief's and the leads' turns stop"),
+        why.contains("new work must stop at or below where the project lead's and the team leads' turns stop"),
         "{why}"
     );
     let (why, refused) = try_call(
@@ -1321,7 +1321,7 @@ async fn the_terminal_and_mcp_list_the_same_waiting_items() {
         json!({ "kind":"new", "name":"Fernleaf", "message": "Build the MCP demo" }),
     )
     .await;
-    let question = wait_for(&mcp, "inbox", "The chief asks: Blue or green?").await;
+    let question = wait_for(&mcp, "inbox", "The project lead asks: Blue or green?").await;
     assert!(question.contains("Blue or green?"), "{question}");
     let inbox = call(&mcp, "inbox", json!({})).await;
     let over_mcp = mcp_waiting(&inbox);
@@ -1349,7 +1349,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Ask me three things" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Ask me three things" }
 steps = [
   { call = { message = { to = "builder", body = "Setting it up.", attachments = [], in_reply_to = "{{input:Message}}" } } },
   { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nThree questions." } } },
@@ -1385,7 +1385,7 @@ async fn every_question_the_chief_asks_waits_until_the_builder_answers_it() {
         json!({ "kind":"new", "name":"Fernleaf", "message": "Ask me three things" }),
     )
     .await;
-    wait_for(&mcp, "inbox", "The chief asks: Restart on current main?").await;
+    wait_for(&mcp, "inbox", "The project lead asks: Restart on current main?").await;
     let questions = |inbox: &str| -> Vec<String> {
         mcp_waiting(inbox)
             .into_iter()
@@ -1399,9 +1399,9 @@ async fn every_question_the_chief_asks_waits_until_the_builder_answers_it() {
     assert_eq!(
         questions(&inbox),
         [
-            "The chief asks: Is the disk alert still on?",
-            "The chief asks: Restart on current main?",
-            "The chief asks: Which revoke case comes first?",
+            "The project lead asks: Is the disk alert still on?",
+            "The project lead asks: Restart on current main?",
+            "The project lead asks: Which revoke case comes first?",
         ],
         "{inbox}"
     );
@@ -1432,8 +1432,8 @@ async fn every_question_the_chief_asks_waits_until_the_builder_answers_it() {
     assert_eq!(
         questions(&inbox),
         [
-            "The chief asks: Is the disk alert still on?",
-            "The chief asks: Restart on current main?",
+            "The project lead asks: Is the disk alert still on?",
+            "The project lead asks: Restart on current main?",
         ],
         "{inbox}"
     );
@@ -1460,7 +1460,7 @@ async fn a_daemon_gone_or_of_another_build_is_never_answered_from_the_last_snaps
     )
     .await;
     let project = id_in(&created, "Created project", "prj_");
-    wait_for(&mcp, "inbox", "The chief asks: Blue or green?").await;
+    wait_for(&mcp, "inbox", "The project lead asks: Blue or green?").await;
     call(&mcp, "pause", json!({ "project": project })).await;
     let listed = call(&mcp, "projects", json!({})).await;
     assert!(listed.contains("paused"), "{listed}");
@@ -1645,7 +1645,7 @@ async fn pick_line(mcp: &Mcp, needle: &str) -> String {
         let settings = call(mcp, "settings", json!({})).await;
         let line = settings
             .lines()
-            .find(|l| l.starts_with("Chat pick for the chief:"))
+            .find(|l| l.starts_with("Chat pick for the project lead:"))
             .unwrap_or_else(|| panic!("no chat pick line in\n{settings}"))
             .to_owned();
         if line.contains(needle) {
@@ -1693,7 +1693,7 @@ async fn send_fixes_subagents_to_the_chat_pick_and_settings_says_so() {
     let line = pick_line(&mcp, "subagents fixed").await;
     assert!(
         line.starts_with(
-            "Chat pick for the chief: fake-one at the router's choice of effort, subagents fixed to it"
+            "Chat pick for the project lead: fake-one at the router's choice of effort, subagents fixed to it"
         ),
         "{line}"
     );
@@ -1706,7 +1706,7 @@ async fn send_fixes_subagents_to_the_chat_pick_and_settings_says_so() {
     .await;
     let line = pick_line(&mcp, "effort  change").await;
     assert!(
-        line.starts_with("Chat pick for the chief: fake-one at the router's choice of effort  "),
+        line.starts_with("Chat pick for the project lead: fake-one at the router's choice of effort  "),
         "{line}"
     );
     call(
@@ -1733,14 +1733,14 @@ fn dump(client: &Client, project: x100_core::id::ProjectId) -> String {
 #[tokio::test(flavor = "multi_thread")]
 async fn mcp_pages_keep_a_runs_reference_and_increase_its_count() {
     let beginning = SCRIPT
-        .find("[[turn]]\nwhen = { start_pack_contains = \"ROLE: Chief")
+        .find("[[turn]]\nwhen = { start_pack_contains = \"ROLE: Lead")
         .unwrap();
-    let ending = SCRIPT[beginning..].find("[[turn]]\nwhen = { start_pack_contains = \"ROLE: Chief\\n\", input_contains = \"Green.").unwrap() + beginning;
+    let ending = SCRIPT[beginning..].find("[[turn]]\nwhen = { start_pack_contains = \"ROLE: Lead\\n\", input_contains = \"Green.").unwrap() + beginning;
     let steps = std::iter::repeat_n("  { call = { read_log = { from = 1 } } },", 140)
         .collect::<Vec<_>>()
         .join("\n");
     let script = format!(
-        "{}[[turn]]\nwhen = {{ start_pack_contains = \"ROLE: Chief\\n\", input_contains = \"Build the MCP demo\" }}\nsteps = [\n{steps}\n]\n\n{}",
+        "{}[[turn]]\nwhen = {{ start_pack_contains = \"ROLE: Lead\\n\", input_contains = \"Build the MCP demo\" }}\nsteps = [\n{steps}\n]\n\n{}",
         &SCRIPT[..beginning],
         &SCRIPT[ending..]
     );
@@ -2275,7 +2275,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "\nShow a thread" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "\nShow a thread" }
 steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nShow a thread." } } },
   { call = { raise_task = { title = "Show a thread", ask = "Show a thread.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
@@ -2285,7 +2285,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "\nInspect the task" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "\nInspect the task" }
 steps = [
   { thinking = "Is a helper worth it here?", source = "t-1" },
   { run = "true" },

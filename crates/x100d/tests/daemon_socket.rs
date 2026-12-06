@@ -356,7 +356,7 @@ steps = [
 ]
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Chief\n", input_contains = "The site is built." }}
+when = {{ start_pack_contains = "ROLE: Lead\n", input_contains = "The site is built." }}
 repeat = true
 steps = [
   {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},

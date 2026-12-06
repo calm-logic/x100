@@ -343,9 +343,9 @@ fn only_the_ceo_forms_the_team_and_only_the_first_time() {
     };
     assert!(
         s.refused(s.f.tech, &call)
-            .contains("only the chief calls `form_team`")
+            .contains("only the project lead calls `form_team`")
     );
-    assert!(s.refused(s.f.backend, &call).contains("only the chief"));
+    assert!(s.refused(s.f.backend, &call).contains("only the project lead"));
     assert!(s.refused(s.f.ceo, &call).contains("formed already"));
 }
 
@@ -429,7 +429,7 @@ fn only_the_ceo_sets_effort_and_budgets_and_budgets_stay_inside_the_total() {
     };
     assert!(
         s.refused(s.f.tech, &effort)
-            .contains("only the chief calls `set_effort`")
+            .contains("only the project lead calls `set_effort`")
     );
     assert!(s.call(s.f.ceo, &effort).is_ok());
     let budget = |lead, dollars| ToolCall::SetBudget {
@@ -438,7 +438,7 @@ fn only_the_ceo_sets_effort_and_budgets_and_budgets_stay_inside_the_total() {
     };
     assert!(
         s.refused(s.f.tech, &budget(s.f.tech, 1))
-            .contains("only the chief calls `set_budget`")
+            .contains("only the project lead calls `set_budget`")
     );
     assert!(
         s.refused(s.f.ceo, &budget(s.f.tech, 500))
@@ -463,11 +463,11 @@ fn agents_message_their_manager_and_descendants_and_the_chief_messages_the_build
     };
     assert!(
         s.refused(s.f.tech, &to_builder)
-            .contains("only the chief messages the builder")
+            .contains("only the project lead messages the builder")
     );
     assert!(
         s.refused(s.f.research, &to_builder)
-            .contains("only the chief")
+            .contains("only the project lead")
     );
     s.folds(s.f.ceo, &to_builder);
     let message = |agent| ToolCall::Message {
@@ -864,15 +864,15 @@ fn specs_files_and_previews_follow_their_rules() {
     };
     assert!(
         s.refused(s.f.tech, &spec(SpecKind::Brd))
-            .contains("only the chief updates the specs")
+            .contains("only the project lead updates the specs")
     );
     assert!(
         s.refused(s.f.tech, &spec(SpecKind::Add))
-            .contains("only the chief updates the specs")
+            .contains("only the project lead updates the specs")
     );
     assert!(
         s.refused(s.f.backend, &spec(SpecKind::Prd))
-            .contains("only the chief updates the specs")
+            .contains("only the project lead updates the specs")
     );
     let after = s.folds(s.f.ceo, &spec(SpecKind::Add));
     let before = s.state.spec(SpecKind::Add).map_or(0, |r| r.spec.revision);
@@ -991,6 +991,7 @@ mod coverage;
 mod evidence;
 mod forgiving;
 mod memory;
+mod no_chief;
 mod reflect;
 mod reshape;
 mod scratchpad;
@@ -1430,9 +1431,9 @@ fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes(
         status: SpecStatus::Draft,
     };
     let err = s.refused(s.f.tech, &write_doc);
-    assert!(err.contains("only the chief"), "{err}");
+    assert!(err.contains("only the project lead"), "{err}");
     let err = s.refused(s.f.backend, &write_doc);
-    assert!(err.contains("only the chief"), "{err}");
+    assert!(err.contains("only the project lead"), "{err}");
 
     s.state = s.folds(s.f.ceo, &write_doc);
     let doc_id = s
@@ -1476,7 +1477,7 @@ fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes(
         doc: doc_id,
         order: vec![spec_b, spec_a],
     };
-    assert!(s.refused(s.f.tech, &reorder).contains("only the chief"));
+    assert!(s.refused(s.f.tech, &reorder).contains("only the project lead"));
     s.state = s.folds(s.f.ceo, &reorder);
     let reordered: Vec<_> = s
         .state
@@ -1688,11 +1689,11 @@ fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes(
 
     // 5. DeleteSpec and DeleteSpecDoc (Chief only).
     let del_spec = ToolCall::DeleteSpec { spec: spec_a };
-    assert!(s.refused(s.f.tech, &del_spec).contains("only the chief"));
+    assert!(s.refused(s.f.tech, &del_spec).contains("only the project lead"));
     s.state = s.folds(s.f.ceo, &del_spec);
     assert_eq!(s.state.specs_in_doc(doc_id).len(), 1);
     let del_doc = ToolCall::DeleteSpecDoc { doc: doc_id };
-    assert!(s.refused(s.f.tech, &del_doc).contains("only the chief"));
+    assert!(s.refused(s.f.tech, &del_doc).contains("only the project lead"));
     s.state = s.folds(s.f.ceo, &del_doc);
     assert!(s.state.spec_doc(doc_id).is_none());
 }

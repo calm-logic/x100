@@ -60,7 +60,7 @@ price = { input = 5.0, output = 25.0 }
 
 const TURNS: &str = r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Start: " }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Start: " }
 steps = [
   { call = { form_team = { leads = [{ role = "Dev", charter = "Does the work.", effort = { min = "low", max = "max" }, budget = 1000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "{{input:Start}}", ask = "As named.", attachments = [] } }, effort = "{{input:Level}}" } } },
@@ -68,15 +68,15 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Next: " }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Next: " }
 repeat = true
 steps = [
-  { call = { delegate = { to = { child = "{{pack:Lead Dev}}" }, task = { new = { title = "{{input:Next}}", ask = "As named.", attachments = [] } }, effort = "{{input:Level}}" } } },
+  { call = { delegate = { to = { child = "{{pack:Team lead Dev}}" }, task = { new = { title = "{{input:Next}}", ask = "As named.", attachments = [] } }, effort = "{{input:Level}}" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Handed to Dev." } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Team: " }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Team: " }
 steps = [
   { call = { form_team = { leads = [
       { role = "Tech", charter = "Tech.", effort = { min = "low", max = "max" }, budget = 1000000 },
@@ -87,21 +87,21 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Both: " }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Both: " }
 steps = [
-  { call = { delegate = { to = { child = "{{pack:Lead Tech}}" }, task = { new = { title = "costly-b", ask = "b", attachments = [] } }, effort = "low" } } },
-  { call = { delegate = { to = { child = "{{pack:Lead Product}}" }, task = { new = { title = "spec-b", ask = "b", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { to = { child = "{{pack:Team lead Tech}}" }, task = { new = { title = "costly-b", ask = "b", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { to = { child = "{{pack:Team lead Product}}" }, task = { new = { title = "spec-b", ask = "b", attachments = [] } }, effort = "low" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Handed on." } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Report on: " }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Report on: " }
 repeat = true
 steps = [{ call = { review = { task = "{{input:Report on}}", verdict = "accept" } } }]
 
 # Anything else the CEO is told, such as an agent waiting for a driver, it notes.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n" }
+when = { start_pack_contains = "ROLE: Lead\n" }
 repeat = true
 steps = [{ text = "Noted." }]
 
@@ -684,19 +684,19 @@ price = { input = 1.0, output = 1.0 }
 
 const DELEGATED_TURNS: &str = r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Pick the top model" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Pick the top model" }
 steps = [{ text = "Ready." }]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Try tier routing" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Try tier routing" }
 steps = [
-  { call = { form_team = { leads = [{ role = "Lead", charter = "Manages.", effort = { min = "high", max = "high" }, budget = 1000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Lead}}" }, task = { new = { title = "Manages", ask = "Start the leaf.", attachments = [] } }, effort = "high" } }, save = "lead" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Lead." } } } },
+  { call = { form_team = { leads = [{ role = "Manager", charter = "Manages.", effort = { min = "high", max = "high" }, budget = 1000000 }] } }, save = "team" },
+  { call = { delegate = { to = { child = "{{team.Manager}}" }, task = { new = { title = "Manages", ask = "Start the leaf.", attachments = [] } }, effort = "high" } }, save = "lead" },
+  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Manager." } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Start the leaf." }
+when = { start_pack_contains = "ROLE: Manager\n", input_contains = "Start the leaf." }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Leaf", charter = "Works." } }, task = { new = { title = "Leaf work", ask = "Do the work.", attachments = [] } }, effort = "low" } }, save = "leaf" },
   { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Leaf." } } } },
@@ -723,7 +723,7 @@ async fn delegated_models_follow_the_actual_parent_tier_and_new_leaves_can_run_a
             Some(x100_core::harness::Tier::Top)
         );
     }
-    let lead = &drivers(&s, role_id(&s, "Lead"))[0].driver;
+    let lead = &drivers(&s, role_id(&s, "Manager"))[0].driver;
     assert_eq!(lead.model.0, "parent-top");
     assert_eq!(lead.effort, Effort::High);
     let leaf = &drivers(&s, role_id(&s, "Leaf"))[0].driver;
@@ -894,7 +894,7 @@ async fn a_leafs_next_task_runs_on_its_own_preferred_tier() {
     let script = format!(
         r#"{DELEGATED_TIERS}{turns}
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Lead\n", input_contains = "A report on Leaf work" }}
+when = {{ start_pack_contains = "ROLE: Manager\n", input_contains = "A report on Leaf work" }}
 steps = [
   {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
   {{ call = {{ delegate = {{ to = {{ child = "{{{{input:From}}}}" }}, task = {{ new = {{ title = "Leaf follow-up", ask = "Do the work.", attachments = [] }} }}, effort = "low" }} }}, save = "leaf" }},
@@ -987,7 +987,7 @@ async fn with_subagents_fixed_every_agent_runs_on_the_picked_model_and_without_i
             "the chief runs on its pick either way"
         );
         if fix_subagents {
-            assert_eq!(first("Lead"), ("haiku".into(), Effort::Low, Chosen::Fixed));
+            assert_eq!(first("Manager"), ("haiku".into(), Effort::Low, Chosen::Fixed));
             assert_eq!(first("Leaf"), ("haiku".into(), Effort::Low, Chosen::Fixed));
             assert!(
                 s.drivers().all(|d| d.driver.model.0 == "haiku"),
@@ -996,7 +996,7 @@ async fn with_subagents_fixed_every_agent_runs_on_the_picked_model_and_without_i
         } else {
             // The lead's tier follows the chief's actual one, which Haiku makes Small.
             assert!(matches!(
-                first("Lead"),
+                first("Manager"),
                 (model, Effort::High, Chosen::Delegated { .. }) if model == "small"
             ));
             assert_eq!(

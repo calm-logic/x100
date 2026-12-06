@@ -760,7 +760,7 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
     let driver = s.agent(ceo).unwrap().drivers[0];
     let pack = c.request(ReadStartPack { project, driver }).await.unwrap();
     assert!(
-        pack.text.starts_with("PROJECT:") && pack.text.contains("ROLE: Chief\n"),
+        pack.text.starts_with("PROJECT:") && pack.text.contains("ROLE: Lead\n"),
         "{}",
         pack.text
     );

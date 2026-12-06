@@ -15,7 +15,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Check direct messages" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Check direct messages" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { message = { to = { agent = "{{team.Tech}}" }, body = "Please confirm receipt.", attachments = [] } } },
@@ -26,7 +26,7 @@ when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Please confirm 
 steps = [{ call = { message = { to = { agent = "{{input:From}}" }, body = "Receipt confirmed.", attachments = [] } } }]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Receipt confirmed." }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Receipt confirmed." }
 steps = [{ call = { message = { to = "builder", body = "Both messages arrived.", attachments = [] } } }]
 "#;
 

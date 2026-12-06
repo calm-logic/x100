@@ -324,7 +324,7 @@ fn held_actions_are_listed_and_decided_from_the_command_line() {
     let rows: Vec<Vec<&str>> = listed.lines().map(|l| l.split('\t').collect()).collect();
     assert_eq!(rows.len(), 2, "{listed}");
     assert!(
-        rows.iter().all(|r| r.len() == 4 && r[1] == "Chief"),
+        rows.iter().all(|r| r.len() == 4 && r[1] == "Lead"),
         "{listed}"
     );
     let p = run.caught_up(project);

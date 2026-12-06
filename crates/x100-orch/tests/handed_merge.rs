@@ -34,13 +34,13 @@ price = { input = 1.0, output = 5.0 }
 
 # Every task under the builder's is done: the chief reports it, and is asked to review nothing.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Every task under it is done" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Every task under it is done" }
 steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Shipped the marker." } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Ship it" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Ship it" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Ship the marker", ask = "Ship the marker.", attachments = [] } }, effort = "medium" } }, save = "marker" },
@@ -155,7 +155,7 @@ async fn a_handed_on_task_is_reviewed_once_by_whoever_handed_it_on_and_lands_onc
         Some(ReviewState::ChangesRequested(ChangesBy::Check)),
         "it stays In review"
     );
-    let (ceo, tech, coder) = (agent(&s, "Chief"), agent(&s, "Tech"), agent(&s, "Coder"));
+    let (ceo, tech, coder) = (agent(&s, "Lead"), agent(&s, "Tech"), agent(&s, "Coder"));
     let techs = read(&s, tech, marker).join("\n");
     assert!(
         techs.contains(&format!("It is back with {coder} (Coder) to resolve")),

@@ -37,7 +37,7 @@ context_after = {context_after}
 steps = []
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Chief\n", input_contains = "Start: " }}
+when = {{ start_pack_contains = "ROLE: Lead\n", input_contains = "Start: " }}
 steps = [
   {{ call = {{ form_team = {{ leads = [{{ role = "Dev", charter = "Does the work.", effort = {{ min = "low", max = "high" }}, budget = 1000000 }}] }} }}, save = "team" }},
   {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Dev}}}}" }}, task = {{ new = {{ title = "{{{{input:Start}}}}", ask = "As named.", attachments = [] }} }}, effort = "low" }} }} }},
@@ -45,12 +45,12 @@ steps = [
 ]
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Chief\n", input_contains = "Report on: " }}
+when = {{ start_pack_contains = "ROLE: Lead\n", input_contains = "Report on: " }}
 repeat = true
 steps = [{{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }}]
 
 [[turn]]
-when = {{ start_pack_contains = "ROLE: Chief\n" }}
+when = {{ start_pack_contains = "ROLE: Lead\n" }}
 repeat = true
 steps = [{{ text = "Noted." }}]
 

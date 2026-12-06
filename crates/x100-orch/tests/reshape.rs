@@ -169,7 +169,7 @@ async fn ten_stalled_rounds_grow_the_team_only_as_far_as_the_bounds() {
     let held = &proposals[3].1;
     assert!(
         held.contains(&format!(
-            "it would leave {} leads, and the chief takes the team past {CHIEF_LEADS}",
+            "it would leave {} leads, and the project lead takes the team past {CHIEF_LEADS}",
             CHIEF_LEADS + 1
         )),
         "{held}"

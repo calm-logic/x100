@@ -28,7 +28,7 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Start: records" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Start: records" }
 steps = [
   { run = "true" },
   { thinking = "Weighing a helper. The key is tok_live_SENTINEL_0123456789abcdef, which I must not repeat.", source = "row-1" },
@@ -49,7 +49,7 @@ after_end = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Start: charges" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Start: charges" }
 steps = [
   { usage = { input = 100, output = 10, cache_read = 0, cache_write_short = 0, cache_write_long = 0 }, source = "request-1" },
   { text = "Between." },
@@ -58,7 +58,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Start: replays" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Start: replays" }
 steps = [
   { run = "echo once", source = "row-9" },
   { run = "echo once", source = "row-9" },
@@ -66,20 +66,20 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Start: lifecycle" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Start: lifecycle" }
 steps = [
   { run = "true" },
   { child = "run-1", start = "Explore", detail = "look around" },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Then end it" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Then end it" }
 steps = [
   { child = "run-1", end = "Done in the next turn." },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Just chatting" }
+when = { start_pack_contains = "ROLE: Lead\n", input_contains = "Just chatting" }
 steps = [{ text = "Hello." }]
 
 [[turn]]
