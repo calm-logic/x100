@@ -4,7 +4,7 @@
     "credentials": {},
     "events": 4,
     "harnesses": {
-      "hns_01M6SBQ500X4T80RWW1WMXHFGT": {
+      "hns_01M74XBRM0ASBTQ7JNFFBRVK1E": {
         "kind": {
           "custom": {
             "name": "fake-anthropic"
@@ -20,14 +20,14 @@
     },
     "jobs": {},
     "machines": {
-      "mch_01M6SBQ500F498P72TM3YSBQBF": {
+      "mch_01M74XBRM0S2DEN2YC96MJNS9Z": {
         "cap": 16,
         "harnesses": 1,
         "name": "local"
       }
     },
     "projects": [
-      "prj_01M6SBQ500JZPG7ZQMH8YQBT84"
+      "prj_01M74XBRM0CGG0HARGW3CZ3J8N"
     ],
     "settings": {
       "accounts": [],
@@ -105,25 +105,12 @@
     }
   },
   "projects": {
-    "prj_01M6SBQ500JZPG7ZQMH8YQBT84": {
-      "actions": {
-        "act_01M6SBQ500CF5W7XYJEEKA53R1": {
-          "agent": "agt_01M6SBQ5001CFQMSXSWABQ830C",
-          "error": null,
-          "request": "egress",
-          "state": "Held"
-        },
-        "act_01M6SBQ500E2EJ1VAZDR1518PK": {
-          "agent": "agt_01M6SBQ5001CFQMSXSWABQ830C",
-          "error": null,
-          "request": "egress",
-          "state": "CarriedOut"
-        }
-      },
+    "prj_01M74XBRM0CGG0HARGW3CZ3J8N": {
+      "actions": {},
       "agents": {
-        "agt_01M6SBQ5001CFQMSXSWABQ830C": {
+        "agt_01M74XBRM08Y50Q17962YMYG8J": {
           "cost": 0,
-          "drivers": 2,
+          "drivers": 1,
           "open_tasks": 0,
           "parent": null,
           "position": "ceo",
@@ -131,87 +118,42 @@
           "retired": false,
           "role": null,
           "skills": 0,
-          "state": "Idle",
+          "state": "Planned",
           "waits": 0
         }
       },
-      "chat": [
-        "message",
-        "message"
-      ],
-      "chief_rating": {
-        "effort": null,
-        "message": "msg_01M6SBQ500HJQAPAVQY4GS382P",
-        "rated": "not_connected",
-        "tier": "mid"
-      },
-      "code_dir": "/work/test/restarted",
+      "chat": [],
+      "chief_rating": null,
+      "code_dir": "/work/test/threads",
       "drivers": {
-        "drv_01M6SBQ5007JR86WTBX8FNTVM7": {
-          "agent": "agt_01M6SBQ5001CFQMSXSWABQ830C",
+        "drv_0000000000000000000000000B": {
+          "agent": "agt_01M74XBRM08Y50Q17962YMYG8J",
           "cost": 0,
-          "ended": true,
-          "harness": "hns_01M6SBQ500X4T80RWW1WMXHFGT",
-          "model": "fake-small",
+          "ended": false,
+          "harness": "hns_00000000000000000000000009",
+          "model": "claude-sonnet-5-5",
           "purpose": "work",
-          "state": "Ended",
-          "turns": 1,
-          "why": "wake"
-        },
-        "drv_01M6SBQ500ZMDFBRXG2DWQJRPQ": {
-          "agent": "agt_01M6SBQ5001CFQMSXSWABQ830C",
-          "cost": 0,
-          "ended": true,
-          "harness": "hns_01M6SBQ500X4T80RWW1WMXHFGT",
-          "model": "fake-small",
-          "purpose": "work",
-          "state": "Ended",
-          "turns": 1,
+          "state": "Starting",
+          "turns": 0,
           "why": "wake"
         }
       },
-      "events": 36,
+      "events": 4,
       "files": {},
       "grants": [],
       "homebox": false,
       "intent": "",
-      "jobs": {
-        "job_01M6SBQ5002AMZJ31DRZ4W19NT": {
-          "does": "routine",
-          "fired": 0,
-          "state": "Cancelled"
-        },
-        "job_01M6SBQ500BT2TP6KWEXPJXDJF": {
-          "does": "routine",
-          "fired": 0,
-          "state": "Cancelled"
-        }
-      },
-      "lead": "agt_01M6SBQ5001CFQMSXSWABQ830C",
-      "messages": {
-        "msg_01M6SBQ500HJQAPAVQY4GS382P": {
-          "attachments": 0,
-          "body": "DEPLOY\nPort: 45618",
-          "in_reply_to": null,
-          "reply": null,
-          "route": "builder_to_ceo"
-        },
-        "msg_01M6SBQ500QWCW4H9W8SC5RNSF": {
-          "attachments": 0,
-          "body": "The project lead ended its turns without answering \"DEPLOY\". Ask again, or see the Log for what it did.",
-          "in_reply_to": null,
-          "reply": null,
-          "route": "daemon_to_builder"
-        }
-      },
-      "name": "restarted",
+      "jobs": {},
+      "lead": "agt_01M74XBRM08Y50Q17962YMYG8J",
+      "messages": {},
+      "name": "threads",
       "preview": null,
       "rating_due": false,
       "reflections": [],
       "repository": null,
       "settings": {
         "allowed": [
-          "hns_01M6SBQ500X4T80RWW1WMXHFGT"
+          "hns_01M74XBRM0ASBTQ7JNFFBRVK1E"
         ],
         "ask_me_about": "high_risk_only",
         "budget": 100000000,
@@ -234,25 +176,15 @@
         }
       },
       "signals": {},
-      "skills": [
-        {
-          "name": "executive-summary",
-          "scope": "shared"
-        }
-      ],
+      "skills": [],
       "specs": {},
       "tasks": {},
-      "terminals": {},
+      "terminals": {
+        "drv_0000000000000000000000000B": 1
+      },
       "transcripts": {
-        "agt_01M6SBQ5001CFQMSXSWABQ830C": {
-          "driver_changed": 2,
-          "input": 2,
-          "start_pack": 2,
-          "text": 2,
-          "tool_call": 2,
-          "tool_result": 2,
-          "turn_ended": 2,
-          "turn_started": 2
+        "agt_01M74XBRM08Y50Q17962YMYG8J": {
+          "text": 1
         }
       }
     }

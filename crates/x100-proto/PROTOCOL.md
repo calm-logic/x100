@@ -149,7 +149,6 @@ Errors: rejected
             },
             "items": {},
             "joined": 1794387601000,
-            "memories": {},
             "open_tasks": [],
             "processes": {},
             "role": "Lead",
@@ -195,7 +194,10 @@ Errors: rejected
           "code_dir": null,
           "created": 1794387601000,
           "homebox": null,
-          "identity": {"name":"Fernleaf","intent":""},
+          "identity": {
+            "intent": "",
+            "name": "Fernleaf"
+          },
           "objective": null,
           "paused": null,
           "preview": null,
@@ -975,7 +977,7 @@ Errors: rejected, unavailable
 {
   "auth": {
     "login": {
-      "dir": "/home/builder/.claude-work"
+      "dir": "/home/ada/.claude-work"
     }
   },
   "label": "Work Max",
@@ -1244,7 +1246,7 @@ Errors: rejected, unavailable
 
 ### `integrations.connect_gitlab`
 
-Connects the local glab installation after checking its login status for gitlab.com.
+Connects the local glab CLI after checking its sign-in to gitlab.com.
 
 Params type `ConnectGitLab`, result type `Done`.
 
@@ -1389,7 +1391,6 @@ Errors: not_found
       },
       "items": {},
       "joined": 1794387601000,
-      "memories": {},
       "open_tasks": [],
       "processes": {},
       "role": "Lead",
@@ -1435,7 +1436,10 @@ Errors: not_found
     "code_dir": null,
     "created": 1794387601000,
     "homebox": null,
-    "identity": {"name":"Fernleaf","intent":""},
+    "identity": {
+      "intent": "",
+      "name": "Fernleaf"
+    },
     "objective": null,
     "paused": null,
     "preview": null,
@@ -1508,10 +1512,7 @@ Errors: not_found
 
 ### `projects.create`
 
-Creates a ready project without starting a project lead turn. The source has kind `new` and a name,
-`local` and an absolute path, or `repository` and a provider (github or gitlab), owner and repo.
-A disconnected provider returns a setup instruction. Settings default to the daemon's.
-Creation requires an available harness.
+Creates a named project with its repository ready for work. The source names a new project, an existing folder, or a repository to clone. A provider clone needs an authenticated local CLI connected in Settings. Creation requires an available harness. The first message starts the project lead.
 
 Params type `CreateProject`, result type `ProjectCreated`.
 
@@ -1519,7 +1520,6 @@ Errors: rejected, unavailable
 
 ```json params
 {
-  "source": { "kind": "new", "name": "Project" },
   "settings": {
     "allowed": [
       "hns_01M74XBRM00000000000000002"
@@ -1543,6 +1543,10 @@ Errors: rejected, unavailable
       "env": {},
       "show": []
     }
+  },
+  "source": {
+    "kind": "new",
+    "name": "Project"
   }
 }
 ```
@@ -2125,7 +2129,9 @@ Errors: not_found, wrong_state, rejected
 
 ### `tasks.update`
 
-Patch named fields in order. Each item has its own result. A stale if_revision refuses the patch and reports the current revision.
+Applies issue patches in order and returns the outcome of each patch.
+
+Params type `UpdateTasks`, result type `Vec<TaskEditResult>`.
 
 Errors: not_found, wrong_state, rejected
 
@@ -2133,8 +2139,8 @@ Errors: not_found, wrong_state, rejected
 {
   "items": [
     {
-      "task": "tsk_01M74XBRM00000000000000005",
-      "ask": "Save edits."
+      "ask": "Save edits.",
+      "task": "tsk_01M74XBRM00000000000000005"
     }
   ],
   "project": "prj_01M74XBRM00000000000000001"
@@ -2144,92 +2150,111 @@ Errors: not_found, wrong_state, rejected
 ```json result
 [
   {
-    "task": "tsk_01M74XBRM00000000000000005",
     "number": 1,
-    "revision": 10
+    "revision": 10,
+    "task": "tsk_01M74XBRM00000000000000005"
   }
 ]
 ```
 
 ### `specs.create_document`
 
-Create a document for first-class specifications.
+Creates a document for first-class specifications.
+
+Params type `CreateSpecDocument`, result type `x100_core::spec::SpecDocument`.
 
 Errors: not_found, wrong_state, rejected
 
 ```json params
-{"project":"prj_01M74XBRM00000000000000001","title":"Release","description":""}
+{
+  "description": "",
+  "project": "prj_01M74XBRM00000000000000001",
+  "title": "Release"
+}
 ```
 
 ```json result
-{"id":"sdc_01M74XBRM0000000000000000D","title":"Release","description":"","status":"draft","author":null,"revision":1}
+{
+  "author": null,
+  "description": "",
+  "id": "sdc_01M74XBRM0000000000000000D",
+  "revision": 1,
+  "status": "draft",
+  "title": "Release"
+}
 ```
 
 ### `specs.create`
 
-Write an individual specification in a document as the builder.
+Writes a first specification revision as the builder.
+
+Params type `CreateSpecification`, result type `x100_core::spec::Specification`.
 
 Errors: not_found, wrong_state, rejected
 
 ```json params
 {
   "document": "sdc_01M74XBRM0000000000000000D",
+  "project": "prj_01M74XBRM00000000000000001",
   "section": null,
-  "title": "Save edits",
-  "text": "Persist each edit.",
   "status": null,
-  "project": "prj_01M74XBRM00000000000000001"
+  "text": "Persist each edit.",
+  "title": "Save edits"
 }
 ```
 
 ```json result
 {
-  "id": "spc_01M74XBRM0000000000000000C",
-  "doc": "sdc_01M74XBRM0000000000000000D",
-  "title": "Save edits",
+  "author": null,
   "body": "Persist each edit.",
   "category": "",
+  "doc": "sdc_01M74XBRM0000000000000000D",
+  "id": "spc_01M74XBRM0000000000000000C",
   "order": 0,
+  "revision": 1,
   "status": "draft",
-  "author": null,
-  "revision": 1
+  "title": "Save edits"
 }
 ```
 
 ### `specs.update`
 
-Write the next revision from the current specification and the named fields.
+Patches a specification and writes a revision as the builder.
+
+Params type `UpdateSpecification`, result type `x100_core::spec::Specification`.
 
 Errors: not_found, wrong_state, rejected
 
 ```json params
 {
-  "spec": "spc_01M74XBRM0000000000000000C",
   "if_revision": 1,
-  "title": null,
-  "text": null,
+  "project": "prj_01M74XBRM00000000000000001",
+  "spec": "spc_01M74XBRM0000000000000000C",
   "status": "withdrawn",
-  "project": "prj_01M74XBRM00000000000000001"
+  "text": null,
+  "title": null
 }
 ```
 
 ```json result
 {
-  "id": "spc_01M74XBRM0000000000000000C",
-  "doc": "sdc_01M74XBRM0000000000000000D",
-  "title": "Save edits",
+  "author": null,
   "body": "Persist each edit.",
   "category": "",
+  "doc": "sdc_01M74XBRM0000000000000000D",
+  "id": "spc_01M74XBRM0000000000000000C",
   "order": 0,
+  "revision": 2,
   "status": "withdrawn",
-  "author": null,
-  "revision": 2
+  "title": "Save edits"
 }
 ```
 
 ### `tasks.create`
 
-Create raised tasks. Reuse a request_id to retrieve the existing task on retry.
+Creates raised tasks in order. The request id identifies a creation across retries.
+
+Params type `CreateTasks`, result type `Vec<TaskEditResult>`.
 
 Errors: not_found, wrong_state, rejected
 
@@ -2248,9 +2273,9 @@ Errors: not_found, wrong_state, rejected
 ```json result
 [
   {
-    "task": "tsk_01M74XBRM00000000000000005",
     "number": 1,
-    "revision": 8
+    "revision": 8,
+    "task": "tsk_01M74XBRM00000000000000005"
   }
 ]
 ```
@@ -2806,60 +2831,17 @@ Errors: not_found
 }
 ```
 
-### `memories.list`
-
-An agent's memory in its two tiers: its long-term notes with their text, and the entries of its scratchpad that have not expired.
-
-Params type `ListMemories`, result type `Memories`.
-
-Errors: not_found
-
-```json params
-{
-  "agent": "agt_01M74XBRM00000000000000002",
-  "project": "prj_01M74XBRM00000000000000001"
-}
-```
-
-```json result
-{
-  "notes": [
-    {
-      "body": "Deploys go through `make ship`.",
-      "commit": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
-      "name": "deploys.md",
-      "sources": [
-        12,
-        40
-      ],
-      "written": 1794387601000
-    }
-  ],
-  "scratchpad": [
-    {
-      "expires": 1794992403000,
-      "id": 2,
-      "source": 41,
-      "text": "`make ship` needs the VPN on.",
-      "touched": 1794387603000,
-      "written": 1794387602000
-    }
-  ]
-}
-```
-
 ### `skills.list`
 
-Skills with their text: shared ones, or one scope's.
+Skills with their text, origin, revision and shadowing: resolved for a project, or one scope's.
 
 Params type `ListSkills`, result type `Skills`.
 
-Errors: not_found
+Errors: not_found, rejected
 
 ```json params
 {
-  "project": "prj_01M74XBRM00000000000000001",
-  "scope": "shared"
+  "project": "prj_01M74XBRM00000000000000001"
 }
 ```
 
@@ -2869,19 +2851,48 @@ Errors: not_found
     {
       "body": "---\nname: deploy\ndescription: How to deploy.\nversion: 3\n---\n",
       "description": "How to deploy.",
-      "skill": {
-        "name": "deploy",
-        "scope": "shared"
-      },
+      "name": "deploy",
+      "origin": "project",
+      "revision": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+      "shadowed": false,
+      "shadows": "library",
       "version": 3
     }
   ]
 }
 ```
 
+### `skills.read`
+
+One skill by name, resolved for a project or read from one scope.
+
+Params type `ReadSkill`, result type `SkillInfo`.
+
+Errors: not_found, rejected
+
+```json params
+{
+  "name": "deploy",
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{
+  "body": "---\nname: deploy\ndescription: How to deploy.\nversion: 3\n---\n",
+  "description": "How to deploy.",
+  "name": "deploy",
+  "origin": "project",
+  "revision": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+  "shadowed": false,
+  "shadows": "library",
+  "version": 3
+}
+```
+
 ### `skills.write`
 
-Writes a skill, new or changed, to the main branch as the builder. It is a git commit and an event, and agents started after it load the new text.
+Writes a skill, new or changed, to the library or a project override as the builder, guarded by base_revision.
 
 Params type `WriteSkill`, result type `SkillWritten`.
 
@@ -2889,11 +2900,10 @@ Errors: not_found, rejected, wrong_state
 
 ```json params
 {
+  "base_revision": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+  "name": "deploy",
   "project": "prj_01M74XBRM00000000000000001",
-  "skill": {
-    "name": "deploy",
-    "scope": "shared"
-  },
+  "scope": "project",
   "text": "---\nname: deploy\ndescription: How to deploy.\n---\n"
 }
 ```
@@ -3027,11 +3037,11 @@ The daemon ended a subscription itself.
 The client says hello with its protocol version and build. The daemon is the same build, so it welcomes it with its own.
 
 ```json client
-{"jsonrpc":"2.0","id":1,"method":"hello","params":{"client":"x100-app","protocol":3,"build":"3f9a1c2e5d4b","replace_if_idle":false}}
+{"jsonrpc":"2.0","id":1,"method":"hello","params":{"build":"3f9a1c2e5d4b","client":"x100-app","protocol":3,"replace_if_idle":false}}
 ```
 
 ```json daemon
-{"jsonrpc":"2.0","id":1,"result":{"protocol":3,"build":"3f9a1c2e5d4b","pid":4242,"replacing":false}}
+{"jsonrpc":"2.0","id":1,"result":{"build":"3f9a1c2e5d4b","pid":4242,"protocol":3,"replacing":false}}
 ```
 
 The client subscribes with no cursor. The result carries the snapshot: the daemon's state and each project's, here a project at its first event.
@@ -3041,23 +3051,23 @@ The client subscribes with no cursor. The result carries the snapshot: the daemo
 ```
 
 ```json daemon
-{"jsonrpc":"2.0","id":2,"result":{"subscription":1,"snapshot":{"daemon":{"seq":null,"machines":{},"harnesses":{},"cool_offs":[],"blocked":{},"allowances":[],"credentials":{},"projects":{},"settings":{"retire_at_context":50,"compact_at_context":40,"retire_after_tasks":10,"retire_after_age":{"secs":14400,"nanos":0},"stall_timeout":{"secs":300,"nanos":0},"upgrade_wait":{"secs":1200,"nanos":0},"default_wait_deadline":{"secs":86400,"nanos":0},"minimum_repeat":{"secs":300,"nanos":0},"start_pack_share":50,"last_turn_limit":{"secs":180,"nanos":0},"turns_without_progress":3,"stuck_review_after":{"secs":3600,"nanos":0},"stuck_queue_after":{"secs":7200,"nanos":0},"stuck_driver_after":{"secs":3600,"nanos":0},"stuck_renudge_after":{"secs":14400,"nanos":0},"cool_off":{"secs":600,"nanos":0},"terminal_drivers_per_login":4,"new_work_below":90,"chief_and_leads_below":97,"limit_fallback":{"secs":3600,"nanos":0},"memory_floor":2147483648,"disk_floor":53687091200,"projects_root":null,"run_without_sandbox":false,"sandbox_programs":[],"build_slots":2,"build_slots_dir":null,"build_memory_floor":8589934592,"build_output_cap":32212254720,"build_cleanup_margin":21474836480,"decision_threshold":70,"homebox":null,"github":null,"gitlab":false,"desktop_notifications":true,"accounts":[]},"jobs":{}},"projects":{"prj_01M74XBRM00000000000000001":{"seq":1,"project":{"identity":{"name":"Fernleaf","intent":""},"code_dir":null,"ceo":"agt_01M74XBRM00000000000000001","created":1794387601000,"settings":{"ask_me_about":"high_risk_only","budget":50000000,"allowed":["hns_00000000000000000000000002","hns_00000000000000000000000003"],"reflection":{"at_round_end":false,"when_stalled":false,"after_accepted":false,"every":"off","reshape_team":false},"review":{"merges":null,"check":null},"sandbox":{"show":[],"env":{},"build_room":null},"remote_repo":false},"preview":null,"team":{"ceo":"agt_01M74XBRM00000000000000001","members":{"agt_01M74XBRM00000000000000001":{"position":{"ceo":{"effort":{"min":"low","max":"max"}}},"retired":false}}},"homebox":null,"repository":null,"objective":null,"paused":null},"agents":{"agt_01M74XBRM00000000000000001":{"id":"agt_01M74XBRM00000000000000001","role":"Lead","charter":"Own Fernleaf's launch, from brief to a live site.","joined":1794387601000,"appearance":{"outline":"circle","hue":null},"state":"planned","inbox":{"items":{}},"items":{},"waits":{},"open_tasks":[],"drivers":[],"memories":{},"skills":[],"processes":{},"spent":{"cost":0,"usage":{"input":0,"output":0,"cache_read":0,"cache_write_short":0,"cache_write_long":0}}}},"drivers":{},"tasks":{},"messages":{},"chat":[],"jobs":{},"actions":{},"specs":{},"files":{},"skills":[],"spend":{"project":0,"leads":{}},"usage":{"input":0,"output":0,"cache_read":0,"cache_write_short":0,"cache_write_long":0},"rounds":{},"signals":[],"reflections":[],"first_message":"awaited","chief_range_set":false,"stops":[],"budgets_reached":[],"driver_wait_since":{},"reminded":[],"driver_wait_overdue":{},"failures_in_row":{},"team_history":[],"access":{"grants":{},"denied":{}},"environments":{"env_00000000000000000000000001":{"id":"env_00000000000000000000000001","name":"Local","kind":{"local":{}},"purpose":"compute","status":"active"}}}}}}}
+{"jsonrpc":"2.0","id":2,"result":{"snapshot":{"daemon":{"allowances":[],"blocked":{},"cool_offs":[],"credentials":{},"harnesses":{},"jobs":{},"machines":{},"projects":{},"seq":null,"settings":{"accounts":[],"build_cleanup_margin":21474836480,"build_memory_floor":8589934592,"build_output_cap":32212254720,"build_slots":2,"build_slots_dir":null,"chief_and_leads_below":97,"compact_at_context":40,"cool_off":{"nanos":0,"secs":600},"decision_threshold":70,"default_wait_deadline":{"nanos":0,"secs":86400},"desktop_notifications":true,"disk_floor":53687091200,"github":null,"gitlab":false,"homebox":null,"last_turn_limit":{"nanos":0,"secs":180},"limit_fallback":{"nanos":0,"secs":3600},"memory_floor":2147483648,"minimum_repeat":{"nanos":0,"secs":300},"new_work_below":90,"projects_root":null,"retire_after_age":{"nanos":0,"secs":14400},"retire_after_tasks":10,"retire_at_context":50,"run_without_sandbox":false,"sandbox_programs":[],"stall_timeout":{"nanos":0,"secs":300},"start_pack_share":50,"stuck_driver_after":{"nanos":0,"secs":3600},"stuck_queue_after":{"nanos":0,"secs":7200},"stuck_renudge_after":{"nanos":0,"secs":14400},"stuck_review_after":{"nanos":0,"secs":3600},"terminal_drivers_per_login":4,"turns_without_progress":3,"upgrade_wait":{"nanos":0,"secs":1200}}},"projects":{"prj_01M74XBRM00000000000000001":{"access":{"denied":{},"grants":{}},"actions":{},"agents":{"agt_01M74XBRM00000000000000001":{"appearance":{"hue":null,"outline":"circle"},"charter":"Own Fernleaf's launch, from brief to a live site.","drivers":[],"id":"agt_01M74XBRM00000000000000001","inbox":{"items":{}},"items":{},"joined":1794387601000,"open_tasks":[],"processes":{},"role":"Lead","skills":[],"spent":{"cost":0,"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}},"state":"planned","waits":{}}},"budgets_reached":[],"chat":[],"chief_range_set":false,"driver_wait_overdue":{},"driver_wait_since":{},"drivers":{},"environments":{"env_00000000000000000000000001":{"id":"env_00000000000000000000000001","kind":{"local":{}},"name":"Local","purpose":"compute","status":"active"}},"failures_in_row":{},"files":{},"first_message":"awaited","jobs":{},"messages":{},"project":{"ceo":"agt_01M74XBRM00000000000000001","code_dir":null,"created":1794387601000,"homebox":null,"identity":{"intent":"","name":"Fernleaf"},"objective":null,"paused":null,"preview":null,"repository":null,"settings":{"allowed":["hns_00000000000000000000000002","hns_00000000000000000000000003"],"ask_me_about":"high_risk_only","budget":50000000,"reflection":{"after_accepted":false,"at_round_end":false,"every":"off","reshape_team":false,"when_stalled":false},"remote_repo":false,"review":{"check":null,"merges":null},"sandbox":{"build_room":null,"env":{},"show":[]}},"team":{"ceo":"agt_01M74XBRM00000000000000001","members":{"agt_01M74XBRM00000000000000001":{"position":{"ceo":{"effort":{"max":"max","min":"low"}}},"retired":false}}}},"reflections":[],"reminded":[],"rounds":{},"seq":1,"signals":[],"skills":[],"specs":{},"spend":{"leads":{},"project":0},"stops":[],"tasks":{},"team_history":[],"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}}}},"subscription":1}}
 ```
 
 Every event after the snapshot follows as a notification, in order, once. The next two events of the project's log are 2 and 3.
 
 ```json daemon
-{"jsonrpc":"2.0","method":"events.event","params":{"log":"project","subscription":1,"project":"prj_01M74XBRM00000000000000001","envelope":{"seq":2,"at":1794387602000,"by":"builder","event":{"code_dir_set":{"dir":"/home/builder/x100/fernleaf"}}}}}
+{"jsonrpc":"2.0","method":"events.event","params":{"envelope":{"at":1794387602000,"by":"builder","event":{"code_dir_set":{"dir":"/home/builder/x100/fernleaf"}},"seq":2},"log":"project","project":"prj_01M74XBRM00000000000000001","subscription":1}}
 ```
 
 ```json daemon
-{"jsonrpc":"2.0","method":"events.event","params":{"log":"project","subscription":1,"project":"prj_01M74XBRM00000000000000001","envelope":{"seq":3,"at":1794387603000,"by":"builder","event":{"file_added":{"id":"fil_01M74XBTJG0000000000000003","name":"sketch.png","media_type":"image/png","size":48213,"hash":"sha256:sketch","added_by":"builder","attached_to":"msg_01M74XBTJG0000000000000002","evidence":null}}}}}
+{"jsonrpc":"2.0","method":"events.event","params":{"envelope":{"at":1794387603000,"by":"builder","event":{"file_added":{"added_by":"builder","attached_to":"msg_01M74XBTJG0000000000000002","evidence":null,"hash":"sha256:sketch","id":"fil_01M74XBTJG0000000000000003","media_type":"image/png","name":"sketch.png","size":48213}},"seq":3},"log":"project","project":"prj_01M74XBRM00000000000000001","subscription":1}}
 ```
 
 The builder opens an agent. The client follows its transcript from the start. The same connection carries both subscriptions.
 
 ```json client
-{"jsonrpc":"2.0","id":3,"method":"transcript.subscribe","params":{"project":"prj_01M74XBRM00000000000000001","agent":"agt_01M74XBRM00000000000000001","after":null}}
+{"jsonrpc":"2.0","id":3,"method":"transcript.subscribe","params":{"after":null,"agent":"agt_01M74XBRM00000000000000001","project":"prj_01M74XBRM00000000000000001"}}
 ```
 
 ```json daemon
@@ -3065,13 +3075,13 @@ The builder opens an agent. The client follows its transcript from the start. Th
 ```
 
 ```json daemon
-{"jsonrpc":"2.0","method":"transcript.entry","params":{"subscription":2,"position":42,"entry":{"at":1794387630000,"driver":"drv_01M74XBRM00000000000000004","item":{"type":"tool_call","call":"toolu_01","name":"bash","input":{"command":"cargo test"}}}}}
+{"jsonrpc":"2.0","method":"transcript.entry","params":{"entry":{"at":1794387630000,"driver":"drv_01M74XBRM00000000000000004","item":{"call":"toolu_01","input":{"command":"cargo test"},"name":"bash","type":"tool_call"}},"position":42,"subscription":2}}
 ```
 
 The builder denies an action that was already decided. The daemon answers with a typed error.
 
 ```json client
-{"jsonrpc":"2.0","id":4,"method":"actions.decide","params":{"project":"prj_01M74XBRM00000000000000001","action":"act_01M74XBRM0000000000000000A","decision":"denied"}}
+{"jsonrpc":"2.0","id":4,"method":"actions.decide","params":{"action":"act_01M74XBRM0000000000000000A","decision":"denied","project":"prj_01M74XBRM00000000000000001"}}
 ```
 
 ```json daemon
