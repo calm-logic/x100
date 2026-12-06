@@ -421,6 +421,7 @@ fn skills_can_be_listed_read_and_written_from_the_command_line() {
             "project",
             "--project",
             &id,
+            "--",
             override_body,
         ],
     );
@@ -449,6 +450,7 @@ fn skills_can_be_listed_read_and_written_from_the_command_line() {
             &id,
             "--base-revision",
             "0000000000000000000000000000000000000000",
+            "--",
             "---\nname: design\ndescription: Stale.\nversion: 1\n---\n\nStale.\n",
         ],
     );
@@ -466,6 +468,7 @@ fn skills_can_be_listed_read_and_written_from_the_command_line() {
             &id,
             "--base-revision",
             &rev,
+            "--",
             "---\nname: design\ndescription: Updated project design rules.\nversion: 1\n---\n\nUpdated.\n",
         ],
     );

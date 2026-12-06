@@ -231,6 +231,7 @@ fn cli_lists_reads_and_writes_skills_with_base_revision() {
         "project",
         "--project",
         &project_arg,
+        "--",
         override_body,
     ]);
     assert!(write.status.success(), "{write:?}");
@@ -250,6 +251,7 @@ fn cli_lists_reads_and_writes_skills_with_base_revision() {
         "project",
         "--project",
         &project_arg,
+        "--",
         "---\nname: design\ndescription: Stale.\n---\n\nStale.\n",
     ]);
     assert!(!conflict.status.success(), "missing --base must fail");
@@ -264,6 +266,7 @@ fn cli_lists_reads_and_writes_skills_with_base_revision() {
         &project_arg,
         "--base",
         &rev,
+        "--",
         "---\nname: design\ndescription: Custom v3.\n---\n\nUpdated rules.\n",
     ]);
     assert!(updated.status.success(), "{updated:?}");

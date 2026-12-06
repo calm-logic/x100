@@ -63,7 +63,7 @@ commands:
                                    list skills: name, origin, version, revision, shadows, description
   skills read NAME [--project ID] [--scope library|project] [--json]
                                    print a skill's SKILL.md, or JSON with --json
-  skills write NAME --scope library|project [--project ID] [--base REV] TEXT|-
+  skills write NAME --scope library|project [--project ID] [--base REV] [--] TEXT|-
                                    write a skill, print version and commit id
 
 Output is one record per line, fields separated by a tab. The project defaults to $X100_PROJECT,
@@ -381,12 +381,7 @@ fn flags(rest: Vec<String>) -> Result<Flags, String> {
                 f.positional.extend(it);
                 break;
             }
-            other
-                if other.starts_with('-')
-                    && other != "-"
-                    && !other.starts_with("---\n")
-                    && !other.starts_with("---\r\n") =>
-            {
+            other if other.starts_with('-') && other != "-" => {
                 return Err(format!("unknown option {other}"));
             }
             _ => f.positional.push(a),
