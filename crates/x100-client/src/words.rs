@@ -366,14 +366,12 @@ pub fn ask_me_about(level: AskMeAbout) -> &'static str {
     }
 }
 
-/// Which merges wait for the builder, as Settings names the choice. `None` follows Ask me about.
-pub fn merge_review(review: Option<x100_core::review::MergeReview>) -> &'static str {
-    use x100_core::review::MergeReview as M;
+/// Whether merges wait for the builder, as Settings names the choice. `None` follows Ask me about.
+pub fn merge_review(review: Option<bool>) -> &'static str {
     match review {
         None => "as Ask me about says",
-        Some(M::None) => "none",
-        Some(M::Main) => "the chief's report into main",
-        Some(M::All) => "every merge",
+        Some(false) => "off",
+        Some(true) => "on",
     }
 }
 

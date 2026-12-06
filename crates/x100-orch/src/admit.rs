@@ -147,7 +147,7 @@ fn rules(
     let settings = (shared.settings)();
     let verdict = match w.read(|s| x100_gate::assess(s, &action, workspace.as_deref())) {
         // With no decision model to ask, the rules settle it here, as asking would at once.
-        Verdict::Ask(pending) if settings.decision_model.is_none() => {
+        Verdict::Ask(pending) if settings.active_decision_model().is_none() => {
             Verdict::Ruled(pending.resolve(Asked::NotConnected, settings.decision_threshold))
         }
         verdict => verdict,

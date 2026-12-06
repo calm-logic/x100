@@ -55,7 +55,7 @@ pub async fn connect(
     };
     let (vault, log) = (hub.vault.clone(), hub.log.clone());
     blocking(move || {
-        let mut list = log.with_state(|d| d.settings().configured_decision_models());
+        let mut list = log.with_state(|d| d.settings().decision_models.clone());
         let old = list
             .iter()
             .find(|m| m.provider == p.provider)
@@ -92,7 +92,7 @@ pub async fn connect(
 pub async fn disconnect(hub: &Hub, p: DisconnectDecisionModel) -> Result<Done, RpcError> {
     let (vault, log) = (hub.vault.clone(), hub.log.clone());
     blocking(move || {
-        let current = log.with_state(|d| d.settings().configured_decision_models());
+        let current = log.with_state(|d| d.settings().decision_models.clone());
         let (removed, kept): (Vec<_>, Vec<_>) = match p.provider {
             Some(provider) => current.into_iter().partition(|m| m.provider == provider),
             None => (current, Vec::new()),
@@ -116,7 +116,7 @@ pub async fn disconnect(hub: &Hub, p: DisconnectDecisionModel) -> Result<Done, R
 pub async fn set_enabled(hub: &Hub, p: SetDecisionModelEnabled) -> Result<Done, RpcError> {
     let log = hub.log.clone();
     blocking(move || {
-        let mut list = log.with_state(|d| d.settings().configured_decision_models());
+        let mut list = log.with_state(|d| d.settings().decision_models.clone());
         let Some(entry) = list.iter_mut().find(|m| m.provider == p.provider) else {
             return Err(RpcError::new(
                 ErrorCode::NotFound,
@@ -151,7 +151,7 @@ fn forget(vault: &Vault, log: &DaemonLog, credential: CredentialRef) {
 /// When the builder removes the decision model's key from Credentials, the model is
 /// disconnected with it, so the setting never names a key that is gone.
 pub(super) fn removed(log: &DaemonLog, credential: CredentialRef) -> Result<(), RpcError> {
-    let current = log.with_state(|d| d.settings().configured_decision_models());
+    let current = log.with_state(|d| d.settings().decision_models.clone());
     let kept: Vec<_> = current
         .iter()
         .copied()

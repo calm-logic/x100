@@ -207,13 +207,6 @@ impl Tier {
             Tier::Top => "Top",
         }
     }
-
-    /// A harness recorded before catalogues stated tiers is read as mid tier, which bars none of
-    /// its models from the chief, as nothing did then. The daemon states every harness's catalogue
-    /// afresh each time it starts, so this lasts only until then.
-    fn before_tiers() -> Tier {
-        Tier::Mid
-    }
 }
 
 /// One model a harness runs, at each effort level it offers, with that level's price.
@@ -221,7 +214,6 @@ impl Tier {
 pub struct ModelOffer {
     pub model: ModelName,
     /// Its class, as the harness's adapter states it.
-    #[serde(default = "Tier::before_tiers")]
     pub tier: Tier,
     pub context_window: u64,
     /// How long the provider keeps this model's prompt cache. A driver of it is kept warm this

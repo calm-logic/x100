@@ -96,13 +96,17 @@ pub fn reconcile(vault: &Vault, log: &DaemonLog) -> Result<(), Error> {
             )?;
             // The decision model's or an integration's key is gone with it, so it is not
             // connected.
-            if log.with_state(|d| {
+            let kept: Vec<_> = log.with_state(|d| {
                 d.settings()
-                    .decision_model
-                    .is_some_and(|m| m.credential == c.reference)
-            }) {
-                let none = DaemonSetting::DecisionModel(None);
-                log.append(Actor::Daemon, DaemonEvent::SettingChanged(none))?;
+                    .decision_models
+                    .iter()
+                    .filter(|m| m.credential != c.reference)
+                    .cloned()
+                    .collect()
+            });
+            if kept.len() != log.with_state(|d| d.settings().decision_models.len()) {
+                let kept = DaemonSetting::DecisionModels(kept);
+                log.append(Actor::Daemon, DaemonEvent::SettingChanged(kept))?;
             }
             if let Some(none) =
                 log.with_state(|d| crate::methods::integration_without(d.settings(), c.reference))

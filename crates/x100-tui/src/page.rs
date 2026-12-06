@@ -86,8 +86,6 @@ pub enum Setting {
     MergeReview,
     /// Set the check command, or change the one in force.
     Check,
-    /// Which merges the check gates: every merge, or the merge into main alone.
-    CheckGates,
     ClearCheck,
     EnvironmentHttp(x100_core::id::EnvironmentId),
     /// What the project's sandboxes show read-only, then their variables, then the build room.

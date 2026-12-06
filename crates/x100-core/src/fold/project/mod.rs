@@ -317,11 +317,8 @@ impl ProjectState {
         Ok(state)
     }
 
-    /// Whether `e` may be appended next: the rules a new event is held to that a stored log is
-    /// not. A log written before a rule existed may break it, and still folds, so the rule is
-    /// checked here, before the event is written, and never by [`Self::apply`] on replay.
-    ///
-    pub fn admit(&self, e: &Envelope<ProjectEvent>) -> Result<(), FoldError> {
+    /// The rules an event is held to before it changes the state.
+    fn admit(&self, e: &Envelope<ProjectEvent>) -> Result<(), FoldError> {
         let refuse = |cause| {
             Err(FoldError {
                 seq: e.seq,
@@ -334,12 +331,6 @@ impl ProjectState {
             return Ok(());
         };
         match &e.event {
-            // Every driver starts within its agent's effort range, but the builder's chat pick
-            // may run the chief beyond it without widening it. Admission, not apply: until
-            // PRD-83 the override was a builder message at that effort waiting in the chief's
-            // inbox, so a log written then may hold a start this rule would refuse, and it must
-            // still open as it was.
-            // Admission only: a log written before the rule still reads, with its titles as they were.
             ProjectEvent::SpecWritten(rev) => {
                 if let Some(item) = crate::spec::untitled_items(rev).first() {
                     return refuse(Corrupt::Untitled(format!(
@@ -379,9 +370,9 @@ impl ProjectState {
             }
             ProjectEvent::DriverStarted(d) => {
                 if let Some(range) = project.team.effort(d.agent) {
-                    // The builder's pick may hold the chief to an effort outside its range, and
-                    // a turn held to the pick's model to the model's nearest level when it
-                    // offers none inside.
+                    // Every driver starts within its agent's effort range, but the builder's
+                    // pick may hold the chief to an effort outside its range, and a turn held to
+                    // the pick's model to the model's nearest level when it offers none inside.
                     let picked = project.chat_pick.as_ref().is_some_and(|c| {
                         let chief = project.ceo == d.agent;
                         let held = match d.chosen {
@@ -410,7 +401,7 @@ impl ProjectState {
     }
 
     /// Applies the next event of the log and says what it changed. Events must come in order,
-    /// each once. A new event is first [admitted](Self::admit); a stored one is only applied.
+    /// each once.
     pub fn apply(&mut self, e: &Envelope<ProjectEvent>) -> Result<Changes<ProjectPart>, FoldError> {
         let expected = expected_after(self.seq);
         if e.seq != expected {
@@ -420,6 +411,7 @@ impl ProjectState {
                 cause: Corrupt::OutOfOrder { expected },
             });
         }
+        self.admit(e)?;
         let mut ch = Changes::new();
         ch.part(ProjectPart::Log);
         let stamp = Stamp {
@@ -510,7 +502,7 @@ impl ProjectState {
                 Ok(())
             }
             P::BuildOutputKept { agent, .. } => self.agent_mut(*agent).map(|_| ()),
-            P::OneOffCalled(_) | P::CredentialUsed(_) | P::Removed { .. } => Ok(()),
+            P::OneOffCalled(_) | P::CredentialUsed(_) => Ok(()),
             P::ChiefRated(r) => self.chief_rated(r, ch),
             P::Charged(c) => self.charged(c, ch),
             P::BudgetReached(_) => {

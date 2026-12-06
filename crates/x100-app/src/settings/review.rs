@@ -1,6 +1,6 @@
-//! Settings, Review before merge (R7): which merges wait for the builder's review, and the check
-//! command that must pass before a merge, with its directory picker, time limit, network and which
-//! merges it gates. Changes save automatically in real time.
+//! Settings, Review before merge (R7): whether merges wait for the builder's review, and the check
+//! command that must pass before a merge, with its directory picker, time limit and network.
+//! Changes save automatically in real time.
 
 use std::path::PathBuf;
 
@@ -9,31 +9,24 @@ use x100_client::{Change, words};
 use x100_core::fold::ProjectPart;
 use x100_core::id::ProjectId;
 use x100_core::project::SettingChange;
-use x100_core::review::{CheckCommand, CheckGates, DEFAULT_CHECK_LIMIT, MergeReview, Review};
+use x100_core::review::{CheckCommand, DEFAULT_CHECK_LIMIT, Review};
 
 use crate::input::{InputEvent, TextInput};
 use crate::notice::{self, Outcome};
 use crate::session::{Session, SessionEvent};
 use crate::settings::ui;
 
-const CHOICES: [(Option<MergeReview>, &str, &str); 4] = [
+const CHOICES: [(Option<bool>, &str, &str); 3] = [
     (None, "review-follows", "As Ask me about says"),
-    (Some(MergeReview::None), "review-none", "None"),
-    (Some(MergeReview::Main), "review-main", "Into main"),
-    (Some(MergeReview::All), "review-all", "Every merge"),
+    (Some(false), "review-off", "Off"),
+    (Some(true), "review-on", "On"),
 ];
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum OpenMenu {
-    Merges,
-    Gates,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ReviewModel {
     pub review: Review,
     /// What waits now, the builder's choice or the one "Ask me about" gives.
-    pub in_force: Option<MergeReview>,
+    pub in_force: bool,
     pub code_dir: Option<PathBuf>,
 }
 
@@ -45,8 +38,7 @@ pub struct ReviewPart {
     dir: String,
     limit: Entity<TextInput>,
     network: bool,
-    gates: CheckGates,
-    open_menu: Option<OpenMenu>,
+    merges_menu_open: bool,
     debounce: Option<Task<()>>,
     outcome: Option<Outcome>,
     _subscriptions: Vec<Subscription>,
@@ -83,8 +75,7 @@ impl ReviewPart {
             dir: String::new(),
             limit,
             network: false,
-            gates: CheckGates::default(),
-            open_menu: None,
+            merges_menu_open: false,
             debounce: None,
             outcome: None,
             _subscriptions: subscriptions,
@@ -114,7 +105,7 @@ impl ReviewPart {
                 let p = s.projects.get(&project)?.project()?;
                 Some(ReviewModel {
                     review: p.settings.review.clone(),
-                    in_force: Some(p.settings.merge_review()),
+                    in_force: p.settings.merges_wait(),
                     code_dir: p.code_dir.clone(),
                 })
             })
@@ -134,7 +125,6 @@ impl ReviewPart {
     fn fill(&mut self, cx: &mut Context<Self>) {
         let check = self.model.review.check.clone();
         self.network = check.as_ref().is_some_and(|c| c.network);
-        self.gates = check.as_ref().map(|c| c.gates).unwrap_or_default();
         let (command, dir, limit) = match check {
             Some(c) => (
                 c.command,
@@ -159,19 +149,13 @@ impl ReviewPart {
         }));
     }
 
-    pub fn choose(&mut self, review: Option<MergeReview>, cx: &mut Context<Self>) {
-        self.open_menu = None;
+    pub fn choose(&mut self, review: Option<bool>, cx: &mut Context<Self>) {
+        self.merges_menu_open = false;
         self.send(SettingChange::MergeReview(review), cx);
     }
 
     pub fn set_network(&mut self, on: bool, cx: &mut Context<Self>) {
         self.network = on;
-        self.save(false, cx);
-    }
-
-    pub fn set_gates(&mut self, gates: CheckGates, cx: &mut Context<Self>) {
-        self.open_menu = None;
-        self.gates = gates;
         self.save(false, cx);
     }
 
@@ -243,7 +227,6 @@ impl ReviewPart {
             dir: self.dir.trim().into(),
             limit,
             network: self.network,
-            gates: self.gates,
         };
         if self.model.review.check.as_ref() == Some(&check) {
             self.outcome = None;
@@ -280,24 +263,16 @@ impl Render for ReviewPart {
             .iter()
             .position(|(r, ..)| *r == m.review.merges)
             .unwrap_or(0);
-        let waits = match m.in_force {
-            Some(MergeReview::None) | None => {
-                "Currently no merge waits for you; each lands once its check passes."
-            }
-            Some(MergeReview::Main) => {
-                "Currently the chief's report into main waits for your review; agent-to-agent merges go through."
-            }
-            Some(MergeReview::All) => "Currently every merge waits for your review.",
+        let waits = if m.in_force {
+            "Currently every merge waits for your review."
+        } else {
+            "Currently no merge waits for you; each lands once its check passes."
         };
         let set = m.review.check.is_some();
         let now = match &m.review.check {
             Some(c) => format!(
-                "Active: \u{201c}{}\u{201d} before {}, limit {}, {}.",
+                "Active: \u{201c}{}\u{201d} before every merge, limit {}, {}.",
                 c.command,
-                match c.gates {
-                    CheckGates::Every => "every merge",
-                    CheckGates::Main => "merge into main",
-                },
                 words::duration(c.limit),
                 if c.network {
                     "with network"
@@ -313,13 +288,13 @@ impl Render for ReviewPart {
             "review-switch".into(),
             CHOICES[chosen].2,
             175.,
-            self.open_menu == Some(OpenMenu::Merges),
+            self.merges_menu_open,
             cx.listener(|this, _, _, cx| {
-                this.open_menu = Some(OpenMenu::Merges);
+                this.merges_menu_open = true;
                 cx.notify();
             }),
             cx.listener(|this, _, _, cx| {
-                this.open_menu = None;
+                this.merges_menu_open = false;
                 cx.notify();
             }),
             CHOICES
@@ -338,48 +313,12 @@ impl Render for ReviewPart {
                 .collect(),
         );
 
-        let gates = self.gates;
-        let gate_label = match gates {
-            CheckGates::Every => "Every merge",
-            CheckGates::Main => "Into main only",
-        };
-        let gates_dropdown = ui::dropdown(
-            "check-gates-trigger",
-            "check-gates-switch".into(),
-            gate_label,
-            145.,
-            self.open_menu == Some(OpenMenu::Gates),
-            cx.listener(|this, _, _, cx| {
-                this.open_menu = Some(OpenMenu::Gates);
-                cx.notify();
-            }),
-            cx.listener(|this, _, _, cx| {
-                this.open_menu = None;
-                cx.notify();
-            }),
-            [
-                (CheckGates::Every, "check-every", "Every merge"),
-                (CheckGates::Main, "check-main", "Into main only"),
-            ]
-            .into_iter()
-            .map(|(g, key, label)| {
-                ui::dropdown_option(
-                    key,
-                    key.to_owned(),
-                    label,
-                    g == gates,
-                    cx.listener(move |this, _, _, cx| this.set_gates(g, cx)),
-                )
-            })
-            .collect(),
-        );
-
         let network = self.network;
         let dir_value = (!self.dir.is_empty()).then(|| self.dir.clone());
         let mut rows = vec![
             ui::row(
                 "help-review-merges",
-                "Merges that wait for you",
+                "Review merges before landing",
                 Some(SharedString::from(format!(
                     "Only you set this. Until you choose, Ask me about decides. {waits}"
                 ))),
@@ -424,15 +363,6 @@ impl Render for ReviewPart {
                     "Such as 30m or 90s; past it the check is stopped and you are told.",
                 )),
                 ui::input_box("check-limit".into(), Some(110.), self.limit.clone()),
-            )
-            .into_any_element(),
-            ui::row(
-                "help-check-gates",
-                "Checks before",
-                Some(SharedString::from(
-                    "Into main only unless you choose every merge, which runs it for each worker's merge.",
-                )),
-                gates_dropdown,
             )
             .into_any_element(),
             ui::row(

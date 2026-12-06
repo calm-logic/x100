@@ -79,7 +79,7 @@ async fn one_real_call(provider: DecisionProvider, name: &str) {
     options.startup_timeout = WAIT;
     let client = x100_client::Client::connect(options).await.unwrap();
     let connected = client
-        .with_state(|s| s.daemon.settings().decision_model)
+        .with_state(|s| s.daemon.settings().active_decision_model())
         .expect("a decision model is connected in the prepared directory");
     assert_eq!(connected.provider, provider, "the wrong one is connected");
 

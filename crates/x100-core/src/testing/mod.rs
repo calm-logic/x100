@@ -104,8 +104,7 @@ impl LogBuilder {
         make(Ulid::from_parts(self.now.as_millis(), self.serial))
     }
 
-    /// Appends one event a second after the last, and folds it, held to the rules of a new event
-    /// as the daemon's log holds it.
+    /// Appends one event a second after the last, and folds it.
     ///
     /// # Panics
     ///
@@ -118,11 +117,7 @@ impl LogBuilder {
             by,
             event,
         };
-        if let Err(e) = self
-            .state
-            .admit(&envelope)
-            .and_then(|()| self.state.apply(&envelope).map(drop))
-        {
+        if let Err(e) = self.state.apply(&envelope) {
             panic!("{e}\n{envelope:#?}");
         }
         self.log.push(envelope);

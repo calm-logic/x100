@@ -14,7 +14,7 @@ use x100_core::comment::{Comment, Target};
 use x100_core::credential::{
     Credential, CredentialScope, CredentialUse, Projects, Refusal, UseOutcome, Via,
 };
-use x100_core::decision::{DecisionModel, DecisionProvider};
+use x100_core::decision::{ConfiguredDecisionModel, DecisionProvider};
 use x100_core::driver::{
     Driver, DriverEvent, Failure, Handoff, HandoffCause, InFlight, Incompatible, Purpose,
     RetireReason, StartReason, TakeoverCause, Unfit, View,
@@ -824,7 +824,6 @@ fn project_events() -> Vec<ProjectEvent> {
                 dir: "".into(),
                 limit: Duration::from_secs(1800),
                 network: true,
-                gates: x100_core::review::CheckGates::Main,
             },
         ))),
         P::SettingChanged(SettingChange::Check(None)),
@@ -1067,10 +1066,6 @@ fn project_events() -> Vec<ProjectEvent> {
         }),
         P::EvidenceRemoved {
             evidence: x100_core::id::EvidenceId::from_u128(1),
-        },
-        P::Removed {
-            migration: "2026-11-29".into(),
-            what: "driver_set".into(),
         },
         P::ActionProposed(Action {
             id: ActionId::from_u128(2),
@@ -1354,11 +1349,12 @@ fn daemon_events() -> Vec<DaemonEvent> {
         }),
         D::SettingChanged(DaemonSetting::TerminalDriversPerLogin(1)),
         D::SettingChanged(DaemonSetting::ProjectsRoot("/home/b/code".into())),
-        D::SettingChanged(DaemonSetting::DecisionModel(Some(DecisionModel {
+        D::SettingChanged(DaemonSetting::DecisionModels(vec![ConfiguredDecisionModel {
             provider: DecisionProvider::OpenAi,
             credential: CredentialRef::from_u128(2),
-        }))),
-        D::SettingChanged(DaemonSetting::DecisionModel(None)),
+            enabled: true,
+        }])),
+        D::SettingChanged(DaemonSetting::DecisionModels(Vec::new())),
         D::SettingChanged(DaemonSetting::DecisionThreshold(Percent::new(80).unwrap())),
         D::SettingChanged(DaemonSetting::DesktopNotifications(false)),
         D::JobScheduled(Job {
@@ -1577,49 +1573,13 @@ fn every_daemon_event_round_trips() {
     round_trip(&daemon_events(), daemon_variant, 25);
 }
 
-/// A project's log outlives the build that wrote it: a report recorded before recordings existed
-/// has no `shown`, and must still fold.
+/// A pick that does not fix subagents is written without the flag; a pick with no model fixes
+/// nothing.
 #[test]
-fn a_report_stored_without_recordings_still_reads() {
-    let stored = r#"{"outcome":"completed","summary":"Built the page."}"#;
-    let report: x100_core::task::Report = serde_json::from_str(stored).expect("an older report");
-    assert_eq!(report.shown, x100_core::evidence::Shown::Nothing);
-    assert_eq!(report.summary, "Built the page.");
-}
-
-/// A harness recorded before catalogues stated tiers reads as mid tier, and a key's use recorded
-/// when every use had a driver still reads with its driver.
-#[test]
-fn a_model_stored_without_a_tier_and_a_use_stored_with_a_driver_still_read() {
-    let stored = r#"{"model":"m","context_window":1000,"cache_lifetime":{"secs":300,"nanos":0},
-        "levels":[]}"#;
-    let offer: ModelOffer = serde_json::from_str(stored).expect("an older model");
-    assert_eq!(offer.tier, Tier::Mid);
-    let driver = DriverId::from_u128(2);
-    let used = CredentialUse {
-        credential: CredentialRef::from_u128(1),
-        agent: AgentId::from_u128(1),
-        driver: Some(driver),
-        via: Via::Proxy {
-            host: "api.example.com".into(),
-        },
-        outcome: UseOutcome::Injected,
-    };
-    let stored = format!(
-        r#"{{"credential":"{}","agent":"{}","driver":"{driver}","via":{{"proxy":{{"host":"api.example.com"}}}},"outcome":"injected"}}"#,
-        used.credential, used.agent
-    );
-    let read: CredentialUse = serde_json::from_str(&stored).expect("an older use");
-    assert_eq!(read, used);
-}
-
-/// A chat pick stored before subagents could be fixed to it reads as not fixing them, and one
-/// that does not fix them is stored as it was before; a pick with no model fixes nothing.
-#[test]
-fn a_chat_pick_without_the_flag_reads_as_subagents_free() {
+fn a_chat_pick_writes_the_flag_only_when_it_fixes_subagents() {
     use x100_core::message::ChatPick;
     let old: ChatPick = serde_json::from_str(r#"{"model":"claude-opus-5-5","effort":"high"}"#)
-        .expect("an older pick reads");
+        .expect("a pick without the flag reads");
     assert!(!old.fix_subagents);
     assert_eq!(
         serde_json::to_string(&old).unwrap(),

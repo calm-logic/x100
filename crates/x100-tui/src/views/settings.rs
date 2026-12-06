@@ -12,18 +12,14 @@ use crate::page::{BOLD, DIM, GOOD, Page, Setting, Target, WARN, cell, span, span
 /// which merges it gates (R7).
 fn review(page: &mut Page, s: &x100_core::project::Settings) {
     page.blank().heading("Review before merge");
-    let waits = match s.merge_review() {
-        x100_core::review::MergeReview::None => "none",
-        x100_core::review::MergeReview::Main => "into main",
-        x100_core::review::MergeReview::All => "every merge",
-    };
+    let waits = if s.merges_wait() { "on" } else { "off" };
     let chosen = match s.review.merges {
         None => format!("as Ask me about says: {waits}"),
         Some(_) => waits.to_owned(),
     };
     page.row(
         spans(vec![
-            span(cell("  Merges that wait for you", 28), Default::default()),
+            span(cell("  Review merges before landing", 32), Default::default()),
             span(chosen, BOLD),
         ]),
         Target::Setting(Setting::MergeReview),
@@ -39,23 +35,12 @@ fn review(page: &mut Page, s: &x100_core::project::Settings) {
     };
     page.row(
         spans(vec![
-            span(cell("  Check before a merge", 28), Default::default()),
+            span(cell("  Check before a merge", 32), Default::default()),
             span(check, BOLD),
         ]),
         Target::Setting(Setting::Check),
     );
     if let Some(c) = &s.review.check {
-        let gates = match c.gates {
-            x100_core::review::CheckGates::Every => "every merge",
-            x100_core::review::CheckGates::Main => "into main only",
-        };
-        page.row(
-            spans(vec![
-                span(cell("  The check runs before", 28), Default::default()),
-                span(gates, BOLD),
-            ]),
-            Target::Setting(Setting::CheckGates),
-        );
         page.row(
             spans(vec![span("  Clear the check", Default::default())]),
             Target::Setting(Setting::ClearCheck),
@@ -341,7 +326,7 @@ pub fn page(c: &Ctx, ig: &crate::integrations::Integrations) -> Page {
     }
 
     page.blank().heading("Decision model");
-    let model = c.d.settings().decision_model.as_ref();
+    let model = c.d.settings().active_decision_model();
     page.row(
         spans(vec![
             span("  ", Default::default()),

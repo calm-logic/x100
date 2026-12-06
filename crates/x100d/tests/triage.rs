@@ -25,7 +25,7 @@ use x100_core::event::ProjectEvent;
 use x100_core::harness::OneOffPurpose;
 use x100_core::id::{AgentId, ProjectId};
 use x100_core::project::SettingChange;
-use x100_core::review::{CheckCommand, CheckGates, MergeReview};
+use x100_core::review::{CheckCommand};
 use x100_core::task::TaskState;
 use x100_core::transcript::Item;
 use x100_proto::{
@@ -442,7 +442,7 @@ async fn jev_auto_retries_flaky_merge_check_once_and_lands() {
     r.client
         .request(ChangeProjectSetting {
             project,
-            change: SettingChange::MergeReview(Some(MergeReview::None)),
+            change: SettingChange::MergeReview(Some(false)),
         })
         .await
         .unwrap();
@@ -459,7 +459,6 @@ async fn jev_auto_retries_flaky_merge_check_once_and_lands() {
                 dir: Default::default(),
                 limit: Duration::from_secs(30),
                 network: false,
-                gates: CheckGates::Main,
             })),
         })
         .await

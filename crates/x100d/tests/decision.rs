@@ -290,7 +290,7 @@ async fn each_decision_model_classifies_what_no_rule_covers() {
             .expect("connected");
         r.client
             .wait_for(WAIT, |s| {
-                let m = s.daemon.settings().decision_model?;
+                let m = s.daemon.settings().active_decision_model()?;
                 (m.provider == provider && m.credential == credential).then_some(())
             })
             .await

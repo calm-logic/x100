@@ -154,7 +154,10 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
             !picked && need.purpose == Purpose::Work && matches!(a.delegator, Party::Agent(_))
         })
         .map(|a| {
-            crate::tier::delegated(delegated_parent_tier(world, a), team.is_manager(need.agent))
+            crate::tier::delegated(
+                a.parent_tier.unwrap_or(Tier::Mid),
+                team.is_manager(need.agent),
+            )
         });
     // An agent held to a picked model keeps the decision model's advice on its effort when that
     // model offers the level; otherwise rule 1 chooses among the levels it does offer.
@@ -261,37 +264,6 @@ fn not_offered(world: &World, need: &Need, why: Vec<Incompatible>) -> Vec<Incomp
         return why;
     }
     vec![Incompatible::PickNotOffered(model.clone())]
-}
-
-/// Return the tier that was in force when an older assignment was delegated.
-///
-/// New assignments carry this directly. Older logs do not, but they still retain the delegator's
-/// driver records, including ended drivers, so recover the most recent recorded work model before
-/// using the deterministic Mid fallback. Looking only at live drivers would make a restart erase
-/// a previously recorded Top parent and silently route its leaf at Small.
-fn delegated_parent_tier(world: &World, assignment: &x100_core::task::Assignment) -> Tier {
-    assignment
-        .parent_tier
-        .or_else(|| {
-            let Party::Agent(parent) = assignment.delegator else {
-                return None;
-            };
-            world
-                .project
-                .agent(parent)?
-                .drivers
-                .iter()
-                .rev()
-                .find_map(|id| {
-                    let driver = world.project.driver(*id)?;
-                    (driver.driver.purpose == Purpose::Work).then(|| {
-                        world
-                            .daemon
-                            .model_tier(driver.driver.harness, &driver.driver.model)
-                    })?
-                })
-        })
-        .unwrap_or(Tier::Mid)
 }
 
 /// Whether the warm driver may take the next turn: rules 1 to 5 (it holds its room, and the

@@ -412,7 +412,7 @@ fn invalid(setting: &DaemonSetting) -> Option<&'static str> {
             Some("the confidence threshold must be from 50 to 95 percent")
         }
         // Its key goes into the vault with it, scoped to its host, so it has methods of its own.
-        DaemonSetting::DecisionModel(_) | DaemonSetting::DecisionModels(_) => Some(
+        DaemonSetting::DecisionModels(_) => Some(
             "configure a decision model with decision_model.connect, .disconnect or .set_enabled",
         ),
         DaemonSetting::Homebox(_) | DaemonSetting::GitHub(_) | DaemonSetting::GitLab(_) => Some(

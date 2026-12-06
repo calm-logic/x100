@@ -459,12 +459,10 @@ impl Loop {
         mut ctl: mpsc::UnboundedReceiver<Ctl>,
         mut msgs: mpsc::UnboundedReceiver<Msg>,
     ) {
-        // Waits whose end a stopped daemon wrote but did not act on, and approvals it did not
-        // carry out.
+        // Approvals a stopped daemon did not carry out.
         let limits = crate::watchdog::Limits::of(&(self.shared.settings)());
         self.commit(move |s, clock| {
-            let mut events = settle::reconcile(s, clock);
-            events.extend(crate::decide::unfinished(s, clock));
+            let mut events = crate::decide::unfinished(s, clock);
             events.extend(crate::reflect::schedule_job(s, clock));
             // Promotions a daemon stopped before it appended them.
             events.extend(crate::tools::promoted(s, clock));

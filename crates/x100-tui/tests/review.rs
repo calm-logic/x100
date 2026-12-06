@@ -1,6 +1,6 @@
 //! Review before merge (R7) in the terminal, against a real daemon on the fake harness: Settings
-//! sets which merges wait and the check command by their keys, into main only until the builder
-//! chooses every merge; the worker's landing on main waits in the list of what needs the builder, and
+//! sets whether merges wait and the check command by their keys; the worker's landing on main waits
+//! in the list of what needs the builder, and
 //! Enter opens its review, with the check that passed and the file with the whole of its output,
 //! the generated lockfile named and not shown, and the page's lines; `c` comments on a line,
 //! which the worker that wrote it answers; `b` sends the merge back, and the work comes back up
@@ -79,28 +79,20 @@ fn a_merge_is_reviewed_commented_on_sent_back_and_approved_in_the_terminal() {
     screen.tui.app.set_tab(Tab::Settings);
     assert!(screen.select(&Target::Setting(Setting::MergeReview)));
     screen.press(KeyCode::Enter);
-    screen.wait_for("none wait", |t| {
-        t.contains("Merges that wait for you  none")
+    screen.wait_for("review is off", |t| {
+        t.contains("Review merges before landing  off")
     });
     screen.press(KeyCode::Enter);
-    screen.wait_for("merges into main wait", |t| {
-        t.contains("Merges that wait for you  into main")
+    screen.wait_for("review is on", |t| {
+        t.contains("Review merges before landing  on")
     });
     assert!(screen.select(&Target::Setting(Setting::Check)));
     screen.press(KeyCode::Enter);
     screen.type_text("echo 'test page::title ... ok'; echo 'test result: ok. 1 passed'");
     screen.press(KeyCode::Enter);
     screen.press(KeyCode::Enter);
-    screen.wait_for("the check is set, into main only until chosen", |t| {
-        t.contains("Check before a merge")
-            && t.contains("echo 'test page::title ... ok'")
-            && t.contains("The check runs before     into main only")
-    });
-    // Before every merge, so the worker's merge into Tech's branch is checked too.
-    assert!(screen.select(&Target::Setting(Setting::CheckGates)));
-    screen.press(KeyCode::Enter);
-    screen.wait_for("the check runs before every merge", |t| {
-        t.contains("The check runs before     every merge")
+    screen.wait_for("the check is set", |t| {
+        t.contains("Check before a merge") && t.contains("echo 'test page::title ... ok'")
     });
 
     let question = run

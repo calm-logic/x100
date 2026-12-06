@@ -80,7 +80,7 @@ impl App {
                     Setting::DecisionModel => {
                         if self
                             .client
-                            .with_state(|s| s.daemon.settings().decision_model.is_some())
+                            .with_state(|s| s.daemon.settings().active_decision_model().is_some())
                         {
                             self.spawn(async move {
                                 client.disconnect_decision_model().await?;
@@ -99,12 +99,10 @@ impl App {
                     }),
                     Setting::Objective => self.ask_objective(project),
                     Setting::MergeReview => {
-                        use x100_core::review::MergeReview as M;
                         let next = match settings.review.merges {
-                            None => Some(M::None),
-                            Some(M::None) => Some(M::Main),
-                            Some(M::Main) => Some(M::All),
-                            Some(M::All) => None,
+                            None => Some(false),
+                            Some(false) => Some(true),
+                            Some(true) => None,
                         };
                         self.change(project, SettingChange::MergeReview(next));
                     }
@@ -115,16 +113,6 @@ impl App {
                             Then::CheckCommand,
                             &now,
                         );
-                    }
-                    Setting::CheckGates => {
-                        use x100_core::review::CheckGates as G;
-                        if let Some(mut check) = settings.review.check {
-                            check.gates = match check.gates {
-                                G::Every => G::Main,
-                                G::Main => G::Every,
-                            };
-                            self.change(project, SettingChange::Check(Some(check)));
-                        }
                     }
                     Setting::EnvironmentHttp(environment) => {
                         let http = p
@@ -392,8 +380,7 @@ impl App {
                             command,
                             dir: "".into(),
                             limit,
-                            network: now.as_ref().is_some_and(|c| c.network),
-                            gates: now.map(|c| c.gates).unwrap_or_default(),
+                            network: now.is_some_and(|c| c.network),
                         })),
                     )
                 }

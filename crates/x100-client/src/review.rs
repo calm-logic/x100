@@ -48,9 +48,6 @@ pub fn again(p: &ProjectState, task: TaskId) -> Option<String> {
             "{target} moved{moved} since you approved it, and the change differs from the one you \
              read"
         )),
-        Carries::Unrecorded => Some(
-            "your approval was given before x100 recorded which change an approval is of".into(),
-        ),
     }
 }
 

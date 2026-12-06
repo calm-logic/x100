@@ -37,9 +37,7 @@ use x100_core::inbox::InboxItem;
 use x100_core::party::Actor;
 use x100_core::process::{Process, ProcessName};
 use x100_core::project::SettingChange;
-use x100_core::review::{
-    Approval, Carries, CheckCommand, CheckGates, CheckOutcome, FileBody, LineKind, MergeReview,
-};
+use x100_core::review::{Approval, Carries, CheckCommand, CheckOutcome, FileBody, LineKind};
 use x100_core::sandbox::SandboxSetup;
 use x100_core::settings::DaemonSettings;
 use x100_core::task::{TaskEvent, TaskState};
@@ -196,19 +194,13 @@ fn set(w: &World, change: SettingChange) {
         .unwrap();
 }
 
-fn check(command: &str, limit: Duration, gates: CheckGates) -> SettingChange {
+fn check(command: &str, limit: Duration) -> SettingChange {
     SettingChange::Check(Some(CheckCommand {
         command: command.into(),
         dir: "".into(),
         limit,
         network: false,
-        gates,
     }))
-}
-
-/// A check before every landing on main, which is every landing.
-fn check_main(command: &str, limit: Duration) -> SettingChange {
-    check(command, limit, CheckGates::Main)
 }
 
 fn git(dir: &std::path::Path, args: &[&str]) -> String {
@@ -332,7 +324,7 @@ async fn site(w: &World) -> TaskId {
 /// Sends the builder's task and waits until the worker's landing on main is held for review:
 /// every task's work lands on main as it is accepted, so that is the one under review.
 async fn held(w: &World) -> TaskId {
-    set(w, SettingChange::MergeReview(Some(MergeReview::Main)));
+    set(w, SettingChange::MergeReview(Some(true)));
     w.send("Ship it").await;
     w.until("the site's landing on main is held", |s| {
         s.tasks()
@@ -590,10 +582,10 @@ async fn a_failing_check_stops_the_landing_and_the_worker_is_told_why() {
     let script = script(FIRST);
     let w = World::new(Setup::new(&script)).await;
     let before = head(&w);
-    set(&w, SettingChange::MergeReview(Some(MergeReview::None)));
+    set(&w, SettingChange::MergeReview(Some(false)));
     set(
         &w,
-        check_main(
+        check(
             // The failing test's name is made as it runs, so the words told are its output's,
             // not the command's.
             "echo running the suite; for t in site; do echo \"test $t ... FAILED\" >&2; done; exit 3",
@@ -643,12 +635,12 @@ async fn a_failing_check_stops_the_landing_and_the_worker_is_told_why() {
 async fn a_checks_whole_output_is_kept_as_a_file_of_the_project_its_end_alone_in_the_log() {
     let script = script(FIRST);
     let w = World::new(Setup::new(&script)).await;
-    set(&w, SettingChange::MergeReview(Some(MergeReview::None)));
+    set(&w, SettingChange::MergeReview(Some(false)));
     // A suite that names its failure first and then prints more than the log keeps of it, as a
     // workspace's tests do when an early test binary fails.
     set(
         &w,
-        check_main(
+        check(
             "echo 'test early::one ... FAILED'; i=0; while [ $i -lt 600 ]; do \
              echo \"test later::number_$i ... ok, with a line long enough to fill the log\"; \
              i=$((i+1)); done; echo 'the last line'; exit 101",
@@ -706,7 +698,7 @@ async fn a_checks_whole_output_is_kept_as_a_file_of_the_project_its_end_alone_in
 async fn a_passing_check_lets_the_landing_through() {
     let script = script(FIRST);
     let w = World::new(Setup::new(&script)).await;
-    set(&w, SettingChange::MergeReview(Some(MergeReview::None)));
+    set(&w, SettingChange::MergeReview(Some(false)));
     // Set as a client that does not say which merges it gates: every landing on main.
     set(
         &w,
@@ -756,10 +748,10 @@ async fn a_passing_check_lets_the_landing_through() {
 async fn a_check_that_times_out_or_cannot_start_is_the_builders_and_runs_again_on_request() {
     let script = script(FIRST);
     let w = World::new(Setup::new(&script)).await;
-    set(&w, SettingChange::MergeReview(Some(MergeReview::None)));
+    set(&w, SettingChange::MergeReview(Some(false)));
     set(
         &w,
-        check_main(
+        check(
             "echo compiling 3 crates; echo running the slow suite; sleep 30",
             Duration::from_secs(1),
         ),
@@ -815,7 +807,7 @@ async fn a_check_that_times_out_or_cannot_start_is_the_builders_and_runs_again_o
     // A program that is not there is the builder's too. A new command runs by itself.
     set(
         &w,
-        check_main("no-such-program-x100 --all", Duration::from_secs(60)),
+        check("no-such-program-x100 --all", Duration::from_secs(60)),
     );
     w.until("the new command could not start", |s| {
         s.merge_of(task)
@@ -846,7 +838,7 @@ async fn a_check_that_times_out_or_cannot_start_is_the_builders_and_runs_again_o
         "the item in the list says the same"
     );
 
-    set(&w, check_main("true", Duration::from_secs(60)));
+    set(&w, check("true", Duration::from_secs(60)));
     w.until("a command that passes lets the merge land", |s| {
         matches!(s.task(task).map(|t| &t.state), Some(TaskState::Done(..)))
     })
@@ -873,7 +865,7 @@ const BUILDS: &str = r##"
 async fn an_idle_workers_build_output_goes_once_its_work_merges() {
     let script = script_with(FIRST, SECOND, BUILDS);
     let w = World::new(Setup::new(&script)).await;
-    set(&w, SettingChange::MergeReview(Some(MergeReview::None)));
+    set(&w, SettingChange::MergeReview(Some(false)));
     let task = w.send("Ship it").await;
     w.until("the merge lands", |s| {
         matches!(s.task(task).map(|t| &t.state), Some(TaskState::Done(..)))
@@ -923,7 +915,7 @@ steps = [{ stall = true }]
 async fn a_workers_merged_task_frees_its_build_output_while_it_holds_another_task() {
     let script = second_task_script();
     let w = World::new(Setup::new(&script)).await;
-    set(&w, SettingChange::MergeReview(Some(MergeReview::None)));
+    set(&w, SettingChange::MergeReview(Some(false)));
     w.send("Ship it").await;
     w.until("the worker's first task merges", |s| {
         s.tasks()
@@ -962,7 +954,7 @@ async fn a_workers_merged_task_frees_its_build_output_while_it_holds_another_tas
 async fn a_workers_build_output_stays_while_it_runs_a_process() {
     let script = script_with(FIRST, SECOND, BUILDS);
     let w = World::new(Setup::new(&script)).await;
-    set(&w, SettingChange::MergeReview(Some(MergeReview::All)));
+    set(&w, SettingChange::MergeReview(Some(true)));
     w.send("Ship it").await;
     w.until("the worker's merge is held", |s| {
         s.tasks()
@@ -1021,7 +1013,7 @@ async fn the_repositorys_rules_reach_every_roles_start_pack() {
         "# Rules\nRun the four checks before you report.\n",
         "The rules",
     );
-    set(&w, SettingChange::MergeReview(Some(MergeReview::None)));
+    set(&w, SettingChange::MergeReview(Some(false)));
     let task = w.send("Ship it").await;
     w.until("the merge lands", |s| {
         matches!(s.task(task).map(|t| &t.state), Some(TaskState::Done(..)))
@@ -1063,10 +1055,10 @@ async fn a_check_waits_for_the_disk_floor_and_the_build_room_and_starts_once_the
         })
     };
     *w.room.lock().unwrap() = disk_free(500);
-    set(&w, SettingChange::MergeReview(Some(MergeReview::None)));
+    set(&w, SettingChange::MergeReview(Some(false)));
     set(
         &w,
-        check_main("no-such-program-x100", Duration::from_secs(60)),
+        check("no-such-program-x100", Duration::from_secs(60)),
     );
     w.send("Ship it").await;
     let task = site(&w).await;
@@ -1085,7 +1077,7 @@ async fn a_check_waits_for_the_disk_floor_and_the_build_room_and_starts_once_the
             ..SandboxSetup::default()
         }),
     );
-    set(&w, check_main("true", Duration::from_secs(60)));
+    set(&w, check("true", Duration::from_secs(60)));
     tokio::time::sleep(Duration::from_secs(2)).await;
     let s = w.state();
     assert_eq!(runs(&s, task).len(), 1, "the new command waits for room");
@@ -1110,7 +1102,7 @@ async fn the_check_runs_on_the_tree_the_merge_would_make() {
     let w = World::new(Setup::new(&script)).await;
     // It fails only where the page and the guard meet.
     let command = "if [ -f guard.txt ] && [ -f site.html ]; then echo 'the guard forbids the page'; exit 4; fi";
-    set(&w, check_main(command, Duration::from_secs(60)));
+    set(&w, check(command, Duration::from_secs(60)));
     let task = held(&w).await;
     w.until("the check passed on the merge with main as it was", |s| {
         s.merge_of(task)
@@ -1200,7 +1192,6 @@ async fn runs_when_the_check_changed_under_review(before: CheckAs, after: CheckA
             dir: dir.into(),
             limit,
             network,
-            gates: CheckGates::Main,
         }))
     };
     let ran = || {
@@ -1279,10 +1270,10 @@ async fn a_pass_counts_under_another_time_limit() {
 async fn a_merge_is_not_started_in_a_pause_and_a_running_check_is_let_end() {
     let script = script(FIRST);
     let w = World::new(Setup::new(&script)).await;
-    set(&w, SettingChange::MergeReview(Some(MergeReview::None)));
+    set(&w, SettingChange::MergeReview(Some(false)));
     set(
         &w,
-        check_main("sleep 2; echo done", Duration::from_secs(60)),
+        check("sleep 2; echo done", Duration::from_secs(60)),
     );
     let before = head(&w);
     w.send("Ship it").await;
@@ -1380,7 +1371,7 @@ async fn a_held_merge_whose_worker_is_retired_still_lands_on_approve() {
     let script = script(FIRST);
     let w = World::new(Setup::new(&script)).await;
     // Every landing waits: the worker's onto main is the first held.
-    set(&w, SettingChange::MergeReview(Some(MergeReview::All)));
+    set(&w, SettingChange::MergeReview(Some(true)));
     w.send("Ship it").await;
     w.until("the worker's merge is held", |s| {
         s.tasks()
@@ -1536,14 +1527,13 @@ fn seq_of(w: &World, task: TaskId, is: impl Fn(&TaskEvent) -> bool) -> u64 {
 async fn a_check_on_every_merge_tells_the_worker_why_and_its_lead_waits_for_the_work() {
     let script = every_merge_script();
     let w = World::new(Setup::new(&script)).await;
-    set(&w, SettingChange::MergeReview(Some(MergeReview::None)));
+    set(&w, SettingChange::MergeReview(Some(false)));
     // The builder chose every merge.
     set(
         &w,
         check(
             "sleep 0.3; grep -q 'Fernleaf Farms' site.html || { echo 'test site::names_the_farm ... FAILED'; echo 'expected the farm in full'; exit 3; }",
             Duration::from_secs(60),
-            CheckGates::Every,
         ),
     );
     let task = w.send("Ship it").await;
@@ -1867,7 +1857,7 @@ steps = [{{ text = "noted: {{{{input}}}}" }}]
 async fn checks_of_merges_into_the_same_branch_run_one_after_another_on_what_landed() {
     let script = one_lead_two_workers_script();
     let w = World::new(Setup::new(&script)).await;
-    set(&w, SettingChange::MergeReview(Some(MergeReview::None)));
+    set(&w, SettingChange::MergeReview(Some(false)));
     let times = w.dir.path().join("times");
     std::fs::create_dir_all(&times).unwrap();
     // Named for the files the merge holds: one, then both.
@@ -1877,7 +1867,7 @@ async fn checks_of_merges_into_the_same_branch_run_one_after_another_on_what_lan
     );
     set(
         &w,
-        check(&command, Duration::from_secs(60), CheckGates::Every),
+        check(&command, Duration::from_secs(60)),
     );
     w.send("Ship it").await;
     w.until("both workers' merges have landed", |s| {
@@ -2073,7 +2063,7 @@ async fn an_approved_merge_made_again_with_the_same_change_lands_once_and_says_m
 async fn two_held_merges_approved_in_turn(order: [&str; 2]) {
     let script = one_lead_two_workers_script();
     let w = World::new(Setup::new(&script)).await;
-    set(&w, SettingChange::MergeReview(Some(MergeReview::All)));
+    set(&w, SettingChange::MergeReview(Some(true)));
     w.send("Ship it").await;
     w.until("both workers' merges are held", |s| {
         ["Write the site", "Write the copy"].iter().all(|t| {
@@ -2211,60 +2201,6 @@ async fn a_daemon_stopped_between_the_merge_made_again_and_its_new_hold_holds_it
     w.finish().await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn an_approval_an_earlier_build_recorded_without_its_change_is_asked_for_again() {
-    let script = script(FIRST);
-    let mut w = World::new(Setup::new(&script)).await;
-    let before = head(&w);
-    let task = held(&w).await;
-    w.settle().await;
-    let first = held_action(&w.state(), task).unwrap();
-    let reviewed = candidate(&w.state(), task);
-    // As R7's first two rounds wrote Approve: the decision alone, with no change it is of.
-    w.store
-        .log
-        .append(
-            Actor::Builder,
-            ProjectEvent::Action {
-                action: first,
-                event: ActionEvent::Approved,
-            },
-        )
-        .unwrap();
-    w.restart().await;
-    w.until("the merge is held for review again", |s| {
-        held_action(s, task).is_some_and(|a| a != first)
-    })
-    .await;
-    let s = w.state();
-    assert_eq!(
-        head(&w),
-        before,
-        "nothing landed on an approval of no known change"
-    );
-    assert_eq!(s.action(first).unwrap().state, ActionState::Failed);
-    assert_eq!(
-        remade(&s, task)
-            .iter()
-            .map(|r| r.carries)
-            .collect::<Vec<_>>(),
-        vec![Carries::Unrecorded]
-    );
-    let second = held_action(&s, task).unwrap();
-    w.orch
-        .decide(w.project, second, Decision::Approved)
-        .await
-        .unwrap();
-    assert_eq!(
-        head(&w),
-        reviewed,
-        "approved again, it lands as it was shown"
-    );
-    assert_eq!(merged_count(&w, task), 1);
-    w.settle().await;
-    w.finish().await;
-}
-
 /// What the lead's accept of the worker's report answered, from its transcript.
 fn accept_reply(w: &World) -> String {
     let lead = w.agent("Tech");
@@ -2299,38 +2235,33 @@ fn accept_reply(w: &World) -> String {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_accept_whose_merge_landed_says_so_and_does_not_say_to_wait() {
     // With no check the landing is made in the accept itself; with one, as below, it is not.
-    for check in [None::<CheckGates>] {
-        let script = script(FIRST);
-        let w = World::new(Setup::new(&script)).await;
-        set(&w, SettingChange::MergeReview(Some(MergeReview::None)));
-        if let Some(gates) = check {
-            set(&w, self::check("true", Duration::from_secs(60), gates));
-        }
-        let task = w.send("Ship it").await;
-        w.until("the work reached main", |s| {
-            s.task(task)
-                .is_some_and(|t| matches!(t.state, TaskState::Done(..)))
-        })
-        .await;
-        let written = self::task(&w.state(), "Write the site");
-        let merged = w.state().task(written).unwrap().merged.clone().unwrap();
-        let reply = accept_reply(&w);
-        assert!(
-            reply.contains(&format!("\"merged\":\"{}\"", merged.0)),
-            "{check:?}: {reply}"
-        );
-        assert!(!reply.contains("`wait`"), "{check:?}: {reply}");
-        w.settle().await;
-        w.finish().await;
-    }
+    let script = script(FIRST);
+    let w = World::new(Setup::new(&script)).await;
+    set(&w, SettingChange::MergeReview(Some(false)));
+    let task = w.send("Ship it").await;
+    w.until("the work reached main", |s| {
+        s.task(task)
+            .is_some_and(|t| matches!(t.state, TaskState::Done(..)))
+    })
+    .await;
+    let written = self::task(&w.state(), "Write the site");
+    let merged = w.state().task(written).unwrap().merged.clone().unwrap();
+    let reply = accept_reply(&w);
+    assert!(
+        reply.contains(&format!("\"merged\":\"{}\"", merged.0)),
+        "{reply}"
+    );
+    assert!(!reply.contains("`wait`"), "{reply}");
+    w.settle().await;
+    w.finish().await;
     // A merge whose check runs after the accept has not landed when it answers: then it says to
     // wait.
     let script = every_merge_script();
     let w = World::new(Setup::new(&script)).await;
-    set(&w, SettingChange::MergeReview(Some(MergeReview::None)));
+    set(&w, SettingChange::MergeReview(Some(false)));
     set(
         &w,
-        check("true", Duration::from_secs(60), CheckGates::Every),
+        check("true", Duration::from_secs(60)),
     );
     let task = w.send("Ship it").await;
     w.until("the work reached main", |s| {
@@ -2367,10 +2298,10 @@ async fn a_running_check_changed_to(then: Option<&str>) -> (World, TaskId, Strin
     let w = World::new(Setup::new(&script)).await;
     let marks = w.dir.path().join("marks.txt");
     let pid = w.dir.path().join("old.pid");
-    set(&w, SettingChange::MergeReview(Some(MergeReview::None)));
+    set(&w, SettingChange::MergeReview(Some(false)));
     set(
         &w,
-        check_main(
+        check(
             &format!(
                 "echo $$ > {}; sleep 60; echo old >> {}",
                 pid.display(),
@@ -2393,7 +2324,7 @@ async fn a_running_check_changed_to(then: Option<&str>) -> (World, TaskId, Strin
     set(
         &w,
         match then {
-            Some(command) => check_main(
+            Some(command) => check(
                 &format!("{command} >> {}", marks.display()),
                 Duration::from_secs(120),
             ),

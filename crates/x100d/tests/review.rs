@@ -33,7 +33,7 @@ use x100_core::fold::ProjectState;
 use x100_core::id::{ProjectId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::project::SettingChange;
-use x100_core::review::{CheckCommand, CheckGates, CheckOutcome, FileBody, LineKind, MergeReview};
+use x100_core::review::{CheckCommand, CheckOutcome, FileBody, LineKind};
 use x100_core::task::TaskState;
 
 const FIRST: &str = "<html>\n<h1>Welcome</h1>\n<p>Fernleaf</p>\n</html>\n";
@@ -227,7 +227,7 @@ async fn a_held_merge_shows_its_diff_and_a_line_comment_comes_back_up_the_tree()
     let client = env.client().await;
     let project = create_project(&client, &env, "fernleaf").await;
     client
-        .change_setting(project, SettingChange::MergeReview(Some(MergeReview::Main)))
+        .change_setting(project, SettingChange::MergeReview(Some(true)))
         .await
         .unwrap();
     let dir = Path::new(&env.project_dir("fernleaf")).to_path_buf();
@@ -345,7 +345,7 @@ async fn a_failing_check_stops_the_landing_and_the_worker_is_told_why() {
     let client = env.client().await;
     let project = create_project(&client, &env, "fernleaf").await;
     client
-        .change_setting(project, SettingChange::MergeReview(Some(MergeReview::None)))
+        .change_setting(project, SettingChange::MergeReview(Some(false)))
         .await
         .unwrap();
     // The daemon writes down its drivers' processes here; the check must not see it.
@@ -359,7 +359,6 @@ async fn a_failing_check_stops_the_landing_and_the_worker_is_told_why() {
         dir: "".into(),
         limit: Duration::from_secs(60),
         network: false,
-        gates: CheckGates::Main,
     };
     let refused = client
         .change_setting(project, SettingChange::Check(Some(bad.clone())))
@@ -419,7 +418,7 @@ async fn an_approved_merge_made_again_on_a_moved_main_with_another_change_waits_
     let client = env.client().await;
     let project = create_project(&client, &env, "fernleaf").await;
     client
-        .change_setting(project, SettingChange::MergeReview(Some(MergeReview::Main)))
+        .change_setting(project, SettingChange::MergeReview(Some(true)))
         .await
         .unwrap();
     let dir = Path::new(&env.project_dir("fernleaf")).to_path_buf();
@@ -583,7 +582,7 @@ async fn a_failing_check_on_a_workers_merge_tells_the_worker_why() {
     let client = env.client().await;
     let project = create_project(&client, &env, "fernleaf").await;
     client
-        .change_setting(project, SettingChange::MergeReview(Some(MergeReview::None)))
+        .change_setting(project, SettingChange::MergeReview(Some(false)))
         .await
         .unwrap();
     let data = env.data.display().to_string();
@@ -597,7 +596,6 @@ async fn a_failing_check_on_a_workers_merge_tells_the_worker_why() {
         dir: "".into(),
         limit: Duration::from_secs(60),
         network: false,
-        gates: CheckGates::Every,
     };
     client
         .change_setting(project, SettingChange::Check(Some(check)))

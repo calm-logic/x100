@@ -10,7 +10,7 @@ use crate::git::CommitId;
 use crate::id::HarnessId;
 use crate::integration::HomeboxLink;
 use crate::money::Money;
-use crate::review::{CheckCommand, MergeReview, Review};
+use crate::review::{CheckCommand, Review};
 use crate::sandbox::SandboxSetup;
 use crate::signal::{AutoTrigger, ReflectEvery, ReflectionSettings};
 
@@ -31,16 +31,11 @@ pub struct Settings {
     /// The harness accounts the builder allows in this project. Every model an allowed harness
     /// offers may run, so the models follow what each harness reports and no setting names one.
     pub allowed: BTreeSet<HarnessId>,
-    /// When the chief reflects by itself. A project stored before these existed has them off.
-    #[serde(default)]
+    /// When the chief reflects by itself.
     pub reflection: ReflectionSettings,
-    /// Which merges wait for the builder, and the check command. A project stored before R7 has
-    /// neither set: its merges wait as its "Ask me about" level says, and none is checked.
-    #[serde(default)]
+    /// Whether merges wait for the builder, and the check command.
     pub review: Review,
-    /// What the project's sandboxes are given besides the worktree. A project stored before R12
-    /// has none of it.
-    #[serde(default)]
+    /// What the project's sandboxes are given besides the worktree.
     pub sandbox: SandboxSetup,
     /// Whether this project syncs with a remote GitHub repository (auto-pull and auto-push on
     /// main). Turning it on for the first time creates a private GitHub repository through the
@@ -53,9 +48,9 @@ pub struct Settings {
 }
 
 impl Settings {
-    /// Which merges wait for the builder: the one rule the gate holds merges by.
-    pub fn merge_review(&self) -> MergeReview {
-        self.review.merges_in_force(self.ask_me_about)
+    /// Whether merges wait for the builder: the one rule the gate holds merges by.
+    pub fn merges_wait(&self) -> bool {
+        self.review.holds(self.ask_me_about)
     }
 }
 
@@ -87,8 +82,8 @@ pub enum SettingChange {
     /// Whether the chief applies its reflections' team changes itself. The builder's alone: the
     /// log refuses it from anyone else.
     ReshapeTeam(bool),
-    /// Which merges wait for the builder, or `None` to follow "Ask me about". The builder's alone.
-    MergeReview(Option<MergeReview>),
+    /// Whether merges wait for the builder, or `None` to follow "Ask me about". The builder's alone.
+    MergeReview(Option<bool>),
     /// The command that must pass before any merge into main, or `None` for none. The builder's
     /// alone.
     Check(Option<CheckCommand>),

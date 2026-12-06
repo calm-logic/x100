@@ -34,7 +34,7 @@ use x100_client::Client;
 use x100_core::comment::{Said, Target};
 use x100_core::id::{AgentId, ProjectId};
 use x100_core::project::SettingChange;
-use x100_core::review::{CheckCommand, CheckGates, MergeReview};
+use x100_core::review::{CheckCommand};
 use x100_core::settings::DaemonSetting;
 use x100_proto::{ReadFile, SetDaemonSetting, StartPreview};
 
@@ -460,7 +460,7 @@ async fn no_agents_previews_or_checks_sandbox_reaches_the_daemon_and_each_shares
     // The check's sandbox, on the merge into main the builder's task makes. First, so the task
     // the chief sets the project up with is this one.
     client
-        .change_setting(project, SettingChange::MergeReview(Some(MergeReview::None)))
+        .change_setting(project, SettingChange::MergeReview(Some(false)))
         .await
         .unwrap();
     client
@@ -471,7 +471,6 @@ async fn no_agents_previews_or_checks_sandbox_reaches_the_daemon_and_each_shares
                 dir: "".into(),
                 limit: Duration::from_secs(120),
                 network: false,
-                gates: CheckGates::Main,
             })),
         )
         .await

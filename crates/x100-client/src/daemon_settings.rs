@@ -690,8 +690,8 @@ pub mod decision {
 
     /// Each connected one, and whether it is on.
     pub fn connected(s: &DaemonSettings) -> Vec<(DecisionProvider, bool)> {
-        s.configured_decision_models()
-            .into_iter()
+        s.decision_models
+            .iter()
             .map(|m| (m.provider, m.enabled))
             .collect()
     }
@@ -882,7 +882,6 @@ mod tests {
             build_output_cap: ByteCount::gib(40),
             build_cleanup_margin: ByteCount::gib(15),
             // Each of these has a method of its own, so no field here sets it.
-            decision_model: None,
             decision_models: Vec::new(),
             homebox: None,
             gitlab: false,

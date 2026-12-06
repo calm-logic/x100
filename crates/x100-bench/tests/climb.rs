@@ -171,7 +171,7 @@ async fn the_three_arms_run_to_their_budget_and_the_report_draws_each_curve() {
     assert_eq!(
         f.review,
         x100_core::review::Review {
-            merges: Some(x100_core::review::MergeReview::None),
+            merges: Some(false),
             check: None,
         },
         "the daemon holds the review settings stated: no merge waits, no check command"

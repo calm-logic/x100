@@ -69,24 +69,19 @@ fn a_written_line_with_no_title_is_found_with_its_line_number() {
 }
 
 #[test]
-fn a_write_with_a_code_only_line_is_refused_at_admission_and_a_historical_one_still_folds() {
+fn a_write_with_a_code_only_line_is_refused() {
     let f = fernleaf();
     let state = ProjectState::fold(&f.log).unwrap();
     let bad = envelope(&state, write(1, "- BRD-1\n"));
-    let err = state.clone().admit(&bad).expect_err("a title is needed");
+    let err = state.clone().apply(&bad).expect_err("a title is needed");
     assert!(
         matches!(&err.cause, Corrupt::Untitled(why) if why.contains("line 1") && why.contains("BRD-1")),
         "{err:?}"
     );
-    // The same event, as an earlier build wrote it, still folds, so the log reads as it did.
-    let mut replay = state.clone();
-    replay
-        .apply(&bad)
-        .expect("a log written before the rule still reads");
 }
 
 #[test]
-fn an_individually_written_spec_with_no_title_or_only_its_code_is_refused_at_admission() {
+fn an_individually_written_spec_with_no_title_or_only_its_code_is_refused() {
     let f = fernleaf();
     let state = ProjectState::fold(&f.log).unwrap();
     let spec = |title: &str, code: Option<&str>| Specification {
@@ -112,7 +107,7 @@ fn an_individually_written_spec_with_no_title_or_only_its_code_is_refused_at_adm
         let event = ProjectEvent::SpecificationWritten(spec(title, code));
         let err = state
             .clone()
-            .admit(&envelope(&state, event))
+            .apply(&envelope(&state, event))
             .expect_err("a title in words is needed");
         assert!(
             matches!(err.cause, Corrupt::Untitled(_)),
@@ -123,8 +118,8 @@ fn an_individually_written_spec_with_no_title_or_only_its_code_is_refused_at_adm
         ProjectEvent::SpecificationWritten(spec("The builder controls its team.", Some("BRD-7")));
     state
         .clone()
-        .admit(&envelope(&state, titled))
-        .expect("a title in words is admitted");
+        .apply(&envelope(&state, titled))
+        .expect("a title in words is accepted");
 }
 
 #[test]

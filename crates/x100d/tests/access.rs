@@ -27,7 +27,7 @@ use x100_core::message::Route;
 use x100_core::money::Money;
 use x100_core::objective::{Direction, Objective, RoundNo};
 use x100_core::project::SettingChange;
-use x100_core::review::{CheckCommand, CheckGates, CheckOutcome, CheckRun, MergeReview};
+use x100_core::review::{CheckCommand, CheckOutcome, CheckRun};
 use x100_core::sandbox::SandboxSetup;
 use x100_core::transcript::Item;
 use x100_proto::{ChatSent, DecideAction, PostComment, ReadTranscript, SendChat};
@@ -998,7 +998,7 @@ async fn the_check_command_reads_what_is_granted_and_shown_until_a_grant_is_take
     let a = create_project(&run.client, &run.env, "a").await;
     run.show(a, &shown).await;
     run.client
-        .change_setting(a, SettingChange::MergeReview(Some(MergeReview::None)))
+        .change_setting(a, SettingChange::MergeReview(Some(false)))
         .await
         .unwrap();
     let check = CheckCommand {
@@ -1010,7 +1010,6 @@ async fn the_check_command_reads_what_is_granted_and_shown_until_a_grant_is_take
         dir: "".into(),
         limit: std::time::Duration::from_secs(60),
         network: false,
-        gates: CheckGates::Every,
     };
     run.client
         .change_setting(a, SettingChange::Check(Some(check)))
@@ -1069,7 +1068,7 @@ async fn the_objectives_eval_reads_what_is_granted_and_shown_until_a_grant_is_ta
         .unwrap_or_else(|_| panic!("the chief sets the project up\n{}", dump(&run.client, a)));
     run.show(a, &shown).await;
     run.client
-        .change_setting(a, SettingChange::MergeReview(Some(MergeReview::None)))
+        .change_setting(a, SettingChange::MergeReview(Some(false)))
         .await
         .unwrap();
     let objective = Objective {

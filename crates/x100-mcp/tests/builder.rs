@@ -765,7 +765,7 @@ async fn a_merge_is_read_commented_on_sent_back_and_approved_over_mcp() {
     call(
         &mcp,
         "change_setting",
-        json!({ "change": { "merge_review": "main" } }),
+        json!({ "change": { "merge_review": true } }),
     )
     .await;
     // A check before every merge, as the terminal interface's review test sets.
@@ -777,7 +777,6 @@ async fn a_merge_is_read_commented_on_sent_back_and_approved_over_mcp() {
             "dir": "",
             "limit": { "secs": 600, "nanos": 0 },
             "network": false,
-            "gates": "every",
         } } }),
     )
     .await;
@@ -2022,7 +2021,7 @@ async fn task_throughput_counts_first_merges_and_reflections_apart_over_mcp_and_
     call(
         &mcp,
         "change_setting",
-        json!({ "change": { "merge_review": "main" } }),
+        json!({ "change": { "merge_review": true } }),
     )
     .await;
     // The script's leads wait on merges that a check holds, as the review test's do.
@@ -2034,7 +2033,6 @@ async fn task_throughput_counts_first_merges_and_reflections_apart_over_mcp_and_
             "dir": "",
             "limit": { "secs": 600, "nanos": 0 },
             "network": false,
-            "gates": "every",
         } } }),
     )
     .await;

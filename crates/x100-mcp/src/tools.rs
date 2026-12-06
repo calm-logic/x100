@@ -204,9 +204,9 @@ pub const TOOLS: &[Spec] = &[
                 example {\"ask_me_about\": \"every_decision\"} (nothing, high_risk_only, \
                 medium_and_up, every_decision), {\"budget\": 40000000} (micro-dollars), \
                 {\"allow\": {\"harness\": \"hns_...\", \"allowed\": true}}, \
-                {\"merge_review\": \"main\"} (none, main, all, or null to follow Ask me about), \
+                {\"merge_review\": true} (true or false, or null to follow Ask me about), \
                 {\"check\": {\"command\": \"cargo test\", \"dir\": \"\", \"limit\": {\"secs\": 5400, \
-                \"nanos\": 0}, \"network\": false, \"gates\": \"main\"}} or null, {\"sandbox\": \
+                \"nanos\": 0}, \"network\": false}} or null, {\"sandbox\": \
                 {...}} (the whole setup, as `settings` shows it), {\"remote_repo\": false}, \
                 {\"reshape_team\": false}, \
                 {\"after_merge\": {\"command\": \"make install\", \"on_host\": false, \"timeout\": \

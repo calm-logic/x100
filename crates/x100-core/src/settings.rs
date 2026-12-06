@@ -126,10 +126,6 @@ pub struct DaemonSettings {
     /// back above. An agent mid-turn, running a process or holding a build is never touched.
     #[serde(default = "twenty_gib")]
     pub build_cleanup_margin: ByteCount,
-    /// The active decision model that classifies actions no rule covers. Kept in step with the
-    /// first enabled entry in `decision_models`, and read as fallback for logs written before
-    /// multiple providers existed.
-    pub decision_model: Option<DecisionModel>,
     /// Configured decision model providers, each independently toggled on or off.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub decision_models: Vec<ConfiguredDecisionModel>,
@@ -231,7 +227,6 @@ impl Default for DaemonSettings {
             build_memory_floor: eight_gib(),
             build_output_cap: thirty_gib(),
             build_cleanup_margin: twenty_gib(),
-            decision_model: None,
             decision_models: Vec::new(),
             decision_threshold: percent(70),
             homebox: None,
@@ -281,7 +276,6 @@ pub enum DaemonSetting {
     BuildMemoryFloor(ByteCount),
     BuildOutputCap(ByteCount),
     BuildCleanupMargin(ByteCount),
-    DecisionModel(Option<DecisionModel>),
     DecisionModels(Vec<ConfiguredDecisionModel>),
     DecisionThreshold(Percent),
     Homebox(Option<HomeboxConnection>),
@@ -325,35 +319,7 @@ impl DaemonSettings {
             S::BuildMemoryFloor(v) => self.build_memory_floor = v,
             S::BuildOutputCap(v) => self.build_output_cap = v,
             S::BuildCleanupMargin(v) => self.build_cleanup_margin = v,
-            S::DecisionModel(v) => {
-                self.decision_model = v;
-                match v {
-                    Some(m) => {
-                        if let Some(existing) = self
-                            .decision_models
-                            .iter_mut()
-                            .find(|e| e.provider == m.provider)
-                        {
-                            existing.credential = m.credential;
-                            existing.enabled = true;
-                        } else {
-                            self.decision_models.push(ConfiguredDecisionModel {
-                                provider: m.provider,
-                                credential: m.credential,
-                                enabled: true,
-                            });
-                        }
-                    }
-                    None => self.decision_models.clear(),
-                }
-            }
-            S::DecisionModels(v) => {
-                self.decision_model = v
-                    .iter()
-                    .find(|m| m.enabled)
-                    .map(ConfiguredDecisionModel::as_model);
-                self.decision_models = v;
-            }
+            S::DecisionModels(v) => self.decision_models = v,
             S::DecisionThreshold(v) => self.decision_threshold = v,
             S::Homebox(v) => self.homebox = v,
             S::GitLab(v) => self.gitlab = v,
@@ -363,28 +329,11 @@ impl DaemonSettings {
         }
     }
 
-    /// Every configured decision model provider, falling back to the legacy single
-    /// `decision_model` slot for logs written before multi-provider settings existed.
-    pub fn configured_decision_models(&self) -> Vec<ConfiguredDecisionModel> {
-        if !self.decision_models.is_empty() {
-            return self.decision_models.clone();
-        }
-        self.decision_model
-            .map(|m| {
-                vec![ConfiguredDecisionModel {
-                    provider: m.provider,
-                    credential: m.credential,
-                    enabled: true,
-                }]
-            })
-            .unwrap_or_default()
-    }
-
     /// The first enabled decision model, used by the gate and `classify_batch`.
     pub fn active_decision_model(&self) -> Option<DecisionModel> {
-        self.configured_decision_models()
-            .into_iter()
+        self.decision_models
+            .iter()
             .find(|m| m.enabled)
-            .map(|m| m.as_model())
+            .map(ConfiguredDecisionModel::as_model)
     }
 }

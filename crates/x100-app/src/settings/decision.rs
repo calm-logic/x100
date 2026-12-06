@@ -33,7 +33,7 @@ const THRESHOLDS: [u8; 5] = [50, 60, 70, 80, 90];
 impl DecisionPartModel {
     pub fn read(daemon: &DaemonState) -> DecisionPartModel {
         let settings = daemon.settings();
-        let providers = settings.configured_decision_models();
+        let providers = settings.decision_models.clone();
         let connected = providers.iter().find(|m| m.enabled).map(|m| m.provider);
         DecisionPartModel {
             providers,

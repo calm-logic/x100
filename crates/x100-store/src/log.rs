@@ -33,21 +33,12 @@ CREATE TABLE IF NOT EXISTS events (
 pub trait Folded: Default + Clone + Send + 'static {
     type Event: Clone + Serialize + DeserializeOwned + Send + 'static;
 
-    /// Whether `e` may be appended next, by the rules a new event is held to and a stored one is
-    /// not.
-    fn admit(&self, _e: &Envelope<Self::Event>) -> Result<(), FoldError> {
-        Ok(())
-    }
     fn apply(&mut self, e: &Envelope<Self::Event>) -> Result<(), FoldError>;
     fn last(&self) -> Option<Seq>;
 }
 
 impl Folded for ProjectState {
     type Event = ProjectEvent;
-
-    fn admit(&self, e: &Envelope<ProjectEvent>) -> Result<(), FoldError> {
-        ProjectState::admit(self, e)
-    }
 
     fn apply(&mut self, e: &Envelope<ProjectEvent>) -> Result<(), FoldError> {
         ProjectState::apply(self, e).map(drop)
@@ -161,7 +152,7 @@ impl<S: Folded> EventLog<S> {
         // append is not.
         for envelope in &envelopes {
             let state = &mut sh.state;
-            if let Err(e) = state.admit(envelope).and_then(|()| state.apply(envelope)) {
+            if let Err(e) = state.apply(envelope) {
                 sh.state = fold_stored(&sh.conn)?;
                 return Err(Error::Rejected(Box::new(e)));
             }

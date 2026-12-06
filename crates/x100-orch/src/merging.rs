@@ -167,16 +167,8 @@ fn step(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> Step {
                 // The approval is spent with its action; the merge is ruled anew, and held as the
                 // first candidate was.
                 Ok(r) => {
-                    let why = match r.carries {
-                        Carries::Unrecorded => {
-                            "the approval did not record which change it was of, so the merge made \
-                             again waits for review again"
-                        }
-                        _ => {
-                            "the target moved since the review, and the merge made again on it \
-                             carries another change, so it waits for review again"
-                        }
-                    };
+                    let why = "the target moved since the review, and the merge made again on it \
+                               carries another change, so it waits for review again";
                     Step::Append(vec![
                         (Actor::Daemon, ProjectEvent::MergeRemade(r)),
                         gate::finished(action.id, Some(why.into())),
@@ -335,14 +327,7 @@ fn remade(
         .first_parent(&commit)
         .map_err(unread)?
         .ok_or_else(|| "the merge made ready has no parent".to_owned())?;
-    let Some(approved) = approved else {
-        return Ok(Remade {
-            task,
-            commit,
-            moved: None,
-            carries: Carries::Unrecorded,
-        });
-    };
+    let approved = approved.ok_or("the approval records no change it is of")?;
     let change = git.change_id(&base, &commit).map_err(unread)?;
     Ok(Remade {
         task,

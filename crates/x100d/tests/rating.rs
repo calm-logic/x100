@@ -165,7 +165,7 @@ async fn connect(r: &Rig, provider: DecisionProvider) {
         .expect("connected");
     r.client
         .wait_for(WAIT, |s| {
-            let m = s.daemon.settings().decision_model?;
+            let m = s.daemon.settings().active_decision_model()?;
             (m.provider == provider && m.credential == credential).then_some(())
         })
         .await

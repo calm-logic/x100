@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use x100_core::id::HarnessId;
 use x100_core::money::Money;
 use x100_core::project::Settings;
-use x100_core::review::{MergeReview, Review};
+use x100_core::review::Review;
 use x100_core::signal::{ReflectEvery, ReflectionSettings};
 
 use crate::task::{Operator, Setup};
@@ -156,7 +156,7 @@ pub const SOLO_DIFFERS: [(&str, &str); 9] = [
 /// second gate the task does not define.
 pub fn review() -> Review {
     Review {
-        merges: Some(MergeReview::None),
+        merges: Some(false),
         check: None,
     }
 }
@@ -189,7 +189,7 @@ mod tests {
         let settings = |arm: Arm| arm.project_settings(&task.fake, &task.operator, harness);
         assert_eq!(settings(Arm::Solo), None, "solo has no project");
         let stated = Review {
-            merges: Some(MergeReview::None),
+            merges: Some(false),
             check: None,
         };
         let (fixed, mut evolving) = (

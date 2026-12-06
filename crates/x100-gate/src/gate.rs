@@ -8,7 +8,6 @@ use x100_core::fold::ProjectState;
 use x100_core::id::TaskId;
 use x100_core::money::Percent;
 use x100_core::party::Party;
-use x100_core::review::MergeReview;
 
 use crate::classify::{self, Classifier, Pending, Subject};
 use crate::command::{self, Reading};
@@ -191,10 +190,8 @@ fn merge_rule(state: &ProjectState, task: TaskId) -> Matched {
 /// merges wait, or, where the builder never chose, what "Ask me about" held before. The rule's
 /// rating is kept for the record. A project that cannot be read holds every merge.
 fn merge_ruling(state: &ProjectState, mut rated: Classification) -> Ruling {
-    let review = state
-        .project()
-        .map_or(MergeReview::All, |p| p.settings.merge_review());
-    if review.holds() {
+    let holds = state.project().is_none_or(|p| p.settings.merges_wait());
+    if holds {
         rated.why = format!(
             "{} The project's setting has every landing on main wait for your review.",
             rated.why

@@ -957,7 +957,7 @@ pub fn settings(p: &ProjectState, d: &DaemonState) -> Option<String> {
     );
     let _ = writeln!(
         out,
-        "Merges that wait for you: {}  change {{\"merge_review\": {}}}",
+        "Review merges before landing: {}  change {{\"merge_review\": {}}}",
         words::merge_review(s.review.merges),
         json(&s.review.merges)
     );

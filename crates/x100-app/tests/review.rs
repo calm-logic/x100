@@ -20,7 +20,7 @@ use x100_core::action::Request;
 use x100_core::comment::Said;
 use x100_core::id::{ProjectId, TaskId};
 use x100_core::project::SettingChange;
-use x100_core::review::{CheckCommand, CheckGates, MergeReview};
+use x100_core::review::{CheckCommand};
 use x100_proto::CreateProject;
 
 const SCRIPT: &str = include_str!("../screenshots/review.toml");
@@ -62,7 +62,7 @@ fn held() -> (Run, Client, ProjectId, TaskId) {
             .await
             .expect("the chief asks to be told to go");
         client
-            .change_setting(project, SettingChange::MergeReview(Some(MergeReview::Main)))
+            .change_setting(project, SettingChange::MergeReview(Some(true)))
             .await
             .unwrap();
         let check = CheckCommand {
@@ -70,7 +70,6 @@ fn held() -> (Run, Client, ProjectId, TaskId) {
             dir: "".into(),
             limit: Duration::from_secs(60),
             network: false,
-            gates: CheckGates::Every,
         };
         client
             .change_setting(project, SettingChange::Check(Some(check)))

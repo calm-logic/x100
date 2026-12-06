@@ -15,56 +15,26 @@ use crate::action::AskMeAbout;
 use crate::git::CommitId;
 use crate::id::{FileId, TaskId};
 
-/// Which landings wait for the builder's review. The builder's setting alone. Since every
-/// accepted task lands on main (owner, 2026-12-01), a landing on main is every landing, so
-/// `Main` and `All` hold the same: each task's merge request waits for the builder.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MergeReview {
-    /// No landing waits: each lands once its check, if one applies, passes.
-    None,
-    /// Every landing on main.
-    Main,
-    /// Every landing.
-    All,
-}
-
-impl MergeReview {
-    /// Whether a landing waits for the builder.
-    pub fn holds(self) -> bool {
-        match self {
-            MergeReview::None => false,
-            MergeReview::Main | MergeReview::All => true,
-        }
-    }
-
-    /// What a project that never set it has: what its "Ask me about" level held before R7, when
-    /// a merge into main was rated Medium and one between agents' branches Low.
-    pub fn of_level(level: AskMeAbout) -> MergeReview {
-        match level {
-            AskMeAbout::Nothing | AskMeAbout::HighRiskOnly => MergeReview::None,
-            AskMeAbout::MediumAndUp => MergeReview::Main,
-            AskMeAbout::EveryDecision => MergeReview::All,
-        }
-    }
-}
-
-/// A project's review settings. A project stored before R7 has neither set.
+/// A project's review settings.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub struct Review {
-    /// Which merges wait for the builder. `None` follows "Ask me about", which is what every
-    /// project did before R7, and what a new one does until the builder chooses.
+    /// Whether each landing waits for the builder's review. `None` follows "Ask me about" until
+    /// the builder chooses.
     #[serde(default)]
-    pub merges: Option<MergeReview>,
-    /// The command that must pass before a merge, each its `gates` covers.
+    pub merges: Option<bool>,
+    /// The command that must pass before every landing.
     #[serde(default)]
     pub check: Option<CheckCommand>,
 }
 
 impl Review {
-    /// The rule in force: the builder's choice, or the one "Ask me about" gives.
-    pub fn merges_in_force(&self, level: AskMeAbout) -> MergeReview {
-        self.merges.unwrap_or_else(|| MergeReview::of_level(level))
+    /// Whether a landing waits for the builder: their choice, or what "Ask me about" gives. Every
+    /// accepted task lands on main (owner, 2026-12-01), so one answer holds for every landing.
+    pub fn holds(&self, level: AskMeAbout) -> bool {
+        self.merges.unwrap_or(match level {
+            AskMeAbout::Nothing | AskMeAbout::HighRiskOnly => false,
+            AskMeAbout::MediumAndUp | AskMeAbout::EveryDecision => true,
+        })
     }
 }
 
@@ -74,7 +44,7 @@ pub const MAX_CHECK: Duration = Duration::from_secs(6 * 3600);
 pub const DEFAULT_CHECK_LIMIT: Duration = Duration::from_secs(30 * 60);
 
 /// The project's check command: run by `/bin/sh -c` in a sandbox of its own on the files a merge
-/// would produce, before each merge `gates` covers. It passes when it exits 0.
+/// would produce, before every landing. It passes when it exits 0.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct CheckCommand {
     pub command: String,
@@ -87,33 +57,6 @@ pub struct CheckCommand {
     /// turns it on.
     #[serde(default)]
     pub network: bool,
-    /// Which merges it must pass before: the merge into main unless the builder chose every
-    /// merge. Always written, so a log keeps the choice it was set with whatever the default.
-    #[serde(default)]
-    pub gates: CheckGates,
-}
-
-/// Which landings the check command gates. The builder's, with the command. Since every
-/// accepted task lands on main (owner, 2026-12-01), both gate every landing: the check runs once
-/// per task's landing, where under the owner's default of 2026-11-18 it ran once per piece of the
-/// builder's work.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CheckGates {
-    /// Before every landing.
-    Every,
-    /// Before every landing on main, which is every landing.
-    #[default]
-    Main,
-}
-
-impl CheckGates {
-    /// Whether the check runs before a landing: always, as every landing is on main.
-    pub fn covers(self) -> bool {
-        match self {
-            CheckGates::Every | CheckGates::Main => true,
-        }
-    }
 }
 
 impl CheckCommand {
@@ -153,13 +96,11 @@ impl CheckCommand {
             // A pass ended within whatever limit it had, and a run stopped at its limit is no
             // pass, so a pass counts under any limit.
             limit: _,
-            // Which merges the check gates decides where it runs, not what a run of it means.
-            gates: _,
         } = self;
         CheckSpec {
             command: command.clone(),
             dir: dir.clone(),
-            network: Some(*network),
+            network: *network,
         }
     }
 
@@ -175,11 +116,8 @@ impl CheckCommand {
 pub struct CheckSpec {
     pub command: String,
     pub dir: PathBuf,
-    /// Whether it had the network. `None` for a run of a build before R7's fourth round, which
-    /// did not record it: such a run is of no command today, so a pass it holds is not taken over
-    /// and the check runs again, since a pass with the network says nothing about a run without.
-    #[serde(default)]
-    pub network: Option<bool>,
+    /// Whether it had the network: a pass with it says nothing about a run without.
+    pub network: bool,
 }
 
 /// What a merge brings, as one patch: its diff against what it merges into, binary files whole,
@@ -232,9 +170,6 @@ impl Remade {
                 "{on}: it carries another change than the one approved, so it waits for review \
                  again"
             ),
-            Carries::Unrecorded => "made again: the approval did not record which change it was \
-                 of, so it waits for review again"
-                .to_owned(),
         }
     }
 }
@@ -248,9 +183,6 @@ pub enum Carries {
     Same,
     /// Another change: the approval is spent, and the merge waits for review again.
     Different,
-    /// The approval did not record which change it was of, as no build before R7's third round
-    /// did: it is spent, and the merge waits for review again.
-    Unrecorded,
 }
 
 /// One run of the check command on a merge made ready.
@@ -604,49 +536,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_level_reads_as_whether_a_landing_on_main_waits() {
+    fn unset_review_follows_the_level_and_a_choice_overrides_every_level() {
         use AskMeAbout as L;
-        let table = [
+        let levels = [
             (L::Nothing, false),
             (L::HighRiskOnly, false),
             (L::MediumAndUp, true),
             (L::EveryDecision, true),
         ];
-        for (level, held) in table {
-            let review = Review::default().merges_in_force(level);
-            assert_eq!(review.holds(), held, "{level:?}");
+        for (level, held) in levels {
+            let unset = Review::default();
+            assert_eq!(unset.holds(level), held, "unset at {level:?}");
+            for choice in [false, true] {
+                let set = Review {
+                    merges: Some(choice),
+                    check: None,
+                };
+                assert_eq!(set.holds(level), choice, "{choice} at {level:?}");
+            }
         }
     }
 
     #[test]
-    fn the_check_gates_every_landing_whatever_the_setting_stored() {
-        // Every landing is on main, so each setting as stored gates it.
-        let stored = |gates: &str| {
-            let json =
-                format!(r#"{{"command":"cargo test","limit":{{"secs":60,"nanos":0}}{gates}}}"#);
-            serde_json::from_str::<CheckCommand>(&json).unwrap().gates
-        };
-        for gates in [
-            stored(""),
-            stored(r#","gates":"main""#),
-            stored(r#","gates":"every""#),
+    fn review_reads_back_as_unset_off_or_on() {
+        for (stored, read) in [
+            (r#"{"merges":null,"check":null}"#, None),
+            (r#"{"merges":false,"check":null}"#, Some(false)),
+            (r#"{"merges":true,"check":null}"#, Some(true)),
         ] {
-            assert!(gates.covers(), "{gates:?}");
+            let review: Review = serde_json::from_str(stored).unwrap();
+            assert_eq!(review.merges, read, "{stored}");
+            assert_eq!(serde_json::to_string(&review).unwrap(), stored);
         }
-        // The choice is written even when it is the default, so a log keeps what it was set
-        // with if the default changes again.
-        let json = |gates| {
-            serde_json::to_string(&CheckCommand {
-                command: "cargo test".into(),
-                dir: PathBuf::new(),
-                limit: DEFAULT_CHECK_LIMIT,
-                network: false,
-                gates,
-            })
-            .unwrap()
-        };
-        assert!(json(CheckGates::Main).contains(r#""gates":"main""#));
-        assert!(json(CheckGates::Every).contains(r#""gates":"every""#));
     }
 
     #[test]
@@ -672,7 +593,6 @@ mod tests {
             dir: PathBuf::new(),
             limit: DEFAULT_CHECK_LIMIT,
             network: false,
-            gates: CheckGates::Every,
         };
         assert!(ok.check().is_ok());
         for (bad, words) in [
@@ -709,7 +629,6 @@ mod tests {
             dir: PathBuf::new(),
             limit: DEFAULT_CHECK_LIMIT,
             network: false,
-            gates: CheckGates::Main,
         };
         let run: CheckRun = serde_json::from_value(serde_json::json!({
             "task": "tsk_01M7S1XYM6VCEMPC5H82JY52SF",
@@ -741,32 +660,10 @@ mod tests {
         ] {
             assert!(!other.ran(&run), "{other:?}");
         }
-        for same in [
-            CheckCommand {
-                limit: MAX_CHECK,
-                ..command.clone()
-            },
-            CheckCommand {
-                gates: CheckGates::Every,
-                ..command.clone()
-            },
-        ] {
-            assert!(same.ran(&run), "{same:?}");
-        }
-        // As every build before R7's fourth round stored a run: with no network, so it is of no
-        // command today, with the network or without.
-        let mut stored = serde_json::to_value(&run).unwrap();
-        stored.as_object_mut().unwrap().remove("network");
-        let earlier: CheckRun = serde_json::from_value(stored).unwrap();
-        assert_eq!(earlier.of.network, None);
-        for network in [false, true] {
-            assert!(
-                !CheckCommand {
-                    network,
-                    ..command.clone()
-                }
-                .ran(&earlier)
-            );
-        }
+        let longer = CheckCommand {
+            limit: MAX_CHECK,
+            ..command.clone()
+        };
+        assert!(longer.ran(&run), "{longer:?}");
     }
 }

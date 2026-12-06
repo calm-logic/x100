@@ -449,17 +449,10 @@ fn head_split(
             } else {
                 check.dir.display().to_string()
             };
-            let which = match check.gates {
-                x100_core::review::CheckGates::Every => {
-                    "every merge, yours into your delegator's \
-                     branch included,"
-                }
-                x100_core::review::CheckGates::Main => "the merge into main",
-            };
             let _ = write!(
                 sys,
                 "\nCHECK BEFORE MERGE:\nThe project's check command must pass on the files \
-                 {which} would make before it lands; a failing one sends the work back to its \
+                 the merge into main would make before it lands; a failing one sends the work back to its \
                  assignee with the end of its output. It runs in {dir}, with no credentials{}:\n\
                  {}\nRun it on your work before you report.\n",
                 if check.network { "" } else { " and no network" },

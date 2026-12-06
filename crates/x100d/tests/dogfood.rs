@@ -31,7 +31,7 @@ use x100_core::comment::{Said, Target};
 use x100_core::event::ProjectEvent;
 use x100_core::id::{AgentId, ProjectId};
 use x100_core::project::{Added, SettingChange};
-use x100_core::review::{CheckCommand, CheckGates, CheckOutcome, CheckRun, MergeReview};
+use x100_core::review::{CheckCommand, CheckOutcome, CheckRun};
 use x100_core::sandbox::SandboxSetup;
 use x100_core::task::TaskState;
 use x100_core::transcript::Item;
@@ -480,7 +480,7 @@ async fn builds_itself(
     }))
     .await
     .unwrap();
-    run.set(SettingChange::MergeReview(Some(MergeReview::None)))
+    run.set(SettingChange::MergeReview(Some(false)))
         .await
         .unwrap();
     run.set(SettingChange::Check(Some(CheckCommand {
@@ -488,7 +488,6 @@ async fn builds_itself(
         dir: "".into(),
         limit: check_limit,
         network: false,
-        gates: CheckGates::Every,
     })))
     .await
     .unwrap();

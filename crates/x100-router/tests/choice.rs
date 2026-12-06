@@ -240,7 +240,7 @@ fn the_choice_follows_the_table() {
     let budget = |r| Incompatible::Budget(r);
     let cases: Vec<(&str, Setup, Expect)> = vec![
         (
-            "a legacy lead assignment targets Mid even when Small is cheaper",
+            "an assignment with no recorded parent tier targets Mid even when Small is cheaper",
             base(),
             Expect::Start(mid(), Medium),
         ),
@@ -698,7 +698,7 @@ fn changing_a_range_or_a_budget_changes_the_next_decision() {
 
 #[test]
 fn explicit_model_and_effort_override_auto_and_retire_mismatched_warm_driver() {
-    // This legacy assignment targets Mid in Auto.
+    // An assignment with no recorded parent tier targets Mid in Auto.
     assert_eq!(run(&base()), Expect::Start(mid(), Medium));
 
     // Picking `large` explicitly starts it, using its lowest
@@ -808,80 +808,6 @@ fn a_lead_fixed_to_the_chat_picks_model_runs_on_it_at_its_own_effort() {
         }),
         Expect::Replace(small(), Low, RetireReason::Unfit(Unfit::NotPicked))
     );
-}
-
-#[test]
-fn legacy_assignments_recover_parent_tier_from_ended_driver_history() {
-    // This models a restart: the assignment predates `parent_tier`, while the ended parent
-    // driver remains in the project log and identifies the parent's Top model.
-    let mut p = Project::new(
-        &[CHEAP, DEAR],
-        EffortRange::FULL,
-        Money::from_dollars(10),
-        Money::from_dollars(50),
-    );
-    let parent_driver = p.b.start_driver(p.ceo, large(), High, StartReason::Wake);
-    p.b.turn(parent_driver, 0, |_| {});
-    p.b.push(
-        Actor::Daemon,
-        ProjectEvent::Driver {
-            driver: parent_driver,
-            event: DriverEvent::Retired(RetireReason::WarmTooLong),
-        },
-    );
-
-    let manager_task = p.task(Low);
-    let leaf = x100_core::id::AgentId::from_u128(3);
-    p.b.push(
-        Actor::Agent(p.ceo),
-        ProjectEvent::AgentAdded(Agent {
-            id: leaf,
-            role: "Leaf".into(),
-            charter: "c".into(),
-            position: Position::Worker {
-                parent: p.ceo,
-                effort: Some(EffortRange::FULL),
-                manager: false,
-                budget: None,
-            },
-            appearance: Default::default(),
-            max_concurrency: 1,
-        }),
-    );
-    let leaf_task =
-        p.b.open_delegated(Party::Agent(p.ceo), leaf, "leaf", "a", Low);
-    let daemon = daemon(8, &[]);
-    let installed = installed();
-    let occupancy = occupied(0, None);
-    let pick = |agent, task| {
-        choose(
-            &world(&daemon, p.state(), &installed, &occupancy, START),
-            &Need {
-                agent,
-                task: Some(task),
-                purpose: Purpose::Work,
-                warm: None,
-                avoid: Default::default(),
-                in_flight: false,
-                pick: Default::default(),
-                advisory_effort: None,
-                wider_than: None,
-            },
-        )
-        .unwrap()
-    };
-    let manager = match pick(p.lead, manager_task) {
-        Decision::Start { choice, .. } => choice,
-        other => panic!("expected a manager start, got {other:?}"),
-    };
-    let leaf = match pick(leaf, leaf_task) {
-        Decision::Start { choice, .. } => choice,
-        other => panic!("expected a leaf start, got {other:?}"),
-    };
-    assert_eq!(manager.model, large().model);
-    assert_eq!(manager.effort, Low);
-    assert_eq!(leaf.model, mid().model);
-    assert_eq!(leaf.effort, Medium);
 }
 
 fn entry(of: HarnessModel, effort: Effort) -> x100_core::harness::ModelChoice {

@@ -130,23 +130,6 @@ impl<'a> Setup<'a> {
 
 pub const MACHINE: MachineId = MachineId::from_u128(1);
 
-/// Writes `event` into the closed store at `dir` as an earlier build did, past the rules a new
-/// event is held to, so the store folds it on opening as it would an old log.
-fn stored_before_admission(dir: &Path, seq: u64, at: Timestamp, by: Actor, event: ProjectEvent) {
-    let db =
-        rusqlite::Connection::open(dir.join(x100_store::DATABASE)).expect("the store's database");
-    db.execute(
-        "INSERT INTO events (seq, at, by, event) VALUES (?1, ?2, ?3, ?4)",
-        rusqlite::params![
-            seq as i64,
-            at.as_millis() as i64,
-            serde_json::to_string(&by).unwrap(),
-            serde_json::to_string(&event).unwrap()
-        ],
-    )
-    .expect("the event is stored");
-}
-
 /// The harness id of the setup's `n`th script.
 pub fn harness_id(n: usize) -> HarnessId {
     HarnessId::from_u128(7 + n as u128)
@@ -493,25 +476,6 @@ impl World {
         self.scheduler = Scheduler::new(self.store.log.clone(), shared);
         self.orch
             .attach(self.project, self.store.clone(), self.scheduler.clone());
-    }
-
-    /// As [`World::restart`], with the stored log changed by `rewrite` while no daemon holds it,
-    /// and read again from disk: a log as a daemon of an earlier build wrote it, which no append
-    /// of this build's could make. The store is read from a copy of its directory, since the
-    /// stopped orchestrator's handles keep the lock on the first.
-    pub async fn restart_rewritten(&mut self, rewrite: impl FnOnce(&rusqlite::Connection)) {
-        self.orch.shutdown().await;
-        let from = self.store.dir.clone();
-        let to = self.dir.path().join("rewritten");
-        copy_dir(&from, &to);
-        let lock = to.join("store.lock");
-        let _ = std::fs::remove_file(&lock);
-        let db = rusqlite::Connection::open(to.join(x100_store::DATABASE)).expect("the database");
-        rewrite(&db);
-        drop(db);
-        let shared: Arc<dyn Clock> = Arc::new(self.clock.clone());
-        self.store = ProjectStore::open(&to, shared).expect("the rewritten store");
-        self.restart().await;
     }
 
     pub fn state(&self) -> ProjectState {

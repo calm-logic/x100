@@ -770,9 +770,6 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             snippet(&ev.summary)
         ),
         P::EvidenceRemoved { evidence } => format!("Removed evidence {}", n.evidence(*evidence)),
-        P::Removed { migration, what } => {
-            format!("Removed by the migration of {migration}: {what}")
-        }
         P::CredentialUsed(u) => {
             let name = n
                 .daemon
@@ -914,7 +911,7 @@ fn setting(n: &Names, change: &SettingChange) -> String {
             )
         }
         SettingChange::MergeReview(review) => format!(
-            "Set which merges wait for the builder's review: {}",
+            "Set review before landing: {}",
             words::merge_review(*review)
         ),
         SettingChange::Check(Some(check)) => format!(

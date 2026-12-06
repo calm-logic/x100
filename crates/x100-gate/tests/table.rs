@@ -928,20 +928,18 @@ fn a_landing_and_the_builders_close_are_rated_apart_and_held_alike() {
 #[test]
 fn the_review_setting_says_which_merges_wait() {
     use x100_core::party::Party;
-    use x100_core::review::MergeReview;
     // (setting, level, every landing held). Every accepted task lands on main, so whoever
     // accepted it, a lead or the chief, the setting holds it or not alike.
-    let table: [(Option<MergeReview>, AskMeAbout, bool); 10] = [
+    let table: [(Option<bool>, AskMeAbout, bool); 9] = [
         (None, AskMeAbout::Nothing, false),
         (None, AskMeAbout::HighRiskOnly, false),
         (None, AskMeAbout::MediumAndUp, true),
         (None, AskMeAbout::EveryDecision, true),
-        (Some(MergeReview::None), AskMeAbout::EveryDecision, false),
-        (Some(MergeReview::None), AskMeAbout::MediumAndUp, false),
-        (Some(MergeReview::Main), AskMeAbout::Nothing, true),
-        (Some(MergeReview::Main), AskMeAbout::EveryDecision, true),
-        (Some(MergeReview::All), AskMeAbout::Nothing, true),
-        (Some(MergeReview::All), AskMeAbout::MediumAndUp, true),
+        (Some(false), AskMeAbout::EveryDecision, false),
+        (Some(false), AskMeAbout::MediumAndUp, false),
+        (Some(true), AskMeAbout::Nothing, true),
+        (Some(true), AskMeAbout::EveryDecision, true),
+        (Some(true), AskMeAbout::MediumAndUp, true),
     ];
     for (setting, level, held_all) in table {
         let (mut state, f) = fern(level);

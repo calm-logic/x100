@@ -18,7 +18,7 @@ use x100_core::id::{AgentId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::party::Actor;
 use x100_core::project::SettingChange;
-use x100_core::review::{CheckCommand, CheckGates, MergeReview};
+use x100_core::review::{CheckCommand};
 use x100_core::task::{ChangesBy, ReviewState, TaskEvent, TaskState};
 
 const SCRIPT: &str = r#"
@@ -125,7 +125,7 @@ async fn a_handed_on_task_is_reviewed_once_by_whoever_handed_it_on_and_lands_onc
     let mut setup = Setup::new(SCRIPT);
     setup.serial = false;
     let w = World::new(setup).await;
-    set(&w, SettingChange::MergeReview(Some(MergeReview::None)));
+    set(&w, SettingChange::MergeReview(Some(false)));
     set(
         &w,
         SettingChange::Check(Some(CheckCommand {
@@ -133,7 +133,6 @@ async fn a_handed_on_task_is_reviewed_once_by_whoever_handed_it_on_and_lands_onc
             dir: "".into(),
             limit: Duration::from_secs(60),
             network: false,
-            gates: CheckGates::Every,
         })),
     );
     w.send("Ship it").await;

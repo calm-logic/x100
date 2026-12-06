@@ -146,7 +146,7 @@ impl ProjectState {
                     a.speaks_for = r.commit.clone();
                 }
             }
-            Carries::Different | Carries::Unrecorded => rec.approved = None,
+            Carries::Different => rec.approved = None,
         }
         rec.thread.push(ThreadEntry {
             seq: s.seq,
@@ -192,8 +192,7 @@ impl ProjectState {
         let check = self
             .project
             .as_ref()
-            .and_then(|p| p.settings.review.check.as_ref())
-            .filter(|c| c.gates.covers());
+            .and_then(|p| p.settings.review.check.as_ref());
         let candidate = rec.candidate.as_ref().map(|c| &c.commit);
         let checked = match (check, &rec.candidate) {
             (Some(command), Some(c)) => check_of(&rec.thread, command, c),

@@ -34,8 +34,8 @@ pub(crate) fn deliver(clock: &dyn Clock, agent: AgentId, what: InboxItem) -> (Ac
 }
 
 /// The waits `batch` ends, as the events that close them. `state` is the state before the batch.
-/// What closing a wait delivers is looked at too, so an agent that held more than one wait, as an
-/// earlier build let it, has them all ended by the first thing that reaches it.
+/// What closing a wait delivers is looked at too, so an agent that holds more than one wait has
+/// them all ended by the first thing that reaches it.
 pub(crate) fn settle(state: &ProjectState, batch: &Events, clock: &dyn Clock) -> Events {
     // A wait the batch ends itself, as a job's firing ends its deadline's, is not ended again by
     // the word of it that the batch delivers.
@@ -72,32 +72,6 @@ pub(crate) fn settle(state: &ProjectState, batch: &Events, clock: &dyn Clock) ->
                 close(state, agent, wait, end, !deadline_fired, clock, &mut out);
             }
         }
-    }
-    out
-}
-
-/// Closes the waits whose deadline has passed, or whose agent has been woken already, as a log an
-/// earlier build wrote can leave them. Run when a project is attached, before its agents start
-/// working.
-pub(crate) fn reconcile(state: &ProjectState, clock: &dyn Clock) -> Events {
-    let mut out = Vec::new();
-    for (agent, wait) in open_waits(state) {
-        let expired = matches!(
-            state.job(wait.deadline_job).map(|j| j.state),
-            None | Some(JobState::Done | JobState::Cancelled)
-        );
-        let woken = state.agent(agent).is_some_and(|a| {
-            a.state != AgentState::Waiting(Waiting::OnWaits)
-                || a.inbox.waiting().any(|id| a.inbox.wakes(id))
-        });
-        let end = if expired {
-            WaitEnd::Expired
-        } else if woken {
-            WaitEnd::Arrived
-        } else {
-            continue;
-        };
-        close(state, agent, wait, end, true, clock, &mut out);
     }
     out
 }
@@ -223,7 +197,7 @@ mod tests {
     }
 
     #[test]
-    fn what_reaches_another_agent_ends_no_wait_and_a_settled_log_has_nothing_to_reconcile() {
+    fn what_reaches_another_agent_ends_no_wait() {
         let (state, ceo, _) = waiting_chief();
         let clock = FakeClock::new(Timestamp::from_millis(1));
         let unrelated = ProjectEvent::PreviewSet {
@@ -239,6 +213,5 @@ mod tests {
             message: x100_core::id::MessageId::from_u128(900),
         };
         assert!(settle(&state, &vec![deliver(&clock, other, message)], &clock).is_empty());
-        assert!(reconcile(&state, &clock).is_empty());
     }
 }
