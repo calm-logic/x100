@@ -96,9 +96,11 @@ async fn set_up(client: &Client, env: &Env) -> ProjectId {
         .await
         .unwrap();
     until(client, project, "the chief sets the project up", |p| {
+        // The chief raises its task in its first turn, so a task not yet started is still to be
+        // reported: only a task that is done leaves nothing in the way of the objective's rounds.
         let reported = p
             .tasks()
-            .all(|t| !matches!(t.state, x100_core::task::TaskState::InProgress(_)));
+            .all(|t| matches!(t.state, x100_core::task::TaskState::Done(..)));
         (p.project()?.code_dir.is_some() && reported && p.tasks().count() > 0).then_some(())
     })
     .await;
