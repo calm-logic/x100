@@ -98,16 +98,13 @@ steps = [
 [[turn]]
 when = { input_contains = "A message from the builder." }
 steps = [
-  { call = { set_up_project = { name = "Fernleaf", intent = "A farm's site.", brief = "One page." } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nA farm's site." } } },
+  { call = { raise_task = { title = "One page", ask = "One page.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { message = { to = "builder", body = "set up", attachments = [] } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Ship it" }
-steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the site.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
-  { call = { wait = { task = "{{input:Task}}", progress = { note = "The site is with Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{requested.task}}", progress = { note = "The site is with Tech.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -148,7 +145,7 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The site is bu
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Shipped." } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Shipped.", coverage = [{ spec = "BRD: Request", requirement = "Ship the page", met = true, how = "Accepted the worker change after it landed." }] } } },
 ]
 
 [[turn]]
@@ -545,16 +542,13 @@ steps = [
 [[turn]]
 when = { input_contains = "A message from the builder." }
 steps = [
-  { call = { set_up_project = { name = "Fernleaf", intent = "A farm's site.", brief = "One page." } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nA farm's site." } } },
+  { call = { raise_task = { title = "One page", ask = "One page.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { message = { to = "builder", body = "set up", attachments = [] } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Ship it" }
-steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the site.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
-  { call = { wait = { task = "{{input:Task}}", progress = { note = "The site is with Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{requested.task}}", progress = { note = "The site is with Tech.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -569,7 +563,7 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The site is bu
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Shipped." } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Shipped.", coverage = [{ spec = "BRD: Request", requirement = "Ship the page", met = true, how = "Accepted the worker change after it landed." }] } } },
 ]
 
 [[turn]]

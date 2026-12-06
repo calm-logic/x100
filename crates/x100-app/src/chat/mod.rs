@@ -15,11 +15,11 @@ use crate::held::HeldStrip;
 use crate::session::{Session, SessionEvent};
 use crate::tabs::MainPanel;
 use crate::team::ThreadPane;
-pub use composer::{Composer, Target};
+pub use composer::Composer;
 use gpui::{AnyElement, Context, Entity, Subscription, WeakEntity, Window, div, prelude::*, px};
 pub use model_picker::{ModelCatalog, ModelOption, ModelPicker, ModelSelection, ProviderGroup};
 pub use pick::{PickEvent, PickFrom, Picker};
-pub use start::{Opening, StartView};
+pub use start::StartView;
 use x100_core::fold::{ChatItem, ProjectState};
 use x100_core::id::ProjectId;
 use x100_core::message::Route;
@@ -52,7 +52,7 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let composer = cx.new(|cx| Composer::new(session.clone(), Target::Project(project), cx));
+        let composer = cx.new(|cx| Composer::new(session.clone(), project, cx));
         composer.update(cx, |c, cx| c.focus(window, cx));
         let held = cx.new(|cx| HeldStrip::new(session.clone(), project, cx));
         let subscription = cx.subscribe(&session, |_, _, event, cx| {

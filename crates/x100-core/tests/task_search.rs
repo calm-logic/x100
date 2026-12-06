@@ -45,6 +45,7 @@ impl Log {
             seq: 0,
         };
         log.push(ProjectEvent::Created {
+            name: "Fernleaf".into(),
             ceo: CHIEF,
             charter: "Run it.".into(),
             effort: EffortRange::FULL,

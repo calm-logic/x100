@@ -87,9 +87,8 @@ Agents are "it", never "he" or "she", in the product, the documents and the webs
 
 These are the product's behaviour, not suggestions. Other documents cite them by number.
 
-1. Every project has exactly one chief. Creating a project creates its chief. Starting a conversation creates the
-   project, with no name yet. The chief sets it up, with a name and what it is for, once it knows enough from
-   the conversation, and may change either later.
+1. Every project has exactly one chief. The daemon creates the named project, its repository and its chief
+   before the builder sends a message. The chief starts on the first message.
 2. The builder talks to the chief. The chief answers first, then delegates.
 3. The chief works out the team early, while it talks to the builder about the goal. The builder can direct who is
    on it. There is no fixed roster.
@@ -156,9 +155,12 @@ Each item is tagged:
 ### The app window
 
 - **v1** A native desktop window with three areas: a projects sidebar, a chat with the chief, and a main panel.
-- **v1** With no project open, the window shows the chief and a box to write in. There is no form. Sending the
-  first message creates the project and opens the main panel. The project shows as "Untitled" until the chief
-  names it. A small control starts a project on a folder that already exists.
+- **v1** Choose **New project** in the sidebar to open the source picker. Start a new Git repository
+  by name, open a local folder in place, or clone a repository through GitHub or GitLab. New and
+  cloned folders live under the projects root. A local folder without Git gets an initial commit
+  of its eligible files so agents have a common starting revision. The daemon returns a ready
+  project when a harness is available. The chief starts when the builder sends a message. The
+  builder can ask the chief to describe an imported codebase in specifications as ordinary work.
   - **decided (owner, 2026-11-17)** x100's own repository can be such a folder: its chief, leads and workers do
     the roadmap's work there under the rules in its `AGENTS.md`.
   - **proposed (R12)** On a repository x100 did not create, x100 adds one line, `.x100/`, to `.git/info/exclude`,
@@ -278,16 +280,6 @@ Each item is tagged:
 
 ### Team
 
-- **v1** A project is initialized before its team is formed. A brand-new project is initialized by its first
-  `set_up_project`, with no folder or on an empty one; an imported folder, one that held files or commits before x100
-  opened it, by `initialize_project`, once the chief has written a specification in each of its BRD, PRD and ADD. Until
-  then no lead or worker joins the team: `form_team`, `create_worker`, `delegate` to a new worker and a team change
-  that adds a lead are refused, and the refusal names what is missing. Every project is held to this. A project
-  whose team was formed before the rule existed keeps that team at work, and reads as not initialized until its
-  chief calls `initialize_project`. When the daemon starts on such a project, it wakes the chief with a note to
-  initialize it, and the list of what needs the builder shows the project until it is initialized. The terminal's Settings, the app's Settings, and the `projects` and `settings`
-  the builder's MCP server shows each say whether the project is not set up, not initialized or initialized, in the
-  same words from `x100_client::words::Initialization`.
 - **v1** **decided (owner, 2026-11-28)** The chief invents any lead role it needs, each described in a short
   charter the builder can read; there is no list of roles to choose from.
 - **v1 (owner, 2026-12-03)** The chief's Team page lists the active organisation, one row per agent, indented
@@ -361,9 +353,8 @@ Each item is tagged:
 
 - **v1** First-class specification documents (`SpecDocument`, `0..*` per project) and specifications
   (`Specification`, `0..*` per document). Each specification has a free-form `category`, an optional `subcategory`
-  (up-to-2-tier taxonomy), an explicit `order` for reordering, a revision number, a status of Draft or Approved,
-  and its own comment thread (`Target::Spec`). Only the chief creates, updates, reorders, or deletes spec
-  documents and specifications; all other workers can list, read, and comment on them (using `@mentions` when
+  (up-to-2-tier taxonomy), an explicit `order` for reordering, a revision number, a status of Draft, Approved or Withdrawn,
+  and its own comment thread (`Target::Spec`). The builder and chief can create documents and revise specifications. The chief can also reorder or delete them. Other workers list, read, and comment on them (using `@mentions` when
   needed). Whole-document BRD, PRD and ADD writes update the same records: a code identifies the existing item,
   curated titles and descriptions stay, and a rewrite cannot revive a deleted specification. Item approval and
   subcategory stay unless the chief changes them individually; an explicit Markdown heading changes category.
@@ -381,9 +372,8 @@ Each item is tagged:
 - **v1** A task names the specs it serves by their id or their code (for example `PRD-105`), and the Tasks tab shows
   those specs in the task's row. A manager that handed a task on whole can relink it once the work below is accepted.
 - **v1** Specs always describe the project itself (its business goals, product capabilities and architecture),
-  never a single task or the act of importing or setting up the project. When importing an existing folder, the
-  chief inspects the repository and writes project-level specs from what the software does and aims to do,
-  without opening a setup task unless the builder asked for immediate work.
+  never a single task or the act of importing or setting up the project. After opening an existing folder, the
+  builder may ask the chief to inspect the repository and write project-level specs as ordinary work.
 - **v1** The builder can comment directly on individual specifications (and legacy spec line items) by clicking the
   spec items inline inside the document rather than in separate lists underneath. Spec items with comments unread
   by the builder show an inline green dot on their bullet or item marker. Opening a spec item shows its thread and
@@ -465,9 +455,7 @@ Each item is tagged:
   30 days or the project's whole life, the bar's length following the range. The agents' `search_tasks` and the
   builder's MCP `tasks` take the same filter (owner: "give task filter and free-form search functionality to agents
   in both MCPs"), and MCP `tasks_over_time` reads the chart's numbers.
-- **v1** Only the chief and leads raise tasks (`raise_task`). The builder does not raise tasks directly in the
-  desktop app, terminal interface or protocol; the builder communicates through the project chat or comments, and
-  the chief or leads organise the work into tasks. Workers do not raise tasks either: their own steps go to
+- **v1** The chief and leads raise tasks with `raise_task`. The builder can also create tasks directly over MCP or ask the chief through project chat. Workers do not raise tasks either: their own steps go to
   `update_task`, and bugs or follow-ups they discover go to their lead via `message`, `comment` or their `report`.
 - **v1** Use `search_tasks` with `status: ["open"]` to find a planned task's roadmap number and id, and
   `search_tasks` again to check for a duplicate before raising one: it filters by words (in the title,
@@ -523,7 +511,7 @@ Each item is tagged:
     commit it shares with main, and up to 12 files with their lines added and deleted, the rest counted. The
     reviewer reads the whole diff, a page at a time, or any file at that commit with `read_merge_request`, for a
     task it delegated or one under it. Its sandbox's git reads the same commit by its id (`git show`, `git diff`,
-    and `git archive` into its scratch to run it); another agent's branch is not shown there by name.
+    and `git worktree add --detach <dir> <commit>` to run it); another agent's branch is not shown there by name.
   - A completed report carries its coverage: each requirement of the ask as the worker breaks it down, and every
     spec section or line item the task links, each met or not, how it was checked, and what shows it (an
     evidence item, or a command and its result). A report that leaves out a linked spec item is refused, naming
@@ -663,6 +651,21 @@ audit; `x100 log --housekeeping` and `--raw` select the same views.
 - **later** A live map of the infrastructure the project uses: providers as regions, services as tiles,
   connections between them, and a live metric per service. The website shows Cloudflare, Neon, AWS and Stripe
   as an example. Agents do the provisioning through the builder's own cloud accounts.
+
+### Environment HTTP
+
+The builder can add, edit or remove an API capability on a project environment from Settings or
+the builder's MCP. It sets the API's base URL, allowed routes and methods, and can select a vault
+credential by reference. Agents on an active task discover the capabilities they can use with
+`environments` and make requests with `env_http`. The daemon sends the request and keeps the
+credential in the vault and the proxy.
+
+The builder approves production writes from the held actions list, which shows the full effective
+path, query, headers and body with sensitive values masked. Staging writes wait at the default gate level. A call that
+can change development is allowed at that level. Reads are identified by the API's configured
+endpoints. Production responses show only approved fields and headers. The task and its run thread
+show the operation, ruling and outcome. If the daemon stops during a write, the task records an
+unknown outcome and the builder checks what happened upstream before another write can start.
 
 ### Settings (per project)
 
@@ -973,7 +976,7 @@ say whether its teams climb better than a lone agent or a team that never change
   not reviewed, an agent that has waited too long for a driver, whose work is never given up for it, an agent
   whose drivers kept failing, named with the
   last error and when it is tried again, a chief that
-  stopped without answering, a project with a team that was never initialized), a harness that needs the
+  stopped without answering), a harness that needs the
   builder (no login, its program gone, or a key or login still refused after a quarter of an hour of the
   daemon's tries, which says to sign in again, as `/login` in Claude Code), work the builder stopped, paused
   projects, and a merge whose check could not run. Each says its project, what it
@@ -1128,3 +1131,5 @@ these by number.
 Questions 1 (which roles exist), 3 (sharing skills across projects) and 4 (the category's name) were decided by
 the owner on 2026-11-28 and are stated where they apply: [Team](#team), [Automatic reflection and
 evolution](#automatic-reflection-and-evolution) and [What x100 is](#what-x100-is).
+
+The builder can enter and edit tasks and specifications directly, including while a project is paused. A new task can begin with just a title. Work assigned to the builder stays with that person until the builder changes it. A completed builder assignment records its evidence on main. The chief sees each edit in its inbox at its next turn.

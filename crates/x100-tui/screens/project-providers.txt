@@ -1,0 +1,35 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                                                 ┌────────────────────────────────────────────────────────────────────┐
+                                                                 │Search...                                                           │
+                                                                 │                                                                    │
+                                                                 │Repository                                                          │
+                                                                 │› GitHub  Setup Required                                            │
+                                                                 │   Clone a GitHub repository                                        │
+                                                                 │  GitLab  Setup Required                                            │
+                                                                 │   Clone a GitLab repository                                        │
+                                                                 │                                                                    │
+                                                                 │↑ ↓ Navigate   Enter Select   Backspace Back   Esc Close            │
+                                                                 └────────────────────────────────────────────────────────────────────┘

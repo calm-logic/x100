@@ -36,7 +36,8 @@ fn a_file_attached_in_the_terminal_reaches_the_chief_with_its_id() {
     let mut screen = run.tui(Remember::in_dir(
         run.daemon.socket().parent().map(Into::into),
     ));
-    screen.type_text("hi");
+    screen.press(KeyCode::Enter);
+    screen.type_text("Attachment test");
     screen.press(KeyCode::Enter);
     screen.wait_for("the project is open on its chat", |s| {
         s.contains("Ctrl-A attaches")

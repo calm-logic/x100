@@ -10,7 +10,7 @@
 mod access;
 mod catalogue;
 mod coverage;
-mod curate;
+pub(crate) mod curate;
 mod entities;
 mod evidence;
 mod integrate;
@@ -20,7 +20,6 @@ mod observe;
 mod process;
 mod reflect;
 mod schema;
-pub(crate) mod setup;
 mod spec_curation;
 mod talk;
 mod team;
@@ -41,9 +40,7 @@ use x100_core::tool::ToolCall;
 
 use crate::ctx::Events;
 
-pub(crate) use catalogue::{
-    END_THE_TURN, HARD_INPUTS, ON_MAIN, SET_UP, SET_UP_IMPORTED, SET_UP_READY, Tool,
-};
+pub(crate) use catalogue::{END_THE_TURN, HARD_INPUTS, ON_MAIN, Tool};
 pub(crate) use evidence::RecordJob;
 pub(crate) use memory::{MemoryPlan, QUERY_WORDS};
 pub(crate) use process::ProcessPlan;
@@ -99,8 +96,6 @@ pub(crate) struct Plan {
     pub events: Events,
     /// A merge that follows the events, whose outcome decides what is appended after it.
     pub merge: Option<MergePlan>,
-    /// A code directory to make before the events are appended, for a project being set up.
-    pub code_dir: Option<NewCodeDir>,
     /// A process to start or stop in the agent's sandbox before the events are appended.
     pub process: Option<ProcessPlan>,
     /// Notes, skills or the log to read or write before the events are appended; their events
@@ -174,14 +169,6 @@ pub(crate) struct RemoteRepoJob {
 pub(crate) struct UpsertHomeboxJob {
     /// `None` for production (or the linked environment).
     pub environment: Option<String>,
-}
-
-/// Where a project being set up gets its code directory: `<root>/<slug>`, or with a number after
-/// the slug if that is taken.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct NewCodeDir {
-    pub root: std::path::PathBuf,
-    pub slug: String,
 }
 
 /// An accepted task's landing on main: its merge request's squash merge.
@@ -432,12 +419,6 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             hash,
         } => team::add_file(&at, name, media_type, *size, hash),
         ToolCall::SetPreview { url } => team::set_preview(&at, url),
-        ToolCall::SetUpProject {
-            name,
-            intent,
-            brief,
-        } => setup::set_up(&at, name, intent, brief.as_deref()),
-        ToolCall::InitializeProject {} => setup::initialize(&at),
         ToolCall::StartProcess {
             name,
             command,
@@ -532,6 +513,9 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             repository.as_deref(),
         ),
         ToolCall::ListEnvironments {} => entities::list_environments(&at),
+        ToolCall::Environments {} | ToolCall::EnvHttp(_) => {
+            Err("environment tools require the live run desk".into())
+        }
         ToolCall::UpsertEnvironment {
             id,
             name,
@@ -1014,26 +998,6 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
             .unwrap_or_else(|| json!({})),
         ToolCall::StartProcess { name, .. } => json!({ "process": name, "running": true }),
         ToolCall::StopProcess { name } => json!({ "process": name, "running": false }),
-        ToolCall::InitializeProject {} => {
-            if events
-                .iter()
-                .any(|e| matches!(e, ProjectEvent::ProjectInitialized))
-            {
-                json!({ "initialized": true })
-            } else {
-                json!({ "initialized": true, "message": "The project is already initialized." })
-            }
-        }
-        ToolCall::SetUpProject { .. } => {
-            let mut out = json!({ "name": events.iter().find_map(|e| match e {
-                ProjectEvent::SetUp(i) | ProjectEvent::Renamed(i) => Some(&i.name),
-                _ => None,
-            }) });
-            if let Some(task) = task() {
-                out["task"] = json!(task);
-            }
-            out
-        }
         _ => json!({}),
     };
     if let (Some(extra), Value::Object(m)) = (merge(), &mut out)

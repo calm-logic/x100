@@ -61,7 +61,9 @@ fn the_toolchain_is_shown_to_the_projects_sandboxes_from_settings_and_cargo_whol
         };
         let project = client
             .request(CreateProject {
-                dir: None,
+                source: x100_proto::ProjectSource::New {
+                    name: "Project".into(),
+                },
                 settings: Some(settings),
             })
             .await
@@ -81,7 +83,8 @@ fn the_toolchain_is_shown_to_the_projects_sandboxes_from_settings_and_cargo_whol
                 s.projects
                     .get(&project)?
                     .project()?
-                    .is_set_up()
+                    .code_dir
+                    .is_some()
                     .then_some(())
             })
             .await

@@ -67,9 +67,6 @@ pub(super) fn delegate(
             manager,
             max_concurrency,
         } => {
-            if !at.project.is_initialized() {
-                return Err(super::setup::uninitialized(at));
-            }
             if role.trim().is_empty() {
                 return Err("a new worker needs a role".into());
             }
@@ -164,6 +161,9 @@ pub(super) fn delegate(
                 .state
                 .task(*id)
                 .ok_or_else(|| format!("there is no task {id}"))?;
+            if raised.assigned_to_builder {
+                return Err("this task is assigned to the builder".into());
+            }
             if !matches!(raised.state, TaskState::Open) {
                 return Err(format!(
                     "task {id} is {}: only a raised task that nobody holds can be delegated",
@@ -171,6 +171,7 @@ pub(super) fn delegate(
                 ));
             }
             match raised.task.parent {
+                None if at.is_ceo() && raised.builder_request_id.is_some() => {}
                 None if at.is_ceo() => {
                     return Err(format!(
                         "task {id} is at the top of the tree, which is the builder's work: take \
@@ -402,6 +403,9 @@ fn early_review(at: &At, task: TaskId, state: &TaskState) -> Result<Plan, Refusa
             "It is approved and x100 is merging it: there is nothing left to review.".into()
         }
         TaskState::Done(..) => "It is Done: its report was accepted and its work landed.".into(),
+        TaskState::PersonDone { .. } => {
+            "It is Done: a person closed it, so there is no report to review.".into()
+        }
         TaskState::Cancelled(..) => "It was cancelled: there is nothing to review.".into(),
         TaskState::Open => "Nobody holds it yet, so there is no report.".into(),
         TaskState::Pending(a) | TaskState::InProgress(a) => format!(
@@ -1223,6 +1227,9 @@ pub(super) fn set_size(at: &At, task: TaskId, size: Size, why: &str) -> Result<P
 /// under work that is finished, or a failed builder task left in `InReview`. Anything under live
 /// work is a lead's to be given.
 pub(super) fn start(at: &At, task: TaskId) -> Result<Plan, Refusal> {
+    if at.state.task(task).is_some_and(|r| r.assigned_to_builder) {
+        return Err("this task is assigned to the builder".into());
+    }
     if let Some(a) = failed_builder_task(at, task) {
         return Ok(Plan {
             events: vec![task_event(

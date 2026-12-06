@@ -228,11 +228,12 @@ cargo build --release -p x100-preview --features webkit
 
 Without it the tab is a link that opens the page in your browser.
 
-The checks CI runs on Linux and macOS runners (on macOS the sandbox's containment tests skip):
+The checks CI runs on Linux and macOS use the pinned test runner in
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ```sh
 cargo build --workspace
-cargo test --workspace
+scripts/test.sh
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --check
 ```

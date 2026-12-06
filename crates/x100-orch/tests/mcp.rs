@@ -62,14 +62,12 @@ fn endpoint(w: &World, driver: DriverId) -> ToolEndpoint {
 }
 
 /// Tools offered to the chief alone.
-const CEO_ONLY: [&str; 17] = [
+const CEO_ONLY: [&str; 15] = [
     "read_log",
     "propose_change",
     "form_team",
     "set_effort",
     "set_budget",
-    "set_up_project",
-    "initialize_project",
     "write_spec",
     "write_spec_doc",
     "delete_spec_doc",

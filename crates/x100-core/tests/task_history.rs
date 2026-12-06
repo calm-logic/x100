@@ -141,6 +141,7 @@ impl Log {
 fn project() -> Log {
     let mut log = Log::default();
     log.at(0.0).push(ProjectEvent::Created {
+        name: "Fernleaf".into(),
         ceo: CHIEF,
         charter: "Run it.".into(),
         effort: EffortRange::FULL,

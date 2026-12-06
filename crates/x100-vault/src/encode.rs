@@ -7,6 +7,11 @@ use base64::engine::general_purpose::{STANDARD_NO_PAD, URL_SAFE_NO_PAD};
 /// Every form of `value` the redactor looks for, without duplicates.
 pub(crate) fn forms(value: &[u8]) -> Vec<Vec<u8>> {
     let mut out = vec![value.to_vec()];
+    if let Ok(value) = std::str::from_utf8(value)
+        && let Ok(quoted) = serde_json::to_string(value)
+    {
+        out.push(quoted.as_bytes()[1..quoted.len() - 1].to_vec());
+    }
     for keep in [UNRESERVED, URI_COMPONENT, FORM, PATH] {
         out.push(percent(value, keep, UPPER, false));
         out.push(percent(value, keep, LOWER, false));

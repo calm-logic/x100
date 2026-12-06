@@ -72,7 +72,7 @@ impl Open {
         let team = self.team();
         team.update(&mut self.vcx, |team, cx| team.open(Some(agent), cx));
         pump_until(&mut self.vcx, "the agent's thread is drawn", |vcx| {
-            bounds(vcx, "thread-list").is_some() && bounds(vcx, "thread-input").is_some()
+            bounds(vcx, "thread-list-agent").is_some() && bounds(vcx, "thread-input").is_some()
         });
     }
 }

@@ -41,13 +41,13 @@ fn approve_and_deny_on_the_held_tab_reach_the_daemon() {
         .block_on(run.client.send_chat(project, BRIEF, vec![], None))
         .expect("the first message is sent");
     // The CEO's answer and its setting the project up both wait for the builder.
-    let (message, set_up) = run
+    let (message, spec) = run
         .rt
         .block_on(run.client.wait_for(WAIT, |s| {
             let p = s.projects.get(&project)?;
             let message = held_call(p, |c| matches!(c, ToolCall::Message { .. }))?;
-            let set_up = held_call(p, |c| matches!(c, ToolCall::SetUpProject { .. }))?;
-            Some((message, set_up))
+            let spec = held_call(p, |c| matches!(c, ToolCall::WriteSpec { .. }))?;
+            Some((message, spec))
         }))
         .expect("two calls are held");
     let state = || run.client.project(project).unwrap();
@@ -65,7 +65,7 @@ fn approve_and_deny_on_the_held_tab_reach_the_daemon() {
         daemon: &daemon,
         files: &files,
     };
-    for id in [message, set_up] {
+    for id in [message, spec] {
         let a = p.action(id).unwrap();
         let what = wording::request(&names, &a.action.request);
         assert!(
@@ -93,18 +93,18 @@ fn approve_and_deny_on_the_held_tab_reach_the_daemon() {
     let text = screen.wait_for("it leaves the tab", |s| {
         s.matches(" wants to ").count() == 1
     });
-    assert!(text.contains("set the project up as"), "{text}");
+    assert!(text.contains("write the business requirements"), "{text}");
 
     // Deny: nothing is done, and it leaves the tab too.
-    select(&mut screen, set_up);
+    select(&mut screen, spec);
     screen.press(KeyCode::Char('d'));
     screen.wait_for("the denied call is dropped", |_| {
-        state().action(set_up).unwrap().state == ActionState::Denied
+        state().action(spec).unwrap().state == ActionState::Denied
     });
     let text = screen.wait_for("nothing waits", |s| s.contains("Nothing waits for you."));
     assert!(!text.contains(" wants to "));
     assert!(
-        state().project().unwrap().identity.is_none(),
-        "the project was not set up"
+        state().spec(x100_core::spec::SpecKind::Brd).is_none(),
+        "the denied call wrote no business requirements"
     );
 }

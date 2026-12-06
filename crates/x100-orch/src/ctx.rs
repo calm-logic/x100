@@ -65,15 +65,13 @@ impl ProjectCtx {
     }
 
     /// Stops `agent`'s running turn, if it has one, without waiting for it to stop.
-    pub fn interrupt(&self, agent: x100_core::id::AgentId) {
+    pub fn interrupt(&self, agent: x100_core::id::AgentId, task: Option<x100_core::id::TaskId>) {
         if let Some(ctl) = self.ctl.get().and_then(|c| c.upgrade()) {
             let (ack, _) = tokio::sync::oneshot::channel();
-            let _ = ctl.send(crate::project::Ctl::Interrupt { agent, ack });
+            let _ = ctl.send(crate::project::Ctl::Interrupt { agent, task, ack });
         }
     }
 
-    /// Git for the project's code directory, once it has one. A new project has none until its
-    /// CEO sets it up.
     /// What the project's sandboxes are given besides the worktree, as the builder set it.
     pub fn sandbox_setup(&self) -> x100_core::sandbox::SandboxSetup {
         self.store.log.with_state(|s| {

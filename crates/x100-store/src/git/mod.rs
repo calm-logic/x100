@@ -13,6 +13,7 @@
 
 mod branch;
 mod private;
+mod private_ref;
 mod review;
 mod snapshot;
 

@@ -345,18 +345,6 @@ pub enum ToolCall {
     },
     /// The CEO only, for reflection.
     ProposeChange(Proposal),
-    /// The CEO only. The first call sets the project up: it records the name and the intent,
-    /// makes the code directory, and opens the builder's task with `brief` as what is asked. A
-    /// later call changes the name or the intent and nothing else, so `brief` is for the first.
-    SetUpProject {
-        name: String,
-        intent: String,
-        brief: Option<String>,
-    },
-    /// The CEO only. Initializes the project once it is ready: it has a name and an intent and, for
-    /// an imported folder, its BRD, PRD and ADD are written. Until then no lead or worker can join
-    /// the team.
-    InitializeProject {},
     /// The CEO only. The integrations the builder connected, what the project is linked to, and
     /// the Homebox projects it could be linked to.
     ListIntegrations {},
@@ -477,6 +465,8 @@ pub enum ToolCall {
     },
     /// List all execution and deployment environments (local and Homebox remote) of this project.
     ListEnvironments {},
+    Environments {},
+    EnvHttp(Box<crate::environment::http::HttpInput>),
     /// Managers only. Register or update a local or Homebox environment for this project.
     UpsertEnvironment {
         #[serde(default, skip_serializing_if = "Option::is_none")]

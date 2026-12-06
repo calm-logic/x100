@@ -109,7 +109,7 @@ pub(super) fn write_spec_doc(
         title: title.to_owned(),
         description: description.trim().to_owned(),
         status,
-        author: at.id(),
+        author: Some(at.id()),
         revision,
     };
     Ok(one(at, ProjectEvent::SpecDocumentWritten(doc)))
@@ -185,7 +185,7 @@ pub(super) fn upsert_spec(
         subcategory,
         order: order.unwrap_or(default_order),
         status,
-        author: at.id(),
+        author: Some(at.id()),
         revision,
     };
     Ok(one(at, ProjectEvent::SpecificationWritten(spec)))
@@ -330,6 +330,13 @@ pub(super) fn upsert_environment(
         Some(existing) => (existing, at.state.environment(existing).is_some()),
         None => (new_id(at.ctx.clock, EnvironmentId::new), false),
     };
+    if at
+        .state
+        .environment(env_id)
+        .is_some_and(|env| env.http.is_some())
+    {
+        return Err("only the builder can change an environment with an HTTP capability".into());
+    }
     let env = Environment {
         id: env_id,
         name: name.to_owned(),
@@ -340,6 +347,7 @@ pub(super) fn upsert_environment(
             .filter(|s| !s.is_empty())
             .map(str::to_owned),
         status: status.clone(),
+        http: None,
     };
     let event = if existed {
         ProjectEvent::EnvironmentUpdated(env)

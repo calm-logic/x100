@@ -175,6 +175,7 @@ ceo_since() { x100 chat 2>/dev/null | awk -F'\t' '$2 == "chief"' | tail -n +$((b
 # No project: the box for the first message. "hi" creates the project, which the chief answers on
 # a driver of its own, without setting it up.
 shot new-project
+create_from_picker "Todo app"
 drive click 785 470 sleep 0.5 type "hi" key Return
 until_true "the chief to answer hi" 600 '(( $(ceo_lines) >= 1 ))'
 sleep 3

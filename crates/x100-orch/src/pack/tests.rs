@@ -417,7 +417,7 @@ fn static_system_prompt_puts_shared_project_prefix_first_and_keeps_volatile_stat
 }
 
 #[test]
-fn imported_folder_start_pack_tells_chief_to_inspect_repo_and_write_project_specs() {
+fn imported_folder_start_pack_describes_the_scope_of_project_specs() {
     use x100_core::action::AskMeAbout;
     use x100_core::effort::EffortRange;
     use x100_core::money::Money;
@@ -427,6 +427,7 @@ fn imported_folder_start_pack_tells_chief_to_inspect_repo_and_write_project_spec
     let mut s = ProjectState::default();
     let events = [
         ProjectEvent::Created {
+            name: "Fernleaf".into(),
             ceo,
             charter: "Own the project.".into(),
             effort: EffortRange::FULL,
@@ -476,14 +477,6 @@ fn imported_folder_start_pack_tells_chief_to_inspect_repo_and_write_project_spec
         task: None,
     };
     let (sys, _init) = head_split(&s, ceo, &for_, None, &history::History::default());
-    assert!(
-        sys.contains("imported from an existing folder"),
-        "must not claim imported repo has no code: {sys}"
-    );
-    assert!(
-        !sys.contains("It has no name, no intent and no code."),
-        "{sys}"
-    );
     assert!(
         sys.contains("never a single task, import, or project setup"),
         "guide must warn against task-scoped specs: {sys}"

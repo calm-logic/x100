@@ -181,18 +181,15 @@ impl LogBuilder {
         item
     }
 
-    /// The chief sets a new project up, which initializes it in the same call, as
-    /// `set_up_project` does, so its team can be formed.
-    pub fn set_up(&mut self, ceo: AgentId, name: &str, intent: &str) {
+    pub fn rename(&mut self, ceo: AgentId, name: &str, intent: &str) {
         let by = Actor::Agent(ceo);
         self.push(
             by,
-            ProjectEvent::SetUp(crate::project::Identity {
+            ProjectEvent::Renamed(crate::project::Identity {
                 name: name.into(),
                 intent: intent.into(),
             }),
         );
-        self.push(by, ProjectEvent::ProjectInitialized);
     }
 
     /// The router's choice of a driver for `agent`.

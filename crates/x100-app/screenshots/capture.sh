@@ -4,22 +4,27 @@
 # `cargo build -p x100d -p x100-app --bins` first. Coordinates assume the app's 1400x900 window.
 # Under WSL only: files are added through Windows' file dialog, driven by dialog.ps1.
 #
-# Usage: capture.sh [OUT_DIR]   (default: this directory)
+# Usage: capture.sh [OUT_DIR] [--picker-only]
+# For just the project picker, run on a private Xvfb display.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
 root=$(cd "$here/../../.." && pwd)
 out=${1:-$here}
+picker_only=${2:-}
+mkdir -p "$out"
 bin=$root/target/debug
 work=$(mktemp -d)
 daemon= app=
+export X100_NO_KEYCHAIN=1 X100_GH=/nonexistent/x100-test/gh X100_GLAB=/nonexistent/x100-test/glab
+export X100_DOCKER=/nonexistent/x100-test/docker
 
 dialog() { powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w "$here/dialog.ps1")" "$@" | tr -d '\r'; }
 
 stop() {
   # Only the processes this script started, and never a file dialog left open on the desktop.
-  dialog -Action close >/dev/null 2>&1 || true
+  if [[ $picker_only != --picker-only ]]; then dialog -Action close >/dev/null 2>&1 || true; fi
   [[ -n $app ]] && kill "$app" 2>/dev/null || true
   [[ -n $daemon ]] && kill "$daemon" 2>/dev/null || true
   wait 2>/dev/null || true
@@ -40,8 +45,11 @@ window() {
     if [[ $(xprop -id "$w" _NET_WM_PID | awk '{print $3}') == "$app" ]]; then echo "$w"; fi
   done
 }
-until [[ -n $(window) ]]; do sleep 0.2; done
-sleep 6
+until [[ -n $(window) ]] && grep -q "the main window shown" "$work/app.log"; do
+  kill -0 "$app" || exit 1
+  sleep 0.2
+done
+sleep 3
 id=$(window)
 drive() { python3 -I "$here/xtest.py" "$id" "$@"; }
 shot() {
@@ -50,17 +58,18 @@ shot() {
   echo "captured $out/$1.png"
 }
 
+# Capture both source lists, then create a named project before chatting.
+shot project-sources
+drive click 530 534 sleep 3
+shot project-providers
+[[ $picker_only == --picker-only ]] && exit 0
 # Files to attach: a picture and a note.
 ffmpeg -loglevel error -f lavfi -i "color=c=0x2fd27a:s=160x120" -vf "drawbox=x=40:y=30:w=80:h=60:color=0x14532d:t=fill" \
   -frames:v 1 "$work/sketch.png"
 printf '# Notes\nForest greens, maybe.\n' >"$work/notes.md"
 
-# No project: the window opens on the box for the first message, with no form and no face, once its
-# opening has played.
-shot new-project
-# "hi" creates the project, listed as "Untitled" until its CEO names it; the CEO only answers,
-# and with no leads the Team tab is its drilldown.
-drive click 785 470 sleep 0.5 type "hi" key Return sleep 5
+drive key BackSpace key Return type "Fernleaf" key Return sleep 2
+drive click 380 759 type "hi" key Return sleep 5
 shot new-project-hi
 
 # The brief, in the chat's box, with both files chosen in the file dialog "+" opens.

@@ -206,6 +206,7 @@ impl Project {
         b.push(
             Actor::Builder,
             ProjectEvent::Created {
+                name: "Fernleaf".into(),
                 ceo,
                 charter: "c".into(),
                 effort: EffortRange::FULL,
@@ -223,7 +224,7 @@ impl Project {
                 },
             },
         );
-        b.set_up(ceo, "Shop", "A shop.");
+        b.rename(ceo, "Shop", "A shop.");
         b.push(
             Actor::Agent(ceo),
             ProjectEvent::AgentAdded(Agent {

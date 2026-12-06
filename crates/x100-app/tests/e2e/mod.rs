@@ -19,8 +19,6 @@ use x100_core::message::Route;
 use x100_core::terminal::ChunkKind;
 use x100_proto::{LogId, LogPage, Page, ReadLog, ReadTerminal, ReadTranscript};
 
-const CHROMIUM: &str = "/snap/bin/chromium";
-
 /// The run in numbers, as the daemon's log has it.
 pub struct Account {
     turns: usize,
@@ -258,9 +256,9 @@ pub enum Browser {
 /// a todo through the page's own input, once fresh, as a reload. So the todo must be kept by the
 /// API, not the browser. Says what each saw, or why it could not look.
 pub fn browser_check(project: &Path, scratch: &Path) -> Result<String, Browser> {
-    if !Path::new(CHROMIUM).exists() {
-        return Err(Browser::Missing(format!("{CHROMIUM} is not installed")));
-    }
+    let chromium = x100_recorder::Chromium::default()
+        .find()
+        .map_err(|why| Browser::Missing(why.to_string()))?;
     if !installed("node") {
         return Err(Browser::Missing("node is not installed".into()));
     }
@@ -278,7 +276,7 @@ pub fn browser_check(project: &Path, scratch: &Path) -> Result<String, Browser> 
         std::fs::write(&page, format!("{html}\n<script>{SHOWN}{script}</script>\n"))
             .map_err(|e| Browser::Missing(e.to_string()))?;
         let server = Server::start(&app).map_err(Browser::Failed)?;
-        seen.push(run_page(&dir, &server.url).map_err(Browser::Missing)?);
+        seen.push(run_page(&chromium, &dir, &server.url).map_err(Browser::Failed)?);
     }
     let said = format!(
         "adding a todo gave \"{}\", a reload gave \"{}\"",
@@ -378,12 +376,11 @@ window.addEventListener('load', () => setTimeout(() => {
 "#;
 
 /// The title the page at `url` ends with, on the browser profile kept in `dir`.
-fn run_page(dir: &Path, url: &str) -> Result<String, String> {
+fn run_page(chromium: &Path, dir: &Path, url: &str) -> Result<String, String> {
     // Chromium's sockets go under TMPDIR, whose path here is otherwise too long for one.
-    let tmp = Path::new("/tmp/c");
-    std::fs::create_dir_all(tmp).map_err(|e| e.to_string())?;
-    let out = Command::new(CHROMIUM)
-        .env("TMPDIR", tmp)
+    let tmp = tempfile::tempdir_in("/tmp").map_err(|e| e.to_string())?;
+    let out = Command::new(chromium)
+        .env("TMPDIR", tmp.path())
         .args([
             "--headless",
             "--no-sandbox",
@@ -396,6 +393,13 @@ fn run_page(dir: &Path, url: &str) -> Result<String, String> {
         .stdin(Stdio::null())
         .output()
         .map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(format!(
+            "Chromium exited with {}: {}",
+            out.status,
+            String::from_utf8_lossy(&out.stderr)
+        ));
+    }
     let dom = String::from_utf8_lossy(&out.stdout);
     let title = dom
         .split("<title>")

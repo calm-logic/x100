@@ -279,7 +279,9 @@ pub fn times(
                     t.finished = None;
                 }
                 TaskState::InReview(..) => t.finished = None,
-                TaskState::Done(..) | TaskState::Cancelled(..) => t.finished = Some(e.at),
+                TaskState::PersonDone { .. } | TaskState::Done(..) | TaskState::Cancelled(..) => {
+                    t.finished = Some(e.at)
+                }
                 TaskState::Open | TaskState::Pending(_) => {
                     t.finished = None;
                 }

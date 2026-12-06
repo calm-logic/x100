@@ -44,7 +44,11 @@ fn settings(hub: &Hub) -> DaemonSettings {
 pub async fn list(hub: &Hub) -> IntegrationList {
     let s = settings(hub);
     let i = &hub.integrations;
-    let (local, gh) = tokio::join!(i.find_local(), i.gh.logged_in());
+    let (local, gh, glab) = tokio::join!(
+        i.find_local(),
+        i.gh.logged_in(),
+        x100_integrations::gitlab::logged_in(&hub.config.glab)
+    );
     let mut ways = Vec::new();
     if gh {
         ways.push(GitHubMethod::LocalGh);
@@ -53,6 +57,10 @@ pub async fn list(hub: &Hub) -> IntegrationList {
         ways.push(GitHubMethod::DeviceFlow);
     }
     IntegrationList {
+        gitlab: x100_proto::GitLabStatus {
+            connected: s.gitlab && glab,
+            logged_in: glab,
+        },
         homebox: HomeboxStatus {
             connected: s.homebox,
             default_way: if local.is_some() {
@@ -161,6 +169,22 @@ pub async fn connect_homebox(hub: &Hub, p: ConnectHomebox) -> Result<HomeboxConn
     })
     .await?;
     Ok(HomeboxConnected { connection })
+}
+
+pub async fn connect_gitlab(hub: &Hub) -> Result<Done, RpcError> {
+    if !x100_integrations::gitlab::logged_in(&hub.config.glab).await {
+        return Err(rejected(x100_integrations::gitlab::SETUP_REQUIRED));
+    }
+    let log = hub.log.clone();
+    blocking(move || {
+        log.append(
+            Actor::Builder,
+            DaemonEvent::SettingChanged(DaemonSetting::GitLab(true)),
+        )
+    })
+    .await
+    .map_err(|e| store_error(&e))?;
+    Ok(Done {})
 }
 
 pub async fn connect_github(hub: &Hub, p: ConnectGitHub) -> Result<GitHubConnecting, RpcError> {
@@ -311,6 +335,8 @@ pub async fn disconnect(hub: &Hub, p: DisconnectIntegration) -> Result<Done, Rpc
                 None => return Ok(()),
                 Some(c) => (DaemonSetting::Homebox(None), Some(c.credential)),
             },
+            Integration::GitLab if s.gitlab => (DaemonSetting::GitLab(false), None),
+            Integration::GitLab => return Ok(()),
             Integration::GitHub => match s.github {
                 None => return Ok(()),
                 Some(g) => (
@@ -521,6 +547,7 @@ async fn sync_homebox_environments(
                     purpose,
                     url,
                     status,
+                    http: state.environment(id).and_then(|env| env.http.clone()),
                 };
                 if state.environment(id) != Some(&desired) {
                     out.push((Actor::Builder, ProjectEvent::EnvironmentUpdated(desired)));

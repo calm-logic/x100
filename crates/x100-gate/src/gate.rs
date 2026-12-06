@@ -80,7 +80,44 @@ pub fn assess(state: &ProjectState, action: &Action, workspace: Option<&str>) ->
     let level = level(state);
     let ruled = |m: Matched| Verdict::Ruled(Ruling::new(level, from_rule(&m)));
     match &action.request {
-        Request::Tool { call, .. } => ruled(tools::rule(state, action.agent, call, workspace)),
+        Request::EnvironmentHttp(op) => {
+            use x100_core::environment::EnvironmentPurpose::*;
+            let (risk, why) = match (op.read, op.purpose) {
+                (true, _) => (
+                    Risk::Low,
+                    "the capability declares this exact endpoint read-only",
+                ),
+                (false, Some(Production)) => {
+                    (Risk::High, "production environment writes require approval")
+                }
+                (false, Some(Staging)) => {
+                    (Risk::High, "the request can change the staging environment")
+                }
+                _ => (
+                    Risk::Low,
+                    "the request can change a development or local environment",
+                ),
+            };
+            let rating = Classification {
+                kind: ActionKind::Other,
+                risk,
+                by: ClassifiedBy::Rules,
+                why: why.into(),
+            };
+            Verdict::Ruled(if !op.read && op.purpose == Some(Production) {
+                Ruling::Hold(rating)
+            } else {
+                Ruling::new(level, rating)
+            })
+        }
+        Request::Tool { call, .. } => {
+            let classification = from_rule(&tools::rule(state, action.agent, call, workspace));
+            if matches!(call, x100_core::tool::ToolCall::EnvHttp(_)) {
+                Verdict::Ruled(Ruling::Hold(classification))
+            } else {
+                Verdict::Ruled(Ruling::new(level, classification))
+            }
+        }
         Request::Merge { task } => {
             let m = merge_rule(state, *task);
             Verdict::Ruled(merge_ruling(state, from_rule(&m)))

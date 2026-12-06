@@ -5,6 +5,7 @@ use x100_core::action::Decision;
 use x100_core::appearance::Appearance;
 use x100_core::comment::Target;
 use x100_core::effort::EffortRange;
+use x100_core::event::Seq;
 use x100_core::evidence::EvidenceDraft;
 use x100_core::file::FileRef;
 use x100_core::git::CommitId;
@@ -27,9 +28,9 @@ pub struct ListProjects {}
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectSummary {
     pub project: ProjectId,
-    /// `None` until the chief sets the project up.
+    /// The name recorded in the project log.
     pub name: Option<String>,
-    /// The code directory, once it has one.
+    /// The code directory recorded in the project log.
     pub dir: Option<String>,
     /// An agent is at work.
     pub live: bool,
@@ -49,17 +50,37 @@ pub struct GetProject {
     pub project: ProjectId,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RepositoryProvider {
+    GitHub,
+    GitLab,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ProjectSource {
+    New {
+        name: String,
+    },
+    Local {
+        path: String,
+    },
+    Repository {
+        provider: RepositoryProvider,
+        owner: String,
+        repo: String,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CreateProject {
-    /// An existing folder to start the project on, as an absolute path: its code directory from
-    /// the start, where a git repository is started if it has none. Without it the project has
-    /// no code until its chief sets it up.
-    pub dir: Option<String>,
+    pub source: ProjectSource,
     /// Defaults to the daemon's.
     pub settings: Option<Settings>,
 }
 
-/// The builder renames a project its chief has set up. The intent and the code directory stay.
+/// The builder renames a project. The intent and the code directory stay.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RenameProject {
     pub project: ProjectId,
@@ -87,6 +108,21 @@ pub struct DeleteProject {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectCreated {
     pub project: ProjectId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetEnvironmentHttp {
+    pub project: ProjectId,
+    pub environment: x100_core::id::EnvironmentId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_revision: Option<Seq>,
+    pub capability: Option<x100_core::environment::http::HttpCapability>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReconcileEnvironmentHttp {
+    pub project: ProjectId,
+    pub operation: ActionId,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -540,6 +576,87 @@ pub struct TaskTimesList {
 pub struct CheckAgain {
     pub project: ProjectId,
     pub task: TaskId,
+}
+
+/// Items are decoded separately so an invalid field refuses only its own item.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "TaskEditRequest")]
+pub struct CreateTasks {
+    pub project: ProjectId,
+    pub items: Vec<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum TaskEditResult {
+    Applied(x100_core::builder_edit::EditedTask),
+    Refused { code: String, reason: String },
+}
+
+/// Items are decoded separately so an invalid field refuses only its own item.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "TaskEditRequest")]
+pub struct UpdateTasks {
+    pub project: ProjectId,
+    pub items: Vec<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CreateSpecification {
+    pub project: ProjectId,
+    #[serde(flatten)]
+    pub item: x100_core::builder_edit::NewSpecification,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UpdateSpecification {
+    pub project: ProjectId,
+    #[serde(flatten)]
+    pub item: x100_core::builder_edit::ChangeSpecification,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CreateSpecDocument {
+    pub project: ProjectId,
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+}
+
+impl TryFrom<TaskEditRequest> for CreateTasks {
+    type Error = String;
+    fn try_from(request: TaskEditRequest) -> Result<Self, String> {
+        let (project, items) = request.into_items()?;
+        Ok(Self { project, items })
+    }
+}
+
+impl TryFrom<TaskEditRequest> for UpdateTasks {
+    type Error = String;
+    fn try_from(request: TaskEditRequest) -> Result<Self, String> {
+        let (project, items) = request.into_items()?;
+        Ok(Self { project, items })
+    }
+}
+
+#[derive(Deserialize)]
+struct TaskEditRequest {
+    project: ProjectId,
+    #[serde(flatten)]
+    fields: serde_json::Map<String, serde_json::Value>,
+}
+
+impl TaskEditRequest {
+    fn into_items(mut self) -> Result<(ProjectId, Vec<serde_json::Value>), String> {
+        let items = match self.fields.remove("items") {
+            Some(serde_json::Value::Array(items)) if self.fields.is_empty() => items,
+            Some(_) => {
+                return Err("items must be an array supplied without other task fields".into());
+            }
+            None => vec![serde_json::Value::Object(self.fields)],
+        };
+        Ok((self.project, items))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

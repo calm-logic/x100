@@ -169,7 +169,7 @@ pub(super) fn wait(
     // What reached the inbox already, and waits for a turn, is what a wait would wake on: there
     // is nothing to wait for. A harness that holds the call gives it in this turn; any other
     // gives it in the next.
-    if agent.is_some_and(|a| a.inbox.waiting().next().is_some()) {
+    if agent.is_some_and(|a| a.inbox.has_waking_item()) {
         return Ok(Plan {
             events,
             reply: Some(seen(json!({

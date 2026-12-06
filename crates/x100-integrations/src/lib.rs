@@ -12,6 +12,7 @@
 
 pub mod api;
 pub mod github;
+pub mod gitlab;
 pub mod homebox;
 
 use std::collections::HashSet;

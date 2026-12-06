@@ -153,8 +153,7 @@ impl Split {
 }
 
 /// Builds an agent's start pack split into its static system prompt and volatile initial-turn
-/// context. Blocks on the store and git. `git` is the project's code directory, which a project
-/// that is not set up may not have.
+/// context. Blocks on the store and git.
 pub(crate) fn build_split(
     store: &ProjectStore,
     git: Option<&Git>,
@@ -382,27 +381,9 @@ fn head_split(
     let mut mem = Memory::default();
     if let Some(project) = state.project() {
         // 1. Project-wide static sections first: identical across workers of the same role class.
-        // A folder that held nothing when x100 opened it is a new project, with no code to read.
-        let _ = match (&project.identity, project.imported) {
-            (Some(i), _) => write!(sys, "PROJECT: {}\n{}\n", i.name, i.intent),
-            (None, true) => writeln!(
-                sys,
-                "PROJECT: not set up yet (imported from an existing folder). Your working \
-                 directory already holds the project's codebase; inspect it (README, docs, code) \
-                 before naming the project or writing its specs."
-            ),
-            (None, false) => writeln!(
-                sys,
-                "PROJECT: not set up yet. It has no name, no intent and no code."
-            ),
-        };
-        if project.identity.is_some() && !project.is_initialized() {
-            let _ = writeln!(
-                sys,
-                "PROJECT NOT INITIALIZED: no lead or worker can join the team yet. It waits for \
-                 the chief's `initialize_project`, once: {}.",
-                state.initialization_missing().join("; ")
-            );
+        {
+            let identity = &project.identity;
+            let _ = writeln!(sys, "PROJECT: {}\n{}", identity.name, identity.intent);
         }
         let team = &project.team;
         let (position, place) = match team.position(agent) {
@@ -508,7 +489,7 @@ fn head_split(
         let _ = write!(sys, "\nCHARTER:\n{}\n", a.charter);
         let children = state.children(agent);
         let chief = position == guide::Position::Ceo;
-        if chief && children.is_empty() && project.identity.is_some() {
+        if chief && children.is_empty() {
             sys.push_str(
                 "\nYOUR LEADS: none yet. You hand work only to leads, so form at least one with \
                  `form_team`, named for an area of the work, before you hand any out.\n",
@@ -850,6 +831,7 @@ fn specs_summary(state: &ProjectState) -> String {
         let status = match s.status {
             SpecStatus::Draft => "Draft",
             SpecStatus::Approved => "Approved",
+            SpecStatus::Withdrawn => "Withdrawn",
         };
         let headings = s.headings();
         let heading_list = if headings.is_empty() {

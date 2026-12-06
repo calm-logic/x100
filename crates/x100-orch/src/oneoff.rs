@@ -200,6 +200,7 @@ async fn ask(
         ],
         body: model.body(&one.asking).to_string().into_bytes(),
         timeout: one.within,
+        environment: None,
     };
     let mut tokens: Option<u64> = None;
     let mut uses = Vec::new();
@@ -343,6 +344,7 @@ async fn ask_dynamic(
         ],
         body: model.body_dynamic(&one.asking).to_string().into_bytes(),
         timeout: one.within,
+        environment: None,
     };
     let mut tokens: Option<u64> = None;
     let mut uses = Vec::new();

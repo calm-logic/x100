@@ -30,21 +30,16 @@ price = { input = 1.0, output = 5.0 }
 when = { input_contains = "\nHOLD" }
 repeat = true
 steps = [
-  { call = { set_up_project = { name = "Held", intent = "Hold on.", brief = "Hold the line." } } },
-]
-
-# A job far beyond the fake clock, which never moves here: the CEO waits on its task for good.
-[[turn]]
-when = { input_contains = "A task for you: HOLD" }
-repeat = true
-steps = [
+  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nHold the line." } } },
+  { call = { raise_task = { title = "HOLD", ask = "Hold the line.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Look again." } } } }, save = "later" },
-  { call = { update_task = { task = "{{input:Task}}", progress = { note = "Holding.", done = 10 } } }, save = "hold" },
-  { call = { wait = { task = "{{input:Task}}", progress = { note = "Holding.", done = 10 } } } },
+  { call = { update_task = { task = "{{requested.task}}", progress = { note = "Holding.", done = 10 } } }, save = "hold" },
+  { call = { wait = { task = "{{requested.task}}", progress = { note = "Holding.", done = 10 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "Hold on.", input_contains = "Reflect on the last piece of work" }
+when = { input_contains = "Reflect on the last piece of work" }
 repeat = true
 steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Nothing to try." } } },
@@ -82,7 +77,9 @@ impl Open {
                 .expect("the setting is taken");
             let project = client
                 .request(CreateProject {
-                    dir: Some(dir.to_string_lossy().into_owned()),
+                    source: x100_proto::ProjectSource::Local {
+                        path: dir.to_string_lossy().into_owned(),
+                    },
                     settings: None,
                 })
                 .await

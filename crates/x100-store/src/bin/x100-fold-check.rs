@@ -7,10 +7,9 @@
 //! subagent's), how many of those are historical, written before threads were kept, and whether
 //! reading every thread whole gives each entry once, in order, under its own driver.
 //!
-//! A migration of stored logs is done only when this, built from the commit that will run, folds
-//! every project: `scripts/migrate-issue-statuses.py` runs it after rewriting and refuses to call
-//! the migration done otherwise. It takes the locks the daemon takes, so it refuses while a daemon
-//! holds the directory. It exits 0 when everything folds and 1 when anything does not.
+//! Use the candidate build to check a copy of stored data before restarting the daemon. The tool
+//! takes the same locks as the daemon, so it refuses to open a directory the daemon holds. It exits
+//! 0 when everything folds and 1 when anything does not.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -75,7 +74,7 @@ fn main() -> ExitCode {
         let project = store.log.state();
         let name = project
             .project()
-            .and_then(|p| p.name())
+            .map(|p| p.name())
             .unwrap_or("not named yet");
         let mut by_status = BTreeMap::<&str, usize>::new();
         let (mut open, mut closed) = (0, 0);

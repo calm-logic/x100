@@ -8,26 +8,23 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "PROJECT: not set up yet" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "\nPrepare the roadmap" }
 steps = [
-  { call = { set_up_project = { name = "Roadmap cleanup", intent = "Keep the roadmap current.", brief = "Prepare the roadmap." } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Prepare the roadmap" }
-steps = [
-  { call = { raise_task = { title = "Obsolete decision", ask = "Record the owner's decision.", attachments = [], parent = "{{input:Current task}}" } }, save = "obsolete" },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nKeep the roadmap current." } } },
+  { call = { raise_task = { title = "Prepare the roadmap", ask = "Prepare the roadmap.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
+  { call = { raise_task = { title = "Obsolete decision", ask = "Record the owner's decision.", attachments = [], parent = "{{requested.task}}" } }, save = "obsolete" },
   { call = { raise_task = { title = "Obsolete follow-up", ask = "Confirm the wording.", attachments = [], parent = "{{obsolete.task}}" } } },
-  { call = { raise_task = { title = "Publish the plan", ask = "Write down the plan.", attachments = [], parent = "{{input:Current task}}" } } },
+  { call = { raise_task = { title = "Publish the plan", ask = "Write down the plan.", attachments = [], parent = "{{requested.task}}" } } },
   { call = { search_tasks = { status = ["open"] } }, save = "before" },
   { call = { message = { to = "builder", body = "May I proceed with discarding the planned tasks? {{before}}", attachments = [] } }, save = "question" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "The roadmap is ready for cleanup." } } } },
+  { call = { wait = { task = "{{requested.task}}", progress = { note = "The roadmap is ready for cleanup." } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Discard the obsolete plan" }
 steps = [
-  { call = { cancel_task = { task = "{{obsolete.task}}", reason = "The owner already answered." } } },
+  { call = { cancel_task = { task = "{{input:Obsolete task}}", reason = "The owner already answered." } } },
   { call = { search_tasks = { status = ["open"] } }, save = "after" },
   { call = { thread = { thread_kind = "task", task_state = "cancelled", query = "owner already answered" } }, save = "history" },
   { call = { message = { to = "builder", body = "After discard: {{after}}", attachments = [] } } },

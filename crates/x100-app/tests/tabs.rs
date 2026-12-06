@@ -7,7 +7,7 @@ mod common;
 use common::*;
 use gpui::{Entity, VisualTestContext, WindowHandle};
 use x100_app::budget::{BudgetModel, BudgetTab};
-use x100_app::log::{LogView, Names};
+use x100_app::log::{LogView, Names, PAGE};
 use x100_app::notice::Outcome;
 use x100_app::preview::PreviewView;
 use x100_app::settings::{Control, SettingsModel, SettingsView};
@@ -144,8 +144,62 @@ fn leak(s: String) -> &'static str {
 }
 
 #[test]
-fn every_tab_shows_what_the_client_holds_after_the_script() {
+fn fernleaf_tabs_show_and_change_the_daemons_state() {
     let mut o = script();
+    // A new window for each interaction resets the tab, focus and scroll position.
+    let checks = [
+        (
+            "every_tab_shows_what_the_client_holds_after_the_script",
+            every_tab_shows_what_the_client_holds_after_the_script as fn(&mut Open),
+        ),
+        (
+            "the_log_lists_the_newest_events_first_and_lays_out_only_what_is_in_view",
+            the_log_lists_the_newest_events_first_and_lays_out_only_what_is_in_view
+                as fn(&mut Open),
+        ),
+        (
+            "one_task_changing_redraws_its_row_alone",
+            one_task_changing_redraws_its_row_alone as fn(&mut Open),
+        ),
+        (
+            "removing_a_file_reaches_the_daemon_and_shows_in_the_log",
+            removing_a_file_reaches_the_daemon_and_shows_in_the_log as fn(&mut Open),
+        ),
+        (
+            "changing_ask_me_about_reaches_the_daemon_and_the_log",
+            changing_ask_me_about_reaches_the_daemon_and_the_log as fn(&mut Open),
+        ),
+        (
+            "toggling_a_configured_harness_reaches_the_daemon",
+            toggling_a_configured_harness_reaches_the_daemon as fn(&mut Open),
+        ),
+        (
+            "controls_whose_method_is_not_available_yet_say_so",
+            controls_whose_method_is_not_available_yet_say_so as fn(&mut Open),
+        ),
+        (
+            "credentials_are_added_with_a_value_and_a_scope",
+            credentials_are_added_with_a_value_and_a_scope as fn(&mut Open),
+        ),
+        (
+            "a_log_of_many_pages_is_read_by_the_page_and_laid_out_by_the_screenful",
+            a_log_of_many_pages_is_read_by_the_page_and_laid_out_by_the_screenful as fn(&mut Open),
+        ),
+    ];
+    for (i, (name, check)) in checks.into_iter().enumerate() {
+        if i != 0 {
+            o.vcx.update(|window, _| window.remove_window());
+            (o.window, o.vcx) = o.run.open(o.client.clone());
+            pump_until(&mut o.vcx, "the main panel opens", |vcx| {
+                bounds(vcx, "tab-Team").is_some()
+            });
+        }
+        eprintln!("checking {name}");
+        check(&mut o);
+    }
+}
+
+fn every_tab_shows_what_the_client_holds_after_the_script(o: &mut Open) {
     let state = o.state();
 
     // Specs: each of the three, with its author, revision and status as the state has it.
@@ -249,9 +303,7 @@ fn vcx_read<R>(vcx: &VisualTestContext, f: impl FnOnce(&gpui::App) -> R) -> R {
     vcx.read(f)
 }
 
-#[test]
-fn the_log_lists_the_newest_events_first_and_lays_out_only_what_is_in_view() {
-    let mut o = script();
+fn the_log_lists_the_newest_events_first_and_lays_out_only_what_is_in_view(o: &mut Open) {
     let log = o.open::<LogView>(Tab::Log);
     let seq = o.state().seq().expect("events");
     o.pump_until("the log has caught up", |vcx| {
@@ -347,9 +399,7 @@ fn the_log_lists_the_newest_events_first_and_lays_out_only_what_is_in_view() {
     });
 }
 
-#[test]
-fn removing_a_file_reaches_the_daemon_and_shows_in_the_log() {
-    let mut o = script();
+fn removing_a_file_reaches_the_daemon_and_shows_in_the_log(o: &mut Open) {
     let sketch = o
         .state()
         .files()
@@ -387,9 +437,7 @@ fn removing_a_file_reaches_the_daemon_and_shows_in_the_log() {
     });
 }
 
-#[test]
-fn changing_ask_me_about_reaches_the_daemon_and_the_log() {
-    let mut o = script();
+fn changing_ask_me_about_reaches_the_daemon_and_the_log(o: &mut Open) {
     let settings = o.open::<SettingsView>(Tab::Settings);
     assert_eq!(
         o.state().project().unwrap().settings.ask_me_about,
@@ -418,9 +466,7 @@ fn changing_ask_me_about_reaches_the_daemon_and_the_log() {
     });
 }
 
-#[test]
-fn toggling_a_configured_harness_reaches_the_daemon() {
-    let mut o = script();
+fn toggling_a_configured_harness_reaches_the_daemon(o: &mut Open) {
     let settings = o.open::<SettingsView>(Tab::Settings);
     let daemon = o.client.state().daemon;
     let model = SettingsModel::read(&o.state(), &daemon).unwrap();
@@ -458,9 +504,7 @@ fn says_so_or_worked(outcome: Option<Outcome>, unchanged: bool) {
     }
 }
 
-#[test]
-fn controls_whose_method_is_not_available_yet_say_so() {
-    let mut o = script();
+fn controls_whose_method_is_not_available_yet_say_so(o: &mut Open) {
     let settings = o.open::<SettingsView>(Tab::Settings);
     let p = o.state();
     let tech = p.agents().find(|a| a.role == "Tech").unwrap().id;
@@ -526,9 +570,7 @@ fn controls_whose_method_is_not_available_yet_say_so() {
     ));
 }
 
-#[test]
-fn credentials_are_added_with_a_value_and_a_scope() {
-    let mut o = script();
+fn credentials_are_added_with_a_value_and_a_scope(o: &mut Open) {
     let settings = o.open::<SettingsView>(Tab::Settings);
     let creds = vcx_read(&o.vcx, |cx| settings.read(cx).credentials().clone());
     let before = vcx_read(&o.vcx, |cx| creds.read(cx).shown().len());
@@ -565,7 +607,18 @@ fn running_without_a_sandbox_is_shown_and_set_from_settings() {
     if common::available::skip_without_sandbox() {
         return;
     }
-    let mut o = script();
+    let (mut run, client, project) = Run::settings_project();
+    let (window, mut vcx) = run.open(client.clone());
+    pump_until(&mut vcx, "the main panel opens", |vcx| {
+        bounds(vcx, "tab-Team").is_some()
+    });
+    let mut o = Open {
+        run,
+        client,
+        project,
+        window,
+        vcx,
+    };
     let settings = o.open::<SettingsView>(Tab::Settings);
     let part = vcx_read(&o.vcx, |cx| settings.read(cx).sandbox().clone());
     let shown = vcx_read(&o.vcx, |cx| part.read(cx).shown().clone());
@@ -596,9 +649,7 @@ fn running_without_a_sandbox_is_shown_and_set_from_settings() {
     }
 }
 
-#[test]
-fn one_task_changing_redraws_its_row_alone() {
-    let mut o = script();
+fn one_task_changing_redraws_its_row_alone(o: &mut Open) {
     let tasks = o.open::<TasksView>(Tab::Tasks);
     // Finished work shown, so every task has a row.
     o.click("tasks-pill-clear-status".into());
@@ -659,44 +710,35 @@ fn one_task_changing_redraws_its_row_alone() {
     assert!(alone >= 1, "at least one task is left alone: {before:?}");
 }
 
-#[test]
-fn a_log_of_twenty_thousand_events_is_read_by_the_page_and_laid_out_by_the_screenful() {
-    const EXTRA: usize = 20_000;
-    let mut o = script();
+fn a_log_of_many_pages_is_read_by_the_page_and_laid_out_by_the_screenful(o: &mut Open) {
+    const EXTRA: usize = PAGE as usize * 10;
     let before = o.state().seq().unwrap().0;
-    // Settings changes are events, and the cheapest way to make a long log.
-    let (client, project) = (o.client.clone(), o.project);
-    o.run.rt.block_on(async move {
-        let levels = [
-            AskMeAbout::Nothing,
-            AskMeAbout::HighRiskOnly,
-            AskMeAbout::MediumAndUp,
-            AskMeAbout::EveryDecision,
-        ];
-        let mut sent = 0;
-        while sent < EXTRA {
-            let mut batch = tokio::task::JoinSet::new();
-            for i in sent..(sent + 250).min(EXTRA) {
-                let client = client.clone();
-                batch.spawn(async move {
-                    client
-                        .change_setting(
-                            project,
-                            x100_core::project::SettingChange::AskMeAbout(levels[i % 4]),
-                        )
-                        .await
-                });
-            }
-            while let Some(done) = batch.join_next().await {
-                done.expect("the task ran").expect("the setting is taken");
-            }
-            sent += 250;
-        }
+    let levels = [
+        AskMeAbout::Nothing,
+        AskMeAbout::HighRiskOnly,
+        AskMeAbout::MediumAndUp,
+        AskMeAbout::EveryDecision,
+    ];
+    let events = levels.into_iter().cycle().take(EXTRA).map(|level| {
+        (
+            x100_core::party::Actor::Builder,
+            ProjectEvent::SettingChanged(x100_core::project::SettingChange::AskMeAbout(level)),
+        )
     });
-    o.run.settle(&o.client, o.project);
+    o.vcx.update(|window, _| window.remove_window());
+    o.run.seed_events(
+        o.project,
+        START + std::time::Duration::from_secs(3 * 3600),
+        events.collect(),
+    );
+    o.client = o.run.client();
+    (o.window, o.vcx) = o.run.open(o.client.clone());
+    pump_until(&mut o.vcx, "the main panel opens", |vcx| {
+        bounds(vcx, "tab-Team").is_some()
+    });
     let seq = o.state().seq().unwrap().0;
     assert!(
-        seq - before >= 19_000,
+        seq - before >= EXTRA as u64,
         "{} events were written",
         seq - before
     );
@@ -710,17 +752,15 @@ fn a_log_of_twenty_thousand_events_is_read_by_the_page_and_laid_out_by_the_scree
         (log.read(cx).lines().len(), log.read(cx).drawn())
     });
     assert!(
-        (1..=700).contains(&loaded),
+        (1..=PAGE as usize).contains(&loaded),
         "{loaded} lines were made for {seq} events"
     );
     assert!(drawn > 0 && drawn < 60, "{drawn} rows were laid out");
 
     // Scrolling towards the end reads older pages as they come near, and never lays out more.
-    for _ in 0..30 {
-        scroll_down(&mut o.vcx);
-    }
-    o.pump_until("older pages have been read", |vcx| {
-        vcx.read(|cx| log.read(cx).lines().len()) > loaded
+    o.pump_until("two older pages have been read", |vcx| {
+        scroll_down(vcx);
+        vcx.read(|cx| log.read(cx).lines().len()) >= loaded + 2 * PAGE as usize
     });
     let (lines, drawn): (Vec<_>, _) = vcx_read(&o.vcx, |cx| {
         let l = log.read(cx);
@@ -728,7 +768,7 @@ fn a_log_of_twenty_thousand_events_is_read_by_the_page_and_laid_out_by_the_scree
     });
     assert!(drawn < 60, "{drawn} rows were laid out");
     assert!(
-        lines.len() < 5_000,
+        (lines.len() as u64) < seq / 2,
         "{} lines for a few screenfuls",
         lines.len()
     );

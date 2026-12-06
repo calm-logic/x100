@@ -81,6 +81,7 @@ fn project(allowed: &[HarnessId]) -> LogBuilder {
     b.push(
         Actor::Builder,
         ProjectEvent::Created {
+            name: "Fernleaf".into(),
             ceo: CEO,
             charter: "c".into(),
             effort: EffortRange::new(Low, Medium).unwrap(),
@@ -98,7 +99,7 @@ fn project(allowed: &[HarnessId]) -> LogBuilder {
             },
         },
     );
-    b.set_up(CEO, "Shop", "A shop.");
+    b.rename(CEO, "Shop", "A shop.");
     b.push(
         Actor::Agent(CEO),
         ProjectEvent::AgentAdded(x100_core::agent::Agent {

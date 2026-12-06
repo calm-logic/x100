@@ -61,7 +61,7 @@ tempfile = "3"
 bytes = "1"
 http = "1"
 http-body-util = "0.1"
-hyper = { version = "1", features = ["client", "http1"] }
+hyper = { version = "1", features = ["client", "http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 # The decision models' stand-in server speaks HTTPS with a test authority, as the vault's own tests
 # do; the same versions and features as `x100-vault`, so nothing new is built.

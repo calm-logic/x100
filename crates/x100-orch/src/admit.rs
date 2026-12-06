@@ -73,7 +73,7 @@ pub(crate) async fn admit(
             oneoff::classify(shared, ctx, pending.question(), driver).await
         }
         // The rules settle these; one that ever reached here is held.
-        Request::Tool { .. } | Request::Merge { .. } => {
+        Request::Tool { .. } | Request::Merge { .. } | Request::EnvironmentHttp(_) => {
             let why = "only requests out and commands are put to the decision model".into();
             (Asked::NoAnswer { call: None, why }, Vec::new())
         }
@@ -189,7 +189,8 @@ fn grant(
     let in_flight = shared.in_flight.lock().expect("in-flight lock");
     let mut once = AllowedOnce::for_request(state, agent, request);
     // Each take uses a grant up, so this ends.
-    while let Some(granted) = once.take(agent, request) {
+    let task = state.current_task(agent).map(|t| t.task.id);
+    while let Some(granted) = once.take(agent, task, request) {
         if !in_flight.contains_key(&granted) {
             return Some(granted);
         }

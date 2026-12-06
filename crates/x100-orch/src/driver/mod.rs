@@ -42,6 +42,7 @@ use crate::redact;
 use crate::route;
 use crate::spec;
 use crate::store::blocking;
+use crate::tools::Tool;
 use crate::turns;
 
 pub(crate) enum Cmd {
@@ -171,6 +172,22 @@ struct Open {
     input: serde_json::Value,
 }
 
+fn daemon_tool(name: &str) -> Option<Tool> {
+    let tool = name
+        .strip_prefix("mcp__x100__")
+        .or_else(|| name.strip_prefix("mcp_x100_"))
+        .unwrap_or(name);
+    Tool::named(tool)
+}
+
+fn scrub_environment_request(item: &mut Item) {
+    if let Item::ToolCall { name, input, .. } = item
+        && daemon_tool(name) == Some(Tool::EnvHttp)
+    {
+        *input = serde_json::json!({"request": "See the daemon's environment HTTP action"});
+    }
+}
+
 struct Actor_ {
     shared: Arc<Shared>,
     ctx: Arc<ProjectCtx>,
@@ -185,8 +202,6 @@ struct Actor_ {
     ended: bool,
     offer: Option<ModelOffer>,
     turn: Option<Turn>,
-    /// It was started before the project had code, in the scratch directory.
-    scratch: bool,
     /// Its terminal's output, redacted as it arrives.
     screen: redact::Screen,
     /// Tool calls of the turn in progress without their results yet, oldest first.
@@ -261,7 +276,6 @@ pub(crate) async fn run(
         ended: false,
         offer: None,
         turn: None,
-        scratch: false,
         screen: redact::Screen::new(&actor_redactor),
         open: Vec::new(),
         handing_off: None,
@@ -384,8 +398,11 @@ impl Actor_ {
                 (dir, branches::hands_out(s, agent))
             })
             .await;
-        self.scratch = dir.is_none();
-        let dir = dir.unwrap_or_else(|| self.ctx.store.scratch());
+        let Some(dir) = dir else {
+            return self
+                .fail(error("The project has no code directory".into()))
+                .await;
+        };
         // Held to the end of the driver: it holds the driver's way out.
         let placed = match spec::place(
             &self.shared,
@@ -408,12 +425,7 @@ impl Actor_ {
             self.login = spec::login(&self.shared, choice.harness, &*harness)
                 .map(crate::sandbox::ShownLogin::now);
         }
-        let workspace = spec::workspace(
-            self.scratch,
-            hands_out,
-            placed.contained,
-            placed.toolchain.as_deref(),
-        );
+        let workspace = spec::workspace(hands_out, placed.contained, placed.toolchain.as_deref());
         let split = self.start_pack(why, workspace).await;
         self.prompt.initial = split.initial.len();
         // The full pack is recorded in the transcript for the builder; only the static system
@@ -683,7 +695,8 @@ impl Actor_ {
     /// Records one item, with the redaction every item gets before it is stored, in the thread it
     /// belongs to. An item whose source is stored already is the same item read again, and is not
     /// recorded twice.
-    async fn record(&self, item: Item, place: Place) -> Recorded {
+    async fn record(&self, mut item: Item, place: Place) -> Recorded {
+        scrub_environment_request(&mut item);
         let Some(item) = redact::value(&self.shared.redactor, &item) else {
             eprintln!(
                 "x100: an entry of {}'s transcript could not be cleared of credential values and is left out",
@@ -1213,7 +1226,6 @@ impl Actor_ {
             last_text: turn.last_text,
             checkpoint: None,
             limit: (self.shared.settings)().turns_without_progress,
-            scratch: self.scratch,
             observed_cache_ttl: self.observed_cache_ttl,
         };
         let harness = self.record.as_ref().map(|r| r.harness);

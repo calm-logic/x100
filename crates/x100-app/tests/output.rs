@@ -91,6 +91,10 @@ fn started(run: &mut Run) -> (Client, ProjectId, WindowHandle<Shell>, VisualTest
 fn an_agent_three_levels_down_shows_its_thread_as_it_works() {
     let mut run = Run::start();
     let (client, project, window, mut vcx) = started(&mut run);
+    run.rt
+        .block_on(until(&client, project, "the Migrations agent joins", |p| {
+            p.agents().any(|a| a.role == "Migrations").then_some(())
+        }));
     open(&mut vcx, "agent-Migrations");
     let team = team(window, &vcx, project);
     let pane = pane(&vcx, &team);
@@ -364,7 +368,9 @@ steps = [
     let project = run
         .rt
         .block_on(client.request(x100_proto::CreateProject {
-            dir: None,
+            source: x100_proto::ProjectSource::New {
+                name: "Project".into(),
+            },
             settings: None,
         }))
         .expect("project created")

@@ -28,6 +28,7 @@ mod admit;
 mod after_merge;
 mod branches;
 mod builder;
+mod builder_issues;
 mod buildout;
 mod check;
 mod comments;
@@ -37,6 +38,7 @@ mod decide;
 mod desk;
 mod driver;
 mod egress;
+mod environment_http;
 mod eval;
 mod evidence;
 mod fleet;
@@ -436,7 +438,7 @@ impl Orchestrator {
         Ok(())
     }
 
-    /// The builder renames a project that is set up.
+    /// The builder renames a project.
     pub async fn rename(&self, project: ProjectId, name: String) -> Result<(), Refused> {
         let ctx = self.ctx(project)?;
         blocking(move || builder::rename(&ctx, name)).await
@@ -659,8 +661,12 @@ impl Orchestrator {
     ) -> Result<(), DriverError> {
         let ctl = self.ctl(project).ok_or(DriverError::NotFound)?;
         let (ack, done) = oneshot::channel();
-        ctl.send(project::Ctl::Interrupt { agent, ack })
-            .map_err(|_| DriverError::NotLive)?;
+        ctl.send(project::Ctl::Interrupt {
+            agent,
+            task: None,
+            ack,
+        })
+        .map_err(|_| DriverError::NotLive)?;
         match done.await {
             Ok(true) => Ok(()),
             _ => Err(DriverError::NotLive),

@@ -9,11 +9,16 @@ env:
 
 jobs:
   check:
+    name: ${{ matrix.suite == 'default' && 'check' || 'bench and Docker' }} (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
+        suite: [default, ci]
     runs-on: ${{ matrix.os }}
+    env:
+      # The hosted images provide non-snap Chrome. The Linux launcher needs no user scope here.
+      X100_TEST_IN_SCOPE: "1"
     steps:
       - uses: actions/checkout@v4
       # What GPUI links or builds against on Linux: xkbcommon with its X11 part, xcb, Wayland and
@@ -27,22 +32,35 @@ jobs:
             libx11-xcb-dev libwayland-dev libfontconfig-dev libvulkan1 bubblewrap dbus
           # Ubuntu's AppArmor stops an ordinary user making user namespaces, which bubblewrap needs.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          # A test that lacks what it needs fails unless X100_SKIP names it. The hosted runner has
-          # no harness programs; everything else the tests need is installed above or on the image.
+          chrome=/opt/google/chrome/chrome
+          "$chrome" --version
+          echo "CHROME=$chrome" >> "$GITHUB_ENV"
+          echo "X100_BENCH_BROWSER=$chrome" >> "$GITHUB_ENV"
           echo "X100_SKIP=claude,codex,agy" >> "$GITHUB_ENV"
       # macOS has no bubblewrap and the hosted runner no container runtime, so the tests about
       # containment are skipped by name, and the daemon's other tests run uncontained.
       - name: Name what the macOS runner lacks
         if: runner.os == 'macOS'
-        run: echo "X100_SKIP=sandbox,bubblewrap,containers,claude,codex,agy" >> "$GITHUB_ENV"
+        run: |
+          chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+          "$chrome" --version
+          echo "CHROME=$chrome" >> "$GITHUB_ENV"
+          echo "X100_BENCH_BROWSER=$chrome" >> "$GITHUB_ENV"
+          echo "X100_SKIP=sandbox,bubblewrap,containers,claude,codex,agy" >> "$GITHUB_ENV"
       # rustup reads rust-toolchain.toml and installs the pinned channel and components.
       - name: Install the pinned toolchain
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2.90.5
+        with:
+          tool: cargo-nextest@0.9.152
+          fallback: none
       - run: cargo build --workspace
-      - run: cargo test --workspace
+      - run: scripts/test.sh ${{ matrix.suite }}
       - run: cargo clippy --workspace --all-targets -- -D warnings
+        if: matrix.suite == 'default'
       - run: cargo fmt --check
+        if: matrix.suite == 'default'
 
   # The desktop app and the terminal interface as native Windows programs, which reach a daemon in WSL
   # through `x100d relay`. The daemon is Linux only, so the workspace is not built here. The runner's

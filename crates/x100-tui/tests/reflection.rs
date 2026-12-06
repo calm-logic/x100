@@ -42,7 +42,9 @@ fn each_trigger_and_each_schedule_is_set_from_settings_and_held_by_the_daemon() 
     let project = run
         .rt
         .block_on(run.client.request(CreateProject {
-            dir: None,
+            source: x100_proto::ProjectSource::New {
+                name: "Project".into(),
+            },
             settings: None,
         }))
         .expect("the project is created")

@@ -103,7 +103,7 @@ impl ProjectState {
     ) -> Result<(), Fail> {
         let project = self.project_mut()?;
         if project.code_dir.is_none() {
-            return Err((None, Corrupt::NotSetUp));
+            return Err((None, Corrupt::NoCodeDirectory));
         }
         project.objective = Some(ObjectiveRecord {
             objective: objective.clone(),

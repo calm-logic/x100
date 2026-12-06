@@ -99,7 +99,9 @@ impl Run {
         };
         let project = client
             .request(CreateProject {
-                dir: None,
+                source: x100_proto::ProjectSource::New {
+                    name: "Fernleaf".into(),
+                },
                 settings: Some(settings),
             })
             .await
@@ -333,7 +335,7 @@ async fn fernleaf_runs_through_the_daemon() {
 
     // The CEO set the project up from the first message, in a code directory under the projects
     // root, and what the workers wrote is on its main branch.
-    assert_eq!(s.project().unwrap().name(), Some("Fernleaf"));
+    assert_eq!(s.project().unwrap().name(), "Fernleaf");
     let dir = run.env.projects_root().join("fernleaf");
     assert_eq!(
         s.project().unwrap().code_dir.as_deref(),

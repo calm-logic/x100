@@ -975,10 +975,6 @@ impl ThreadPane {
             .collect()
     }
 
-    pub fn info_of(&self, key: &ThreadKey) -> Option<ThreadInfo> {
-        self.info(key).cloned()
-    }
-
     /// The foot's words and count, for the thread shown.
     pub fn foot(&self, cx: &gpui::App) -> Option<tv::Foot> {
         let loaded = self.loaded.as_ref()?;

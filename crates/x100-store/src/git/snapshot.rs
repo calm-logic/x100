@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde::{Deserialize, Serialize};
 use x100_core::git::CommitId;
 
-use super::{Git, name_ok, out, run, run_raw};
+use super::{Git, out, run, run_raw};
 use crate::error::{Error, Result, io};
 
 static SERIAL: AtomicU64 = AtomicU64::new(0);
@@ -96,7 +96,7 @@ impl Git {
             &[],
         )?;
         let full = format!("refs/x100/checkpoints/{name}");
-        run(worktree, ["update-ref", &full, &commit], &[])?;
+        run(&self.project, ["update-ref", &full, &commit], &[])?;
         Ok(CommitId(commit))
     }
 
@@ -109,7 +109,7 @@ impl Git {
     }
 
     fn restore_now(&self, worktree: &Path, checkpoint: &CommitId) -> Result<()> {
-        name_ok(&checkpoint.0)?;
+        let checkpoint = self.resolve_now(&checkpoint.0)?;
         let idx = TempIndex::new(worktree, false)?;
         let env = idx.env();
         run(worktree, ["read-tree", &checkpoint.0], &env)?;
@@ -138,7 +138,7 @@ impl Git {
     }
 
     fn diff_since_now(&self, worktree: &Path, checkpoint: &CommitId) -> Result<Diff> {
-        name_ok(&checkpoint.0)?;
+        let checkpoint = self.resolve_now(&checkpoint.0)?;
         let tree = working_tree(worktree)?;
         let names = run(
             worktree,

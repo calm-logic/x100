@@ -240,6 +240,9 @@ methods! {
     /// Homebox refuses, is `rejected`.
     ConnectHomebox, "integrations.connect_homebox", ConnectHomebox => HomeboxConnected, [Rejected, Unavailable];
 
+    /// Connects the local glab CLI after checking its sign-in to gitlab.com.
+    ConnectGitLab, "integrations.connect_gitlab", ConnectGitLab => Done, [Rejected];
+
     /// Connects GitHub, where a project's repository is created and pushed so Homebox can deploy
     /// it. `local_gh` uses the `gh` command line logged in here, whose token the daemon never
     /// reads. `device_flow` starts GitHub's device flow and answers with the code the builder
@@ -261,14 +264,13 @@ methods! {
     /// One project's state as a one-off read.
     GetProject, "projects.get", GetProject => x100_core::fold::ProjectState, [NotFound];
 
-    /// Creates a project, and with it the chief. A new project has no name, no intent and no code
-    /// directory: the chief sets it up once the builder's messages say what it is. With `dir`, it
-    /// starts on that existing folder, which is its code directory from the start, and a git
-    /// repository is started there if there is none. `settings` defaults to the daemon's. A client
-    /// creates one as the builder sends its first message, then sends that message.
+    /// Creates a named project with its repository ready for work. The source names a new
+    /// project, an existing folder, or a repository to clone. A provider clone needs an
+    /// authenticated local CLI connected in Settings. Creation requires an available harness.
+    /// The first message starts the chief.
     CreateProject, "projects.create", CreateProject => ProjectCreated, [Rejected, Unavailable];
 
-    /// Renames a project that is set up. Its intent and its code directory stay.
+    /// Renames a project. Its intent and code directory stay.
     RenameProject, "projects.rename", RenameProject => Done, [NotFound, WrongState, Rejected];
 
     /// Archives or unarchives a project in the sidebar.
@@ -287,6 +289,12 @@ methods! {
     /// Homebox link is changed with `projects.link_homebox` and `.unlink_homebox`, and the
     /// repository is x100's to record: each is `rejected` here.
     ChangeProjectSetting, "projects.set", ChangeProjectSetting => Done, [NotFound, Rejected];
+
+    /// Sets an environment's HTTP capability by vault reference, or removes it with `null`.
+    SetEnvironmentHttp, "environments.set_http", SetEnvironmentHttp => Done, [NotFound, WrongState, Rejected];
+
+    /// Records that the builder checked the upstream outcome of an unknown write.
+    ReconcileEnvironmentHttp, "environments.reconcile_http", ReconcileEnvironmentHttp => Done, [NotFound, WrongState];
 
     /// Sets the project's objective, changes it, or clears it with `null`: a command the daemon
     /// runs as the builder, outside every sandbox, on a copy of the project's main branch at the
@@ -400,6 +408,21 @@ methods! {
     /// merge made ready again on what it goes into now. Answered once it has started. A check
     /// not waiting for the builder is `wrong_state`.
     CheckAgain, "merges.check_again", CheckAgain => Done, [NotFound, WrongState, Rejected];
+
+    /// Applies issue patches in order and returns the outcome of each patch.
+    UpdateTasks, "tasks.update", UpdateTasks => Vec<TaskEditResult>, [NotFound, WrongState, Rejected];
+
+    /// Creates a document for first-class specifications.
+    CreateSpecDocument, "specs.create_document", CreateSpecDocument => x100_core::spec::SpecDocument, [NotFound, WrongState, Rejected];
+
+    /// Writes a first specification revision as the builder.
+    CreateSpecification, "specs.create", CreateSpecification => x100_core::spec::Specification, [NotFound, WrongState, Rejected];
+
+    /// Patches a specification and writes a revision as the builder.
+    UpdateSpecification, "specs.update", UpdateSpecification => x100_core::spec::Specification, [NotFound, WrongState, Rejected];
+
+    /// Creates raised tasks in order. The request id identifies a creation across retries.
+    CreateTasks, "tasks.create", CreateTasks => Vec<TaskEditResult>, [NotFound, WrongState, Rejected];
 
     /// The builder sets or changes a task's size, 1 to 5, and says why: the change is an event
     /// by the builder and shows in the task's timeline. A size outside 1 to 5 is

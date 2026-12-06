@@ -13,7 +13,7 @@ use common::real::{PATIENCE, Program, Real, Watch, read_all};
 use common::{gone, group_members, running};
 use serde_json::json;
 use x100_core::agent::AgentState;
-use x100_core::driver::{DriverEvent, DriverState, EndReason, RetireReason, View};
+use x100_core::driver::{DriverEvent, DriverState, View};
 use x100_core::effort::Effort;
 use x100_core::event::ProjectEvent;
 use x100_core::harness::HarnessKind;
@@ -35,32 +35,25 @@ struct Ran {
 }
 
 const NAME: (&str, &str) = ("Todo app", "todo-app");
-const INTENT: &str = "A todo list in the browser.";
-
-/// What the CEO is given to set the project up: the arguments of `set_up_project`.
-fn set_up_arguments() -> serde_json::Value {
-    json!({
-        "name": NAME.0,
-        "intent": INTENT,
-        "brief": "Write the BRD for a todo app, then report.",
-    })
+fn tool_reply(program: Program, name: &str, input: serde_json::Value) -> Reply {
+    match program {
+        Program::Claude => Reply::Tool {
+            name: format!("mcp__x100__{name}"),
+            input,
+        },
+        Program::Codex => exec(format!("text(await tools.mcp__x100__{name}({input}));")),
+    }
 }
 
 /// What the CEO's model answers "hi" with: the greeting sent with `message`, since the text of a
 /// turn does not reach the builder, then a closing line of text that does not either.
 const HELLO: &str = "Hello! What would you like to build?";
 
-/// "hi" to a new project, answered by the CEO on a driver in the scratch directory with the
-/// replies of `greet`. Then the brief: on the same driver the model calls `set_up_project` with
-/// `set_up`, the turn ends and that driver retires, and the task's replies are queued once its id
-/// is known, which is seconds before a new driver starts in the worktree. That driver is followed
-/// by one client from its start. Once the task is done a second client subscribes, late, and a
-/// message from the builder gives the driver a second turn, which the late client follows live.
-/// Last, a viewer's pane sets the terminal's size. Checks what every terminal driver must show.
+/// Follows the work driver's terminal live and from a late subscriber, then resizes it.
 async fn run_brief(
     r: &Real,
     greet: Vec<Reply>,
-    set_up: Reply,
+    program: Program,
     replies: impl FnOnce(TaskId) -> Vec<Reply>,
 ) -> Ran {
     let project = r.project().await;
@@ -86,21 +79,34 @@ async fn run_brief(
     assert_eq!(said, [HELLO], "only the message reached the builder");
     let s = r.client.project(project).unwrap();
     assert_eq!(s.tasks().count(), 0, "a greeting opens no task");
-    assert_eq!(s.project().unwrap().name(), None);
-
-    r.provider.reply(set_up);
-    r.provider.reply(Reply::Text("Setting it up.".into()));
-    r.say(project, "Write the BRD for a todo app, then report.")
-        .await;
+    assert_eq!(s.project().unwrap().name(), NAME.0);
+    let first_driver = *s.agent(ceo).unwrap().drivers.first().unwrap();
+    r.provider.reply(tool_reply(program, "write_spec", json!({"spec":"brd","status":"draft","body":"# BRD\n## Todo app\nManage tasks in the browser."})));
+    r.provider.reply(tool_reply(program, "raise_task", json!({"title":"Todo app","ask":"Write the BRD for a todo app, then report.","attachments":[],"serves":{"spec":"brd","section":"Todo app"}})));
+    r.provider.reply(Reply::Text("Ready to start.".into()));
+    r.say(project, "Plan the todo app.").await;
     let task = r
-        .until("the CEO sets the project up", |p| {
-            p.tasks().next().map(|t| t.task.id)
+        .until("the task is planned", |p| {
+            (p.agent(ceo)?.state == AgentState::Idle)
+                .then(|| p.tasks().next().map(|t| t.task.id))
+                .flatten()
         })
         .await;
+    // Leave an ended terminal whose resize can be checked alongside its replacement.
+    r.client
+        .request(x100_proto::StopDriver {
+            project,
+            driver: first_driver,
+        })
+        .await
+        .unwrap();
+    r.provider
+        .reply(tool_reply(program, "start_task", json!({"task":task})));
     for reply in replies(task) {
         r.provider.reply(reply);
     }
     r.provider.reply(Reply::Text("Nothing else.".into()));
+    r.say(project, "Start the planned task.").await;
     let (scratch, driver) = r
         .until("the CEO's driver in the worktree starts", |p| {
             match p.agent(ceo)?.drivers.as_slice() {
@@ -118,14 +124,10 @@ async fn run_brief(
     );
     let s = r.client.project(project).unwrap();
     let project_state = s.project().unwrap();
-    assert_eq!(project_state.name(), Some(NAME.0));
+    assert_eq!(project_state.name(), NAME.0);
     let code = r.projects_root().join(NAME.1);
     assert_eq!(project_state.code_dir.as_deref(), Some(code.as_path()));
-    assert_eq!(
-        s.driver(scratch).unwrap().state,
-        DriverState::Ended(EndReason::Retired(RetireReason::ProjectSetUp))
-    );
-
+    assert_eq!(scratch, first_driver);
     r.until("the brief's task is done", |p| {
         matches!(p.task(task)?.state, TaskState::Done(..)).then_some(())
     })
@@ -355,10 +357,6 @@ async fn a_brief_runs_on_claude_codes_terminal_and_is_followed_live() {
     let outside = r.dir.path().join("outside.txt");
     let ran = {
         let outside = outside.clone();
-        let set_up = Reply::Tool {
-            name: "mcp__x100__set_up_project".into(),
-            input: set_up_arguments(),
-        };
         let greet = vec![
             Reply::Tool {
                 name: "mcp__x100__message".into(),
@@ -366,7 +364,7 @@ async fn a_brief_runs_on_claude_codes_terminal_and_is_followed_live() {
             },
             Reply::Text("Said hello.".into()),
         ];
-        run_brief(&r, greet, set_up, move |task| {
+        run_brief(&r, greet, Program::Claude, move |task| {
             vec![
                 // A command runs without asking, inside the agent's sandbox: its write outside
                 // the worktree fails, and what it prints reaches the transcript.
@@ -389,7 +387,7 @@ async fn a_brief_runs_on_claude_codes_terminal_and_is_followed_live() {
                     input: json!({
                         "task": task,
                         "outcome": "completed",
-                        "summary": "The BRD is written.",
+                        "coverage": [{"requirement":"Write the BRD","spec":"BRD: Todo app","met":true,"how":"Read the saved BRD."}], "summary": "The BRD is written.",
                     }),
                 },
                 Reply::Text("Done: the BRD is written and the task reported.".into()),
@@ -461,16 +459,9 @@ fn codex_greet() -> Vec<Reply> {
     ]
 }
 
-fn codex_set_up() -> Reply {
-    let arguments = set_up_arguments();
-    exec(format!(
-        "const r = await tools.mcp__x100__set_up_project({arguments}); text(JSON.stringify(r));"
-    ))
-}
-
 fn codex_replies(task: TaskId) -> Vec<Reply> {
     let spec = json!({ "spec": "brd", "status": "draft", "body": BRD });
-    let report = json!({ "task": task, "outcome": "completed", "summary": "The BRD is written." });
+    let report = json!({ "task": task, "outcome": "completed", "coverage": [{"requirement":"Write the BRD","spec":"BRD: Todo app","met":true,"how":"Read the saved BRD."}], "summary": "The BRD is written." });
     let report = exec(format!(
         "const r = await tools.mcp__x100__report({report}); text(JSON.stringify(r));"
     ));
@@ -495,7 +486,7 @@ async fn a_brief_runs_on_codexs_terminal_and_is_followed_live() {
     let Some(r) = Real::start(Program::Codex).await else {
         return;
     };
-    let ran = run_brief(&r, codex_greet(), codex_set_up(), codex_replies).await;
+    let ran = run_brief(&r, codex_greet(), Program::Codex, codex_replies).await;
     let worktree = x100_store::Git::new(r.projects_root().join(NAME.1)).worktree_path(ran.ceo);
     assert!(
         !worktree.join("../escaped.md").exists(),
@@ -530,7 +521,7 @@ async fn a_codex_terminal_driver_left_by_a_killed_daemon_is_gone_after_a_restart
     let Some(mut r) = Real::start(Program::Codex).await else {
         return;
     };
-    let ran = run_brief(&r, codex_greet(), codex_set_up(), codex_replies).await;
+    let ran = run_brief(&r, codex_greet(), Program::Codex, codex_replies).await;
     let pids = pids_of(&r, ran.driver);
     assert_eq!(pids.len(), 2, "{pids:?}");
     r.daemon.kill9();
@@ -606,7 +597,13 @@ async fn a_terminal_harness_whose_login_is_missing_is_passed_over_and_a_new_proj
 
     // A project with the daemon's defaults allows each login harness, and so every model it
     // offers, and nothing API-key-only, and its CEO works at low to medium effort.
-    let project = r.client.create_project(None).await.unwrap();
+    let project = r
+        .client
+        .create_project(x100_proto::ProjectSource::New {
+            name: "Project".into(),
+        })
+        .await
+        .unwrap();
     let state = r
         .client
         .wait_for(PATIENCE, |s| s.projects.get(&project)?.project().cloned())

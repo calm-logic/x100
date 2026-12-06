@@ -40,13 +40,13 @@ fn approve_and_deny_from_the_strip_reach_the_daemon() {
         ))
         .expect("the first message is sent");
     // The CEO's answer and its setting the project up both wait for the builder.
-    let (message, set_up) = run
+    let (message, spec) = run
         .rt
         .block_on(client.wait_for(WAIT, |s| {
             let p = s.projects.get(&project)?;
             let message = held_call(p, |c| matches!(c, ToolCall::Message { .. }))?;
-            let set_up = held_call(p, |c| matches!(c, ToolCall::SetUpProject { .. }))?;
-            Some((message, set_up))
+            let spec = held_call(p, |c| matches!(c, ToolCall::WriteSpec { .. }))?;
+            Some((message, spec))
         }))
         .expect("two calls are held");
     let chat_from_ceo =
@@ -67,7 +67,7 @@ fn approve_and_deny_from_the_strip_reach_the_daemon() {
     });
     pump_until(&mut vcx, "both are in the strip", |vcx| {
         let shown: Vec<_> = vcx.read(|cx| held.read(cx).shown().iter().map(|h| h.id).collect());
-        shown.contains(&message) && shown.contains(&set_up)
+        shown.contains(&message) && shown.contains(&spec)
     });
     let at = |vcx: &mut VisualTestContext, id| {
         vcx.read(|cx| held.read(cx).shown().iter().position(|h| h.id == id))
@@ -88,22 +88,22 @@ fn approve_and_deny_from_the_strip_reach_the_daemon() {
     });
 
     // Deny: nothing is done, and it leaves the strip too.
-    let i = at(&mut vcx, set_up);
+    let i = at(&mut vcx, spec);
     click(&mut vcx, leak(format!("deny-{i}")));
     let c = client.clone();
     pump_until(&mut vcx, "the denied call is dropped", move |_| {
-        state(&c).action(set_up).unwrap().state == ActionState::Denied
+        state(&c).action(spec).unwrap().state == ActionState::Denied
     });
     pump_until(&mut vcx, "it leaves the strip", |vcx| {
-        vcx.read(|cx| held.read(cx).shown().iter().all(|h| h.id != set_up))
+        vcx.read(|cx| held.read(cx).shown().iter().all(|h| h.id != spec))
     });
     let s = state(&client);
     assert!(
-        s.project().unwrap().identity.is_none(),
-        "the project was not set up"
+        s.spec(x100_core::spec::SpecKind::Brd).is_none(),
+        "the denied specification was not written"
     );
     assert_eq!(
-        vcx.read(|cx| held.read(cx).outcome(set_up).cloned()),
+        vcx.read(|cx| held.read(cx).outcome(spec).cloned()),
         None,
         "no error was shown"
     );

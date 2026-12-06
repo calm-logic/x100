@@ -17,34 +17,7 @@ use x100_vault::Requester;
 use crate::ctx::ProjectCtx;
 use crate::sandbox::Sandboxes;
 use crate::store::blocking;
-use crate::tools::{NewCodeDir, ProcessPlan};
-
-/// Makes a project's code directory under the projects root, named by its slug, or by the slug and
-/// a number when that is taken by a project or anything else, and starts its repository there.
-/// The directory is claimed by creating it, so two projects set up at once cannot get the same one.
-pub(crate) fn make_code_dir(new: &NewCodeDir) -> Result<ProjectEvent, String> {
-    let cannot = |e: &dyn std::fmt::Display| format!("the project's code directory: {e}");
-    std::fs::create_dir_all(&new.root).map_err(|e| cannot(&e))?;
-    let mut n = 1;
-    let dir = loop {
-        let name = match n {
-            1 => new.slug.clone(),
-            _ => format!("{}-{n}", new.slug),
-        };
-        let dir = new.root.join(name);
-        match std::fs::create_dir(&dir) {
-            Ok(()) => break dir,
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => n += 1,
-            Err(e) => return Err(cannot(&e)),
-        }
-    };
-    if let Err(e) = Git::new(dir.clone()).prepare() {
-        // Nothing but x100 has used it, since it was made just now.
-        let _ = std::fs::remove_dir_all(&dir);
-        return Err(cannot(&e));
-    }
-    Ok(ProjectEvent::CodeDirSet { dir })
-}
+use crate::tools::ProcessPlan;
 
 /// Specs are kept as Markdown in the code directory's `.x100/specs/`, written from the log for
 /// people to read. The log is the record, so a file that cannot be written loses nothing.

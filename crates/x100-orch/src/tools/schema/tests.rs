@@ -487,19 +487,6 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
         Tool::SetPreview => vec![ToolCall::SetPreview {
             url: "http://127.0.0.1:5173".into(),
         }],
-        Tool::InitializeProject => vec![ToolCall::InitializeProject {}],
-        Tool::SetUpProject => vec![
-            ToolCall::SetUpProject {
-                name: "Todo app".into(),
-                intent: "A todo list in one page.".into(),
-                brief: Some("One index.html with a list that survives a reload.".into()),
-            },
-            ToolCall::SetUpProject {
-                name: "Todo".into(),
-                intent: "A todo list in one page.".into(),
-                brief: None,
-            },
-        ],
         Tool::ListIntegrations => vec![ToolCall::ListIntegrations {}],
         Tool::LinkProject => vec![
             ToolCall::LinkProject {
@@ -641,6 +628,18 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
             },
         ],
         Tool::ListEnvironments => vec![ToolCall::ListEnvironments {}],
+        Tool::Environments => vec![ToolCall::Environments {}],
+        Tool::EnvHttp => vec![ToolCall::EnvHttp(Box::new(
+            x100_core::environment::http::HttpInput {
+                environment: x100_core::id::EnvironmentId::local(),
+                method: x100_core::environment::http::HttpMethod::Post,
+                path: "/api".into(),
+                headers: Default::default(),
+                query: Default::default(),
+                body: Some(json!({"name":"Fernleaf"})),
+                operation_id: None,
+            },
+        ))],
         Tool::UpsertEnvironment => vec![
             ToolCall::UpsertEnvironment {
                 id: None,
@@ -954,6 +953,9 @@ fn every_tool_refuses_arguments_of_the_wrong_shape_as_serde_does() {
             let args = arguments(&call);
             // Each argument in turn replaced by a value of a type none of them takes.
             for key in args.as_object().unwrap().keys() {
+                if tool == Tool::EnvHttp && key == "body" {
+                    continue; // Every JSON type is a valid body.
+                }
                 let mut bad = args.clone();
                 bad[key] = if args[key].is_boolean() {
                     json!("wrong")
@@ -1092,15 +1094,6 @@ fn descriptions(schema: &Value, out: &mut Vec<String>) {
 #[test]
 fn no_text_a_model_reads_about_its_tools_has_a_run_of_spaces_or_a_line_break() {
     let mut texts: Vec<(String, String)> = vec![
-        ("SET_UP".into(), crate::tools::catalogue::SET_UP.into()),
-        (
-            "SET_UP_IMPORTED".into(),
-            crate::tools::catalogue::SET_UP_IMPORTED.into(),
-        ),
-        (
-            "SET_UP_READY".into(),
-            crate::tools::catalogue::SET_UP_READY.into(),
-        ),
         (
             "END_THE_TURN".into(),
             crate::tools::catalogue::END_THE_TURN.into(),
@@ -1185,6 +1178,13 @@ fn a_size_outside_one_to_five_is_refused_with_the_scale_and_the_schema_gives_the
     for tool in [Tool::RaiseTask, Tool::Delegate] {
         let required = schema(tool)["required"].clone();
         assert!(!required.to_string().contains("size"), "{}", tool.name());
+    }
+}
+
+#[test]
+fn the_chief_has_no_project_creation_or_initialization_tool() {
+    for name in ["set_up_project", "initialize_project"] {
+        assert!(Tool::named(name).is_none(), "{name} is in the catalogue");
     }
 }
 

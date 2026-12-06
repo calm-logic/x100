@@ -80,6 +80,7 @@ shot() {
 
 # A new project's first message: "@" beside "+" opens the picker on the home, photos/ opens, and
 # Choose this folder names it in the box.
+create_from_picker "Photos"
 drive click 700 390 type 'Resize the photos in ' sleep 0.3 click 548 480 sleep 1.5
 shot access-picker
 drive click 560 483 sleep 1

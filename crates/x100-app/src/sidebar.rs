@@ -1,7 +1,5 @@
-//! The projects sidebar: every project with its live indicator and agent count, a project not set
-//! up yet as "Untitled", and "+ New project", which opens the start of another one. That
-//! project is created only when its first message is sent. At its foot, the daemon's own
-//! settings, those for every project.
+//! The sidebar lists projects with their live indicators and agent counts. New project opens
+//! the source picker. The control at the foot opens daemon settings.
 
 use std::time::Duration;
 

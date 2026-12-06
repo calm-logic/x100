@@ -431,6 +431,7 @@ fn every_method_is_real_and_listed_here() {
         "integrations.list",
         "integrations.connect_homebox",
         "integrations.connect_github",
+        "integrations.connect_gitlab",
         "integrations.disconnect",
         "integrations.homebox_projects",
         "projects.link_homebox",
@@ -441,6 +442,11 @@ fn every_method_is_real_and_listed_here() {
         "memories.list",
         "skills.list",
         "skills.write",
+        "tasks.create",
+        "tasks.update",
+        "specs.create_document",
+        "specs.create",
+        "specs.update",
         "tasks.set_size",
         "tasks.review",
         "tasks.series",
@@ -482,7 +488,7 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
     for dir in ["relative".to_owned(), d.env.project_dir("missing")] {
         let bad = c
             .request(CreateProject {
-                dir: Some(dir),
+                source: x100_proto::ProjectSource::Local { path: dir },
                 settings: None,
             })
             .await
@@ -492,14 +498,16 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
     let project = create_project(&c, &d.env, "plants").await;
     let again = c
         .request(CreateProject {
-            dir: Some(d.env.project_dir("plants")),
+            source: x100_proto::ProjectSource::Local {
+                path: d.env.project_dir("plants"),
+            },
             settings: None,
         })
         .await
         .unwrap_err();
     assert_eq!(rpc_code(again), ErrorCode::Rejected);
 
-    // It has its folder and no name until its CEO sets it up, so the builder cannot rename it.
+    // A local project takes its folder name and can be renamed before the chief runs.
     let list = c.request(ListProjects {}).await.unwrap();
     assert_eq!(list.projects.len(), 1);
     let plants = std::fs::canonicalize(d.env.project_dir("plants")).unwrap();
@@ -510,16 +518,14 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
             list.projects[0].agents,
             list.projects[0].live
         ),
-        (None, Some(&*plants.to_string_lossy()), 1, false)
+        (Some("plants"), Some(&*plants.to_string_lossy()), 1, false)
     );
-    let early = c
-        .request(RenameProject {
-            project,
-            name: "Plants".into(),
-        })
-        .await
-        .unwrap_err();
-    assert_eq!(rpc_code(early), ErrorCode::WrongState);
+    c.request(RenameProject {
+        project,
+        name: "Plants".into(),
+    })
+    .await
+    .unwrap();
     let got = c.request(GetProject { project }).await.unwrap();
     // The client follows the log on its own, so compare once it has applied what the daemon
     // answered from.
@@ -609,7 +615,7 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
     )
     .await
     .unwrap();
-    // The project is not set up, so the message opens no task, and the CEO answers it.
+    // The scripted CEO replies to the message with its attachment and opens no task.
     let s = c
         .wait_for(WAIT, |s| {
             let p = &s.projects[&project];
@@ -982,8 +988,8 @@ async fn start_preview_runs_the_recorded_command_on_main_and_stop_preview_clears
         (p.ceo, p.code_dir.clone().unwrap())
     });
     std::fs::write(code_dir.join("index.html"), "hello preview").unwrap();
-    let (_hold, port) = common::server_port();
-    drop(_hold);
+    let (mut hold, port) = common::server_port();
+    hold.free();
     let command = format!("python3 -m http.server {port} --bind 127.0.0.1");
     let log = d.handle.project_log(project).unwrap();
     let proc_name = x100_core::process::ProcessName("dev".into());
@@ -1120,5 +1126,102 @@ async fn send_chat_with_effort_override_starts_chief_outside_standing_range() {
         s.driver(driver).unwrap().driver.effort,
         x100_core::effort::Effort::Low
     );
+    d.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn paused_builder_edits_record_revisions_and_notices_without_starting_a_turn() {
+    let d = Local::start(|_| {}).await;
+    let c = d.client().await;
+    let project = create_project(&c, &d.env, "builder-issues").await;
+    c.request(PauseProject { project }).await.unwrap();
+    let doc = c
+        .request(CreateSpecDocument {
+            project,
+            title: "Requirements".into(),
+            description: "Release criteria".into(),
+        })
+        .await
+        .unwrap();
+    let spec = c
+        .request(CreateSpecification {
+            project,
+            item: x100_core::builder_edit::NewSpecification {
+                document: doc.id,
+                section: None,
+                title: "Direct edits".into(),
+                text: "Save updates.".into(),
+                status: None,
+            },
+        })
+        .await
+        .unwrap();
+    let new = CreateTasks {
+        project,
+        items: vec![
+            serde_json::json!({"title":"Record changes","request_id":"release-1","assignee":"builder","specs":[spec.id]}),
+        ],
+    };
+    let one = c.request(new.clone()).await.unwrap();
+    assert_eq!(one, c.request(new).await.unwrap());
+    let TaskEditResult::Applied(first) = &one[0] else {
+        panic!("task creation failed: {one:?}")
+    };
+    let result=c.request(UpdateTasks{project,items:vec![serde_json::json!({"task":first.task,"title":"Record releases","if_revision":first.revision})]}).await.unwrap();
+    assert!(matches!(&result[0],TaskEditResult::Applied(r) if r.revision>first.revision));
+    let git = x100_store::Git::new(std::path::PathBuf::from(
+        d.env.project_dir("builder-issues"),
+    ));
+    let commit = git.resolve("HEAD").unwrap();
+    let transitions=c.request(UpdateTasks {project,items:vec![
+        serde_json::json!({"task":first.task,"state":"done","sha":commit}),
+        serde_json::json!({"task":first.task,"assignee":"unassigned"}),
+        serde_json::json!({"task":first.task,"state":"reopen","size":2,"priority":"urgent","sha":"ignored"})
+    ]}).await.unwrap();
+    assert!(
+        matches!(
+            transitions[..],
+            [
+                TaskEditResult::Applied(_),
+                TaskEditResult::Refused { .. },
+                TaskEditResult::Applied(_)
+            ]
+        ),
+        "{transitions:?}"
+    );
+    let changed = c
+        .request(UpdateSpecification {
+            project,
+            item: x100_core::builder_edit::ChangeSpecification {
+                spec: spec.id,
+                if_revision: Some(1),
+                title: None,
+                text: Some("Retired.".into()),
+                status: Some(x100_core::spec::SpecStatus::Withdrawn),
+            },
+        })
+        .await
+        .unwrap();
+    assert_eq!(changed.revision, 2);
+    let state = c.request(GetProject { project }).await.unwrap();
+    assert_eq!(state.drivers().count(), 0);
+    let chief = state.agent(state.project().unwrap().ceo).unwrap();
+    assert!(
+        !state
+            .signals()
+            .iter()
+            .any(|s| s.kind == x100_core::signal::SignalKind::SteeringComment)
+    );
+    assert_eq!(chief.inbox.waiting().count(), 7);
+    assert!(chief.inbox.waiting().all(|id| !chief.inbox.wakes(id)));
+    let issue = state.task(first.task).unwrap();
+    assert!(
+        issue
+            .thread
+            .iter()
+            .filter_map(|e| e.comment())
+            .all(|c| !c.body.contains("ignored"))
+    );
+    assert_eq!(issue.spec_ids(), &[spec.id]);
     d.finish().await;
 }

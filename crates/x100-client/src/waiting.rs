@@ -256,11 +256,6 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
                     exact(last)
                 )
             }
-            Stuck::NotInitialized => format!(
-                "This project was never initialized, so no lead or worker can join its team: \
-                 {} has been asked to call `initialize_project`",
-                n.agent(*agent)
-            ),
         },
         WaitingKind::Stopped { target } => match target {
             StopTarget::Task(t) => format!("You stopped {}", n.task(*t)),

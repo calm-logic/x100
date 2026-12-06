@@ -12,9 +12,14 @@ use crate::party::Party;
 #[serde(rename_all = "snake_case")]
 pub enum EvidenceKind {
     /// Headless browser interaction recording (GIF).
-    BrowserRecording { of: String, steps: Vec<Step> },
+    BrowserRecording {
+        of: String,
+        steps: Vec<Step>,
+    },
     /// Static screenshot of a page or UI state.
-    Screenshot { of: String },
+    Screenshot {
+        of: String,
+    },
     /// Output log of a verification command or test run.
     CommandLog {
         command: String,
@@ -28,8 +33,11 @@ pub enum EvidenceKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         unit: Option<String>,
     },
+    EnvironmentHttp(Box<crate::environment::http::HttpEvidence>),
     /// General file artifact attached as evidence.
-    Artifact { media_type: String },
+    Artifact {
+        media_type: String,
+    },
 }
 
 /// First-class evidence entity linked to a task, optionally to a comment, and to the environment

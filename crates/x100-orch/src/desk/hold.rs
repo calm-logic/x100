@@ -265,12 +265,15 @@ impl Desk {
             let running = s.driver(driver).is_some_and(|d| {
                 d.state == x100_core::driver::DriverState::Running && d.turns == turn
             });
-            if !running {
+            if !running || s.is_paused() {
                 return Vec::new();
             }
             let Some(a) = s.agent(agent) else {
                 return Vec::new();
             };
+            if which == Take::Everything && !a.inbox.has_waking_item() {
+                return Vec::new();
+            }
             // A comment that stopped the turn is for the next one, never this one.
             a.inbox
                 .waiting()

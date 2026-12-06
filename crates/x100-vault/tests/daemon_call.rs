@@ -12,13 +12,95 @@ use std::time::Duration;
 
 use common::*;
 use x100_core::credential::{Credential, Projects, Refusal, UseOutcome};
+use x100_core::environment::http::{AuthHeaderTemplate, HttpCredentialUse};
 use x100_core::id::CredentialRef;
 use x100_vault::{
-    CallMethod, DaemonCall, NoKeychain, Proxy, ProxyConfig, Resolved, Scheme, SecretValue, Vault,
+    CallMethod, DaemonCall, EnvironmentCall, NoKeychain, Proxy, ProxyConfig, Resolved, Scheme,
+    SecretValue, Vault,
 };
 
 const DECIDER: &str = "decide.x100.test";
 const ELSEWHERE: &str = "elsewhere.x100.test";
+
+#[tokio::test]
+async fn tls_failure_and_preflight_refusal_leave_the_environment_credential_unused() {
+    let untrusted = TestCa::new();
+    let server = TestServer::https(Some(untrusted.server_config(&[ALLOWED])), |_req| async {
+        respond(200, "unexpected")
+    })
+    .await;
+    let scope = format!("{ALLOWED}:{}", server.port);
+    let s = setup_with(&[&scope], Projects::All, None);
+    let call = DaemonCall {
+        method: CallMethod::Post,
+        scheme: Scheme::Https,
+        host: ALLOWED.into(),
+        port: Some(server.port),
+        path: "/api".into(),
+        credential: Some(s.reference),
+        headers: vec![],
+        body: Vec::new(),
+        timeout: Duration::from_secs(5),
+        environment: Some(EnvironmentCall {
+            requester: requester(x100_core::driver::Purpose::Work),
+            address: (Ipv4Addr::LOCALHOST, server.port).into(),
+            allowed_addresses: [IpAddr::V4(Ipv4Addr::LOCALHOST)].into(),
+            auth_header_template: Some(AuthHeaderTemplate {
+                name: "authorization".into(),
+                template: "Bearer {credential}".into(),
+            }),
+            allowed_response_headers: Default::default(),
+            approved_response_fields: None,
+        }),
+    };
+    let failed = s.proxy.call(call.clone()).await;
+    assert_eq!(failed.answer, Err("environment TLS failed".into()));
+    assert_eq!(failed.used, None);
+    assert_eq!(
+        failed.environment_credential_use(call.credential),
+        HttpCredentialUse::NotAttempted
+    );
+    s.proxy
+        .refuse_host(&format!("{}.", ALLOWED.to_ascii_uppercase()));
+    let refused = s.proxy.call(call.clone()).await;
+    assert_eq!(
+        refused.answer,
+        Err("the proxy refuses this destination".into())
+    );
+    assert_eq!(
+        refused.environment_credential_use(call.credential),
+        HttpCredentialUse::NotAttempted
+    );
+}
+
+#[tokio::test]
+async fn environment_resolution_and_host_refusal_share_the_canonical_name() {
+    let s = setup();
+    let dotted = format!("{}.", ALLOWED.to_ascii_uppercase());
+    let allowed = [IpAddr::V4(Ipv4Addr::LOCALHOST)].into();
+    assert_eq!(
+        s.proxy
+            .environment_address(&dotted, 443, Scheme::Https, &allowed)
+            .await
+            .unwrap()
+            .ip(),
+        IpAddr::V4(Ipv4Addr::LOCALHOST)
+    );
+    s.proxy.refuse_host(&dotted);
+    assert_eq!(
+        s.proxy
+            .environment_address(ALLOWED, 443, Scheme::Https, &allowed)
+            .await,
+        Err("the proxy refuses this destination".into())
+    );
+    s.proxy.allow_host(ALLOWED);
+    assert!(
+        s.proxy
+            .environment_address(ALLOWED, 443, Scheme::Https, &allowed)
+            .await
+            .is_ok()
+    );
+}
 
 struct Rig {
     _dir: tempfile::TempDir,
@@ -96,6 +178,7 @@ fn call(rig: &Rig, host: &str) -> DaemonCall {
         ],
         body: format!("{{\"input\":\"an agent wrote {}\"}}", rig.reference).into_bytes(),
         timeout: Duration::from_secs(10),
+        environment: None,
     }
 }
 
@@ -195,6 +278,7 @@ async fn plain_http_reaches_only_an_opened_loopback_port_and_never_from_a_route(
         headers: vec![("authorization".into(), format!("Bearer {}", s.reference))],
         body: Vec::new(),
         timeout: Duration::from_secs(10),
+        environment: None,
     };
     let closed = s.proxy.call(get.clone()).await;
     assert!(closed.answer.unwrap_err().contains("loopback"));
@@ -238,4 +322,37 @@ async fn plain_http_reaches_only_an_opened_loopback_port_and_never_from_a_route(
 
     s.proxy.close_loopback(server.port);
     assert!(s.proxy.call(get).await.answer.is_err());
+}
+
+#[tokio::test]
+async fn an_environment_credential_refused_for_the_project_sends_nothing() {
+    use x100_core::driver::Purpose;
+    use x100_core::environment::http::AuthHeaderTemplate;
+    use x100_vault::EnvironmentCall;
+
+    let ca = TestCa::new();
+    let (server, got) = echo(&ca).await;
+    let rig = rig(&ca, server.port);
+    let mut request = call(&rig, DECIDER);
+    request.port = Some(server.port);
+    // The credential is daemon-only. The live project requester must be refused before sending.
+    request.environment = Some(EnvironmentCall {
+        requester: requester(Purpose::Work),
+        address: (Ipv4Addr::LOCALHOST, server.port).into(),
+        allowed_addresses: [IpAddr::V4(Ipv4Addr::LOCALHOST)].into(),
+        auth_header_template: Some(AuthHeaderTemplate {
+            name: "authorization".into(),
+            template: "Bearer {credential}".into(),
+        }),
+        allowed_response_headers: Default::default(),
+        approved_response_fields: None,
+    });
+    let called = rig.proxy.call(request).await;
+    assert_eq!(
+        called.used,
+        Some(UseOutcome::Refused(Refusal::ProjectNotAllowed))
+    );
+    assert!(!called.attempted);
+    assert!(called.answer.is_err());
+    assert!(got.lock().unwrap().is_empty());
 }

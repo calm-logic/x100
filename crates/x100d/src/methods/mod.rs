@@ -74,6 +74,18 @@ pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
         Call::GetProject(p) => out(projects::get(hub, p)),
         Call::CreateProject(p) => out(projects::create(hub, p).await),
         Call::ChangeProjectSetting(p) => out(projects::change_setting(hub, p).await),
+        Call::SetEnvironmentHttp(p) => out(hub
+            .orch
+            .set_environment_http(p.project, p.environment, p.expected_revision, p.capability)
+            .await
+            .map(|()| x100_proto::Done {})
+            .map_err(refused)),
+        Call::ReconcileEnvironmentHttp(p) => out(hub
+            .orch
+            .reconcile_environment_http(p.project, p.operation)
+            .await
+            .map(|()| x100_proto::Done {})
+            .map_err(refused)),
         Call::RenameProject(p) => out(projects::rename(hub, p).await),
         Call::ArchiveProject(p) => out(projects::archive(hub, p).await),
         Call::DeleteProject(p) => out(projects::delete(hub, p).await),
@@ -89,6 +101,23 @@ pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
         Call::ReadMergeDiff(p) => out(chat::merge_diff(hub, p).await),
         Call::SendBackMerge(p) => out(chat::send_back(hub, p).await),
         Call::CheckAgain(p) => out(chat::check_again(hub, p).await),
+        Call::UpdateTasks(p) => out(chat::update_tasks(hub, p).await),
+        Call::CreateSpecDocument(p) => out(hub
+            .orch
+            .create_spec_document(p.project, p.title, p.description)
+            .await
+            .map_err(refused)),
+        Call::CreateSpecification(p) => out(hub
+            .orch
+            .create_specification(p.project, p.item)
+            .await
+            .map_err(refused)),
+        Call::UpdateSpecification(p) => out(hub
+            .orch
+            .patch_specification(p.project, p.item)
+            .await
+            .map_err(refused)),
+        Call::CreateTasks(p) => out(chat::create_tasks(hub, p).await),
         Call::ChangeTaskSize(p) => out(chat::set_task_size(hub, p).await),
         Call::ReviewReport(p) => out(chat::review_report(hub, p).await),
         Call::ReadTaskSeries(p) => out(daemon::task_series(hub, p).await),
@@ -125,6 +154,7 @@ pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
         Call::SetDecisionModelEnabled(p) => out(decision::set_enabled(hub, p).await),
         Call::ListIntegrations(_) => out(Ok(integrations::list(hub).await)),
         Call::ConnectHomebox(p) => out(integrations::connect_homebox(hub, p).await),
+        Call::ConnectGitLab(_) => out(integrations::connect_gitlab(hub).await),
         Call::ConnectGitHub(p) => out(integrations::connect_github(hub, p).await),
         Call::DisconnectIntegration(p) => out(integrations::disconnect(hub, p).await),
         Call::ListHomeboxProjects(_) => out(integrations::homebox_projects(hub).await),

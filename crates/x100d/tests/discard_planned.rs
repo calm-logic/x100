@@ -46,7 +46,12 @@ async fn the_chief_discards_a_planned_branch_and_keeps_its_history() {
     assert_eq!(tasks[2]["title"], "Publish the plan");
 
     client
-        .send_chat(project, "Discard the obsolete plan", vec![], Some(question))
+        .send_chat(
+            project,
+            format!("Discard the obsolete plan\nObsolete task: {obsolete}"),
+            vec![],
+            Some(question),
+        )
         .await
         .unwrap();
     let (state, after, history) = until(&client, project, "the chief records the discard", |p| {

@@ -64,7 +64,7 @@ impl App {
         // No box edits with Ctrl-G, so it opens the page even from the first message's box; only
         // a question being answered keeps it.
         let asking = match &self.at {
-            Where::New => self.new_prompt.is_some(),
+            Where::New => false,
             _ => typing,
         };
         if !asking && ctrl && key.code == KeyCode::Char('g') {
@@ -81,10 +81,10 @@ impl App {
 
     pub fn paste(&mut self, text: &str) {
         match &mut self.at {
-            Where::New => match &mut self.new_prompt {
-                Some(p) => p.input.insert_str(text),
-                None => self.new_input.insert_str(text),
-            },
+            Where::New => {
+                self.picker.text.push_str(text);
+                self.picker.selected = 0;
+            }
             Where::Project(ui) => match &mut ui.prompt {
                 Some(p) => p.input.insert_str(text),
                 None if ui.tab == Tab::Chat => ui.input.insert_str(text),
@@ -129,45 +129,6 @@ impl App {
                 }
             }
             _ => {}
-        }
-    }
-
-    fn key_new(&mut self, key: KeyEvent) {
-        if let Some(p) = &mut self.new_prompt {
-            match typing(p, key) {
-                Typed::Pending => {}
-                Typed::Cancelled => self.new_prompt = None,
-                Typed::Done(text) => {
-                    self.new_prompt = None;
-                    self.new_dir = Some(text.trim().to_owned()).filter(|d| !d.is_empty());
-                }
-            }
-            return;
-        }
-        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-        match key.code {
-            KeyCode::Esc => {
-                if !self.project_ids().is_empty() {
-                    self.at = Where::Projects;
-                    self.saved();
-                }
-            }
-            KeyCode::Char('d') if ctrl => {
-                self.new_prompt = Some(prompt(
-                    "Start on an existing folder (absolute path, empty for none)",
-                    Then::NewProjectDir,
-                ));
-            }
-            KeyCode::Enter if !key.modifiers.contains(KeyModifiers::ALT) => {
-                let text = self.new_input.text().trim().to_owned();
-                if !text.is_empty() {
-                    self.start_project(text, self.new_dir.clone());
-                    self.info("Starting the project…");
-                }
-            }
-            _ => {
-                self.new_input.key(key);
-            }
         }
     }
 

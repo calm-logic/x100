@@ -58,14 +58,11 @@ steps = [
 [[turn]]
 when = { input_contains = "A message from the builder." }
 steps = [
-  { call = { set_up_project = { name = "Climb", intent = "Raise a number.", brief = "Raise a number." } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nRaise a number." } } },
+  { call = { raise_task = { title = "Raise a number", ask = "Raise a number.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { message = { to = "builder", body = "set up", attachments = [] } } },
-]
-
-[[turn]]
-when = { input_contains = "A task for you: SETUP" }
-steps = [
-  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Set up." } } },
+  { call = { report = { task = "{{requested.task}}", outcome = "completed", summary = "Set up.", coverage = [{ requirement = "Record the request", spec = "BRD: Request", met = true, how = "Read the request back from the draft BRD." }] } } },
 ]
 
 [[turn]]
@@ -102,7 +99,7 @@ async fn set_up(client: &Client, env: &Env) -> ProjectId {
         let reported = p
             .tasks()
             .all(|t| !matches!(t.state, x100_core::task::TaskState::InProgress(_)));
-        (p.project()?.is_set_up() && reported && p.tasks().count() > 0).then_some(())
+        (p.project()?.code_dir.is_some() && reported && p.tasks().count() > 0).then_some(())
     })
     .await;
     project

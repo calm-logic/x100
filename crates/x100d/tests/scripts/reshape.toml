@@ -111,18 +111,5 @@ steps = [
 ]
 
 [[turn]]
-when = { input_contains = "A message from the builder." }
-steps = [
-  { call = { set_up_project = { name = "Climb", intent = "Raise a number.", brief = "Raise a number." } } },
-  { call = { message = { to = "builder", body = "set up", attachments = [] } } },
-]
-
-[[turn]]
-when = { input_contains = "A task for you: SETUP" }
-steps = [
-  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Set up." } } },
-]
-
-[[turn]]
 repeat = true
 steps = [{ text = "nothing to do" }]

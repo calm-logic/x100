@@ -4,6 +4,8 @@
 //! Supported backends are `Local` (this machine) and `Homebox` (remote deployments and cloud
 //! environments managed through Homebox).
 
+pub mod http;
+
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -65,4 +67,15 @@ pub struct Environment {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
     pub status: EnvironmentStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub http: Option<http::ConfiguredHttp>,
+}
+
+impl Environment {
+    pub fn http_available_on(&self, executor: MachineId) -> bool {
+        matches!(
+            self.status,
+            EnvironmentStatus::Active | EnvironmentStatus::Deploying
+        ) && !matches!(&self.kind, EnvironmentKind::Local { machine: Some(machine), .. } if *machine != executor)
+    }
 }

@@ -1,0 +1,342 @@
+{
+  "daemon": {
+    "cool_offs": 0,
+    "credentials": {},
+    "events": 10,
+    "harnesses": {
+      "hns_01M6SBQ5004DYE41F7SR5732HN": {
+        "kind": {
+          "custom": {
+            "name": "fake-openai"
+          }
+        },
+        "models": [
+          "fake-o"
+        ],
+        "tiers": [
+          "mid"
+        ]
+      },
+      "hns_01M6SBQ500FE80VV7DBWWDQZ0P": {
+        "kind": {
+          "custom": {
+            "name": "fake-anthropic"
+          }
+        },
+        "models": [
+          "fake-a"
+        ],
+        "tiers": [
+          "mid"
+        ]
+      }
+    },
+    "jobs": {},
+    "machines": {
+      "mch_01M6SBQ500EES16KGXVJRV06DT": {
+        "cap": 16,
+        "harnesses": 2,
+        "name": "local"
+      }
+    },
+    "projects": [
+      "prj_01M6SBQ500A4N75C50BR2AMT33"
+    ],
+    "settings": {
+      "accounts": [],
+      "build_cleanup_margin": 21474836480,
+      "build_memory_floor": 8589934592,
+      "build_output_cap": 32212254720,
+      "build_slots": 2,
+      "build_slots_dir": null,
+      "chief_and_leads_below": 97,
+      "compact_at_context": 40,
+      "cool_off": {
+        "nanos": 0,
+        "secs": 600
+      },
+      "decision_model": null,
+      "decision_threshold": 70,
+      "default_wait_deadline": {
+        "nanos": 0,
+        "secs": 86400
+      },
+      "desktop_notifications": true,
+      "disk_floor": 53687091200,
+      "github": null,
+      "gitlab": false,
+      "homebox": null,
+      "last_turn_limit": {
+        "nanos": 0,
+        "secs": 180
+      },
+      "limit_fallback": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "memory_floor": 2147483648,
+      "minimum_repeat": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "new_work_below": 90,
+      "projects_root": null,
+      "retire_after_age": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "retire_after_tasks": 10,
+      "retire_at_context": 50,
+      "run_without_sandbox": false,
+      "sandbox_programs": [],
+      "stall_timeout": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "start_pack_share": 50,
+      "stuck_driver_after": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "stuck_queue_after": {
+        "nanos": 0,
+        "secs": 7200
+      },
+      "stuck_renudge_after": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "stuck_review_after": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "terminal_drivers_per_login": 4,
+      "turns_without_progress": 5,
+      "upgrade_wait": {
+        "nanos": 0,
+        "secs": 1200
+      }
+    }
+  },
+  "projects": {
+    "prj_01M6SBQ500A4N75C50BR2AMT33": {
+      "actions": {
+        "act_01M6SCVRW0G7QZC601AVC5MPR1": {
+          "agent": "agt_01M6SBQ500AG5EP3MD2M7JPRGZ",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        }
+      },
+      "agents": {
+        "agt_01M6SBQ500AG5EP3MD2M7JPRGZ": {
+          "cost": 0,
+          "drivers": 9,
+          "memories": [],
+          "open_tasks": 0,
+          "parent": null,
+          "position": "ceo",
+          "processes": [],
+          "retired": false,
+          "role": null,
+          "scratchpad": [],
+          "skills": 0,
+          "state": "Idle",
+          "waits": 0
+        }
+      },
+      "chat": [
+        "message",
+        "message"
+      ],
+      "chief": "agt_01M6SBQ500AG5EP3MD2M7JPRGZ",
+      "chief_rating": {
+        "effort": null,
+        "message": "msg_01M6SBQ5006G1EK3GWFVC62ZWK",
+        "rated": "not_connected",
+        "tier": "mid"
+      },
+      "code_dir": "/work/test/refused",
+      "drivers": {
+        "drv_01M6SBQ500K1WYF013TD7N41V9": {
+          "agent": "agt_01M6SBQ500AG5EP3MD2M7JPRGZ",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ500FE80VV7DBWWDQZ0P",
+          "model": "fake-a",
+          "purpose": "work",
+          "state": "Failed",
+          "turns": 1,
+          "why": "wake"
+        },
+        "drv_01M6SBQ500Q5FFZP0A7A6DFPQ8": {
+          "agent": "agt_01M6SBQ500AG5EP3MD2M7JPRGZ",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ5004DYE41F7SR5732HN",
+          "model": "fake-o",
+          "purpose": "work",
+          "state": "Failed",
+          "turns": 1,
+          "why": "wake"
+        },
+        "drv_01M6SBQERG0P9S208PYT496QSF": {
+          "agent": "agt_01M6SBQ500AG5EP3MD2M7JPRGZ",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ500FE80VV7DBWWDQZ0P",
+          "model": "fake-a",
+          "purpose": "work",
+          "state": "Failed",
+          "turns": 1,
+          "why": "wake"
+        },
+        "drv_01M6SBQERG7JYX9EEBRGCAY2KW": {
+          "agent": "agt_01M6SBQ500AG5EP3MD2M7JPRGZ",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ5004DYE41F7SR5732HN",
+          "model": "fake-o",
+          "purpose": "work",
+          "state": "Failed",
+          "turns": 1,
+          "why": "wake"
+        },
+        "drv_01M6SBR29G62Y77S6MCWBEEHYX": {
+          "agent": "agt_01M6SBQ500AG5EP3MD2M7JPRGZ",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ5004DYE41F7SR5732HN",
+          "model": "fake-o",
+          "purpose": "work",
+          "state": "Failed",
+          "turns": 1,
+          "why": "wake"
+        },
+        "drv_01M6SBR29GHFFHMEG009E6SD0X": {
+          "agent": "agt_01M6SBQ500AG5EP3MD2M7JPRGZ",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ500FE80VV7DBWWDQZ0P",
+          "model": "fake-a",
+          "purpose": "work",
+          "state": "Failed",
+          "turns": 1,
+          "why": "wake"
+        },
+        "drv_01M6SBS9BGP4C2NSET248YN1Z9": {
+          "agent": "agt_01M6SBQ500AG5EP3MD2M7JPRGZ",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ5004DYE41F7SR5732HN",
+          "model": "fake-o",
+          "purpose": "work",
+          "state": "Failed",
+          "turns": 1,
+          "why": "wake"
+        },
+        "drv_01M6SBS9BGQKTVNRM7RH973JKR": {
+          "agent": "agt_01M6SBQ500AG5EP3MD2M7JPRGZ",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ500FE80VV7DBWWDQZ0P",
+          "model": "fake-a",
+          "purpose": "work",
+          "state": "Failed",
+          "turns": 1,
+          "why": "wake"
+        },
+        "drv_01M6SCJKX0Z8B4QGKCTZAEABY4": {
+          "agent": "agt_01M6SBQ500AG5EP3MD2M7JPRGZ",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ500FE80VV7DBWWDQZ0P",
+          "model": "fake-a",
+          "purpose": "work",
+          "state": "Ended",
+          "turns": 1,
+          "why": "wake"
+        }
+      },
+      "events": 61,
+      "files": {},
+      "grants": [],
+      "homebox": false,
+      "intent": "",
+      "jobs": {
+        "job_01M6SCVRW09MG0VDTEDJ24QQDN": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        }
+      },
+      "messages": {
+        "msg_01M6SBQ5006G1EK3GWFVC62ZWK": {
+          "attachments": 0,
+          "body": "Hello.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M6SCVRW0J2SV597HZYCZ8AAN": {
+          "attachments": 0,
+          "body": "Heard.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "ceo_to_builder"
+        }
+      },
+      "name": "refused",
+      "preview": null,
+      "rating_due": false,
+      "reflections": [],
+      "repository": null,
+      "settings": {
+        "allowed": [
+          "hns_01M6SBQ5004DYE41F7SR5732HN",
+          "hns_01M6SBQ500FE80VV7DBWWDQZ0P"
+        ],
+        "ask_me_about": "high_risk_only",
+        "budget": 100000000,
+        "reflection": {
+          "after_accepted": true,
+          "at_round_end": true,
+          "every": "off",
+          "reshape_team": false,
+          "when_stalled": true
+        },
+        "remote_repo": false,
+        "review": {
+          "check": null,
+          "merges": null
+        },
+        "sandbox": {
+          "build_room": null,
+          "env": {},
+          "show": []
+        }
+      },
+      "signals": {},
+      "skills": [
+        {
+          "name": "executive-summary",
+          "scope": "shared"
+        }
+      ],
+      "specs": {},
+      "tasks": {},
+      "terminals": {},
+      "transcripts": {
+        "agt_01M6SBQ500AG5EP3MD2M7JPRGZ": {
+          "driver_changed": 9,
+          "input": 9,
+          "start_pack": 9,
+          "tool_call": 1,
+          "tool_result": 1,
+          "turn_ended": 9,
+          "turn_started": 9
+        }
+      }
+    }
+  }
+}

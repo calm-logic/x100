@@ -212,54 +212,6 @@ impl App {
         self.footer(frame, rows[2]);
     }
 
-    fn draw_new(&mut self, frame: &mut Frame, area: Rect) {
-        let rows = Layout::vertical([
-            Constraint::Length(2),
-            Constraint::Length(3),
-            Constraint::Length(1),
-            Constraint::Min(4),
-            Constraint::Length(2),
-            Constraint::Length(1),
-        ])
-        .split(area);
-        frame.render_widget(Paragraph::new(Line::styled("x100", BOLD)), rows[0]);
-        frame.render_widget(
-            Paragraph::new(vec![
-                Line::raw("Tell the chief what you want to build."),
-                Line::styled("Sending the first message starts the project.", DIM),
-            ]),
-            rows[1],
-        );
-        if let Some(dir) = &self.new_dir {
-            frame.render_widget(
-                Paragraph::new(Line::styled(format!("Starts on the folder {dir}"), DIM)),
-                rows[2],
-            );
-        }
-        let (lines, (cx, cy)) = layout(
-            &self.new_input,
-            (rows[3].width as usize).saturating_sub(2),
-            false,
-        );
-        let block = Block::default().borders(Borders::ALL).border_style(ACCENT);
-        let inner = block.inner(rows[3]);
-        frame.render_widget(
-            Paragraph::new(lines.into_iter().map(Line::raw).collect::<Vec<_>>()).block(block),
-            rows[3],
-        );
-        if self.new_prompt.is_none() {
-            frame.set_cursor_position(Position::new(
-                inner.x + cx,
-                inner.y + cy.min(inner.height.saturating_sub(1)),
-            ));
-        }
-        if let Some(p) = &self.new_prompt {
-            let cursor = prompt_lines(frame, p, rows[4]);
-            frame.set_cursor_position(cursor);
-        }
-        self.footer(frame, rows[5]);
-    }
-
     fn draw_project(&mut self, frame: &mut Frame, area: Rect) {
         let width = area.width as usize;
         let header = self.header(width);

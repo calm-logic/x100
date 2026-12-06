@@ -11,7 +11,6 @@ use common::*;
 use gpui::Entity;
 use x100_app::tabs::{MainPanel, Tab};
 use x100_core::evidence::Shown;
-use x100_core::party::Party;
 use x100_core::task::TaskState;
 use x100_proto::CreateProject;
 
@@ -26,17 +25,14 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "PROJECT: not set up yet" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A message from the builder." }
 steps = [
-  { call = { set_up_project = { name = "Todo", intent = "A todo page.", brief = "Build the todo page." } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you" }
-steps = [
+  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nA todo page." } } },
+  { call = { raise_task = { title = "Make a todo page", ask = "Build the todo page.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the app.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "The todo feature", ask = "One page to add todos.", attachments = [] } }, effort = "low" } }, save = "job" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{requested.task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -65,7 +61,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Evidence: " }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The todo page is built." } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The todo page is built.", coverage = [{ requirement = "Fulfil the request", spec = "BRD: Request", met = true, how = "The recording shows a todo added to the list." }] } } },
 ]
 
 [[turn]]
@@ -89,7 +85,9 @@ fn a_recorded_page_shows_in_files_as_evidence_of_its_task() {
     let project = run.rt.block_on(async {
         let project = client
             .request(CreateProject {
-                dir: Some(dir.to_string_lossy().into_owned()),
+                source: x100_proto::ProjectSource::Local {
+                    path: dir.to_string_lossy().into_owned(),
+                },
                 settings: None,
             })
             .await
@@ -107,15 +105,15 @@ fn a_recorded_page_shows_in_files_as_evidence_of_its_task() {
     });
     let brief = run
         .rt
-        .block_on(client.wait_for(WAIT, |s| {
-            let p = s.projects.get(&project)?;
+        .block_on(until(&client, project, "the builder's task is done", |p| {
             p.tasks()
                 .find(|t| {
-                    t.task.raised_by == Party::Builder && matches!(t.state, TaskState::Done(..))
+                    t.task.parent.is_none()
+                        && t.task.title == "Make a todo page"
+                        && matches!(t.state, TaskState::Done(..))
                 })
                 .map(|t| t.task.id)
-        }))
-        .unwrap_or_else(|_| panic!("the builder's task is done: {}", dump(&client, project)));
+        }));
 
     let state = client.project(project).unwrap();
     let task = state

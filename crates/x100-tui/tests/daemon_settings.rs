@@ -36,6 +36,13 @@ fn row(text: &str, field: Field) -> String {
         .to_owned()
 }
 
+/// The row of `field` without the default it ends with, which for this setting is "default Off"
+/// whatever the value is.
+fn value(text: &str, field: Field) -> String {
+    let row = row(text, field);
+    row.split("default").next().unwrap_or_default().to_owned()
+}
+
 /// Types a new value for `field` at its prompt, in place of the one it is filled with.
 fn answer(screen: &mut Screen, field: Field, text: &str) {
     assert!(screen.select(&Target::DaemonSetting(field)), "{field:?}");
@@ -53,11 +60,7 @@ fn every_daemon_setting_is_shown_set_refused_and_reset_on_its_own_page() {
     let client = run.client.clone();
     let defaults = DaemonSettings::default();
     let mut screen = run.tui_sized(Remember::none(), 160, 200);
-    assert!(
-        screen
-            .text()
-            .contains("Tell the chief what you want to build")
-    );
+    assert!(screen.text().contains("Sources"));
     screen.ctrl('g');
     let text = screen.text();
     assert!(text.contains("x100 · Settings for every project"), "{text}");
@@ -105,12 +108,7 @@ fn every_daemon_setting_is_shown_set_refused_and_reset_on_its_own_page() {
     assert_eq!(settings(&client).stall_timeout, defaults.stall_timeout);
 
     screen.press(KeyCode::Esc);
-    assert!(
-        screen
-            .text()
-            .contains("Tell the chief what you want to build"),
-        "back where it was"
-    );
+    assert!(screen.text().contains("Sources"), "back where it was");
 }
 
 #[test]
@@ -139,10 +137,12 @@ fn running_without_a_sandbox_asks_before_it_turns_on_from_the_page() {
     screen.press(KeyCode::Enter);
     screen.type_text("y");
     screen.press(KeyCode::Enter);
-    screen.wait_for("the row says it is on", |t| row(t, field).contains("On"));
+    screen.wait_for("the row says it is on", |t| value(t, field).contains("On"));
     assert!(settings(&client).run_without_sandbox);
     // Off needs no question.
     screen.press(KeyCode::Enter);
-    screen.wait_for("the row says it is off", |t| row(t, field).contains("Off"));
+    screen.wait_for("the row says it is off", |t| {
+        value(t, field).contains("Off") && !settings(&client).run_without_sandbox
+    });
     assert!(!settings(&client).run_without_sandbox);
 }

@@ -101,7 +101,9 @@ pub fn rule(
         | T::ReadMergeRequest { .. }
         | T::ReadSpecDoc { .. }
         | T::ListCodebases {}
-        | T::ListEnvironments {} => &rule::RECALL,
+        | T::ListEnvironments {}
+        | T::Environments {} => &rule::RECALL,
+        T::EnvHttp(_) => &rule::ENV_HTTP_UNBOUND,
         T::ClassifyBatch { .. } => &rule::CLASSIFY_BATCH,
         T::ListIntegrations {} => &rule::LIST_INTEGRATIONS,
         T::RecordEvidence { .. } => &rule::RECORD_EVIDENCE,
@@ -148,8 +150,6 @@ pub fn rule(
         | T::Promote { .. }
         | T::ReadLog { .. }
         | T::ReadMemories { .. }
-        | T::SetUpProject { .. }
-        | T::InitializeProject {}
         | T::UpdateProjectSettings { .. }
         | T::WriteSpecDoc { .. }
         | T::DeleteSpecDoc { .. }

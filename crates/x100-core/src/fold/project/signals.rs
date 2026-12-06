@@ -288,6 +288,7 @@ impl ProjectState {
                 host, method, path, ..
             } => crate::action::egress_phrase(method, host, path),
             Request::Merge { task } => format!("the merge of {}", self.title(*task)),
+            Request::EnvironmentHttp(op) => format!("the HTTP operation on {}", op.environment),
         };
         Some(self.about(
             s,
@@ -360,7 +361,7 @@ impl ProjectState {
     /// is. A comment is never in the chat, so the same act never also reads as a message's
     /// correction or steer.
     fn builder_commented(&self, s: Stamp, c: &Comment) -> Option<Signal> {
-        if c.by != Party::Builder || c.in_reply_to.is_some() {
+        if s.by == Actor::Daemon || c.by != Party::Builder || c.in_reply_to.is_some() {
             return None;
         }
         let (task, agent) = match &c.on {

@@ -84,6 +84,7 @@ pub fn open_project_on(
         log.append(
             Actor::Builder,
             ProjectEvent::Created {
+                name: "Fernleaf".into(),
                 ceo: ceo(),
                 charter: "Test.".into(),
                 effort: EffortRange::FULL,

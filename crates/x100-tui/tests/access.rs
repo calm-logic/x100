@@ -54,7 +54,9 @@ fn paths_completed_after_at_are_granted_listed_in_settings_and_taken_back_with_x
     let project = run
         .rt
         .block_on(run.client.request(CreateProject {
-            dir: None,
+            source: x100_proto::ProjectSource::New {
+                name: "Project".into(),
+            },
             settings: None,
         }))
         .expect("the project is created")
@@ -193,7 +195,9 @@ fn a_folder_with_a_space_completed_after_at_is_quoted_and_granted_as_chosen() {
     let project = run
         .rt
         .block_on(run.client.request(CreateProject {
-            dir: None,
+            source: x100_proto::ProjectSource::New {
+                name: "Project".into(),
+            },
             settings: None,
         }))
         .expect("the project is created")

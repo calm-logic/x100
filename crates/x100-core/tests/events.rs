@@ -107,6 +107,7 @@ fn project_events() -> Vec<ProjectEvent> {
     };
     vec![
         P::Created {
+            name: "Fernleaf".into(),
             ceo: agent(0),
             charter: "Own the outcome.".into(),
             effort: EffortRange::FULL,
@@ -130,15 +131,10 @@ fn project_events() -> Vec<ProjectEvent> {
                 .collect(),
             build_room: Some(x100_core::capacity::ByteCount::gib(70)),
         })),
-        P::SetUp(Identity {
-            name: "Fernleaf".into(),
-            intent: "A waitlist page for a plant shop.".into(),
-        }),
         P::Renamed(Identity {
             name: "Fernleaf shop".into(),
             intent: "A waitlist page for a plant shop.".into(),
         }),
-        P::ProjectInitialized,
         P::SettingChanged(SettingChange::Allow {
             harness: hm().harness,
             allowed: false,
@@ -260,7 +256,7 @@ fn project_events() -> Vec<ProjectEvent> {
         },
         P::Driver {
             driver: DriverId::from_u128(3),
-            event: DriverEvent::Retired(RetireReason::ProjectSetUp),
+            event: DriverEvent::Retired(RetireReason::SandboxChanged),
         },
         // A limit that named no reset, held for the account's backoff.
         P::Driver {
@@ -401,6 +397,36 @@ fn project_events() -> Vec<ProjectEvent> {
             basis: CostBasis::Listed,
         }),
         P::BudgetReached(BudgetReached::Project),
+        P::BuilderNotice {
+            agent: AgentId::from_u128(2),
+            item: InboxItemId::from_u128(3),
+            what: InboxItem::Raised {
+                task: TaskId::from_u128(5),
+            },
+        },
+        P::BuilderNotice {
+            agent: agent(1),
+            item: InboxItemId::from_u128(4),
+            what: InboxItem::BuilderDocument {
+                document: x100_core::id::SpecDocId::from_u128(1),
+            },
+        },
+        P::Task {
+            task: TaskId::from_u128(1),
+            event: TaskEvent::BuilderCompleted {
+                commit: x100_core::git::CommitId("a".repeat(40)),
+                note: None,
+            },
+        },
+        P::Task {
+            task: TaskId::from_u128(1),
+            event: TaskEvent::BuilderReopened,
+        },
+        P::BuilderTaskEdited {
+            task: TaskId::from_u128(5),
+            request_id: Some("issue-123".into()),
+            fields: Default::default(),
+        },
         P::TaskOpened {
             task: Task {
                 id: TaskId::from_u128(1),
@@ -926,7 +952,7 @@ fn project_events() -> Vec<ProjectEvent> {
             title: "Product Requirements".into(),
             description: "Core waitlist flow.".into(),
             status: SpecStatus::Draft,
-            author: agent(0),
+            author: Some(agent(0)),
             revision: 1,
         }),
         P::SpecDocumentRemoved {
@@ -942,7 +968,7 @@ fn project_events() -> Vec<ProjectEvent> {
             subcategory: Some("Waitlist".into()),
             order: 0,
             status: SpecStatus::Draft,
-            author: agent(0),
+            author: Some(agent(0)),
             revision: 1,
         }),
         P::SpecificationRemoved {
@@ -996,6 +1022,7 @@ fn project_events() -> Vec<ProjectEvent> {
             purpose: x100_core::environment::EnvironmentPurpose::Compute,
             url: None,
             status: x100_core::environment::EnvironmentStatus::Active,
+            http: None,
         }),
         P::EnvironmentUpdated(x100_core::environment::Environment {
             id: x100_core::id::EnvironmentId::from_u128(1),
@@ -1009,7 +1036,18 @@ fn project_events() -> Vec<ProjectEvent> {
             purpose: x100_core::environment::EnvironmentPurpose::Production,
             url: Some("https://fernleaf.example".into()),
             status: x100_core::environment::EnvironmentStatus::Active,
+            http: None,
         }),
+        P::EnvironmentHttpConfigured {
+            environment: x100_core::id::EnvironmentId::from_u128(1),
+            capability: Some(Box::new(x100_core::environment::http::HttpCapability {
+                base_url: "https://fernleaf.example".into(),
+                ..Default::default()
+            })),
+        },
+        P::EnvironmentHttpReconciled {
+            operation: ActionId::from_u128(1),
+        },
         P::EnvironmentRemoved {
             environment: x100_core::id::EnvironmentId::from_u128(1),
         },
@@ -1343,9 +1381,7 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::Created { .. } => "Created",
         P::CodeDirSet { .. } => "CodeDirSet",
         P::Opened(_) => "Opened",
-        P::SetUp(_) => "SetUp",
         P::Renamed(_) => "Renamed",
-        P::ProjectInitialized => "ProjectInitialized",
         P::SettingChanged(_) => "SettingChanged",
         P::PreviewSet { .. } => "PreviewSet",
         P::AgentAdded(_) => "AgentAdded",
@@ -1364,6 +1400,8 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::ChiefRated(_) => "ChiefRated",
         P::Charged(_) => "Charged",
         P::BudgetReached(_) => "BudgetReached",
+        P::BuilderNotice { .. } => "BuilderNotice",
+        P::BuilderTaskEdited { .. } => "BuilderTaskEdited",
         P::TaskOpened { .. } => "TaskOpened",
         P::Task { .. } => "Task",
         P::Commented(_) => "Commented",
@@ -1418,6 +1456,8 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::EnvironmentAdded(_) => "EnvironmentAdded",
         P::EnvironmentUpdated(_) => "EnvironmentUpdated",
         P::EnvironmentRemoved { .. } => "EnvironmentRemoved",
+        P::EnvironmentHttpConfigured { .. } => "EnvironmentHttpConfigured",
+        P::EnvironmentHttpReconciled { .. } => "EnvironmentHttpReconciled",
         P::EvidenceRecorded(_) => "EvidenceRecorded",
         P::EvidenceRemoved { .. } => "EvidenceRemoved",
         P::Removed { .. } => "Removed",
@@ -1476,7 +1516,60 @@ where
 
 #[test]
 fn every_project_event_round_trips() {
-    round_trip(&project_events(), project_variant, 81);
+    round_trip(&project_events(), project_variant, 83);
+}
+
+#[test]
+fn only_the_builder_may_add_an_environment_with_http() {
+    use x100_core::environment::{
+        Environment, EnvironmentKind, EnvironmentPurpose, EnvironmentStatus,
+        http::{ConfiguredHttp, HttpCapability},
+    };
+    use x100_core::fold::ProjectState;
+    let f = x100_core::testing::fernleaf();
+    let mut state = ProjectState::fold(&f.log).unwrap();
+    let env = Environment {
+        id: EnvironmentId::from_u128(43),
+        name: "Production HTTP".into(),
+        kind: EnvironmentKind::Local {
+            machine: None,
+            workdir: None,
+        },
+        purpose: EnvironmentPurpose::Production,
+        status: EnvironmentStatus::Active,
+        url: None,
+        http: Some(ConfiguredHttp {
+            revision: Seq(1),
+            config: HttpCapability {
+                base_url: "https://example.test".into(),
+                ..Default::default()
+            },
+        }),
+    };
+    let event = Envelope {
+        seq: Seq(state.seq().unwrap().0 + 1),
+        at: f.log.last().unwrap().at,
+        by: Actor::Agent(f.ceo),
+        event: ProjectEvent::EnvironmentAdded(env.clone()),
+    };
+    assert!(state.apply(&event).is_err());
+    assert!(state.environment(env.id).is_none());
+    state
+        .apply(&Envelope {
+            by: Actor::Builder,
+            ..event.clone()
+        })
+        .unwrap();
+    assert_eq!(
+        state
+            .environment(env.id)
+            .unwrap()
+            .http
+            .as_ref()
+            .unwrap()
+            .revision,
+        event.seq
+    );
 }
 
 #[test]

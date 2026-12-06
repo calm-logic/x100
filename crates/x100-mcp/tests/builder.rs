@@ -37,16 +37,13 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "PROJECT: not set up yet", input_contains = "Build the MCP demo" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Build the MCP demo" }
 steps = [
   { text = "The builder wants a demo." },
   { call = { message = { to = "builder", body = "A demo it is. Setting it up.", attachments = [], in_reply_to = "{{input:Message}}" } } },
-  { call = { set_up_project = { name = "Demo", intent = "A demo for the builder's MCP server.", brief = "Build the MCP demo." } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Build the MCP demo" }
-steps = [
+  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nA demo for the builder's MCP server." } } },
+  { call = { raise_task = { title = "Build the MCP demo", ask = "Build the MCP demo.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Demo\n- BRD-1: The builder follows the work over MCP.\n" } } },
   { call = { upsert_spec = { doc = "sdc_00000000000000000000000001", code = "BRD-4", title = "Who approves a release", body = "The builder reviews the release.", category = "Demo", status = "approved" } } },
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Demo\n- **BRD-1** The builder follows the work over MCP.\n- BRD-4: Read the [release guide](https://example.org/guide).\n" } } },
@@ -58,7 +55,7 @@ steps = [
   { call = { promote = { agent = "{{pack:Your id}}", entry = 1, note = "ship-needs-vpn", prune = true } } },
   { call = { scratch_prune = { entries = [3] } } },
   { call = { message = { to = "builder", body = "Blue or green?", attachments = [] } }, save = "question" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Waiting on the colour.", done = 10 } } } },
+  { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting on the colour.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -129,6 +126,7 @@ impl Daemon {
             .env("X100_NO_KEYCHAIN", "1")
             .env("X100_DOCKER", "/nonexistent/x100-test/docker")
             .env("X100_GH", "/nonexistent/x100-test/gh")
+            .env("X100_GLAB", "/nonexistent/x100-test/glab")
             .stdin(Stdio::null())
             .spawn()
             .expect("x100d starts")
@@ -275,6 +273,109 @@ async fn session(script: &str) -> Session {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_builder_adds_edits_and_removes_an_environment_http_capability() {
+    let Session {
+        daemon,
+        mut server,
+        mcp,
+    } = session(SCRIPT).await;
+    let created = call(
+        &mcp,
+        "new_project",
+        json!({ "kind": "new", "name": "Environment HTTP" }),
+    )
+    .await;
+    let project = id_in(&created, "Created project", "prj_");
+    let project_id: x100_core::id::ProjectId = project.parse().unwrap();
+    let environment = x100_core::id::EnvironmentId::local();
+    let client = Client::connect(Options::new(daemon.socket(), "environment-http-test"))
+        .await
+        .unwrap();
+    let authority = "app.example.test";
+    let reference = client
+        .request(x100_proto::AddCredential {
+            name: "test reference".into(),
+            value: x100_proto::Secret::new("test-credential-for-builder-env-http"),
+            scope: x100_core::credential::CredentialScope {
+                hosts: [authority.into()].into(),
+                commands: Default::default(),
+                projects: x100_core::credential::Projects::Only([project_id].into()),
+            },
+            vault: None,
+        })
+        .await
+        .unwrap()
+        .credential;
+    let mut config = json!({
+        "base_url": format!("https://{authority}"),
+        "credential": reference,
+        "auth_header_template": {"name":"authorization","template":"Bearer {credential}"},
+        "allowed_paths": ["/api"],
+    });
+    call(
+        &mcp,
+        "set_environment_http",
+        json!({
+            "project": project, "environment": environment, "capability": config,
+        }),
+    )
+    .await;
+    client
+        .wait_for(WAIT, |s| {
+            let p = s.projects.get(&project_id)?;
+            (p.environment(environment)?.http.as_ref()?.config.credential == Some(reference))
+                .then_some(())
+        })
+        .await
+        .unwrap();
+    let listed = call(&mcp, "environments", json!({"project": project})).await;
+    assert!(listed.contains(&reference.to_string()) && listed.contains("/api"));
+    assert!(!listed.contains("test-credential-for-builder-env-http"));
+
+    config["allowed_paths"] = json!(["/v2"]);
+    call(
+        &mcp,
+        "set_environment_http",
+        json!({
+            "project": project, "environment": environment, "capability": config,
+        }),
+    )
+    .await;
+    client
+        .wait_for(WAIT, |s| {
+            let p = s.projects.get(&project_id)?;
+            let config = &p.environment(environment)?.http.as_ref()?.config;
+            (config.allowed_paths.as_deref()? == ["/v2"]).then_some(())
+        })
+        .await
+        .unwrap();
+    assert!(
+        call(&mcp, "environments", json!({"project": project}))
+            .await
+            .contains("/v2")
+    );
+
+    call(
+        &mcp,
+        "remove_environment_http",
+        json!({"project": project, "environment": environment}),
+    )
+    .await;
+    client
+        .wait_for(WAIT, |s| {
+            let p = s.projects.get(&project_id)?;
+            p.environment(environment)?.http.is_none().then_some(())
+        })
+        .await
+        .unwrap();
+    let listed = call(&mcp, "environments", json!({"project": project})).await;
+    let listed: Vec<Value> = serde_json::from_str(&listed).unwrap();
+    assert!(listed.iter().all(|env| env.get("http").is_none()));
+    mcp.cancel().await.unwrap();
+    let _ = server.wait().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_builder_runs_a_project_over_mcp() {
     let Session {
         daemon,
@@ -307,18 +408,15 @@ async fn the_builder_runs_a_project_over_mcp() {
     let folder = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
     std::fs::write(folder.path().join("README.md"), "A demo.\n").unwrap();
     let dir = folder.path().canonicalize().unwrap().display().to_string();
-    let created = call(&mcp, "new_project", json!({ "dir": dir })).await;
-    assert!(
-        created.contains(&format!("on the existing folder {dir}")),
-        "{created}"
-    );
+    let created = call(&mcp, "new_project", json!({ "kind":"local", "path": dir })).await;
+    assert!(created.contains("The project is ready"), "{created}");
     let project = id_in(&created, "Created project", "prj_");
     let listed = call(&mcp, "projects", json!({})).await;
     assert!(
         listed.contains(&project) && listed.contains(&dir),
         "{listed}"
     );
-    assert!(listed.contains(" · not set up · "), "{listed}");
+    assert!(listed.contains("idle"), "{listed}");
 
     // 2. The first message, and 3. the chief's answer, waited for.
     let sent = call(&mcp, "send", json!({ "message": "Build the MCP demo" })).await;
@@ -356,20 +454,8 @@ async fn the_builder_runs_a_project_over_mcp() {
         );
     }
 
-    // The folder held a README, so it is an import: named, it waits for its specs and for
-    // `initialize_project` before a team, and both lists say so.
-    let listed = call(&mcp, "projects", json!({})).await;
-    assert!(listed.contains(" · not initialized · "), "{listed}");
     let settings = call(&mcp, "settings", json!({ "project": project })).await;
-    assert!(
-        settings.contains("Demo (not initialized) · folder"),
-        "{settings}"
-    );
-    assert!(
-        settings
-            .contains("No lead or worker joins the team until the chief initializes the project"),
-        "{settings}"
-    );
+    assert!(settings.contains(&dir), "{settings}");
 
     // 4. The chat, the tasks, a task's thread and the specs.
     let chat = call(&mcp, "chat", json!({ "project": project })).await;
@@ -665,17 +751,16 @@ async fn a_merge_is_read_commented_on_sent_back_and_approved_over_mcp() {
     let created = call(
         &mcp,
         "new_project",
-        json!({ "message": "Ship the Fernleaf site" }),
+        json!({ "kind":"new", "name":"Fernleaf", "message": "Ship the Fernleaf site" }),
     )
     .await;
     assert!(created.contains("Sent the first message"), "{created}");
     wait_for(&mcp, "inbox", "then say Go ahead").await;
-    // A new project, with no folder, is initialized by the chief's first `set_up_project`.
     let listed = call(&mcp, "projects", json!({})).await;
-    assert!(listed.contains(" · initialized · "), "{listed}");
-    let project = id_in(&listed, "initialized", "prj_");
+    assert!(listed.contains("Fernleaf"), "{listed}");
+    let project = id_in(&listed, "Fernleaf", "prj_");
     let settings = call(&mcp, "settings", json!({ "project": project })).await;
-    assert!(settings.contains(" (initialized) · folder"), "{settings}");
+    assert!(settings.contains("Fernleaf · folder"), "{settings}");
     assert!(!settings.contains("The team waits"), "{settings}");
     call(
         &mcp,
@@ -1095,7 +1180,7 @@ async fn an_after_merge_command_on_the_host_is_set_only_with_its_code_over_mcp()
     let folder = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
     std::fs::write(folder.path().join("README.md"), "A demo.\n").unwrap();
     let dir = folder.path().canonicalize().unwrap().display().to_string();
-    let created = call(&mcp, "new_project", json!({ "dir": dir })).await;
+    let created = call(&mcp, "new_project", json!({ "kind":"local", "path": dir })).await;
     let project = id_in(&created, "Created project", "prj_");
     let reads = |text: &str| {
         text.lines()
@@ -1234,7 +1319,7 @@ async fn the_terminal_and_mcp_list_the_same_waiting_items() {
     call(
         &mcp,
         "new_project",
-        json!({ "message": "Build the MCP demo" }),
+        json!({ "kind":"new", "name":"Fernleaf", "message": "Build the MCP demo" }),
     )
     .await;
     let question = wait_for(&mcp, "inbox", "The chief asks: Blue or green?").await;
@@ -1265,21 +1350,18 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "PROJECT: not set up yet", input_contains = "Ask me three things" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Ask me three things" }
 steps = [
   { call = { message = { to = "builder", body = "Setting it up.", attachments = [], in_reply_to = "{{input:Message}}" } } },
-  { call = { set_up_project = { name = "Asks", intent = "Three questions.", brief = "Ask me three things." } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Ask me three things" }
-steps = [
+  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nThree questions." } } },
+  { call = { raise_task = { title = "Ask me three things", ask = "Ask me three things.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { message = { to = "builder", body = "Which revoke case comes first?", attachments = [] } } },
   { call = { message = { to = "builder", body = "The header is in.", attachments = [] } } },
   { call = { message = { to = "builder", body = "Is the disk alert still on?", attachments = [] } } },
   { call = { message = { to = "builder", body = "Shall I add a footer too? No reply needed: I will unless you say.", attachments = [] } } },
   { call = { message = { to = "builder", body = "Restart on current main?", attachments = [] } }, save = "restart" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Asked three things.", done = 10 } } } },
+  { call = { wait = { task = "{{requested.task}}", progress = { note = "Asked three things.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -1301,7 +1383,7 @@ async fn every_question_the_chief_asks_waits_until_the_builder_answers_it() {
     call(
         &mcp,
         "new_project",
-        json!({ "message": "Ask me three things" }),
+        json!({ "kind":"new", "name":"Fernleaf", "message": "Ask me three things" }),
     )
     .await;
     wait_for(&mcp, "inbox", "The chief asks: Restart on current main?").await;
@@ -1375,7 +1457,7 @@ async fn a_daemon_gone_or_of_another_build_is_never_answered_from_the_last_snaps
     let created = call(
         &mcp,
         "new_project",
-        json!({ "message": "Build the MCP demo" }),
+        json!({ "kind":"new", "name":"Fernleaf", "message": "Build the MCP demo" }),
     )
     .await;
     let project = id_in(&created, "Created project", "prj_");
@@ -1492,7 +1574,7 @@ async fn a_file_sent_over_mcp_reaches_the_chief_with_its_id() {
     let created = call(
         &mcp,
         "new_project",
-        json!({ "dir": dir.display().to_string() }),
+        json!({ "kind":"local", "path": dir.display().to_string() }),
     )
     .await;
     let project: x100_core::id::ProjectId =
@@ -1592,7 +1674,7 @@ async fn send_fixes_subagents_to_the_chat_pick_and_settings_says_so() {
     call(
         &mcp,
         "new_project",
-        json!({ "dir": dir.display().to_string() }),
+        json!({ "kind":"local", "path": dir.display().to_string() }),
     )
     .await;
     let (refused, is_error) = try_call(
@@ -1659,7 +1741,7 @@ async fn mcp_pages_keep_a_runs_reference_and_increase_its_count() {
         .collect::<Vec<_>>()
         .join("\n");
     let script = format!(
-        "{}[[turn]]\nwhen = {{ start_pack_contains = \"ROLE: Chief\\n\", input_contains = \"A task for you: Build the MCP demo\" }}\nsteps = [\n{steps}\n]\n\n{}",
+        "{}[[turn]]\nwhen = {{ start_pack_contains = \"ROLE: Chief\\n\", input_contains = \"Build the MCP demo\" }}\nsteps = [\n{steps}\n]\n\n{}",
         &SCRIPT[..beginning],
         &SCRIPT[ending..]
     );
@@ -1671,7 +1753,7 @@ async fn mcp_pages_keep_a_runs_reference_and_increase_its_count() {
     let created = call(
         &mcp,
         "new_project",
-        json!({ "message": "Build the MCP demo" }),
+        json!({ "kind":"new", "name":"Fernleaf", "message": "Build the MCP demo" }),
     )
     .await;
     let project = id_in(&created, "Created project", "prj_").parse().unwrap();
@@ -1754,7 +1836,7 @@ async fn three_decision_cards_keep_their_options_and_answers_reach_the_chief() {
     let created = call(
         &mcp,
         "new_project",
-        json!({"message":"Ask me three things"}),
+        json!({ "kind":"new", "name":"Fernleaf", "message":"Ask me three things"}),
     )
     .await;
     let project: x100_core::id::ProjectId =
@@ -1830,7 +1912,7 @@ async fn wait_until_inbox_returns_when_a_new_decision_card_arrives() {
         mut server,
         mcp,
     } = session(&script).await;
-    let created = call(&mcp, "new_project", json!({})).await;
+    let created = call(&mcp, "new_project", json!({"kind":"new","name":"Demo"})).await;
     let project = id_in(&created, "Created project", "prj_");
     let before = call(&mcp, "inbox", json!({})).await;
     assert!(
@@ -1916,12 +1998,12 @@ async fn task_throughput_counts_first_merges_and_reflections_apart_over_mcp_and_
     call(
         &mcp,
         "new_project",
-        json!({ "message": "Ship the Fernleaf site" }),
+        json!({ "kind":"new", "name":"Fernleaf", "message": "Ship the Fernleaf site" }),
     )
     .await;
     wait_for(&mcp, "inbox", "then say Go ahead").await;
     let listed = call(&mcp, "projects", json!({})).await;
-    let project = id_in(&listed, "initialized", "prj_");
+    let project = id_in(&listed, "Fernleaf", "prj_");
     let id: x100_core::id::ProjectId = project.parse().unwrap();
     // Only the reflection the builder asks for, so the count of them is the test's to say.
     for when in [
@@ -2195,13 +2277,17 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "PROJECT: not set up yet", input_contains = "Show a thread" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "\nShow a thread" }
 steps = [
-  { call = { set_up_project = { name = "Threads", intent = "Show a thread.", brief = "Show a thread." } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nShow a thread." } } },
+  { call = { raise_task = { title = "Show a thread", ask = "Show a thread.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
+  { call = { message = { to = "builder", body = "Ready to inspect the task.", attachments = [] } } },
+  { call = { wait = { task = "{{requested.task}}", progress = { note = "Waiting for the inspection request.", done = 5 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Show a thread" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "\nInspect the task" }
 steps = [
   { thinking = "Is a helper worth it here?", source = "t-1" },
   { run = "true" },
@@ -2230,10 +2316,15 @@ async fn a_run_is_read_as_a_thread_with_its_subagent_linked_and_the_task_lists_i
     } = session(THREAD_SCRIPT).await;
     let folder = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
     let dir = folder.path().canonicalize().unwrap().display().to_string();
-    let created = call(&mcp, "new_project", json!({ "dir": dir })).await;
+    let created = call(&mcp, "new_project", json!({ "kind":"local", "path": dir })).await;
     let project = id_in(&created, "Created project", "prj_");
     call(&mcp, "send", json!({ "message": "Show a thread" })).await;
 
+    wait_for(&mcp, "inbox", "Ready to inspect the task.").await;
+    call(&mcp, "send", json!({ "message": "Inspect the task" })).await;
+
+    // The chief's turn, and the subagent that goes on after it, are done once the list says the
+    // subagent ended.
     let started = Instant::now();
     let link = loop {
         let listed = call(
@@ -2312,4 +2403,151 @@ async fn a_run_is_read_as_a_thread_with_its_subagent_linked_and_the_task_lists_i
         json!([])
     );
     let _ = server.kill().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn builder_edits_a_paused_project_in_batches() {
+    let Session {
+        mcp,
+        mut server,
+        daemon: _daemon,
+    } = session(SCRIPT).await;
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    std::fs::write(dir.path().join("README.md"), "Evidence").unwrap();
+    let created = call(
+        &mcp,
+        "new_project",
+        json!({"kind":"local","path":dir.path()}),
+    )
+    .await;
+    let project = id_in(&created, "Created project", "prj_");
+    call(&mcp, "pause", json!({"project":project})).await;
+    let batch = json!({"items":[{"title":"Manual edit","request_id":"manual","assignee":"builder"},{"request_id":"bad","title":""},{"title":"Open issue","request_id":"next"}]});
+    let create = call(&mcp, "create_task", batch.clone()).await;
+    let rows: Value = serde_json::from_str(&create).unwrap();
+    assert_eq!(rows[1]["code"], "rejected");
+    assert_eq!(rows[2]["number"], 2);
+    let task = rows[0]["task"].as_str().unwrap();
+    let other = rows[2]["task"].as_str().unwrap();
+    let revision = rows[0]["revision"].as_u64().unwrap();
+    let retry: Value = serde_json::from_str(&call(&mcp, "create_task", batch).await).unwrap();
+    assert_eq!(rows, retry);
+    let doc = call(&mcp, "create_spec_document", json!({"title":"Work"})).await;
+    let document = doc.split_whitespace().next().unwrap();
+    let doc_read = call(&mcp, "spec", json!({"id":document})).await;
+    assert!(
+        doc_read.contains("Work") && doc_read.contains("revision 1"),
+        "{doc_read}"
+    );
+    let spec = call(
+        &mcp,
+        "create_spec",
+        json!({"document":document,"title":"Offline edits","text":"Work offline."}),
+    )
+    .await;
+    let spec = spec.split_whitespace().next().unwrap();
+    let (first, second) = tokio::join!(
+        call(
+            &mcp,
+            "update_task",
+            json!({"items":[{"task":task,"title":"Manual release","parent":other}]})
+        ),
+        call(
+            &mcp,
+            "update_task",
+            json!({"items":[{"task":task,"ask":"Ship it","priority":"urgent","size":4,"link_specs":[spec]}]})
+        )
+    );
+    for reply in [first, second] {
+        let row: Value = serde_json::from_str(&reply).unwrap();
+        assert_eq!(row[0]["task"], task, "{row}");
+    }
+    let stale = call(
+        &mcp,
+        "update_task",
+        json!({"items":[{"task":task,"title":"stale","if_revision":revision}]}),
+    )
+    .await;
+    assert!(stale.contains("current revision"), "{stale}");
+    call(
+        &mcp,
+        "update_spec",
+        json!({"spec":spec,"text":"Retired requirement","status":"withdrawn","if_revision":1}),
+    )
+    .await;
+    let view = call(&mcp, "spec", json!({"id":spec})).await;
+    assert!(
+        view.contains("Withdrawn")
+            && view.contains("revision 2 by builder")
+            && view.contains("Retired requirement"),
+        "{view}"
+    );
+    let list = call(&mcp, "tasks", json!({})).await;
+    assert!(
+        list.lines()
+            .any(|l| l.starts_with("  T-") && l.contains("Manual release") && l.contains("S4")),
+        "{list}"
+    );
+    let view = call(&mcp, "task", json!({"task":task})).await;
+    assert!(
+        view.contains("Ship it")
+            && view.contains("Offline edits")
+            && view.contains("Assignee: builder"),
+        "{view}"
+    );
+    assert!(list.contains("assigned to builder"), "{list}");
+    assert!(
+        !call(&mcp, "spec", json!({"id":spec}))
+            .await
+            .contains("·  ·")
+    );
+    let generated = call(
+        &mcp,
+        "create_task",
+        json!({"title":"Fresh","request_id":null}),
+    )
+    .await;
+    assert!(generated.contains("tsk_"), "{generated}");
+    let found = call(&mcp, "tasks", json!({"assignee":["builder"]})).await;
+    assert!(
+        found.contains("Manual release") && !found.contains("Fresh"),
+        "{found}"
+    );
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir.path())
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    git(&["branch", "-m", "master"]);
+    let main = git(&["rev-parse", "refs/heads/master"]);
+    git(&["switch", "-c", "unmerged"]);
+    git(&[
+        "-c",
+        "user.name=Builder",
+        "-c",
+        "user.email=builder@example.invalid",
+        "commit",
+        "--allow-empty",
+        "-m",
+        "outside main",
+    ]);
+    let side = git(&["rev-parse", "HEAD"]);
+    git(&["switch", "master"]);
+    let results:Value=serde_json::from_str(&call(&mcp,"update_task",json!({"items":[{"task":task,"state":"done","sha":side},{"task":task,"state":"done","sha":main},{"task":other,"state":"discard","reason":"same work","survivor":task}]})).await).unwrap();
+    assert_eq!(results[0]["code"], "rejected");
+    assert_eq!(results[1]["task"], task);
+    assert_eq!(results[2]["task"], other);
+    let reopened=call(&mcp,"update_task",json!({"items":[{"task":task,"state":"reopen","priority":"urgent","size":3,"unlink_specs":[spec]},{"task":task,"state":"cancel","reason":"Stopped by builder"}]})).await;
+    assert!(!reopened.contains("reason"), "{reopened}");
+    mcp.cancel().await.unwrap();
+    server.wait().await.unwrap();
 }

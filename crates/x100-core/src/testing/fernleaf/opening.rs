@@ -3,7 +3,7 @@
 
 use super::{MINUTE, deploy_skill, range};
 use crate::agent::{Agent, Position};
-use crate::driver::{DriverEvent, RetireReason, StartReason};
+use crate::driver::{DriverEvent, StartReason};
 use crate::effort::{Effort, EffortRange};
 use crate::event::ProjectEvent;
 use crate::file::{ContentHash, FileRef};
@@ -64,6 +64,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
     b.push(
         Actor::Builder,
         ProjectEvent::Created {
+            name: "Fernleaf".into(),
             ceo,
             charter: "Own Fernleaf's launch, from brief to a live site.".into(),
             effort: EffortRange::FULL,
@@ -71,7 +72,14 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
         },
     );
 
-    // The builder's first message, with a sketch. The project is not set up, so it opens no task.
+    b.push(
+        Actor::Builder,
+        ProjectEvent::CodeDirSet {
+            dir: "/home/builder/x100/fernleaf".into(),
+        },
+    );
+
+    // The builder sends a brief and a sketch.
     let brief_text = "A landing page for Fernleaf, a plant shop, with a waitlist. Sketch attached.";
     let brief_message = b.id(MessageId::new);
     let sketch = b.id(FileId::new);
@@ -106,72 +114,48 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
         },
     );
 
-    // The CEO, on a driver in a scratch directory, sets the project up, which opens the builder's
-    // task. That driver cannot move into the new code directory, so it retires with the turn.
-    let scratch = b.start_driver(ceo, opus(), Effort::Low, StartReason::Wake);
     let brief = b.id(TaskId::new);
-    b.turn(scratch, 30_000, |b| {
-        let call = ToolCall::SetUpProject {
+    let by = Actor::Builder;
+    b.push(
+        by,
+        ProjectEvent::Renamed(Identity {
             name: "Fernleaf".into(),
             intent: "A waitlist page for Fernleaf, a plant shop.".into(),
-            brief: Some(brief_text.into()),
-        };
-        b.tool(scratch, call, |b| {
-            let by = Actor::Agent(ceo);
-            let dir = "/home/builder/x100/fernleaf".into();
-            b.push(by, ProjectEvent::CodeDirSet { dir });
-            b.push(
-                by,
-                ProjectEvent::SetUp(Identity {
-                    name: "Fernleaf".into(),
-                    intent: "A waitlist page for Fernleaf, a plant shop.".into(),
-                }),
-            );
-            // A new project, so setting it up initializes it.
-            b.push(by, ProjectEvent::ProjectInitialized);
-            b.push(
-                by,
-                ProjectEvent::TaskOpened {
-                    task: Task {
-                        id: brief,
-                        title: "Launch Fernleaf".into(),
-                        ask: brief_text.into(),
-                        part: None,
-                        raised_by: Party::Builder,
-                        attachments: vec![sketch],
-                        parent: None,
-                        // The first task names the BRD whole: the chief starts it by writing it.
-                        serves: Some(SpecPart {
-                            spec: SpecKind::Brd,
-                            section: None,
-                            item: None,
-                        }),
-                        also_serves: vec![],
-                        spec_ids: vec![],
-                        codebases: vec![],
-                    },
-                    opening: TaskOpening::Delegated(Assignment {
-                        delegator: Party::Builder,
-                        assignee: ceo,
-                        effort: Effort::High,
-                        models: vec![],
-                        parent_tier: None,
-                        handed_from: None,
-                        fresh: false,
-                    }),
-                },
-            );
-            b.deliver(ceo, InboxItem::Task { task: brief });
-        });
-    });
+        }),
+    );
     b.push(
-        Actor::Daemon,
-        ProjectEvent::Driver {
-            driver: scratch,
-            event: DriverEvent::Retired(RetireReason::ProjectSetUp),
+        by,
+        ProjectEvent::TaskOpened {
+            task: Task {
+                id: brief,
+                title: "Launch Fernleaf".into(),
+                ask: brief_text.into(),
+                part: None,
+                raised_by: Party::Builder,
+                attachments: vec![sketch],
+                parent: None,
+                // The first task names the BRD whole: the chief starts it by writing it.
+                serves: Some(SpecPart {
+                    spec: SpecKind::Brd,
+                    section: None,
+                    item: None,
+                }),
+                also_serves: vec![],
+                spec_ids: vec![],
+                codebases: vec![],
+            },
+            opening: TaskOpening::Delegated(Assignment {
+                delegator: Party::Builder,
+                assignee: ceo,
+                effort: Effort::High,
+                models: vec![],
+                parent_tier: None,
+                handed_from: None,
+                fresh: false,
+            }),
         },
     );
-
+    b.deliver(ceo, InboxItem::Task { task: brief });
     // The CEO's first turn: BRD, team, two delegations, and a question for the builder.
     let dc = b.start_driver(
         ceo,

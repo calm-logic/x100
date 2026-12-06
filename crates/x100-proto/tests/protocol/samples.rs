@@ -176,6 +176,19 @@ pub fn samples() -> Vec<Sample> {
         deadline_job: job,
     };
 
+    let specification = x100_core::spec::Specification {
+        id: id(SpecId::new, 12),
+        doc: id(SpecDocId::new, 13),
+        title: "Save edits".into(),
+        body: "Persist each edit.".into(),
+        status: x100_core::spec::SpecStatus::Draft,
+        author: None,
+        revision: 1,
+        category: "".into(),
+        subcategory: None,
+        code: None,
+        order: 0,
+    };
     vec![
         s(
             Hello {
@@ -503,6 +516,7 @@ pub fn samples() -> Vec<Sample> {
         s(
             ListIntegrations {},
             IntegrationList {
+                gitlab: GitLabStatus::default(),
                 homebox: HomeboxStatus {
                     connected: Some(homebox()),
                     local: Some("http://127.0.0.1:7765".into()),
@@ -531,6 +545,7 @@ pub fn samples() -> Vec<Sample> {
                 },
             },
         ),
+        s(ConnectGitLab {}, Done {}),
         s(
             ConnectGitHub {
                 way: GitHubMethod::DeviceFlow,
@@ -573,7 +588,9 @@ pub fn samples() -> Vec<Sample> {
         s(GetProject { project: prj }, small_project()),
         s(
             CreateProject {
-                dir: None,
+                source: x100_proto::ProjectSource::New {
+                    name: "Project".into(),
+                },
                 settings: Some(settings()),
             },
             ProjectCreated { project: prj },
@@ -604,6 +621,22 @@ pub fn samples() -> Vec<Sample> {
             ChangeProjectSetting {
                 project: prj,
                 change: SettingChange::Budget(Money::from_dollars(80)),
+            },
+            Done {},
+        ),
+        s(
+            SetEnvironmentHttp {
+                project: prj,
+                environment: EnvironmentId::local(),
+                expected_revision: None,
+                capability: None,
+            },
+            Done {},
+        ),
+        s(
+            ReconcileEnvironmentHttp {
+                project: prj,
+                operation: ActionId::from_u128(1),
             },
             Done {},
         ),
@@ -733,6 +766,77 @@ pub fn samples() -> Vec<Sample> {
                 task: tsk,
             },
             Done {},
+        ),
+        s(
+            UpdateTasks {
+                project: prj,
+                items: vec![serde_json::json!({"task":tsk,"ask":"Save edits."})],
+            },
+            vec![TaskEditResult::Applied(
+                x100_core::builder_edit::EditedTask {
+                    task: tsk,
+                    number: 1,
+                    revision: 10,
+                },
+            )],
+        ),
+        s(
+            CreateSpecDocument {
+                project: prj,
+                title: "Release".into(),
+                description: String::new(),
+            },
+            x100_core::spec::SpecDocument {
+                id: specification.doc,
+                title: "Release".into(),
+                description: String::new(),
+                status: x100_core::spec::SpecStatus::Draft,
+                author: None,
+                revision: 1,
+            },
+        ),
+        s(
+            CreateSpecification {
+                project: prj,
+                item: x100_core::builder_edit::NewSpecification {
+                    document: specification.doc,
+                    section: None,
+                    title: specification.title.clone(),
+                    text: specification.body.clone(),
+                    status: None,
+                },
+            },
+            specification.clone(),
+        ),
+        s(
+            UpdateSpecification {
+                project: prj,
+                item: x100_core::builder_edit::ChangeSpecification {
+                    spec: specification.id,
+                    if_revision: Some(1),
+                    title: None,
+                    text: None,
+                    status: Some(x100_core::spec::SpecStatus::Withdrawn),
+                },
+            },
+            x100_core::spec::Specification {
+                revision: 2,
+                status: x100_core::spec::SpecStatus::Withdrawn,
+                ..specification
+            },
+        ),
+        s(
+            CreateTasks {
+                project: prj,
+                items: vec![serde_json::json!({"request_id":"edit-001","title":"Save edits"})],
+            },
+            vec![TaskEditResult::Applied(
+                x100_core::builder_edit::EditedTask {
+                    task: tsk,
+                    number: 1,
+                    revision: 8,
+                },
+            )],
         ),
         s(
             ChangeTaskSize {

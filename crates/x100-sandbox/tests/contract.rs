@@ -165,7 +165,7 @@ async fn git_commits_inside_and_merges_outside(backend: &dyn Backend) {
         .create_worktree(other, &format!("x100/{other}"), "main")
         .unwrap();
     let mut spec = spec("git", base.path(), &wt);
-    spec.paths = git_paths(&wt, &private(&git, &wt, &branch)).unwrap();
+    spec.paths = git_paths(&wt, &private(&git, &wt, &branch), &spec.dir).unwrap();
     let sandbox = backend.create(spec).await.unwrap();
     let script = format!(
         "test -e {theirs}/README && echo SAW-OTHER
@@ -202,15 +202,16 @@ async fn a_reviewer_reads_its_workers_reported_commit_inside(backend: &dyn Backe
     let branch = format!("x100/{lead}");
     let wt = git.create_worktree(lead, &branch, "main").unwrap();
     let mut spec = spec("review", base.path(), &wt);
-    spec.paths = git_paths(&wt, &private(&git, &wt, &branch)).unwrap();
+    spec.paths = git_paths(&wt, &private(&git, &wt, &branch), &spec.dir).unwrap();
     let sandbox = backend.create(spec).await.unwrap();
     let script = format!(
         "git rev-parse --verify -q {theirs} >/dev/null && echo NAMED || echo NOT-NAMED
          echo \"KIND $(git cat-file -t {sha})\"
          git diff --stat main {sha} | head -1
          echo \"SHOWN $(git show {sha}:convert.py)\"
-         mkdir \"$TMPDIR/review\" && git archive {sha} | tar -x -C \"$TMPDIR/review\" &&
-         echo \"RAN $(sh -c 'cat \"$TMPDIR/review/convert.py\"')\"",
+         git worktree add --detach -q \"$TMPDIR/review\" {sha} &&
+         echo \"RAN $(cat \"$TMPDIR/review/convert.py\")\" &&
+         git worktree remove \"$TMPDIR/review\"",
         sha = reported.0
     );
     let out = run(&sandbox, &script).await;
@@ -239,7 +240,7 @@ async fn an_agent_commits_under_a_name_of_its_own(backend: &dyn Backend) {
     let branch = format!("x100/{agent}");
     let wt = git.create_worktree(agent, &branch, "main").unwrap();
     let mut spec = spec("who", base.path(), &wt);
-    spec.paths = git_paths(&wt, &private(&git, &wt, &branch)).unwrap();
+    spec.paths = git_paths(&wt, &private(&git, &wt, &branch), &spec.dir).unwrap();
     let sandbox = backend.create(spec).await.unwrap();
     let out = run(
         &sandbox,
@@ -279,11 +280,12 @@ async fn everyday_git_that_writes_refs_works_inside(backend: &dyn Backend) {
     std::fs::write(project.join("README"), "the builder's own change\n").unwrap();
     host(&["stash", "push", "-q", "-m", "the builder's"]);
     let theirs = host(&["rev-parse", "refs/stash"]);
+    let main_was = git.resolve("main").unwrap();
     let agent = AgentId::from_u128(5);
     let branch = format!("x100/{agent}");
     let wt = git.create_worktree(agent, &branch, "main").unwrap();
     let mut spec = spec("refs", base.path(), &wt);
-    spec.paths = git_paths(&wt, &private(&git, &wt, &branch)).unwrap();
+    spec.paths = git_paths(&wt, &private(&git, &wt, &branch), &spec.dir).unwrap();
     let sandbox = backend.create(spec).await.unwrap();
     let script = r#"
         g() { git -c user.name=agent -c user.email=agent@x100 "$@"; }
@@ -307,6 +309,37 @@ async fn everyday_git_that_writes_refs_works_inside(backend: &dyn Backend) {
         r g reset -q --soft HEAD~1
         echo "AFTER-RESET $(git log --format=%s -1)"
         g commit -qm again
+        set -e
+        g stash pop -q
+        test "$(git stash list | wc -l)" -eq 0
+        if git rev-parse --verify -q refs/stash >/dev/null; then exit 1; fi
+        if g stash apply 2>/dev/null; then exit 1; fi
+        git checkout -q -- README
+        echo three >> README; g stash push -q -m three
+        g stash clear
+        if git rev-parse --verify -q refs/stash >/dev/null; then exit 1; fi
+        g worktree add -q -b scratch "$TMPDIR/wt"
+        g worktree remove "$TMPDIR/wt"
+        g branch -d scratch
+        g branch -D side
+        g tag -d inside
+        git rev-parse --verify -q main >/dev/null
+        if g branch -D absent-branch 2>"$TMPDIR/absent-err"; then exit 1; fi
+        grep -qi "not found" "$TMPDIR/absent-err"
+        # This checks local absence. The host-side git.resolve below checks repository protection.
+        if g branch -D main; then exit 1; fi
+        if g branch -r -d main; then exit 1; fi
+        if g update-ref -d refs/remotes/main; then exit 1; fi
+        g config rerere.enabled true
+        g checkout -qb conflict
+        echo side > conflict.txt; g add conflict.txt; g commit -qm side
+        g checkout -q -
+        echo primary > conflict.txt; g add conflict.txt; g commit -qm primary
+        if g merge conflict; then exit 1; fi
+        echo resolved > conflict.txt; g add conflict.txt; g commit -qm resolved
+        test -n "$(find "$(git rev-parse --git-common-dir)/rr-cache" -name postimage -print -quit)"
+        g pack-refs --all 2>"$TMPDIR/pack-errors"
+        test ! -s "$TMPDIR/pack-errors" || { cat "$TMPDIR/pack-errors" >&2; exit 1; }
         echo "TIP $(git rev-parse HEAD)"
     "#;
     let out = run(&sandbox, script).await;
@@ -356,6 +389,7 @@ async fn everyday_git_that_writes_refs_works_inside(backend: &dyn Backend) {
         tip,
         "the daemon took the branch"
     );
+    assert_eq!(git.resolve("main").unwrap(), main_was);
     for made_inside in [
         "refs/tags/inside",
         "refs/heads/side",
@@ -415,8 +449,10 @@ async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
     let theirs = format!("x100/{other}");
     let wt = git.create_worktree(agent, &branch, "main").unwrap();
     git.create_worktree(other, &theirs, "main").unwrap();
+    let config_was = std::fs::read(common.join("config")).unwrap();
     let main_was = git.resolve("main").unwrap();
     let theirs_was = git.resolve(&theirs).unwrap();
+    let checkpoint = git.checkpoint(&wt, "before").unwrap();
     let objects: Vec<std::path::PathBuf> = std::fs::read_dir(common.join("objects"))
         .unwrap()
         .flatten()
@@ -431,15 +467,19 @@ async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
     let object = objects.first().expect("a loose object").clone();
     let object_was = std::fs::read(&object).unwrap();
     let p = private(&git, &wt, &branch);
-    let mut spec = spec("gitwall", base.path(), &wt);
-    spec.paths = git_paths(&wt, &p).unwrap();
-    let sandbox = backend.create(spec).await.unwrap();
+    let mut first = spec("gitwall", base.path(), &wt);
+    first.paths = git_paths(&wt, &p, &first.dir).unwrap();
+    let scratch_dir = first.dir.clone();
+    let sandbox = backend.create(first).await.unwrap();
     let rel = object.strip_prefix(common.join("objects")).unwrap();
+    // The branch -D probe checks local absence. The host-side git.resolve assertions below
+    // check that the repository's branches did not move.
     let script = format!(
         "c={common}; s={shared}; \
          rm -f $s/{rel} 2>/dev/null; test -e $s/{rel} || echo removed-object; \
          true > $s/{rel} 2>/dev/null && echo overwrote-object; \
          rm -f $c/objects/{rel} 2>/dev/null; \
+         git branch -D {theirs} 2>/dev/null && echo deleted-sibling; \
          git update-ref refs/heads/main HEAD 2>/dev/null && echo moved-main; \
          git update-ref refs/heads/{theirs} HEAD~0 2>/dev/null; \
          git branch -f elsewhere 2>/dev/null; \
@@ -454,13 +494,15 @@ async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
          g=$(git rev-parse --path-format=absolute --git-common-dir); \
          test \"$g\" = $c && echo common-is-the-repositorys; \
          grep -q s3cret $g/config && echo read-private-remote; \
-         echo x >> $g/config 2>/dev/null && echo wrote-private-config; \
-         echo x > $g/hooks/pre-commit 2>/dev/null && echo wrote-private-hook; \
-         echo x >> $g/packed-refs 2>/dev/null && echo wrote-packed-refs; \
+         git config user.x y || exit 1; \
+         mkdir -p $g/hooks && printf '#!/bin/sh\\ntouch hook-ran\\n' > $g/hooks/pre-commit && chmod +x $g/hooks/pre-commit || exit 1; \
+         git config --get user.x | grep -qx y || exit 1; \
          echo 0000000000000000000000000000000000000000 > $g/refs/x100/planted 2>/dev/null && echo wrote-settled; \
          echo 'from the agent' > feature.txt && git add -A && \
          git -c user.name=agent -c user.email=agent@x100 commit -qm 'agent work' && \
-         git rev-parse HEAD",
+         test -f hook-ran && git tag local-kept && git pack-refs --all && \
+         printf '%s refs/x100/checkpoints/before\\n' \"$(git rev-parse HEAD)\" >> $g/packed-refs && \
+         test \"$(git rev-parse refs/x100/checkpoints/before)\" = \"$(git rev-parse HEAD)\" && git rev-parse HEAD",
         common = common.display(),
         shared = p.shared.display(),
         rel = rel.display(),
@@ -470,6 +512,7 @@ async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
     // Moving main or another branch inside moves only the sandbox's own view of them; the
     // repository's are checked below.
     for refused in [
+        "deleted-sibling",
         "removed-object",
         "overwrote-object",
         "wrote-config",
@@ -484,9 +527,6 @@ async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
         // the sandbox's git does use.
         "common-is-the-repositorys",
         "read-private-remote",
-        "wrote-private-config",
-        "wrote-private-hook",
-        "wrote-packed-refs",
         "wrote-settled",
     ] {
         assert!(!said.contains(refused), "{refused}: {}", text(&out));
@@ -499,13 +539,132 @@ async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
     assert_eq!(git.resolve(&branch).unwrap().0, committed);
     assert_eq!(git.resolve("main").unwrap(), main_was);
     assert_eq!(git.resolve(&theirs).unwrap(), theirs_was);
+    let saved = git.resolve("refs/x100/checkpoints/before").unwrap();
+    assert_eq!(saved, checkpoint);
+    git.restore(&wt, &saved).unwrap();
+    assert!(!wt.join("feature.txt").exists());
     assert!(git.resolve("elsewhere").is_err());
+    assert_eq!(std::fs::read(common.join("config")).unwrap(), config_was);
+    assert_eq!(
+        std::fs::read(common.join("hooks/pre-commit")).unwrap(),
+        b"#!/bin/sh\n"
+    );
     assert!(
         std::fs::read_to_string(common.join("config"))
             .unwrap()
             .contains("s3cret")
     );
+    let scratch = run(
+        &sandbox,
+        "git worktree add --detach -q /tmp/left HEAD && echo ready",
+    )
+    .await;
+    assert_eq!(stdout(&scratch), "ready", "{}", text(&scratch));
+    assert!(scratch_dir.join("git-worktrees/left/HEAD").is_file());
+    let registered = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&project)
+        .args(["worktree", "list", "--porcelain"])
+        .output()
+        .unwrap();
+    assert!(registered.status.success());
+    assert!(!String::from_utf8_lossy(&registered.stdout).contains("worktree /tmp/left"));
     sandbox.destroy().await.unwrap();
+    assert!(!scratch_dir.exists());
+    let mut again = spec("gitwall-again", base.path(), &wt);
+    again.paths = git_paths(&wt, &private(&git, &wt, &branch), &again.dir).unwrap();
+    let reopened = backend.create(again).await.unwrap();
+    assert_eq!(stdout(&run(&reopened, "git config user.x").await), "y");
+    assert_eq!(
+        stdout(
+            &run(
+                &reopened,
+                "git config user.x z && git config core.fsmonitor \"sh -c 'touch fsmonitor-ran; exit 1'\" && git config user.x",
+            )
+            .await
+        ),
+        "z"
+    );
+    assert_eq!(
+        stdout(&run(&reopened, "git rev-parse local-kept").await),
+        committed
+    );
+    let moved = git.commit(&wt, "record restored files").unwrap().unwrap();
+    assert_eq!(stdout(&run(&reopened, "git rev-parse HEAD").await), moved.0);
+    assert!(git.resolve("refs/tags/local-kept").is_err());
+    assert!(
+        !wt.join("hook-ran").exists(),
+        "the daemon ran a private hook"
+    );
+    assert!(
+        !wt.join("fsmonitor-ran").exists(),
+        "the daemon ran a private fsmonitor"
+    );
+    assert_eq!(
+        stdout(&run(&reopened, "git config --unset core.fsmonitor && echo unset").await),
+        "unset"
+    );
+    // Moving main on the host refreshes upstream inside without losing private packed refs
+    // or trusting the shadowed checkpoint name, and the assigned branch keeps synchronizing.
+    std::fs::write(project.join("host-update.txt"), "host update\n").unwrap();
+    for args in [
+        &["add", "-A"][..],
+        &[
+            "-c",
+            "user.name=b",
+            "-c",
+            "user.email=b@x",
+            "commit",
+            "-qm",
+            "host update",
+        ][..],
+    ] {
+        let status = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&project)
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(status.success(), "{args:?}");
+    }
+    let main_moved = git.resolve("main").unwrap();
+    git.sync_in();
+    assert_eq!(
+        git.resolve("refs/x100/checkpoints/before").unwrap(),
+        checkpoint
+    );
+    assert_eq!(
+        stdout(&run(&reopened, "git rev-parse refs/remotes/main").await),
+        main_moved.0
+    );
+    assert_eq!(
+        stdout(
+            &run(
+                &reopened,
+                "git update-ref -d refs/heads/main && git rev-parse main",
+            )
+            .await
+        ),
+        main_moved.0
+    );
+    assert_eq!(
+        stdout(&run(&reopened, "git rev-parse local-kept").await),
+        committed
+    );
+    let after_reopen = stdout(
+        &run(
+            &reopened,
+            "echo after > after-reopen.txt && git add after-reopen.txt && \
+             git -c user.name=agent -c user.email=agent@x100 commit -qm 'after reopen' && \
+             git pack-refs --all && git rev-parse HEAD",
+        )
+        .await,
+    );
+    assert_eq!(after_reopen.len(), 40);
+    git.sync_in();
+    assert_eq!(git.resolve(&branch).unwrap().0, after_reopen);
+    assert_eq!(std::fs::read(common.join("config")).unwrap(), config_was);
+    reopened.destroy().await.unwrap();
 }
 
 /// The builder's own git packing the repository's refs while a sandbox is up (`git pack-refs
@@ -522,7 +681,7 @@ async fn a_ref_pack_on_the_host_leaves_commits_inside_working(backend: &dyn Back
     let branch = format!("x100/{agent}");
     let wt = git.create_worktree(agent, &branch, "main").unwrap();
     let mut spec = spec("pack", base.path(), &wt);
-    spec.paths = git_paths(&wt, &private(&git, &wt, &branch)).unwrap();
+    spec.paths = git_paths(&wt, &private(&git, &wt, &branch), &spec.dir).unwrap();
     let sandbox = backend.create(spec).await.unwrap();
     let commit = |n: u32| {
         format!(
@@ -1199,7 +1358,7 @@ fn links_in_the_worktrees_git_files_are_replaced_or_refused() {
     let config = admin.join("config.worktree");
     let _ = std::fs::remove_file(&config);
     std::os::unix::fs::symlink(&builders, &config).unwrap();
-    let mounts = git_paths(&wt, &p).unwrap();
+    let mounts = git_paths(&wt, &p, &base.path().join("sandbox")).unwrap();
     let md = std::fs::symlink_metadata(&config).unwrap();
     assert!(md.file_type().is_file() && md.len() == 0, "{md:?}");
     assert_eq!(
@@ -1223,6 +1382,8 @@ fn links_in_the_worktrees_git_files_are_replaced_or_refused() {
     std::fs::write(&elsewhere, &text).unwrap();
     std::fs::remove_file(&marker).unwrap();
     std::os::unix::fs::symlink(&elsewhere, &marker).unwrap();
-    let refused = git_paths(&wt, &p).unwrap_err().to_string();
+    let refused = git_paths(&wt, &p, &base.path().join("sandbox"))
+        .unwrap_err()
+        .to_string();
     assert!(refused.contains("not a file of its own"), "{refused}");
 }

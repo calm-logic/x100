@@ -4,9 +4,8 @@
 //! while it was held. On Approve nothing is run for it: the agent tries again, and this record
 //! lets exactly that attempt through, one time.
 //!
-//! The rules: a grant matches only the same agent, and only the exact command (or the exact host
-//! and method), not a similar one and not through another driver's address. A match uses it up.
-//! A grant is forgotten when its agent's task ends or the agent leaves the team.
+//! A grant matches the agent, task and exact request. A match uses it up. A grant is forgotten
+//! when its agent's task ends or the agent leaves the team.
 //!
 //! The record is not stored on its own. An approved command or egress action that has not been
 //! carried out is a grant, so [`AllowedOnce::for_request`] reads it from the folded log, which a
@@ -37,10 +36,13 @@ impl AllowedOnce {
         Self::default()
     }
 
-    /// Records the builder's Approve of `action`. Only a command or an egress request leaves a
-    /// grant; a tool call is carried out by the daemon and a merge is done, so neither does.
+    /// Records an approval for a command, egress request or environment HTTP operation.
     /// Approving the same action twice grants once.
     pub fn grant(&mut self, action: &Action, task: Option<TaskId>) -> bool {
+        let task = match &action.request {
+            Request::EnvironmentHttp(operation) => Some(operation.task),
+            _ => task,
+        };
         let Some(permit) = Permit::of(&action.request) else {
             return false;
         };
@@ -58,12 +60,17 @@ impl AllowedOnce {
 
     /// Lets `request` through if `agent` holds a grant for exactly it, and uses the grant up.
     /// Returns the approved action, which the caller marks carried out.
-    pub fn take(&mut self, agent: AgentId, request: &Request) -> Option<ActionId> {
+    pub fn take(
+        &mut self,
+        agent: AgentId,
+        task: Option<TaskId>,
+        request: &Request,
+    ) -> Option<ActionId> {
         let want = Permit::of(request)?;
         let at = self
             .grants
             .iter()
-            .position(|g| g.agent == agent && g.permit == want)?;
+            .position(|g| g.agent == agent && g.task == task && g.permit == want)?;
         Some(self.grants.remove(at).action)
     }
 
@@ -94,7 +101,10 @@ impl AllowedOnce {
         if record.open_tasks.is_empty() && state.ever_assigned(agent) {
             return once;
         }
-        let task = state.current_task(agent).map(|t| t.task.id);
+        let task = match request {
+            Request::EnvironmentHttp(op) => Some(op.task),
+            _ => state.current_task(agent).map(|t| t.task.id),
+        };
         once.grants = state
             .unused_approvals(agent, &permit)
             .map(|action| Grant {

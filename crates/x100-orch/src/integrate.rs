@@ -408,6 +408,7 @@ pub(crate) fn homebox_environment_events(
             purpose,
             url,
             status,
+            http: state.environment(id).and_then(|env| env.http.clone()),
         };
         // Always emit `EnvironmentUpdated` (an upsert in the fold) so syncing in the same event
         // batch as `SettingChange::Homebox` never collides with `sync_homebox_environment`.

@@ -49,9 +49,9 @@ use crate::time::Timestamp;
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProjectEvent {
-    /// Creating a project creates its CEO. A new project has no name, no intent and, unless it
-    /// starts on an existing folder, no code directory: it is not set up.
+    /// The builder's project and its chief.
     Created {
+        name: String,
         ceo: AgentId,
         charter: String,
         effort: EffortRange,
@@ -65,14 +65,7 @@ pub enum ProjectEvent {
     /// The existing repository the code directory was opened on, and what x100 added to it.
     /// Follows `CodeDirSet` at creation for an existing folder (R12).
     Opened(Opened),
-    /// The CEO set the project up with `set_up_project`. The builder's task opens in the same
-    /// append.
-    SetUp(Identity),
-    /// The chief initialized the project with `initialize_project`, once it has a name and an
-    /// intent and, for an imported folder, its BRD, PRD and ADD have specifications. Until then no
-    /// lead or worker is appended to the team; see [`crate::fold::ProjectState::admit`].
-    ProjectInitialized,
-    /// A later change to the name or the intent, by the CEO or the builder.
+    /// The name chosen at creation or a later change to the name or intent.
     Renamed(Identity),
     SettingChanged(SettingChange),
     /// The address of the project's development build, from `set_preview`.
@@ -152,6 +145,17 @@ pub enum ProjectEvent {
     Charged(Charge),
     BudgetReached(BudgetReached),
 
+    /// Held for an agent's next input without changing its state or ending a wait.
+    BuilderNotice {
+        agent: AgentId,
+        item: crate::id::InboxItemId,
+        what: crate::inbox::InboxItem,
+    },
+    BuilderTaskEdited {
+        task: TaskId,
+        request_id: Option<String>,
+        fields: crate::builder_edit::IssueFields,
+    },
     TaskOpened {
         task: Task,
         opening: Opening,
@@ -364,6 +368,14 @@ pub enum ProjectEvent {
     EnvironmentUpdated(Environment),
     EnvironmentRemoved {
         environment: EnvironmentId,
+    },
+
+    EnvironmentHttpConfigured {
+        environment: EnvironmentId,
+        capability: Option<Box<crate::environment::http::HttpCapability>>,
+    },
+    EnvironmentHttpReconciled {
+        operation: ActionId,
     },
 
     /// A first-class piece of evidence captured on an environment for a task.

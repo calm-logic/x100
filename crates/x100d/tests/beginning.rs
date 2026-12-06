@@ -1,6 +1,4 @@
-//! A project's beginning through the daemon as a child process, with the client library as the
-//! only way in: the builder's first message creates the project, a client already following sees
-//! it, and a restart before the CEO sets it up loses neither the project nor the conversation.
+//! The daemon creates a ready project before chat and preserves its conversation on restart.
 
 mod common;
 
@@ -25,14 +23,25 @@ fn conversation(p: &ProjectState) -> Vec<(Route, String)> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_first_message_creates_a_project_that_survives_a_restart_before_it_is_set_up() {
+async fn the_project_is_ready_before_chat_and_its_conversation_survives_restart() {
     let env = Env::new();
     let mut daemon = env.spawn();
     let client = env.client().await;
     assert!(client.with_state(|s| s.projects.is_empty()));
 
-    // As the app does it: the project is created as the first message is sent.
-    let project = client.create_project(None).await.unwrap();
+    let project = client
+        .create_project(x100_proto::ProjectSource::New {
+            name: "Project".into(),
+        })
+        .await
+        .unwrap();
+    let ready = client
+        .request(x100_proto::GetProject { project })
+        .await
+        .unwrap();
+    assert_eq!(ready.drivers().count(), 0);
+    let folder = env.projects_root().join("project");
+    assert_eq!(ready.project().unwrap().code_dir.as_ref(), Some(&folder));
     client
         .send_chat(project, "hello there", vec![], None)
         .await
@@ -50,7 +59,7 @@ async fn the_first_message_creates_a_project_that_survives_a_restart_before_it_i
     )
     .await;
     let p = s.project().unwrap();
-    assert_eq!((p.name(), p.code_dir.as_ref()), (None, None));
+    assert_eq!((p.name(), p.code_dir.as_ref()), ("Project", Some(&folder)));
     assert_eq!(s.tasks().count(), 0);
     let before = conversation(&s);
     assert_eq!(before.len(), 2);
@@ -62,16 +71,20 @@ async fn the_first_message_creates_a_project_that_survives_a_restart_before_it_i
             listed[0].name.as_ref(),
             listed[0].dir.as_ref()
         ),
-        (1, None, None)
+        (
+            1,
+            Some(&"Project".to_owned()),
+            Some(&folder.display().to_string())
+        )
     );
 
-    // Its state is in the daemon's data directory under its id, and nothing is in the root.
+    // Its state is in the daemon's data directory under its id, and its Git repository is under the projects root.
     assert!(
         x100_store::project_dir(&env.data, project)
             .join("store.sqlite")
             .exists()
     );
-    assert!(!env.projects_root().exists());
+    assert!(folder.join(".git").is_dir());
 
     daemon.terminate();
     drop(client);
@@ -79,7 +92,7 @@ async fn the_first_message_creates_a_project_that_survives_a_restart_before_it_i
     let client = env.client().await;
     let s = until(&client, project, "the project is back", |p| Some(p.clone())).await;
     assert_eq!(conversation(&s), before, "the conversation is kept");
-    assert!(!s.project().unwrap().is_set_up());
+    assert_eq!(s.project().unwrap().name(), "Project");
 
     // And it carries on: a further message is answered.
     client

@@ -6,6 +6,7 @@ mod access;
 mod credentials;
 mod daemon;
 mod decision;
+mod environments;
 mod homebox;
 mod integrations;
 mod objective;
@@ -81,7 +82,6 @@ pub struct SettingsModel {
     pub name: Option<String>,
     pub code_dir: Option<String>,
     /// Whether the team may be formed: the chief initializes the project once it is ready.
-    pub initialized: words::Initialization,
     pub archived: bool,
     pub remote_infra: Option<String>,
     pub remote_repo: Option<String>,
@@ -168,9 +168,8 @@ impl SettingsModel {
             .or_else(|| project.homebox.as_ref().map(|h| h.repo_full_name.clone()));
 
         Some(SettingsModel {
-            name: project.name().map(str::to_owned),
+            name: Some(project.name().to_owned()),
             code_dir: project.code_dir.as_ref().map(|d| d.display().to_string()),
-            initialized: words::Initialization::of(project),
             archived: false,
             remote_infra,
             remote_repo,
@@ -295,6 +294,7 @@ pub struct SettingsView {
     review: Entity<ReviewPart>,
     sandboxes: Entity<SandboxesPart>,
     access: Entity<AccessPart>,
+    environments: Entity<environments::EnvironmentsPart>,
     /// The foot of the page, from the wording the terminal's Settings uses too.
     version_tag: SharedString,
     _subscription: Subscription,
@@ -330,6 +330,8 @@ impl SettingsView {
         let objective = cx.new(|cx| ObjectivePart::new(session.clone(), project, cx));
         let review = cx.new(|cx| ReviewPart::new(session.clone(), project, cx));
         let sandboxes = cx.new(|cx| SandboxesPart::new(session.clone(), project, cx));
+        let environments =
+            cx.new(|cx| environments::EnvironmentsPart::new(session.clone(), project, cx));
         let access = cx.new(|cx| AccessPart::new(session.clone(), project, cx));
         let mut view = Self {
             session,
@@ -351,6 +353,7 @@ impl SettingsView {
             review,
             sandboxes,
             access,
+            environments,
             version_tag: words::version_tag().into(),
             _subscription: subscription,
         };
@@ -429,7 +432,6 @@ impl SettingsView {
                 .replace(now.clone().unwrap_or_else(|| SettingsModel {
                     name: None,
                     code_dir: None,
-                    initialized: words::Initialization::NotSetUp,
                     archived: false,
                     remote_infra: None,
                     remote_repo: None,
@@ -1091,13 +1093,6 @@ impl Render for SettingsView {
             total,
         );
 
-        let initialized = ui::row(
-            "help-initialized",
-            "Initialization",
-            Some(SharedString::from(m.initialized.meaning())),
-            ui::value_text(m.initialized.value(), theme::muted())
-                .debug_selector(|| "initialization".into()),
-        );
         let after_merge = ui::row(
             "help-after-merge",
             "After a merge into main",
@@ -1112,7 +1107,6 @@ impl Render for SettingsView {
         let mut project_rows = vec![
             name.into_any_element(),
             code.into_any_element(),
-            initialized.into_any_element(),
             ask.into_any_element(),
             budget.into_any_element(),
             after_merge.into_any_element(),
@@ -1393,6 +1387,7 @@ impl Render for SettingsView {
             .child(self.sandbox.clone())
             .child(self.sandboxes.clone())
             .child(self.access.clone())
+            .child(self.environments.clone())
             .child(self.decision.clone())
             .child(self.integrations.clone())
             .child(self.credentials.clone())

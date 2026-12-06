@@ -8950,6 +8950,7 @@ dependencies = [
  "x100-preview",
  "x100-proto",
  "x100-recorder",
+ "x100-store",
 ]
 
 [[package]]
@@ -9091,6 +9092,7 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "getrandom 0.4.3",
+ "hmac 0.12.1",
  "http",
  "http-body-util",
  "hyper",
@@ -9101,11 +9103,13 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "sysinfo",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "ulid",
+ "url",
  "x100-core",
  "x100-drivers",
  "x100-gate",
@@ -9199,6 +9203,7 @@ version = "0.1.0-dev"
 dependencies = [
  "nix 0.29.0",
  "rusqlite",
+ "rustix 1.1.6",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -9247,6 +9252,7 @@ dependencies = [
  "rustls-native-certs",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
  "time",

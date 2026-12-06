@@ -161,6 +161,7 @@ impl Drop for ConnGuard {
 }
 
 pub struct Hub {
+    pub(crate) creating_project: tokio::sync::Mutex<()>,
     pub config: Config,
     pub clock: Arc<dyn Clock>,
     pub log: DaemonLog,
@@ -215,6 +216,7 @@ impl Hub {
         stop: watch::Sender<bool>,
     ) -> Self {
         Self {
+            creating_project: tokio::sync::Mutex::new(()),
             clock: Arc::clone(&config.clock),
             config,
             log,

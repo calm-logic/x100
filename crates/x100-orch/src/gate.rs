@@ -41,6 +41,7 @@ pub(crate) fn workspace(state: &ProjectState, action: &Action) -> Option<String>
         | Request::Command { driver, .. }
         | Request::Egress { driver, .. } => Some(*driver),
         Request::Merge { .. } => None,
+        Request::EnvironmentHttp(op) => Some(op.run),
     };
     let task = driver.and_then(|d| state.driver(d)?.driver.task);
     git_of(state).map(|g| {
@@ -121,7 +122,7 @@ pub(crate) fn held_words(action: ActionId, why: &str, again: &str) -> String {
 /// What Approve does for each kind of request, told to the agent while it is held.
 pub(crate) fn on_approve(request: &Request) -> &'static str {
     match request {
-        Request::Tool { .. } => {
+        Request::Tool { .. } | Request::EnvironmentHttp(_) => {
             "If the builder approves, x100 carries the call out for you and tells you its result."
         }
         Request::Command { .. } => {

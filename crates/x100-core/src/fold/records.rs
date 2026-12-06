@@ -147,6 +147,15 @@ pub struct TaskOutcome {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskRecord {
+    /// Log position of the last task event, used for conditional edits.
+    #[serde(default)]
+    pub revision: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub builder_request_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub milestone: Option<String>,
+    #[serde(default)]
+    pub assigned_to_builder: bool,
     pub task: Task,
     /// The assignment, its effort, and the report are in the state.
     pub state: TaskState,

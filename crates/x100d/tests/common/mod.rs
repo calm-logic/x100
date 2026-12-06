@@ -37,6 +37,11 @@ use x100_proto::{CreateProject, Snapshot};
 
 pub const WAIT: Duration = Duration::from_secs(30);
 
+/// How long a daemon may take to open its socket. A daemon on real harnesses asks each installed
+/// program for its models first, which took 12 to 18 s alone on this machine and more under load,
+/// and one with sandboxes prepares them: more than `WAIT`.
+pub const STARTUP: Duration = Duration::from_secs(120);
+
 /// The client's copy of `project` once it holds everything the daemon had written when asked. A
 /// request's answer, or a file an agent wrote, can arrive before the events that record what was
 /// done: the protocol orders a connection's answers and its notifications in no way.
@@ -55,22 +60,52 @@ pub async fn caught_up(client: &Client, project: ProjectId) -> ProjectState {
         .expect("the client catches up with the daemon")
 }
 
-/// A port for an agent's server inside its sandbox, held on the host until the listener is
-/// dropped. It is below the ports Linux and macOS hand out for listeners of their own by default:
-/// each driver's route is mapped inside at the port the host gave it, and a server already there
-/// would refuse that driver its way out. It is held so that no other test on the machine takes
-/// it, and a server's command line names one test's server.
-pub fn server_port() -> (std::net::TcpListener, u16) {
+/// A port for an agent's server inside its sandbox. It is below the ports Linux and macOS hand
+/// out for listeners of their own by default: each driver's route is mapped inside at the port the
+/// host gave it, and a server already there would refuse that driver its way out. It is claimed by
+/// a lock on a file named for it, which no other test process on the machine takes while this one
+/// holds it, and bound until [`Port::free`], so no other program has it either. The daemon needs the
+/// port free to map it, so a test frees the bind when the daemon is about to start and keeps the
+/// claim to the end.
+pub fn server_port() -> (Port, u16) {
     const FROM: u16 = 10_000;
     const SPAN: u16 = 20_000;
+    let dir = std::env::temp_dir().join("x100-test-ports");
+    std::fs::create_dir_all(&dir).expect("the directory of port claims");
     let start = (std::process::id() % u32::from(SPAN)) as u16;
     (0..SPAN)
         .map(|i| FROM + (start + i) % SPAN)
         .find_map(|port| {
-            let held = std::net::TcpListener::bind(("127.0.0.1", port)).ok()?;
-            Some((held, port))
+            let claim = std::fs::OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(dir.join(port.to_string()))
+                .ok()?;
+            claim.try_lock().ok()?;
+            let listener = std::net::TcpListener::bind(("127.0.0.1", port)).ok()?;
+            Some((
+                Port {
+                    listener: Some(listener),
+                    _claim: claim,
+                },
+                port,
+            ))
         })
         .expect("a free port below the host's own")
+}
+
+/// A port claimed by [`server_port`], until dropped.
+pub struct Port {
+    listener: Option<std::net::TcpListener>,
+    _claim: std::fs::File,
+}
+
+impl Port {
+    /// Lets the daemon map the port while the test still holds the claim.
+    pub fn free(&mut self) {
+        self.listener = None;
+    }
 }
 
 pub const SCRIPT: &str = r#"
@@ -173,6 +208,9 @@ impl Env {
         let Some(to) = std::env::var_os(KEEP_STORES) else {
             return;
         };
+        if !self.data.join("daemon.sqlite").is_file() {
+            return;
+        }
         let test = std::thread::current()
             .name()
             .unwrap_or("main")
@@ -232,7 +270,8 @@ impl Env {
         config.fake_program = Some(env!("CARGO_BIN_EXE_x100d-fake-harness").into());
         config.sandbox_helper = Some(env!("CARGO_BIN_EXE_x100d-sandbox").into());
         config.no_keychain = true;
-        let [(_, docker), (_, gh)] = no_integrations();
+        let [(_, docker), (_, glab), (_, gh)] = no_integrations();
+        config.glab = glab.into();
         (config.docker, config.gh) = (docker.into(), gh.into());
         config
     }
@@ -244,7 +283,7 @@ impl Env {
 
     pub async fn client(&self) -> Client {
         let mut options = Options::new(self.socket(), "test");
-        options.startup_timeout = WAIT;
+        options.startup_timeout = STARTUP;
         let client = Client::connect(options).await.expect("the daemon answers");
         uncontained_if_no_sandbox(&client).await;
         client
@@ -314,9 +353,10 @@ pub struct DaemonProc {
 
 /// A test's daemon finds no Homebox and no `gh` of the builder's: it is pointed at programs that
 /// do not exist, unless the test names its own stand-ins.
-pub fn no_integrations() -> [(&'static str, &'static str); 2] {
+pub fn no_integrations() -> [(&'static str, &'static str); 3] {
     [
         (x100d::DOCKER_ENV, "/nonexistent/x100-test/docker"),
+        (x100d::GLAB_ENV, "/nonexistent/x100-test/glab"),
         (x100d::GH_ENV, "/nonexistent/x100-test/gh"),
     ]
 }
@@ -505,7 +545,9 @@ pub async fn create_project(client: &Client, env: &Env, name: &str) -> ProjectId
     std::fs::create_dir_all(env.project_dir(name)).expect("the project's folder");
     let project = client
         .request(CreateProject {
-            dir: Some(env.project_dir(name)),
+            source: x100_proto::ProjectSource::Local {
+                path: env.project_dir(name),
+            },
             settings: None,
         })
         .await
@@ -558,6 +600,7 @@ pub fn recorded(
                 ActionEvent::Denied => "denied",
                 ActionEvent::CarriedOut => "carried out",
                 ActionEvent::Failed { .. } => "failed",
+                ActionEvent::Refused { .. } => "refused",
             }),
             ProjectEvent::RoutineEgress(r) if r.action == action => Some(match r.ended {
                 Ended::CarriedOut => "routine, carried out",

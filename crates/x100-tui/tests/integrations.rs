@@ -118,7 +118,9 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked_and_deployed
     let project = run.rt.block_on(async {
         let project = client
             .request(CreateProject {
-                dir: Some(dir.to_string_lossy().into_owned()),
+                source: x100_proto::ProjectSource::Local {
+                    path: dir.to_string_lossy().into_owned(),
+                },
                 settings: None,
             })
             .await

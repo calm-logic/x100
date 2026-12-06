@@ -79,7 +79,9 @@ fn climb() -> Open {
         };
         let project = client
             .request(CreateProject {
-                dir: None,
+                source: x100_proto::ProjectSource::New {
+                    name: "Project".into(),
+                },
                 settings: Some(settings),
             })
             .await
@@ -99,7 +101,8 @@ fn climb() -> Open {
                 s.projects
                     .get(&project)?
                     .project()?
-                    .is_set_up()
+                    .code_dir
+                    .is_some()
                     .then_some(())
             })
             .await
@@ -324,6 +327,7 @@ fn setback() -> ProjectState {
     };
     let mut events = vec![
         ProjectEvent::Created {
+            name: "Fernleaf".into(),
             ceo: AgentId::from_u128(1),
             charter: "Own the outcome.".into(),
             effort: EffortRange::FULL,
@@ -343,7 +347,7 @@ fn setback() -> ProjectState {
         ProjectEvent::CodeDirSet {
             dir: "/code/climb".into(),
         },
-        ProjectEvent::SetUp(Identity {
+        ProjectEvent::Renamed(Identity {
             name: "Climb".into(),
             intent: "Raise a number.".into(),
         }),

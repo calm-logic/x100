@@ -143,6 +143,35 @@ pub fn section(page: &mut Page, c: &Ctx, ig: &Integrations) {
         }
     }
 
+    page.line(spans(vec![
+        span("  GitLab   ", BOLD),
+        span(
+            if settings.gitlab {
+                "Connected through local glab."
+            } else {
+                "Setup Required"
+            },
+            if settings.gitlab { GOOD } else { WARN },
+        ),
+    ]));
+    if settings.gitlab {
+        choice(
+            page,
+            "Disconnect".into(),
+            String::new(),
+            Setting::Disconnect(Integration::GitLab),
+        );
+    } else if found.is_some_and(|f| f.gitlab.logged_in) {
+        choice(
+            page,
+            "Connect local glab".into(),
+            String::new(),
+            Setting::GitLab,
+        );
+    } else {
+        page.styled("    Run glab auth login and open Settings again.", DIM);
+    }
+
     homebox_project(page, c, ig);
 }
 

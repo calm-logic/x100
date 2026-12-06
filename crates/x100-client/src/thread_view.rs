@@ -609,6 +609,40 @@ pub fn items(view: &View) -> Vec<Shown> {
                 key: format!("subagent:{}", s.call),
                 item: Item::Subagent(s.clone()),
             }),
+            Block::Action(a) if a.brief.text.starts_with("env_http ") => {
+                let evidence = a.steps.iter().rev().find_map(|(_, step)| match step {
+                    Step::EnvironmentHttp(e) => Some(e.as_ref()),
+                    _ => None,
+                });
+                let input = evidence
+                    .and_then(|e| e.request.as_ref())
+                    .and_then(|request| serde_json::to_value(request).ok())
+                    .unwrap_or_else(|| serde_json::json!({"operation_id": a.action}));
+                let result = evidence.map(|e| {
+                    (
+                        serde_json::to_string_pretty(e).expect("HTTP evidence serializes"),
+                        e.status != x100_core::environment::http::HttpStatus::Answered,
+                    )
+                });
+                out.push(Shown {
+                    key: format!("action:{}", a.action),
+                    item: Item::Work(Work {
+                        tools: vec![Tool {
+                            at: a.at,
+                            turn: None,
+                            call: a.action.to_string(),
+                            name: "env_http".into(),
+                            input,
+                            live: if result.is_none() {
+                                step_words(a.standing())
+                            } else {
+                                String::new()
+                            },
+                            result,
+                        }],
+                    }),
+                });
+            }
             Block::Action(a) => out.push(Shown {
                 key: format!("action:{}", a.action),
                 item: Item::Action(a.clone()),
@@ -712,6 +746,7 @@ pub fn step_words(s: &Step) -> String {
         Step::Approved => "approved".into(),
         Step::Denied => "denied".into(),
         Step::CarriedOut => "carried out".into(),
+        Step::EnvironmentHttp(e) => format!("HTTP operation {} · {:?}", e.operation_id, e.status),
         Step::Failed { error } => format!("failed: {}", one_line(error, 120)),
     }
 }

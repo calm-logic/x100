@@ -112,7 +112,9 @@ async fn kill_test(first: Program, second: Program) {
     };
     let project = client
         .request(CreateProject {
-            dir: Some(folder.display().to_string()),
+            source: x100_proto::ProjectSource::Local {
+                path: folder.display().to_string(),
+            },
             settings: Some(settings),
         })
         .await

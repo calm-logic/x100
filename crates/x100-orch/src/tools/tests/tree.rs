@@ -74,6 +74,41 @@ fn with_sections() -> Scene {
 }
 
 #[test]
+fn a_new_projects_chief_can_form_a_team_and_delegate_its_first_task() {
+    let mut s = scene();
+    let ceo = s.f.ceo;
+    s.state = ProjectState::fold(&s.f.log[..2]).unwrap();
+    assert!(s.state.project().unwrap().code_dir.is_some());
+    assert_eq!(s.state.tasks().count(), 0);
+    s.state = s.folds(
+        ceo,
+        &ToolCall::FormTeam {
+            leads: vec![LeadSpec {
+                role: "Engineering".into(),
+                charter: "Build the project.".into(),
+                effort: EffortRange::FULL,
+                budget: Money::from_dollars(1),
+            }],
+        },
+    );
+    let lead = s.state.children(ceo)[0];
+    s.state = s.folds(
+        ceo,
+        &ToolCall::WriteSpec {
+            spec: SpecKind::Brd,
+            status: SpecStatus::Draft,
+            body: "# Project\n## Launch\nShip it.".into(),
+        },
+    );
+    s.state = s.folds(ceo, &raise("Launch", None, brd(Some("Launch"))));
+    let epic = opened(&s.state, "Launch");
+    s.state = s.folds(ceo, &ToolCall::StartTask { task: epic });
+    s.state = s.folds(ceo, &delegate_under(lead, "Build it", Some(epic)));
+    let task = s.state.task(opened(&s.state, "Build it")).unwrap();
+    assert_eq!(task.state.assignment().unwrap().assignee, lead);
+}
+
+#[test]
 fn a_request_becomes_an_epic_tied_to_a_spec_with_stories_under_it() {
     let mut s = with_sections();
     s.state = s.folds(
@@ -827,7 +862,7 @@ fn review_discard_closes_task_without_merge_and_update_project_settings_is_tier1
     };
     assert!(s.refused(s.f.backend, &update).contains("only managers"));
     let updated = s.folds(s.f.tech, &update);
-    assert_eq!(updated.project().unwrap().name(), Some("Fernleaf v2"));
+    assert_eq!(updated.project().unwrap().name(), "Fernleaf v2");
     assert_eq!(
         updated.project().unwrap().preview.as_deref(),
         Some("http://127.0.0.1:4173")
@@ -1085,4 +1120,138 @@ fn a_planned_parent_cancelled_takes_its_pending_children_and_wakes_nobody() {
         )),
         "nobody had started either"
     );
+}
+
+#[test]
+fn only_the_builder_can_cancel_or_size_a_persons_task_including_under_a_parent() {
+    use x100_core::builder_edit::{IssueFields, PersonAssignment};
+    use x100_core::event::ProjectEvent;
+    use x100_core::party::Actor;
+    let mut s = with_sections();
+    let chief = s.f.ceo;
+    s.state = s.folds(chief, &raise("Parent", None, brd(Some("Waitlist"))));
+    let parent = opened(&s.state, "Parent");
+    s.state = s.folds(chief, &raise("Person's work", Some(parent), None));
+    let task = opened(&s.state, "Person's work");
+    let mut state = s.state.clone();
+    let mut seq = state.seq().unwrap().0;
+    s.append(
+        &mut state,
+        &mut seq,
+        vec![(
+            Actor::Builder,
+            ProjectEvent::BuilderTaskEdited {
+                task,
+                request_id: None,
+                fields: IssueFields {
+                    assignee: Some(PersonAssignment::Builder),
+                    ..Default::default()
+                },
+            },
+        )],
+        false,
+    );
+    s.state = state;
+    for id in [parent, task] {
+        assert!(
+            s.refused(
+                chief,
+                &ToolCall::CancelTask {
+                    task: id,
+                    reason: "Closed".into()
+                }
+            )
+            .contains("assigned to the builder")
+        );
+    }
+    let size = x100_core::size::Size::new(3).unwrap();
+    assert!(
+        s.refused(
+            chief,
+            &ToolCall::SetTaskSize {
+                task,
+                size,
+                why: "Estimated".into()
+            }
+        )
+        .contains("assigned to the builder")
+    );
+    for event in [
+        TaskEvent::Cancelled {
+            reason: "Closed".into(),
+        },
+        TaskEvent::SizeSet {
+            size,
+            why: "Estimated".into(),
+        },
+    ] {
+        let e = Envelope {
+            seq: Seq(seq + 1),
+            at: s.clock.now(),
+            by: Actor::Agent(chief),
+            event: ProjectEvent::Task { task, event },
+        };
+        assert!(s.state.clone().apply(&e).is_err());
+    }
+    let events =
+        crate::tools::curate::cancel_events(&s.state, &s.clock, Actor::Builder, parent, "Closed")
+            .unwrap();
+    let mut state = s.state.clone();
+    s.append(&mut state, &mut seq, events, false);
+    assert!(state.task(task).unwrap().state.is_finished());
+}
+
+#[test]
+fn reopening_cancelled_agent_work_drops_the_old_assignment_and_slot() {
+    use x100_core::builder_edit::{IssueFields, PersonAssignment};
+    use x100_core::event::ProjectEvent;
+    use x100_core::party::Actor;
+    let s = with_sections();
+    let mut state = s.folds(
+        s.f.tech,
+        &delegate_under(s.f.backend, "Queued work", Some(s.f.site)),
+    );
+    let task = opened(&state, "Queued work");
+    let mut seq = state.seq().unwrap().0;
+    let assign = ProjectEvent::BuilderTaskEdited {
+        task,
+        request_id: None,
+        fields: IssueFields {
+            assignee: Some(PersonAssignment::Builder),
+            ..Default::default()
+        },
+    };
+    assert!(
+        state
+            .clone()
+            .apply(&Envelope {
+                seq: Seq(seq + 1),
+                at: s.clock.now(),
+                by: Actor::Builder,
+                event: assign.clone()
+            })
+            .is_err()
+    );
+    let events =
+        crate::tools::curate::cancel_events(&state, &s.clock, Actor::Builder, task, "Closing")
+            .unwrap();
+    s.append(&mut state, &mut seq, events, false);
+    s.append(
+        &mut state,
+        &mut seq,
+        vec![
+            (Actor::Builder, assign),
+            (
+                Actor::Builder,
+                ProjectEvent::Task {
+                    task,
+                    event: TaskEvent::BuilderReopened,
+                },
+            ),
+        ],
+        false,
+    );
+    let r = state.task(task).unwrap();
+    assert!(matches!(r.state, TaskState::Open));
+    assert!(r.assigned_to_builder && r.scheduled.is_none());
 }

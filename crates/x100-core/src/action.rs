@@ -23,10 +23,16 @@ pub struct Action {
 #[allow(clippy::large_enum_variant)]
 pub enum Request {
     /// A call to one of the daemon's tools, from the driver at whose address it arrived.
-    Tool { driver: DriverId, call: ToolCall },
+    Tool {
+        driver: DriverId,
+        call: ToolCall,
+    },
     /// A command a harness's permission hook stopped. On Approve it is allowed once, for this
     /// agent.
-    Command { driver: DriverId, command: String },
+    Command {
+        driver: DriverId,
+        command: String,
+    },
     /// A request out of the sandbox through the proxy.
     Egress {
         driver: DriverId,
@@ -41,9 +47,12 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         git: Option<GitService>,
     },
+    EnvironmentHttp(Box<crate::environment::http::HttpOperation>),
     /// Merging the assignee's branch into the delegator's when a task is accepted, or the CEO's
     /// into main.
-    Merge { task: TaskId },
+    Merge {
+        task: TaskId,
+    },
 }
 
 /// What git's smart HTTP a request out is: a fetch or clone (`git-upload-pack`) or a push
@@ -286,6 +295,7 @@ pub fn egress_phrase(method: &str, host: &str, path: &str) -> String {
 /// exactly the same host, method and path, whichever driver sends it.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Permit {
+    EnvironmentHttp(String),
     Command(String),
     Egress {
         host: String,
@@ -306,6 +316,9 @@ impl Permit {
                 method: method.clone(),
                 path: path.clone(),
             }),
+            Request::EnvironmentHttp(operation) => {
+                Some(Permit::EnvironmentHttp(operation.fingerprint.clone()))
+            }
             Request::Tool { .. } | Request::Merge { .. } => None,
         }
     }
@@ -441,6 +454,7 @@ pub enum ActionEvent {
     Denied,
     CarriedOut,
     Failed { error: String },
+    Refused { error: String },
 }
 
 impl ActionEvent {
@@ -453,6 +467,7 @@ impl ActionEvent {
             ActionEvent::Denied => "Denied",
             ActionEvent::CarriedOut => "CarriedOut",
             ActionEvent::Failed { .. } => "Failed",
+            ActionEvent::Refused { .. } => "Refused",
         }
     }
 }
@@ -578,7 +593,8 @@ pub fn next(state: &ActionState, event: &ActionEvent) -> Result<ActionState, Rej
         (S::Held, E::Approved) => Some(S::Approved),
         (S::Held, E::Denied) => Some(S::Denied),
         (S::Allowed | S::Approved, E::CarriedOut) => Some(S::CarriedOut),
-        (S::Allowed | S::Approved, E::Failed { .. }) => Some(S::Failed),
+        (S::Allowed | S::Approved, E::Failed { .. })
+        | (S::Classified | S::Held, E::Refused { .. }) => Some(S::Failed),
         _ => None,
     };
     next.ok_or(Rejected {

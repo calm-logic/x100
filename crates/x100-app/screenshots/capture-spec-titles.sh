@@ -71,6 +71,7 @@ shot() {
 }
 
 # The builder asks; the chief writes the BRD and the curated item in its first turn.
+create_from_picker "Shop"
 drive click 700 420 sleep 0.5 type "Show the specs." sleep 0.4 key Return
 for _ in $(seq 60); do [[ -n $(x100 projects) ]] && break; sleep 0.5; done
 [[ -n $(x100 projects) ]] || { echo "capture-spec-titles: the message made no project" >&2; exit 1; }

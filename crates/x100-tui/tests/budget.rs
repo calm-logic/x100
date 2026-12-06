@@ -19,7 +19,9 @@ fn the_budget_tab_shows_a_nearly_spent_window_and_the_queue_in_start_order() {
     let project = run.rt.block_on(async {
         let project = client
             .request(CreateProject {
-                dir: None,
+                source: x100_proto::ProjectSource::New {
+                    name: "Project".into(),
+                },
                 settings: None,
             })
             .await

@@ -272,7 +272,7 @@ fn the_budget_tab_shows_spend_against_each_budget() {
     let (f, s) = scenario();
     let b = s.budget().unwrap();
     assert_eq!(b.project.budget, Money::from_dollars(50));
-    assert_eq!(b.project.spent, dollars(7_325_090));
+    assert_eq!(b.project.spent, dollars(7_295_090));
     assert!(!b.project.stopped);
 
     let tech = b.leads[&f.tech];
@@ -287,7 +287,7 @@ fn the_budget_tab_shows_spend_against_each_budget() {
     assert_eq!(marketing.spent, dollars(5_000_090));
     assert!(marketing.stopped);
 
-    assert_eq!(b.agents[&f.ceo].cost, dollars(740_000));
+    assert_eq!(b.agents[&f.ceo].cost, dollars(710_000));
     assert_eq!(b.agents[&f.marketing].cost, dollars(5_000_000));
     assert_eq!(b.agents[&f.backend].cost, dollars(440_000));
     assert!(b.usage.input > 0 && b.usage.cache_read > b.usage.input);
@@ -384,7 +384,7 @@ fn specs_settings_preview_and_the_sidebar() {
     );
 
     let project = s.project().unwrap();
-    assert_eq!(project.name(), Some("Fernleaf"));
+    assert_eq!(project.name(), "Fernleaf");
     assert_eq!(
         project.code_dir.as_deref(),
         Some(std::path::Path::new("/home/builder/x100/fernleaf"))

@@ -15,7 +15,7 @@ use x100_proto::{BUILD, PROTOCOL_VERSION};
 
 fn options(env: &Env) -> Options {
     let mut options = Options::new(env.socket(), "test");
-    options.startup_timeout = WAIT;
+    options.startup_timeout = STARTUP;
     options
 }
 
@@ -214,7 +214,7 @@ async fn client_connect_replaces_an_idle_mismatched_daemon_and_starts_the_new_on
         },
         "x100-app",
     );
-    opts.startup_timeout = WAIT;
+    opts.startup_timeout = STARTUP;
 
     let client = Client::connect(opts)
         .await

@@ -69,7 +69,7 @@ use x100_core::id::CredentialRef;
 pub use keychain::{Keychain, NoKeychain, OsKeychain, Unavailable};
 pub use proxy::{
     Admission, Admit, Authority, CallMethod, Called, DaemonCall, EgressOutcome, EgressReport,
-    Proxy, ProxyConfig, Resolved, Route, Scheme, UpstreamTrust, sandbox_env,
+    EnvironmentCall, Proxy, ProxyConfig, Resolved, Route, Scheme, UpstreamTrust, sandbox_env,
 };
 pub use redact::{RedactStream, Redactor};
 pub use scope::Requester;

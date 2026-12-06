@@ -57,7 +57,7 @@ impl Status {
                 failed: failed(r),
             },
             TaskState::Done(_, r) if failed(r) => Status::Failed,
-            TaskState::Done(..) => Status::Done,
+            TaskState::PersonDone { .. } | TaskState::Done(..) => Status::Done,
         }
     }
 
@@ -474,11 +474,6 @@ pub fn waits_on(p: &ProjectState, w: &Waiting) -> Option<TaskId> {
             why: Stuck::GaveUp { task, .. },
             ..
         } => Some(*task),
-        // The project's, not the work the chief is on.
-        WaitingKind::Stuck {
-            why: Stuck::NotInitialized,
-            ..
-        } => None,
         WaitingKind::Stopped {
             target: StopTarget::Task(t),
         } => Some(*t),
@@ -1099,6 +1094,9 @@ pub fn evidence_kind(kind: &EvidenceKind) -> (String, Option<String>) {
                 _ => format!("{name}: {value}"),
             };
             ("Metric".into(), Some(detail))
+        }
+        EvidenceKind::EnvironmentHttp(e) => {
+            ("Environment HTTP".into(), Some(format!("{:?}", e.status)))
         }
         EvidenceKind::Artifact { media_type } => ("Artifact".into(), Some(media_type.clone())),
     }

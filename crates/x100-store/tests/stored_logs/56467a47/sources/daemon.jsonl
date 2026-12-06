@@ -1,0 +1,10 @@
+{"seq":1,"at":1796468847599,"by":"daemon","event":{"harness_added":{"id":"hns_01M92Y6CZF1Y4DPH8HYQ9M8QBE","kind":{"custom":{"name":"fake-anthropic"}},"support":{"further_turns":true,"compaction":true,"context_fill":true,"permission_hook":true,"session_resume":true,"holds_calls":false},"models":[{"model":"fake-small","tier":"mid","context_window":200000,"cache_lifetime":{"secs":300,"nanos":0},"levels":[["low",{"rates":{"input":1000000,"output":5000000,"cache_read":100000,"cache_write_short":0,"cache_write_long":0},"long_context":null}],["medium",{"rates":{"input":1000000,"output":5000000,"cache_read":100000,"cache_write_short":0,"cache_write_long":0},"long_context":null}],["high",{"rates":{"input":1000000,"output":5000000,"cache_read":100000,"cache_write_short":0,"cache_write_long":0},"long_context":null}]]}],"login":null}}}
+{"seq":2,"at":1796468847599,"by":"daemon","event":{"machine_added":{"id":"mch_01M92Y6CZFEYQW05FPGKJ8M1MH","name":"local","harnesses":["hns_01M92Y6CZF1Y4DPH8HYQ9M8QBE"],"cap":16,"passed_over":[]}}}
+{"seq":3,"at":1796468851076,"by":"builder","event":{"setting_changed":{"git_lab":true}}}
+{"seq":4,"at":1796468851215,"by":"builder","event":{"setting_changed":{"git_hub":{"way":"local_gh","account":"builder"}}}}
+{"seq":5,"at":1796468852939,"by":"builder","event":{"project_added":{"project":"prj_01M92Y6GJHD3YY7GSFNVV294W7"}}}
+{"seq":6,"at":1796468855371,"by":"builder","event":{"project_added":{"project":"prj_01M92Y6JAHT71VJYP4NTQVZM6Y"}}}
+{"seq":7,"at":1796468858065,"by":"builder","event":{"project_added":{"project":"prj_01M92Y6MRHXKRQB61ZF06PDAP7"}}}
+{"seq":8,"at":1796468860854,"by":"builder","event":{"project_added":{"project":"prj_01M92Y6QAZWKDQ3PHNW67CCZ5G"}}}
+{"seq":9,"at":1796468862697,"by":"builder","event":{"project_added":{"project":"prj_01M92Y6T1JAJF2CKKYFB82H6ZB"}}}
+{"seq":10,"at":1796468862936,"by":"builder","event":{"setting_changed":{"git_lab":false}}}

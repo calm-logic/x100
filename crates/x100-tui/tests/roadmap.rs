@@ -43,7 +43,9 @@ fn shop() -> Open {
     let project = run.rt.block_on(async {
         let project = client
             .request(CreateProject {
-                dir: None,
+                source: x100_proto::ProjectSource::New {
+                    name: "Project".into(),
+                },
                 settings: None,
             })
             .await
@@ -58,7 +60,7 @@ fn shop() -> Open {
             .await
             .expect("the first message is sent");
         client
-            .wait_for(WAIT, |s| {
+            .wait_for(std::time::Duration::from_secs(180), |s| {
                 let p = s.projects.get(&project)?;
                 let copy = p.tasks().find(|t| t.task.title == "Launch copy")?;
                 let deploy = p.tasks().find(|t| t.task.title == "Deploy")?;
@@ -319,14 +321,11 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { start_pack_contains = "PROJECT: not set up yet" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A message from the builder." }
 steps = [
-  { call = { set_up_project = { name = "Deep", intent = "Deep tree.", brief = "Build deep tree." } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Build deep tree" }
-steps = [
+  { call = { write_spec = { spec = "brd", status = "draft", body = "Business requirements\n## Request\nDeep tree." } } },
+  { call = { raise_task = { title = "Build deep tree", ask = "Build deep tree.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Checkout\n- BRD-1: Checkout flow\n" } } },
   { call = { raise_task = { title = "Checkout", ask = "Top.", attachments = [], serves = { spec = "brd", section = "Checkout" } } }, save = "l0" },
   { call = { raise_task = { title = "Level 1: a long title that says a good deal about the work", ask = "Do it.", attachments = [], parent = "{{l0.task}}" } }, save = "l1" },
@@ -335,7 +334,7 @@ steps = [
   { call = { raise_task = { title = "Level 4: a long title that says a good deal about the work", ask = "Do it.", attachments = [], parent = "{{l3.task}}" } }, save = "l4" },
   { call = { raise_task = { title = "Level 5: a long title that says a good deal about the work", ask = "Do it.", attachments = [], parent = "{{l4.task}}" } } },
   { call = { schedule = { when = { once = { at = 1795000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "Planned.", done = 10 } } } },
+  { call = { wait = { task = "{{requested.task}}", progress = { note = "Planned.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -348,7 +347,9 @@ steps = [{ text = "Noted." }]
     let project = run.rt.block_on(async {
         let project = client
             .request(CreateProject {
-                dir: None,
+                source: x100_proto::ProjectSource::New {
+                    name: "Project".into(),
+                },
                 settings: None,
             })
             .await

@@ -28,22 +28,16 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { input_contains = "A message from the builder." }
 steps = [
-  { call = { set_up_project = { name = "Shelf", intent = "A book-lending app for a small office.", brief = "Shelf, a web app with an API that keeps track of the office's shared books." } } },
-  # The task's starting state holds files, so the project is an import: its BRD, PRD and ADD
-  # each hold a specification before `initialize_project`, and the team waits for that.
+  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Request\nA book-lending app for a small office." } } },
+  { call = { raise_task = { title = "Shelf, a web app with an API that keeps track of the office's shared books", ask = "Shelf, a web app with an API that keeps track of the office's shared books.", attachments = [], serves = { spec = "brd", section = "Request" } } }, save = "requested" },
+  { call = { start_task = { task = "{{requested.task}}" } } },
   { call = { write_spec = { spec = "brd", status = "draft", body = "- BRD-1: The office keeps track of its shared books." } } },
   { call = { write_spec = { spec = "prd", status = "draft", body = "- PRD-1: Books are added, lent, returned and searched, on the page and in the API." } } },
   { call = { write_spec = { spec = "add", status = "draft", body = "- ADD-1: One Python app serves the page and the API." } } },
-  { call = { initialize_project = {} } },
-]
-
-[[turn]]
-when = { input_contains = "A task for you: Shelf" }
-steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds Shelf's page and API.", effort = { min = "low", max = "high" }, budget = 2000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the books", ask = "Adding and listing books, on the page and in the API.", attachments = [] } }, effort = "low" } }, save = "work" },
-  { call = { wait = { task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+  { call = { wait = { task = "{{requested.task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
 # The stall's reflection, which only the evolving arm has: a lead for the product's missing parts.
@@ -122,7 +116,7 @@ repeat = true
 steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The round's work is in." } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The round's work is in.", coverage = [{ requirement = "Office book lending", spec = "BRD: Request", met = true, how = "Reviewed the accepted round changes." }] } } },
 ]
 
 # The leads. Each hands its task to a new developer, and accepts what comes back.

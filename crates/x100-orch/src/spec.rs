@@ -31,16 +31,8 @@ pub(crate) const PERMISSIONS: Permissions = Permissions::AllowAll;
 /// that `hands_out` its work, the chief's or a lead's, is told its copy is for checking work. One
 /// in a sandbox is told what it has of the shared toolchain (`toolchain`), so it neither probes
 /// for a Node nor fetches a browser.
-pub(crate) fn workspace(
-    scratch: bool,
-    hands_out: bool,
-    contained: bool,
-    toolchain: Option<&str>,
-) -> String {
-    let place = if scratch {
-        "Your working directory is a scratch directory: the project is not set up yet and has no \
-         code. Nothing you write there is kept, so do not start work in it."
-    } else if hands_out {
+pub(crate) fn workspace(hands_out: bool, contained: bool, toolchain: Option<&str>) -> String {
+    let place = if hands_out {
         "Your working directory is your own copy of the project, on a git branch of its own that \
          takes main in at each turn, for checking the work your agents land: read it, run its \
          tests, start it. Do not change its files: nothing in it lands. Each task's work lands on \

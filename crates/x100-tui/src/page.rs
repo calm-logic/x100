@@ -73,6 +73,7 @@ pub enum Setting {
     HomeboxLocal,
     HomeboxAddress,
     GitHub(x100_proto::GitHubMethod),
+    GitLab,
     Disconnect(x100_proto::Integration),
     /// Link the project to the Homebox project of this repository, `owner/name`.
     LinkHomebox(String),
@@ -88,6 +89,7 @@ pub enum Setting {
     /// Which merges the check gates: every merge, or the merge into main alone.
     CheckGates,
     ClearCheck,
+    EnvironmentHttp(x100_core::id::EnvironmentId),
     /// What the project's sandboxes show read-only, then their variables, then the build room.
     Sandbox,
 }

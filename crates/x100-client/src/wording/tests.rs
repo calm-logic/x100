@@ -47,12 +47,9 @@ fn every_event_of_the_fernleaf_run_reads_as_a_sentence() {
     has("Held for the builder: ");
     has("Changed Ask me about to");
     has("Brought in a Tech lead");
-    // The beginning: a new project, set up by the CEO, its code directory, the scratch driver.
-    has("Started a new project, not set up yet");
-    has("Set the project up as \u{201c}Fernleaf\u{201d}: A waitlist page");
+    has("Created project \u{201c}Fernleaf\u{201d}");
+    has("Renamed the project \u{201c}Fernleaf\u{201d}: A waitlist page");
     has("Keeps the project's code in /home/builder/x100/fernleaf");
-    has("wants to set the project up as");
-    has("the project was set up, and work goes on in its code directory");
     // A wait names nothing it waits for: the Log, the MCP server and the terminal say so.
     has(": Waiting on inbox until ");
     has("'s wait on its inbox ended: something reached it");
@@ -269,6 +266,7 @@ fn the_chiefs_first_driver_after_its_rating_says_its_tier_and_why() {
         b.push(
             Actor::Builder,
             ProjectEvent::Created {
+                name: "Fernleaf".into(),
                 ceo,
                 charter: "c".into(),
                 effort: EffortRange::FULL,
@@ -419,32 +417,6 @@ fn held_team_change_names_what_it_changes_and_its_details() {
     );
 }
 
-#[test]
-fn initialization_reads_as_a_sentence() {
-    use x100_core::event::Seq;
-    use x100_core::time::Timestamp;
-    let f = fernleaf();
-    let state = ProjectState::fold(&f.log).unwrap();
-    let daemon = DaemonState::default();
-    let files = HashMap::new();
-    let names = Names {
-        project: &state,
-        daemon: &daemon,
-        files: &files,
-    };
-    let at = Timestamp::from_millis(1_000);
-    let initialized = Envelope {
-        seq: Seq(1),
-        at,
-        by: Actor::Agent(f.ceo),
-        event: ProjectEvent::ProjectInitialized,
-    };
-    assert_eq!(
-        line(&initialized, &names).text,
-        "Initialized the project: its team can be formed"
-    );
-}
-
 /// PRD-84: a driver that stopped on a spent account says which account, why and until when.
 #[test]
 fn a_driver_stopped_on_a_spent_account_names_the_account_why_and_until_when() {
@@ -465,6 +437,7 @@ fn a_driver_stopped_on_a_spent_account_names_the_account_why_and_until_when() {
         b.push(
             Actor::Builder,
             ProjectEvent::Created {
+                name: "Fernleaf".into(),
                 ceo,
                 charter: "c".into(),
                 effort: EffortRange::FULL,
@@ -556,6 +529,7 @@ fn the_log_says_what_chose_each_drivers_model_and_when_the_pick_changes() {
     b.push(
         Actor::Builder,
         ProjectEvent::Created {
+            name: "Fernleaf".into(),
             ceo,
             charter: "c".into(),
             effort: EffortRange::FULL,

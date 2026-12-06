@@ -1,0 +1,647 @@
+{
+  "daemon": {
+    "cool_offs": 0,
+    "credentials": {
+      "ref_01M74XBRM0446FSB9CPKZCB045": {
+        "hosts": [
+          "127.0.0.1:45396"
+        ],
+        "name": "isolated-test-auth",
+        "replaced": false
+      }
+    },
+    "events": 5,
+    "harnesses": {
+      "hns_01M74XBRM0BXF9A9KRMB6WYKMR": {
+        "kind": {
+          "custom": {
+            "name": "fake-environments"
+          }
+        },
+        "models": [
+          "fake-one"
+        ],
+        "tiers": [
+          "mid"
+        ]
+      }
+    },
+    "jobs": {},
+    "machines": {
+      "mch_01M74XBRM0HE0H59E2ZVEBPDGX": {
+        "cap": 16,
+        "harnesses": 1,
+        "name": "local"
+      }
+    },
+    "projects": [
+      "prj_01M74XBRM01YYE7VP5XKCCQ69Y"
+    ],
+    "settings": {
+      "accounts": [],
+      "build_cleanup_margin": 21474836480,
+      "build_memory_floor": 8589934592,
+      "build_output_cap": 32212254720,
+      "build_slots": 2,
+      "build_slots_dir": null,
+      "chief_and_leads_below": 97,
+      "compact_at_context": 40,
+      "cool_off": {
+        "nanos": 0,
+        "secs": 600
+      },
+      "decision_model": null,
+      "decision_threshold": 70,
+      "default_wait_deadline": {
+        "nanos": 0,
+        "secs": 86400
+      },
+      "desktop_notifications": true,
+      "disk_floor": 53687091200,
+      "github": null,
+      "gitlab": false,
+      "homebox": null,
+      "last_turn_limit": {
+        "nanos": 0,
+        "secs": 180
+      },
+      "limit_fallback": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "memory_floor": 2147483648,
+      "minimum_repeat": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "new_work_below": 90,
+      "projects_root": null,
+      "retire_after_age": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "retire_after_tasks": 10,
+      "retire_at_context": 50,
+      "run_without_sandbox": false,
+      "sandbox_programs": [],
+      "stall_timeout": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "start_pack_share": 50,
+      "stuck_driver_after": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "stuck_queue_after": {
+        "nanos": 0,
+        "secs": 7200
+      },
+      "stuck_renudge_after": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "stuck_review_after": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "terminal_drivers_per_login": 4,
+      "turns_without_progress": 250,
+      "upgrade_wait": {
+        "nanos": 0,
+        "secs": 1200
+      }
+    }
+  },
+  "projects": {
+    "prj_01M74XBRM01YYE7VP5XKCCQ69Y": {
+      "actions": {
+        "act_0000000000000000000000000A": {
+          "agent": "agt_01M74XBRM0H8A7TDPMZX4GQ9EK",
+          "error": "no resolved address is permitted for this capability",
+          "request": "environment_http",
+          "state": "Failed"
+        },
+        "act_0000000000000000000000000B": {
+          "agent": "agt_01M74XBRM0H8A7TDPMZX4GQ9EK",
+          "error": null,
+          "request": "environment_http",
+          "state": "CarriedOut"
+        },
+        "act_0000000000000000000000000C": {
+          "agent": "agt_01M74XBRM0H8A7TDPMZX4GQ9EK",
+          "error": "the environment capability changed",
+          "request": "environment_http",
+          "state": "Failed"
+        },
+        "act_0000000000000000000000000D": {
+          "agent": "agt_01M74XBRM0H8A7TDPMZX4GQ9EK",
+          "error": "the environment operation expired",
+          "request": "environment_http",
+          "state": "Failed"
+        },
+        "act_0000000000000000000000000E": {
+          "agent": "agt_01M74XBRM0H8A7TDPMZX4GQ9EK",
+          "error": "the daemon restarted during dispatch. Reconcile the write before retrying.",
+          "request": "environment_http",
+          "state": "Failed"
+        },
+        "act_0000000000000000000000000F": {
+          "agent": "agt_01M74XBRM0H8A7TDPMZX4GQ9EK",
+          "error": "an earlier write has unknown outcome and needs builder reconciliation",
+          "request": "environment_http",
+          "state": "Failed"
+        },
+        "act_0000000000000000000000000G": {
+          "agent": "agt_01M74XBRM0H8A7TDPMZX4GQ9EK",
+          "error": "the run grant ended",
+          "request": "environment_http",
+          "state": "Failed"
+        },
+        "act_01M74XBRM0BG1RAX0ZX3E0W2BY": {
+          "agent": "agt_01M74XBRM0H8A7TDPMZX4GQ9EK",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0H6CQ2KNVSR0FDPHG": {
+          "agent": "agt_01M74XBRM0H8A7TDPMZX4GQ9EK",
+          "error": null,
+          "request": "environment_http",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0HGHMRNV32G3PMK09": {
+          "agent": "agt_01M74XBRM0H8A7TDPMZX4GQ9EK",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0HXAW11B4QQ7SESWC": {
+          "agent": "agt_01M74XBRM0H8A7TDPMZX4GQ9EK",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0JNPJTK1WPKKEHQEN": {
+          "agent": "agt_01M74XBRM0H8A7TDPMZX4GQ9EK",
+          "error": "the HTTP path must contain canonical origin-form segments",
+          "request": "environment_http",
+          "state": "Failed"
+        },
+        "act_01M74XBRM0JWFBBEJRMHFFKRKJ": {
+          "agent": "agt_01M74XBRM0H8A7TDPMZX4GQ9EK",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0MPBTJ85TV4QAKBRS": {
+          "agent": "agt_01M74XBRM0H8A7TDPMZX4GQ9EK",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0QV2KK7SQNZQF7V6P": {
+          "agent": "agt_01M74XBRM0H8A7TDPMZX4GQ9EK",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0V00921W773KN8Y21": {
+          "agent": "agt_01M74XBRM0H8A7TDPMZX4GQ9EK",
+          "error": "a caller header is invalid or reserved",
+          "request": "environment_http",
+          "state": "Failed"
+        },
+        "act_01M74XBRM0WY2DWY6NX33MEKTG": {
+          "agent": "agt_01M74XBRM0H8A7TDPMZX4GQ9EK",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0X2W56EJCJCYATGC6": {
+          "agent": "agt_01M74XBRM0H8A7TDPMZX4GQ9EK",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0YPEVYSVPHB8J5ZJ2": {
+          "agent": "agt_01M74XBRM0H8A7TDPMZX4GQ9EK",
+          "error": "the HTTP path is outside the capability grant",
+          "request": "environment_http",
+          "state": "Failed"
+        },
+        "act_01M74XBRM0ZCHHH95VK7WQ9VAA": {
+          "agent": "agt_01M74XBRM0H8A7TDPMZX4GQ9EK",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XBRM0ZPK8VT7PQYXHNNST": {
+          "agent": "agt_01M74XBRM0H8A7TDPMZX4GQ9EK",
+          "error": null,
+          "request": "environment_http",
+          "state": "CarriedOut"
+        },
+        "act_01M74XFES895GVE3N1JNAFNEPS": {
+          "agent": "agt_01M74XBRM0H8A7TDPMZX4GQ9EK",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XFES8K8B779Q2RP052CZE": {
+          "agent": "agt_01M74XBRM0H8A7TDPMZX4GQ9EK",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XFES8KQ7933672S2W8F2V": {
+          "agent": "agt_01M74XBRM0H8A7TDPMZX4GQ9EK",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M74XFES8XN6AZ434F4MAA6CN": {
+          "agent": "agt_01M74XBRM0H8A7TDPMZX4GQ9EK",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        }
+      },
+      "agents": {
+        "agt_01M74XBRM0H8A7TDPMZX4GQ9EK": {
+          "cost": 0,
+          "drivers": 3,
+          "memories": [],
+          "open_tasks": 1,
+          "parent": null,
+          "position": "ceo",
+          "processes": [],
+          "retired": false,
+          "role": null,
+          "scratchpad": [],
+          "skills": 0,
+          "state": "Working",
+          "waits": 0
+        }
+      },
+      "chat": [
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message"
+      ],
+      "chief": "agt_01M74XBRM0H8A7TDPMZX4GQ9EK",
+      "chief_rating": {
+        "effort": null,
+        "message": "msg_01M74XBRM0832S1E9Z8FDBY9P0",
+        "rated": "not_connected",
+        "tier": "mid"
+      },
+      "code_dir": "/work/test/projects/environment-http",
+      "drivers": {
+        "drv_01M74XBRM0C9AXMSF6HEKQKP0P": {
+          "agent": "agt_01M74XBRM0H8A7TDPMZX4GQ9EK",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M74XBRM0BXF9A9KRMB6WYKMR",
+          "model": "fake-one",
+          "purpose": "work",
+          "state": "Ended",
+          "turns": 14,
+          "why": "handoff"
+        },
+        "drv_01M74XBRM0TJX7VFVE3G0SX68J": {
+          "agent": "agt_01M74XBRM0H8A7TDPMZX4GQ9EK",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M74XBRM0BXF9A9KRMB6WYKMR",
+          "model": "fake-one",
+          "purpose": "work",
+          "state": "Ended",
+          "turns": 1,
+          "why": "wake"
+        },
+        "drv_01M74XFES81VH86JF19DP1WC9P": {
+          "agent": "agt_01M74XBRM0H8A7TDPMZX4GQ9EK",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M74XBRM0BXF9A9KRMB6WYKMR",
+          "model": "fake-one",
+          "purpose": "work",
+          "state": "Ended",
+          "turns": 6,
+          "why": "handoff"
+        }
+      },
+      "events": 302,
+      "files": {},
+      "grants": [],
+      "homebox": false,
+      "intent": "",
+      "jobs": {
+        "job_01M74XBRM01AYQ7J1CDK8P5NH9": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XBRM029B3F4AC6HF5DAYR": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XBRM04204ZKF37540XEZB": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XBRM08B0M0D1PY1ZSNZD2": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XBRM08BS14E1ZCS7B91CB": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XBRM0G8E0CHFRN5VCZVGC": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XBRM0GJ3KR5MZQQTRT2A6": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XBRM0MW8VXTBGWKYW5RE8": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XBRM0TM7BPJ3MPH746NXV": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XBRM0VVDPV6MPE5JRM1GV": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XBRM0WP22RDEYCVX82T9K": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XFES81VAAJ85N4251ZEMR": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XFES825JW4AV9VADJA4FT": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XFES82Q4A40CWN1N8SA7G": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XFES89VC1T3F6CB6ACFA2": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XFES8AFCA4CR0GCQQE0HM": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XFES8DKZ70C2Q3XYCKRTP": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XFES8EK6TNP11V0J2QFFG": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Scheduled"
+        },
+        "job_01M74XFES8GE9PZA4HTAM2ECQT": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XFES8GZ35XWWZF5EHXBPW": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XFES8R22RMDS9FEXM85D4": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XFES8R4HWE9S5VR92RGXA": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M74XFES8RE3WHJDXBSAFPQMJ": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        }
+      },
+      "messages": {
+        "msg_01M74XBRM0832S1E9Z8FDBY9P0": {
+          "attachments": 0,
+          "body": "SETUP ENV HTTP",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M74XBRM08BQA9H17MYV68GV2": {
+          "attachments": 0,
+          "body": "TRY HTTP OPERATION\nEnv: env_00000000000000000000000078\nOperation: act_0000000000000000000000000A\nPath: /api/name\nName: Fernleaf",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M74XBRM09MHNS1CEVG4VRSJC": {
+          "attachments": 0,
+          "body": "TRY HTTP OPERATION\nEnv: env_00000000000000000000000078\nOperation: act_0000000000000000000000000B\nPath: /api/name\nName: Fernleaf",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M74XBRM0C25QZR84T97HYEXC": {
+          "attachments": 0,
+          "body": "TRY HTTP OPERATION\nEnv: env_00000000000000000000000078\nOperation: act_0000000000000000000000000B\nPath: /api/name\nName: Different",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M74XBRM0FJ4C5PX1NMFP99DK": {
+          "attachments": 0,
+          "body": "TRY HTTP OPERATION\nEnv: env_00000000000000000000000078\nOperation: act_0000000000000000000000000C\nPath: /api/delete_account\nName: Different",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M74XBRM0MBJR68TFTATTAZKX": {
+          "attachments": 0,
+          "body": "TEST DEVELOPMENT REQUESTS",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M74XBRM0S5RCHWAHAAWQAJ6H": {
+          "attachments": 0,
+          "body": "TRY HTTP OPERATION\nEnv: env_00000000000000000000000078\nOperation: act_0000000000000000000000000D\nPath: /api/name\nName: Expired",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M74XBRM0W61M1QZN7ZZQXK81": {
+          "attachments": 0,
+          "body": "DISCOVER HTTP",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M74XBRM0WXSMHC4T80ART0DZ": {
+          "attachments": 0,
+          "body": "REGISTER API ENVIRONMENTS",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M74XFES80XK8RC52J3W3V8S0": {
+          "attachments": 0,
+          "body": "TRY HTTP OPERATION\nEnv: env_00000000000000000000000078\nOperation: act_0000000000000000000000000E\nPath: /api/crash\nName: Last",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M74XFES8A35ZKE5531DTXQPJ": {
+          "attachments": 0,
+          "body": "TRY HTTP OPERATION\nEnv: env_00000000000000000000000078\nOperation: act_0000000000000000000000000G\nPath: /api/name\nName: After review",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M74XFES8DQR5P6YPZEN7BQWN": {
+          "attachments": 0,
+          "body": "TRY HTTP OPERATION\nEnv: env_00000000000000000000000078\nOperation: act_0000000000000000000000000F\nPath: /api/name\nName: Retry",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M74XFES8P2P7N8BTSSVADCBG": {
+          "attachments": 0,
+          "body": "TRY HTTP OPERATION\nEnv: env_00000000000000000000000078\nOperation: act_0000000000000000000000000E\nPath: /api/crash\nName: Last",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M74XFES8YA50HARX45W1N8W7": {
+          "attachments": 0,
+          "body": "TRY HTTP OPERATION\nEnv: env_00000000000000000000000078\nOperation: act_0000000000000000000000000D\nPath: /api/name\nName: Expired",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        }
+      },
+      "name": "Environment HTTP",
+      "preview": null,
+      "rating_due": false,
+      "reflections": [],
+      "repository": null,
+      "settings": {
+        "allowed": [
+          "hns_01M74XBRM0BXF9A9KRMB6WYKMR"
+        ],
+        "ask_me_about": "high_risk_only",
+        "budget": 100000000,
+        "reflection": {
+          "after_accepted": true,
+          "at_round_end": true,
+          "every": "off",
+          "reshape_team": false,
+          "when_stalled": true
+        },
+        "remote_repo": false,
+        "review": {
+          "check": null,
+          "merges": null
+        },
+        "sandbox": {
+          "build_room": null,
+          "env": {},
+          "show": []
+        }
+      },
+      "signals": {
+        "steered": 13
+      },
+      "skills": [
+        {
+          "name": "executive-summary",
+          "scope": "shared"
+        }
+      ],
+      "specs": {
+        "\"brd\"": {
+          "author": "agt_01M74XBRM0H8A7TDPMZX4GQ9EK",
+          "revision": 1,
+          "status": "draft"
+        }
+      },
+      "tasks": {
+        "tsk_01M74XBRM0XBBX48EFCQMBYQNA": {
+          "ask": "Check the environment HTTP capability.",
+          "assignee": "agt_01M74XBRM0H8A7TDPMZX4GQ9EK",
+          "delegator": "builder",
+          "merged": false,
+          "outcome": null,
+          "parent": null,
+          "progress": true,
+          "raised_by": {
+            "agent": "agt_01M74XBRM0H8A7TDPMZX4GQ9EK"
+          },
+          "serves": "BRD: Request",
+          "state": "InProgress",
+          "summary": null,
+          "thread": 12,
+          "title": "Check the environment HTTP capability"
+        }
+      },
+      "terminals": {},
+      "transcripts": {
+        "agt_01M74XBRM0H8A7TDPMZX4GQ9EK": {
+          "driver_changed": 3,
+          "input": 22,
+          "start_pack": 3,
+          "text": 1,
+          "tool_call": 28,
+          "tool_result": 28,
+          "turn_ended": 22,
+          "turn_started": 22
+        }
+      }
+    }
+  }
+}

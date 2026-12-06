@@ -171,6 +171,7 @@ enum Op {
     Take {
         agent: u8,
         cmd: u8,
+        task: Option<u8>,
     },
     TaskEnded {
         agent: u8,
@@ -188,7 +189,11 @@ fn any_op() -> impl Strategy<Value = Op> {
             cmd,
             task
         }),
-        (0u8..3, 0u8..3).prop_map(|(agent, cmd)| Op::Take { agent, cmd }),
+        (0u8..3, 0u8..3, prop::option::of(0u8..2)).prop_map(|(agent, cmd, task)| Op::Take {
+            agent,
+            cmd,
+            task
+        }),
         (0u8..3, 0u8..2).prop_map(|(agent, task)| Op::TaskEnded { agent, task }),
         (0u8..3).prop_map(|agent| Op::Left { agent }),
     ]
@@ -218,9 +223,9 @@ proptest! {
                     model.push((action.id, a, c, t));
                     granted.push((action.id, a, c));
                 }
-                Op::Take { agent: a, cmd: c } => {
-                    let got = once.take(agent(a), &command(agent(a), cmd(c)).request);
-                    let expected = model.iter().position(|(_, ma, mc, _)| *ma == a && *mc == c);
+                Op::Take { agent: a, cmd: c, task: t } => {
+                    let got = once.take(agent(a), t.map(task), &command(agent(a), cmd(c)).request);
+                    let expected = model.iter().position(|(_, ma, mc, mt)| *ma == a && *mc == c && *mt == t);
                     match (got, expected) {
                         (Some(id), Some(i)) => {
                             prop_assert_eq!(model.remove(i).0, id);

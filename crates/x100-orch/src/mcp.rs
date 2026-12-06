@@ -212,6 +212,9 @@ impl ServerHandler for Session {
         let arguments = Value::Object(request.arguments.unwrap_or_default());
         let call = match tool.parse(arguments) {
             Ok(call) => call,
+            Err(_) if tool == Tool::EnvHttp => {
+                return Ok(result("invalid env_http arguments".into(), true));
+            }
             Err(why) => return Ok(result(why, true)),
         };
         let read = match &call {
