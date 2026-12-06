@@ -179,7 +179,7 @@ async fn fernleaf_runs_as_an_organisation() {
     assert_eq!(answer.message.route, Route::BuilderToCeo);
 
     // The CEO's start pack holds the executive-summary skill, in a section of its own, and a
-    // lead's holds none.
+    // lead's lists the skills it can load but holds none.
     let first_pack = |a: AgentId| {
         let driver = s.agent(a).unwrap().drivers[0];
         w.orch.start_pack(w.project, driver).expect("a start pack")
@@ -193,7 +193,17 @@ async fn fernleaf_runs_as_an_organisation() {
     );
     assert!(ceo_pack.contains("It does not apply to your own work"));
     let lead_pack = first_pack(tech);
-    assert!(!lead_pack.contains("SKILL"), "{lead_pack}");
+    assert!(
+        lead_pack.contains("SKILLS YOU CAN LOAD (`load_skill`, by name):\n"),
+        "{lead_pack}"
+    );
+    for name in ["build-and-verify", "design", "brand-kit", "brand-voice"] {
+        assert!(
+            lead_pack.contains(&format!("\n- {name} (version ")),
+            "{lead_pack}"
+        );
+    }
+    assert!(!lead_pack.contains("\nSKILL "), "{lead_pack}");
     assert!(!lead_pack.contains("executive-summary"), "{lead_pack}");
 
     // Tasks move through their statuses: a raised idea delegated, each delegated task reported,
