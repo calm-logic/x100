@@ -18,7 +18,7 @@ use x100_core::id::{AgentId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::party::Actor;
 use x100_core::project::SettingChange;
-use x100_core::review::{CheckCommand};
+use x100_core::review::CheckCommand;
 use x100_core::task::{ChangesBy, ReviewState, TaskEvent, TaskState};
 
 const SCRIPT: &str = r#"

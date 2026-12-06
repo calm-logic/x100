@@ -148,7 +148,8 @@ fn opening(
     // and fires once on resume.
     if s.is_paused() {
         return Err(Refused::WrongState(
-            "the project is paused, so the project lead starts nothing: resume it, then ask again".into(),
+            "the project is paused, so the project lead starts nothing: resume it, then ask again"
+                .into(),
         ));
     }
     if let Some(open) = s.open_reflection() {

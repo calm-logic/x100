@@ -34,7 +34,7 @@ use x100_client::Client;
 use x100_core::comment::{Said, Target};
 use x100_core::id::{AgentId, ProjectId};
 use x100_core::project::SettingChange;
-use x100_core::review::{CheckCommand};
+use x100_core::review::CheckCommand;
 use x100_core::settings::DaemonSetting;
 use x100_proto::{ReadFile, SetDaemonSetting, StartPreview};
 

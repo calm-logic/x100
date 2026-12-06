@@ -80,7 +80,11 @@ fn a_decision_model_is_connected_with_a_key_and_disconnected_from_settings() {
 
     // The daemon holds it as a credential for OpenAI's host alone, which no project may use.
     let (setting, credential) = client.with_state(|s| {
-        let setting = s.daemon.settings().active_decision_model().expect("connected");
+        let setting = s
+            .daemon
+            .settings()
+            .active_decision_model()
+            .expect("connected");
         let credential = s
             .daemon
             .credentials()

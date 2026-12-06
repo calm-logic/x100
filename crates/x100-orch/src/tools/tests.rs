@@ -345,7 +345,10 @@ fn only_the_ceo_forms_the_team_and_only_the_first_time() {
         s.refused(s.f.tech, &call)
             .contains("only the project lead calls `form_team`")
     );
-    assert!(s.refused(s.f.backend, &call).contains("only the project lead"));
+    assert!(
+        s.refused(s.f.backend, &call)
+            .contains("only the project lead")
+    );
     assert!(s.refused(s.f.ceo, &call).contains("formed already"));
 }
 
@@ -1477,7 +1480,10 @@ fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes(
         doc: doc_id,
         order: vec![spec_b, spec_a],
     };
-    assert!(s.refused(s.f.tech, &reorder).contains("only the project lead"));
+    assert!(
+        s.refused(s.f.tech, &reorder)
+            .contains("only the project lead")
+    );
     s.state = s.folds(s.f.ceo, &reorder);
     let reordered: Vec<_> = s
         .state
@@ -1689,11 +1695,17 @@ fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes(
 
     // 5. DeleteSpec and DeleteSpecDoc (Chief only).
     let del_spec = ToolCall::DeleteSpec { spec: spec_a };
-    assert!(s.refused(s.f.tech, &del_spec).contains("only the project lead"));
+    assert!(
+        s.refused(s.f.tech, &del_spec)
+            .contains("only the project lead")
+    );
     s.state = s.folds(s.f.ceo, &del_spec);
     assert_eq!(s.state.specs_in_doc(doc_id).len(), 1);
     let del_doc = ToolCall::DeleteSpecDoc { doc: doc_id };
-    assert!(s.refused(s.f.tech, &del_doc).contains("only the project lead"));
+    assert!(
+        s.refused(s.f.tech, &del_doc)
+            .contains("only the project lead")
+    );
     s.state = s.folds(s.f.ceo, &del_doc);
     assert!(s.state.spec_doc(doc_id).is_none());
 }

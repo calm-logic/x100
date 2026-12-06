@@ -19,7 +19,10 @@ fn review(page: &mut Page, s: &x100_core::project::Settings) {
     };
     page.row(
         spans(vec![
-            span(cell("  Review merges before landing", 32), Default::default()),
+            span(
+                cell("  Review merges before landing", 32),
+                Default::default(),
+            ),
             span(chosen, BOLD),
         ]),
         Target::Setting(Setting::MergeReview),

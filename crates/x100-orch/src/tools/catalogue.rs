@@ -917,7 +917,9 @@ impl Tool {
                  taxonomy), optional short `code`, and `order`. Advisory `warnings` flag open \
                  work, build status and verification notes that belong on tasks; the write still succeeds."
             }
-            Tool::DeleteSpec => "Project lead only. Delete an individual specification from its document.",
+            Tool::DeleteSpec => {
+                "Project lead only. Delete an individual specification from its document."
+            }
             Tool::ReorderSpecs => {
                 "Project lead only. Set the explicit display order of specifications inside a \
                  specification document."

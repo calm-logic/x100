@@ -738,7 +738,9 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 ),
                 (
                     "effort",
-                    effort_range("Effort range for this worker (project lead only; otherwise inherited)."),
+                    effort_range(
+                        "Effort range for this worker (project lead only; otherwise inherited).",
+                    ),
                 ),
                 (
                     "budget",

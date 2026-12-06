@@ -1347,11 +1347,13 @@ fn daemon_events() -> Vec<DaemonEvent> {
         }),
         D::SettingChanged(DaemonSetting::TerminalDriversPerLogin(1)),
         D::SettingChanged(DaemonSetting::ProjectsRoot("/home/b/code".into())),
-        D::SettingChanged(DaemonSetting::DecisionModels(vec![ConfiguredDecisionModel {
-            provider: DecisionProvider::OpenAi,
-            credential: CredentialRef::from_u128(2),
-            enabled: true,
-        }])),
+        D::SettingChanged(DaemonSetting::DecisionModels(vec![
+            ConfiguredDecisionModel {
+                provider: DecisionProvider::OpenAi,
+                credential: CredentialRef::from_u128(2),
+                enabled: true,
+            },
+        ])),
         D::SettingChanged(DaemonSetting::DecisionModels(Vec::new())),
         D::SettingChanged(DaemonSetting::DecisionThreshold(Percent::new(80).unwrap())),
         D::SettingChanged(DaemonSetting::DesktopNotifications(false)),

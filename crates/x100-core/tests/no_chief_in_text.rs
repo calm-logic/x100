@@ -55,8 +55,8 @@ fn literals(source: &str) -> Vec<String> {
             let start = j + 1;
             let mut end = start;
             while end < chars.len() {
-                let closes = chars[end] == '"'
-                    && (0..hashes).all(|h| chars.get(end + 1 + h) == Some(&'#'));
+                let closes =
+                    chars[end] == '"' && (0..hashes).all(|h| chars.get(end + 1 + h) == Some(&'#'));
                 if closes {
                     break;
                 }

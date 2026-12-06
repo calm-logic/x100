@@ -44,7 +44,9 @@ impl Arm {
     pub fn describe(self) -> &'static str {
         match self {
             Arm::Solo => "one coding agent, outside x100, told each round to improve the score",
-            Arm::Fixed => "x100 with the first team the project lead forms, never changed, reflection off",
+            Arm::Fixed => {
+                "x100 with the first team the project lead forms, never changed, reflection off"
+            }
             Arm::Evolving => {
                 "x100 with reflection at each round's end and on a stall, and the project lead allowed \
                  to reshape the team itself"

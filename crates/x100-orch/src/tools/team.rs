@@ -429,7 +429,9 @@ pub(super) fn create_worker(
         return Err("a new worker needs a role".into());
     }
     if effort.is_some() && !at.is_ceo() {
-        return Err("leave `effort` out. The project lead sets a worker's range with `set_effort`".into());
+        return Err(
+            "leave `effort` out. The project lead sets a worker's range with `set_effort`".into(),
+        );
     }
     if budget.is_some() && !manager {
         return Err("only a manager worker (`manager: true`) can have its own budget".into());
@@ -479,10 +481,7 @@ pub(super) fn list_secrets(at: &At) -> Result<Plan, Refusal> {
             let cred = &rec.credential;
             let allowed = match at.ctx.project_id {
                 Some(pid) => cred.visible_to(pid),
-                None => matches!(
-                    cred.vault,
-                    x100_core::credential::VaultScope::Global
-                ),
+                None => matches!(cred.vault, x100_core::credential::VaultScope::Global),
             };
             if !allowed {
                 continue;

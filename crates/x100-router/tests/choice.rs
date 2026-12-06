@@ -5,9 +5,7 @@ mod common;
 
 use common::*;
 use x100_core::agent::{Agent, Position};
-use x100_core::driver::{
-    BringUnder, Incompatible, Purpose, RetireReason, StartReason, Unfit,
-};
+use x100_core::driver::{BringUnder, Incompatible, Purpose, RetireReason, StartReason, Unfit};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::ProjectEvent;
 use x100_core::harness::Login;

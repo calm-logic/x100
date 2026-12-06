@@ -257,7 +257,11 @@ fn team_change_short(n: &Names, change: &x100_core::team::TeamChange) -> String 
     use x100_core::team::TeamChange as C;
     match change {
         C::AddLead(lead) => {
-            format!("add team lead {} ({})", lead.role, words::money(lead.budget))
+            format!(
+                "add team lead {} ({})",
+                lead.role,
+                words::money(lead.budget)
+            )
         }
         C::Fold { lead, into } => format!("fold {} into {}", n.agent(*lead), n.agent(*into)),
         C::Promote { worker, budget, .. } => {

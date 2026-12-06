@@ -439,7 +439,11 @@ fn section_run(h: &mut String, arm: Arm, r: &RunResult) {
         by_budget(r)
     );
     if let Some(c) = &r.chief {
-        let _ = writeln!(h, "<p class=\"muted\">The project lead's model: {}.</p>", esc(c));
+        let _ = writeln!(
+            h,
+            "<p class=\"muted\">The project lead's model: {}.</p>",
+            esc(c)
+        );
     }
     if let Some(c) = &r.cache {
         let rate = c

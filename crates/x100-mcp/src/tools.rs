@@ -129,7 +129,11 @@ pub(crate) const TOOLS: &[Spec] = &[
             opt("provider", Kind::Text, "github or gitlab"),
             opt("owner", Kind::Text, "Repository owner or namespace."),
             opt("repo", Kind::Text, "Repository name."),
-            opt("message", Kind::Text, "The first message to the project lead."),
+            opt(
+                "message",
+                Kind::Text,
+                "The first message to the project lead.",
+            ),
         ],
     },
     Spec {
@@ -1233,7 +1237,12 @@ mod tests {
     #[test]
     fn no_tool_says_chief() {
         for spec in TOOLS {
-            let text = format!("{} {} {}", spec.name, spec.about, Value::Object(schema(spec)));
+            let text = format!(
+                "{} {} {}",
+                spec.name,
+                spec.about,
+                Value::Object(schema(spec))
+            );
             assert!(
                 !text.to_lowercase().contains("chief"),
                 "`{}` says chief to the builder",

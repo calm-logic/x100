@@ -255,7 +255,8 @@ fn a_run_of_routine_egress_shows_as_one_line_with_a_count() {
     log.egress(ceo, "GET", NPM);
 
     let mut want = vec![
-        "Lead: Sent 7 read requests to registry.npmjs.org (low risk, by rule). Downloads packages.".to_owned(),
+        "Lead: Sent 7 read requests to registry.npmjs.org (low risk, by rule). Downloads packages."
+            .to_owned(),
     ];
     want.push(
         "Tech: Sent a GET request to crates.io (low risk, by rule). Downloads packages.".into(),
@@ -308,9 +309,7 @@ fn successful_low_risk_actions_fold_across_pages_but_raw_rows_remain_available()
 
     assert_eq!(
         text(&lines),
-        [
-            "Lead: Completed 3 times: list the integrations (low risk, by rule). Downloads packages."
-        ]
+        ["Lead: Completed 3 times: list the integrations (low risk, by rule). Downloads packages."]
     );
     assert_eq!(lines.raw_iter().count(), newer.len() + older.len());
 
@@ -324,9 +323,7 @@ fn successful_low_risk_actions_fold_across_pages_but_raw_rows_remain_available()
     add(&mut appended, &log.state, &log.events[log.from + 4..], true);
     assert_eq!(
         text(&appended),
-        [
-            "Lead: Completed 3 times: list the integrations (low risk, by rule). Downloads packages."
-        ]
+        ["Lead: Completed 3 times: list the integrations (low risk, by rule). Downloads packages."]
     );
 }
 
@@ -382,7 +379,8 @@ fn held_denied_and_failed_egress_never_folds_and_ends_the_run() {
     );
 
     let what = "send a GET request to registry.npmjs.org";
-    let twice = "Lead: Sent 2 read requests to registry.npmjs.org (low risk, by rule). Downloads packages.";
+    let twice =
+        "Lead: Sent 2 read requests to registry.npmjs.org (low risk, by rule). Downloads packages.";
     let rated =
         format!("x100: Rated as something else (low risk), by rule: {what}. Downloads packages.");
     let mut want = vec![twice.to_owned()];
@@ -425,8 +423,10 @@ fn a_request_still_under_way_shows_its_lines_then_joins_the_run_once_carried_out
 
     let mut lines = LogLines::default();
     add(&mut lines, &then, &log.events[log.from..so_far], true);
-    let mut want =
-        vec!["Lead: Sent 2 read requests to registry.npmjs.org (low risk, by rule). Downloads packages.".to_owned()];
+    let mut want = vec![
+        "Lead: Sent 2 read requests to registry.npmjs.org (low risk, by rule). Downloads packages."
+            .to_owned(),
+    ];
     want.extend(four("Lead", "GET", NPM).into_iter().take(3));
     assert_eq!(text(&lines), want, "while the third is under way");
 

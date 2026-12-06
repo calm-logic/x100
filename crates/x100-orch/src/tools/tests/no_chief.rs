@@ -1,5 +1,5 @@
-use super::super::schema::schema;
 use super::super::Tool;
+use super::super::schema::schema;
 
 #[test]
 fn no_tool_name_description_or_schema_says_chief() {

@@ -987,7 +987,10 @@ async fn with_subagents_fixed_every_agent_runs_on_the_picked_model_and_without_i
             "the chief runs on its pick either way"
         );
         if fix_subagents {
-            assert_eq!(first("Manager"), ("haiku".into(), Effort::Low, Chosen::Fixed));
+            assert_eq!(
+                first("Manager"),
+                ("haiku".into(), Effort::Low, Chosen::Fixed)
+            );
             assert_eq!(first("Leaf"), ("haiku".into(), Effort::Low, Chosen::Fixed));
             assert!(
                 s.drivers().all(|d| d.driver.model.0 == "haiku"),

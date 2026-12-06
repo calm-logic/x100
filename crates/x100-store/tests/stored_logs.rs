@@ -63,7 +63,10 @@ fn a_build_reads_every_kind_of_row_it_wrote() {
         fixtures.len(),
         failed.join("\n")
     );
-    assert!(total.daemon > 0, "no fixture holds a row of the daemon's log");
+    assert!(
+        total.daemon > 0,
+        "no fixture holds a row of the daemon's log"
+    );
     assert!(total.events > 0, "no fixture holds a project event");
     assert!(total.transcript > 0, "no fixture holds a transcript entry");
     assert!(total.terminal > 0, "no fixture holds a terminal chunk");

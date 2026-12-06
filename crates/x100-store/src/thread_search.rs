@@ -316,14 +316,7 @@ impl ProjectStore {
                             Route::DaemonToBuilder => "daemon".into(),
                             _ => continue,
                         };
-                        (
-                            ThreadKind::Lead,
-                            "lead".into(),
-                            chief,
-                            None,
-                            author,
-                            m.body,
-                        )
+                        (ThreadKind::Lead, "lead".into(), chief, None, author, m.body)
                     }
                     _ => continue,
                 };

@@ -1247,7 +1247,11 @@ impl Sandboxes {
 
     /// Destroys the sandbox of one slot, as when its task is done and its worktree goes,
     /// returning the processes that ended with it.
-    pub(crate) async fn destroy_slot(&self, agent: AgentId, task: Option<TaskId>) -> Vec<ProcessName> {
+    pub(crate) async fn destroy_slot(
+        &self,
+        agent: AgentId,
+        task: Option<TaskId>,
+    ) -> Vec<ProcessName> {
         let removed = self.boxes.lock().await.remove(&(agent, task));
         match removed {
             Some(b) => self.destroy(b).await,
@@ -1255,7 +1259,10 @@ impl Sandboxes {
         }
     }
 
-    pub(crate) async fn destroy_project(&self, project: ProjectId) -> Vec<(AgentId, Vec<ProcessName>)> {
+    pub(crate) async fn destroy_project(
+        &self,
+        project: ProjectId,
+    ) -> Vec<(AgentId, Vec<ProcessName>)> {
         let gone: Vec<(AgentId, Arc<AgentBox>)> = {
             let mut boxes = self.boxes.lock().await;
             let keys: Vec<BoxKey> = boxes

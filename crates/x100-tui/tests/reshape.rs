@@ -57,14 +57,16 @@ fn the_setting_is_turned_on_in_settings_and_the_chiefs_change_is_shown_and_rever
     screen.tui.app.open_project(project);
     screen.tui.app.set_tab(Tab::Settings);
     screen.wait_for("the setting is off", |s| {
-        s.lines()
-            .any(|l| l.contains("The project lead reshapes the team") && l.trim_end().ends_with("Off"))
+        s.lines().any(|l| {
+            l.contains("The project lead reshapes the team") && l.trim_end().ends_with("Off")
+        })
     });
     assert!(screen.select(&Target::Setting(Setting::ReshapeTeam)));
     screen.press(KeyCode::Enter);
     screen.wait_for("the setting is on", |s| {
-        s.lines()
-            .any(|l| l.contains("The project lead reshapes the team") && l.trim_end().ends_with("On"))
+        s.lines().any(|l| {
+            l.contains("The project lead reshapes the team") && l.trim_end().ends_with("On")
+        })
     });
 
     run.rt.block_on(async {

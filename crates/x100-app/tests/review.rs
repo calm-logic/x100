@@ -20,7 +20,7 @@ use x100_core::action::Request;
 use x100_core::comment::Said;
 use x100_core::id::{ProjectId, TaskId};
 use x100_core::project::SettingChange;
-use x100_core::review::{CheckCommand};
+use x100_core::review::CheckCommand;
 use x100_proto::CreateProject;
 
 const SCRIPT: &str = include_str!("../screenshots/review.toml");

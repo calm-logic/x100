@@ -72,7 +72,8 @@ pub(super) fn delegate(
             }
             if own.is_some() && !at.is_ceo() {
                 return Err(
-                    "leave `effort` out. The project lead sets a worker's range with `set_effort`".into(),
+                    "leave `effort` out. The project lead sets a worker's range with `set_effort`"
+                        .into(),
                 );
             }
             let own = super::team::worker_effort(*own, *manager);

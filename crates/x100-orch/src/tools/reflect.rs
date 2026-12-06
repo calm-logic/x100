@@ -291,7 +291,9 @@ fn team(
             TeamChange::Charter { agent, charter } => {
                 let a = at.live_agent(*agent)?;
                 if *agent == at.project.team.ceo() {
-                    return Err("the project lead's charter is the builder's, not a team change".into());
+                    return Err(
+                        "the project lead's charter is the builder's, not a team change".into(),
+                    );
                 }
                 if charter.trim().is_empty() {
                     return Err("a charter says what the agent is for: it cannot be empty".into());

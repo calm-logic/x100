@@ -293,7 +293,6 @@ impl Replay {
         out.insert("projects".into(), Value::Object(projects));
         Ok(Value::Object(out))
     }
-
 }
 
 /// What a data directory holds, for the fixture writer.

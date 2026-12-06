@@ -1056,10 +1056,7 @@ async fn a_check_waits_for_the_disk_floor_and_the_build_room_and_starts_once_the
     };
     *w.room.lock().unwrap() = disk_free(500);
     set(&w, SettingChange::MergeReview(Some(false)));
-    set(
-        &w,
-        check("no-such-program-x100", Duration::from_secs(60)),
-    );
+    set(&w, check("no-such-program-x100", Duration::from_secs(60)));
     w.send("Ship it").await;
     let task = site(&w).await;
     w.until("the first command could not start", |s| {
@@ -1271,10 +1268,7 @@ async fn a_merge_is_not_started_in_a_pause_and_a_running_check_is_let_end() {
     let script = script(FIRST);
     let w = World::new(Setup::new(&script)).await;
     set(&w, SettingChange::MergeReview(Some(false)));
-    set(
-        &w,
-        check("sleep 2; echo done", Duration::from_secs(60)),
-    );
+    set(&w, check("sleep 2; echo done", Duration::from_secs(60)));
     let before = head(&w);
     w.send("Ship it").await;
     let task = site(&w).await;
@@ -1865,10 +1859,7 @@ async fn checks_of_merges_into_the_same_branch_run_one_after_another_on_what_lan
         "f={}/$(ls *.txt | tr -d '\\n'); date +%s%N > $f.start; sleep 1; date +%s%N > $f.end",
         times.display()
     );
-    set(
-        &w,
-        check(&command, Duration::from_secs(60)),
-    );
+    set(&w, check(&command, Duration::from_secs(60)));
     w.send("Ship it").await;
     w.until("both workers' merges have landed", |s| {
         ["Write the site", "Write the copy"].iter().all(|t| {
@@ -2259,10 +2250,7 @@ async fn an_accept_whose_merge_landed_says_so_and_does_not_say_to_wait() {
     let script = every_merge_script();
     let w = World::new(Setup::new(&script)).await;
     set(&w, SettingChange::MergeReview(Some(false)));
-    set(
-        &w,
-        check("true", Duration::from_secs(60)),
-    );
+    set(&w, check("true", Duration::from_secs(60)));
     let task = w.send("Ship it").await;
     w.until("the work reached main", |s| {
         s.task(task)

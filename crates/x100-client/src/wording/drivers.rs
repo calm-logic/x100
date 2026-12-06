@@ -333,7 +333,9 @@ pub(super) fn rating(n: &Names, r: &ChiefRating) -> String {
             confidence.value()
         ),
         Rated::NotConnected => {
-            format!("Did not rate {what}, as no decision model is connected: the project lead gets {asks}")
+            format!(
+                "Did not rate {what}, as no decision model is connected: the project lead gets {asks}"
+            )
         }
         Rated::NoAnswer { why, .. } => format!(
             "Could not rate {what} ({}): the project lead gets {asks}",

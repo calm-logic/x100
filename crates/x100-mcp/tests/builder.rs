@@ -1013,7 +1013,9 @@ async fn the_daemons_settings_are_read_and_changed_over_mcp() {
     .await;
     assert!(refused, "{why}");
     assert!(
-        why.contains("new work must stop at or below where the project lead's and the team leads' turns stop"),
+        why.contains(
+            "new work must stop at or below where the project lead's and the team leads' turns stop"
+        ),
         "{why}"
     );
     let (why, refused) = try_call(
@@ -1385,7 +1387,12 @@ async fn every_question_the_chief_asks_waits_until_the_builder_answers_it() {
         json!({ "kind":"new", "name":"Fernleaf", "message": "Ask me three things" }),
     )
     .await;
-    wait_for(&mcp, "inbox", "The project lead asks: Restart on current main?").await;
+    wait_for(
+        &mcp,
+        "inbox",
+        "The project lead asks: Restart on current main?",
+    )
+    .await;
     let questions = |inbox: &str| -> Vec<String> {
         mcp_waiting(inbox)
             .into_iter()
@@ -1706,7 +1713,9 @@ async fn send_fixes_subagents_to_the_chat_pick_and_settings_says_so() {
     .await;
     let line = pick_line(&mcp, "effort  change").await;
     assert!(
-        line.starts_with("Chat pick for the project lead: fake-one at the router's choice of effort  "),
+        line.starts_with(
+            "Chat pick for the project lead: fake-one at the router's choice of effort  "
+        ),
         "{line}"
     );
     call(
@@ -1735,7 +1744,12 @@ async fn mcp_pages_keep_a_runs_reference_and_increase_its_count() {
     let beginning = SCRIPT
         .find("[[turn]]\nwhen = { start_pack_contains = \"ROLE: Lead")
         .unwrap();
-    let ending = SCRIPT[beginning..].find("[[turn]]\nwhen = { start_pack_contains = \"ROLE: Lead\\n\", input_contains = \"Green.").unwrap() + beginning;
+    let ending = SCRIPT[beginning..]
+        .find(
+            "[[turn]]\nwhen = { start_pack_contains = \"ROLE: Lead\\n\", input_contains = \"Green.",
+        )
+        .unwrap()
+        + beginning;
     let steps = std::iter::repeat_n("  { call = { read_log = { from = 1 } } },", 140)
         .collect::<Vec<_>>()
         .join("\n");
