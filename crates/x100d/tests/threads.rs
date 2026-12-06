@@ -40,6 +40,7 @@ struct Rig {
     project: ProjectId,
     store: ProjectStore,
     agent: AgentId,
+    _env: Env,
 }
 
 impl Rig {
@@ -68,6 +69,7 @@ impl Rig {
             project,
             store,
             agent,
+            _env: env,
         }
     }
 

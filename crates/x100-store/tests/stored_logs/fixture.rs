@@ -1,6 +1,6 @@
 //! A stored-log fixture: the rows a daemon stored, as JSON lines, and the facts the build that
-//! stored them folded from them. `stored_logs.rs` replays every fixture through today's code, and
-//! `examples/save_stored_log.rs` makes one from a daemon's data directory with the current build.
+//! stored them folded from them. `stored_logs.rs` reads every fixture back with the same build, and
+//! `examples/save_stored_log.rs` makes one from a daemon's data directory.
 //!
 //! A fixture directory mirrors a daemon's data directory:
 //!
@@ -294,33 +294,6 @@ impl Replay {
         Ok(Value::Object(out))
     }
 
-    pub fn states(&self) -> Vec<ProjectState> {
-        self.projects
-            .iter()
-            .map(|(_, store)| store.log.state())
-            .collect()
-    }
-
-    /// Every key each project ever lists, including keys gone by the last event.
-    pub fn ever_waiting(&self) -> Vec<x100_core::fold::Key> {
-        let mut keys = Vec::new();
-        for (_, store) in &self.projects {
-            let events = store
-                .log
-                .read_after(None, 1_000_000)
-                .expect("the log reads");
-            let mut state = ProjectState::default();
-            for e in &events {
-                state.apply(e).expect("it folds");
-                for w in state.waiting() {
-                    if !keys.contains(&w.key()) {
-                        keys.push(w.key());
-                    }
-                }
-            }
-        }
-        keys
-    }
 }
 
 /// What a data directory holds, for the fixture writer.
@@ -394,13 +367,6 @@ fn project_facts(s: &ProjectState) -> Map<String, Value> {
             "drivers": a.drivers.len(),
             "open_tasks": a.open_tasks.len(),
             "waits": a.waits.len(),
-            "memories": a.memories.keys().map(|n| n.0.clone()).collect::<Vec<_>>(),
-            "scratchpad": a.scratchpad.entries().iter().map(|e| json!({
-                "entry": e.id.0,
-                "text": e.text,
-                "expires": e.expires,
-                "source": e.source.0,
-            })).collect::<Vec<_>>(),
             "skills": a.skills.len(),
             "processes": a.processes.keys().map(|n| n.0.clone()).collect::<Vec<_>>(),
             "cost": a.spent.cost,
@@ -523,61 +489,6 @@ fn transcript_facts(t: &Transcripts, s: &ProjectState) -> x100_store::Result<Val
     Ok(Value::Object(out))
 }
 
-impl Replay {
-    /// What each project's transcripts read as when read as threads: for every agent, each thread's
-    /// driver, its subagent's call if it is one, its entries, whether it reads as historical, and
-    /// whether the entries a thread reads are the driver's own, in position order.
-    pub fn thread_facts(&self) -> Result<Vec<ThreadFacts>, String> {
-        let mut out = Vec::new();
-        for (_, store) in &self.projects {
-            let agents: Vec<AgentId> = store.log.state().agents().map(|a| a.id).collect();
-            for agent in agents {
-                let whole = store
-                    .transcripts
-                    .read(agent, None, usize::MAX)
-                    .map_err(|e| e.to_string())?;
-                let threads = store
-                    .transcripts
-                    .threads(agent)
-                    .map_err(|e| e.to_string())?;
-                let mut read = 0;
-                let mut sound = true;
-                for t in &threads {
-                    let rows = store
-                        .transcripts
-                        .read_thread(agent, t.driver, t.call.as_deref(), None, usize::MAX >> 1)
-                        .map_err(|e| e.to_string())?;
-                    read += rows.len() as u64;
-                    sound &= rows.len() as u64 == t.entries
-                        && rows.windows(2).all(|w| w[0].0 < w[1].0)
-                        && rows.iter().all(|(_, e)| {
-                            e.driver == t.driver && e.parent.as_deref() == t.call.as_deref()
-                        });
-                }
-                out.push(ThreadFacts {
-                    agent,
-                    transcript_rows: whole.len() as u64,
-                    thread_rows: read,
-                    threads: threads.len() as u64,
-                    historical: threads.iter().filter(|t| t.historical).count() as u64,
-                    sound,
-                });
-            }
-        }
-        Ok(out)
-    }
-}
-
-pub struct ThreadFacts {
-    pub agent: AgentId,
-    pub transcript_rows: u64,
-    pub thread_rows: u64,
-    pub threads: u64,
-    pub historical: u64,
-    /// Every thread read whole is its driver's entries, in order, as many as it was listed with.
-    pub sound: bool,
-}
-
 /// Every driver's terminal, read whole: how many chunks.
 fn terminal_facts(t: &Terminals, s: &ProjectState) -> x100_store::Result<Value> {
     let drivers: Vec<DriverId> = s.drivers().map(|d| d.driver.id).collect();
@@ -636,6 +547,34 @@ fn is_record_map(at: &str) -> bool {
             | "transcripts"
             | "terminals"
     )
+}
+
+/// How many rows of each kind a fixture holds.
+#[derive(Default, Clone, Copy)]
+pub struct Rows {
+    pub daemon: usize,
+    pub events: usize,
+    pub transcript: usize,
+    pub terminal: usize,
+}
+
+pub fn rows(fixture: &Path) -> Rows {
+    let count = |file: PathBuf| {
+        std::fs::read_to_string(file)
+            .map(|t| t.lines().count())
+            .unwrap_or(0)
+    };
+    let mut out = Rows {
+        daemon: count(fixture.join("daemon.jsonl")),
+        ..Rows::default()
+    };
+    for project in projects(fixture) {
+        let dir = fixture.join("projects").join(&project);
+        out.events += count(dir.join(Table::Events.file()));
+        out.transcript += count(dir.join(Table::Transcript.file()));
+        out.terminal += count(dir.join(Table::Terminal.file()));
+    }
+    out
 }
 
 /// Reads one stored column as its type and writes it again.
