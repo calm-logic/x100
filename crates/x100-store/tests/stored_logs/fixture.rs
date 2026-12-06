@@ -548,7 +548,6 @@ fn is_record_map(at: &str) -> bool {
     )
 }
 
-/// How many rows of each kind a fixture holds.
 #[derive(Default, Clone, Copy)]
 pub struct Rows {
     pub daemon: usize,
