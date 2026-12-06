@@ -174,13 +174,13 @@ pub fn daemon_log(start: Timestamp) -> Vec<Envelope<DaemonEvent>> {
             reference: stripe,
             name: "Stripe test key".into(),
             scope: scope(&["api.stripe.com"], &[]),
-            vault: None,
+            vault: crate::credential::VaultScope::Global,
         }),
         D::CredentialAdded(Credential {
             reference: cloudflare,
             name: "Cloudflare token".into(),
             scope: scope(&[], &[]),
-            vault: None,
+            vault: crate::credential::VaultScope::Global,
         }),
         D::CredentialScopeSet {
             credential: cloudflare,

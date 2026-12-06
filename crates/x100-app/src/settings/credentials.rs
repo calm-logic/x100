@@ -168,7 +168,7 @@ impl Credentials {
                 .map(|c| CredentialModel {
                     reference: c.credential.reference,
                     name: c.credential.name.clone(),
-                    vault: c.credential.vault_scope(),
+                    vault: c.credential.vault,
                     scope: c.credential.scope.clone(),
                 })
                 .collect()

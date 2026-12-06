@@ -295,7 +295,7 @@ pub fn page(c: &Ctx, ig: &crate::integrations::Integrations) -> Page {
             Projects::All => "all projects".to_owned(),
             Projects::Only(set) => format!("{} projects", set.len()),
         };
-        let vault = match cr.vault_scope() {
+        let vault = match cr.vault {
             x100_core::credential::VaultScope::Global => "global vault",
             x100_core::credential::VaultScope::Project(_) => "project vault",
         };

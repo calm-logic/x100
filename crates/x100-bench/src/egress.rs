@@ -75,7 +75,7 @@ pub async fn open(dir: &Path, key: Option<Key>, provider: &str, gate: Gate) -> R
         let credential = Credential {
             reference,
             name: "the provider's key".into(),
-            vault: Some(VaultScope::Global),
+            vault: VaultScope::Global,
             scope: CredentialScope {
                 hosts: [key.at.host.clone()].into(),
                 commands: Default::default(),

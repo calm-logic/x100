@@ -1311,7 +1311,7 @@ fn daemon_events() -> Vec<DaemonEvent> {
             reference: CredentialRef::from_u128(1),
             name: "Stripe".into(),
             scope: scope.clone(),
-            vault: None,
+            vault: x100_core::credential::VaultScope::Global,
         }),
         D::CredentialReplaced {
             credential: CredentialRef::from_u128(1),

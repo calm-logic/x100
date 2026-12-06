@@ -1615,7 +1615,7 @@ fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes(
         Credential {
             reference: CredentialRef::from_u128(1),
             name: "Global OpenAI".into(),
-            vault: Some(VaultScope::Global),
+            vault: VaultScope::Global,
             scope: CredentialScope {
                 hosts: ["api.openai.com".into()].into(),
                 commands: Default::default(),
@@ -1625,7 +1625,7 @@ fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes(
         Credential {
             reference: CredentialRef::from_u128(2),
             name: "Project A Stripe".into(),
-            vault: Some(VaultScope::Project(project_a)),
+            vault: VaultScope::Project(project_a),
             scope: CredentialScope {
                 hosts: ["api.stripe.com".into()].into(),
                 commands: Default::default(),
@@ -1635,7 +1635,7 @@ fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes(
         Credential {
             reference: CredentialRef::from_u128(3),
             name: "Project B Secret".into(),
-            vault: Some(VaultScope::Project(project_b)),
+            vault: VaultScope::Project(project_b),
             scope: CredentialScope {
                 hosts: ["api.secret-b.example".into()].into(),
                 commands: Default::default(),

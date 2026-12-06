@@ -480,14 +480,14 @@ pub(super) fn list_secrets(at: &At) -> Result<Plan, Refusal> {
             let allowed = match at.ctx.project_id {
                 Some(pid) => cred.visible_to(pid),
                 None => matches!(
-                    cred.vault_scope(),
+                    cred.vault,
                     x100_core::credential::VaultScope::Global
                 ),
             };
             if !allowed {
                 continue;
             }
-            let scope = match cred.vault_scope() {
+            let scope = match cred.vault {
                 x100_core::credential::VaultScope::Global => "global",
                 x100_core::credential::VaultScope::Project(_) => "project",
             };

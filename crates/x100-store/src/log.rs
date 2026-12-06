@@ -1,8 +1,7 @@
 //! An event log in SQLite with its folded state kept in memory.
 //!
-//! The state is the only judge of what may be appended: an event is admitted and applied to it
-//! first, and written only if the fold accepts it, so a stored log always folds. Replay only
-//! applies, so a log written before a rule of admission existed still opens. The state and the table
+//! The state is the only judge of what may be appended: an event is applied to it first, and
+//! written only if the fold accepts it, so a stored log always folds. The state and the table
 //! change together under one lock, and a subscriber is registered under the same lock, so a
 //! snapshot and the stream after it have no gap and no repeat.
 

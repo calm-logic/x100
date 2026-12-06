@@ -20,30 +20,14 @@ pub struct Credential {
     pub reference: CredentialRef,
     pub name: String,
     pub scope: CredentialScope,
-    /// Explicit vault ownership (global vault vs a specific project's vault). Derived from
-    /// `scope.projects` for credentials stored before vaults were split.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub vault: Option<VaultScope>,
+    /// Which vault owns it: the global vault or a specific project's.
+    pub vault: VaultScope,
 }
 
 impl Credential {
-    /// The vault that owns this credential (explicit when set, otherwise inferred from
-    /// `scope.projects` for backwards compatibility with stored logs).
-    pub fn vault_scope(&self) -> VaultScope {
-        if let Some(v) = self.vault {
-            return v;
-        }
-        match &self.scope.projects {
-            Projects::Only(ids) if ids.len() == 1 => {
-                VaultScope::Project(*ids.iter().next().expect("checked len == 1"))
-            }
-            _ => VaultScope::Global,
-        }
-    }
-
     /// Whether `project` may see and use this credential's placeholder reference.
     pub fn visible_to(&self, project: ProjectId) -> bool {
-        if let Some(VaultScope::Project(owner)) = self.vault
+        if let VaultScope::Project(owner) = self.vault
             && owner != project
         {
             return false;

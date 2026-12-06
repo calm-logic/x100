@@ -44,7 +44,7 @@ pub async fn connect(
             commands: BTreeSet::new(),
             projects: Projects::Only(BTreeSet::new()),
         },
-        vault: None,
+        vault: x100_core::credential::VaultScope::Global,
     };
     let reference = credential.reference;
     let value = SecretValue::from(p.key.expose());

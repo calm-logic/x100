@@ -364,7 +364,7 @@ pub fn setup_with(hosts: &[&str], projects: Projects, upstream: Option<UpstreamT
                 reference,
                 name: "homebox".into(),
                 scope: scope(hosts, projects),
-                vault: None,
+                vault: x100_core::credential::VaultScope::Global,
             },
             SecretValue::from(VALUE),
         )

@@ -124,7 +124,7 @@ pub async fn connect(hub: &Hub, p: ConnectHarness) -> Result<HarnessConnected, R
                     commands: BTreeSet::new(),
                     projects: Projects::All,
                 },
-                vault: None,
+                vault: x100_core::credential::VaultScope::Global,
             };
             let reference = credential.reference;
             let value = SecretValue::from(key.expose());

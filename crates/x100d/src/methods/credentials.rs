@@ -40,7 +40,7 @@ pub async fn add(hub: &Hub, p: AddCredential) -> Result<CredentialAdded, RpcErro
         reference: x100_orch::new_id(&*hub.clock, CredentialRef::new),
         name: p.name,
         scope,
-        vault: p.vault,
+        vault: p.vault.unwrap_or(VaultScope::Global),
     };
     let reference = credential.reference;
     let value = SecretValue::from(p.value.expose());

@@ -55,7 +55,7 @@ fn setup(projects: Projects) -> Setup {
                     commands: BTreeSet::from(commands),
                     projects,
                 },
-                vault: None,
+                vault: x100_core::credential::VaultScope::Global,
             },
             SecretValue::from(VALUE),
         )
