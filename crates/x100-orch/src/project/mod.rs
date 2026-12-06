@@ -57,7 +57,7 @@ use crate::driver::{self, Cmd, Exit, How, Resume, Start};
 use crate::ids::new_id;
 use crate::route::{self, Planned};
 use crate::store::blocking;
-use crate::{jobs, settle};
+use crate::jobs;
 
 mod builds;
 mod sweep;

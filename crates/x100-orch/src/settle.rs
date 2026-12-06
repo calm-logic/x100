@@ -7,7 +7,7 @@
 
 use std::collections::BTreeSet;
 
-use x100_core::agent::{AgentEvent, AgentState, Waiting};
+use x100_core::agent::AgentEvent;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, InboxItemId};

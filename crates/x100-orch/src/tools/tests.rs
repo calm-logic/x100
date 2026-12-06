@@ -178,7 +178,6 @@ impl Scene {
                 by,
                 event,
             };
-            state.admit(&e).expect("the call's events are admitted");
             state.apply(&e).expect("the call's events fold");
         }
     }
@@ -1766,7 +1765,6 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
                 },
             },
         };
-        s.state.admit(&landed).unwrap();
         s.state.apply(&landed).unwrap();
     }
     let (ceo, tech) = (s.f.ceo, s.f.tech);

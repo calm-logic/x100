@@ -766,7 +766,6 @@ mod tests {
                 by: *by,
                 event: event.clone(),
             };
-            next.admit(&e).map_err(drop)?;
             next.apply(&e).map_err(drop)?;
         }
         Ok(next)
