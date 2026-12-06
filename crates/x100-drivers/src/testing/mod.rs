@@ -287,6 +287,10 @@ fn respond(
         });
         return (200, JSON, message.to_string().into_bytes());
     }
+    if anthropic && asks_for_a_session_title(&body) {
+        let title = Reply::Text(json!({ "title": "Test session" }).to_string());
+        return (200, SSE, anthropic_stream(&title, &body["model"], 0));
+    }
     if gemini && path.contains("flash-lite") {
         // Antigravity sends a background title request to flash-lite; answer it without consuming
         // the test's reply queue.
@@ -356,6 +360,17 @@ fn respond(
         (reply, _, true) => (200, SSE, gemini_stream(&reply, n)),
         (reply, false, false) => (200, SSE, openai_stream(&reply, &model, n)),
     }
+}
+
+fn asks_for_a_session_title(body: &Value) -> bool {
+    let mut first = String::new();
+    if let Some(message) = body["messages"].as_array().and_then(|m| m.first()) {
+        strings(message, &mut first);
+    }
+    body["stream"] == true
+        && body["tools"].as_array().is_none_or(Vec::is_empty)
+        && first.contains("<session>")
+        && first.contains("Write the title in")
 }
 
 /// Every string in `value`, in order and decoded, so a tool's result reads as the model sees it.
@@ -724,4 +739,39 @@ fn gemini_error(status: u16) -> Vec<u8> {
     })
     .to_string()
     .into_bytes()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request(first: &str, tools: Value) -> Value {
+        json!({
+            "stream": true,
+            "tools": tools,
+            "messages": [{ "role": "user", "content": [{ "type": "text", "text": first }] }],
+        })
+    }
+
+    fn pasted(first: &str, tools: Value) -> Value {
+        request(
+            &format!("<system-reminder>\n{first}\n</system-reminder>"),
+            tools,
+        )
+    }
+
+    #[test]
+    fn a_title_request_is_told_from_a_turn() {
+        let title = "<session>\nTouch a file.\n</session>\n\nWrite the title in the predominant language of the session.";
+        assert!(asks_for_a_session_title(&request(title, json!([]))));
+        assert!(!asks_for_a_session_title(&request(
+            title,
+            json!([{ "name": "Bash" }])
+        )));
+        assert!(asks_for_a_session_title(&pasted(title, json!([]))));
+        assert!(!asks_for_a_session_title(&request(
+            "Touch a file.",
+            json!([])
+        )));
+    }
 }
