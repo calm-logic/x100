@@ -347,7 +347,7 @@ pub fn page(c: &Ctx, ig: &crate::integrations::Integrations) -> Page {
         Target::Setting(Setting::ReflectNow),
     );
     page.styled(
-        "  The chief also reflects by itself, on what you leave on here:",
+        "  The project lead also reflects by itself, on what you leave on here:",
         DIM,
     );
     use x100_core::signal::AutoTrigger;
@@ -381,7 +381,7 @@ pub fn page(c: &Ctx, ig: &crate::integrations::Integrations) -> Page {
     page.row(
         spans(vec![
             span(
-                cell("  The chief reshapes the team", 32),
+                cell("  The project lead reshapes the team", 32),
                 Default::default(),
             ),
             span(
@@ -400,7 +400,7 @@ pub fn page(c: &Ctx, ig: &crate::integrations::Integrations) -> Page {
             "  On: a team change from a reflection, citing its signals, is applied at once. \
              Team shows each one, where x reverts it."
         } else {
-            "  Off: each team change the chief proposes waits for your approval."
+            "  Off: each team change the project lead proposes waits for your approval."
         },
         DIM,
     );

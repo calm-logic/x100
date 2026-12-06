@@ -76,7 +76,7 @@ impl Model for Teams {
 
     fn properties(&self) -> Vec<Property<Self>> {
         vec![
-            Property::always("the tree has one root, the chief", |_, t: &Team| {
+            Property::always("the tree has one root, the project lead", |_, t: &Team| {
                 t.members()
                     .filter(|(a, _)| t.parent(*a).is_none())
                     .map(|(a, _)| a)

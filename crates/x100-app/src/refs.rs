@@ -61,7 +61,7 @@ pub fn named(p: &ProjectState, found: Ref) -> Option<Named> {
             let m = p.message(id)?;
             Some(link(match m.message.route {
                 Route::BuilderToCeo | Route::BuilderToAgent { .. } => "your message".to_owned(),
-                Route::CeoToBuilder => "the chief's message".to_owned(),
+                Route::CeoToBuilder => "the project lead's message".to_owned(),
                 Route::DaemonToBuilder => "x100's notice".to_owned(),
                 Route::Between { from, .. } => format!("message from {}", role(p, from)),
             }))
@@ -185,7 +185,7 @@ mod tests {
         );
         assert_eq!(
             name(Ref::Message(f.question)).as_deref(),
-            Some("the chief's message")
+            Some("the project lead's message")
         );
         assert_eq!(
             name(Ref::File(f.sketch)),

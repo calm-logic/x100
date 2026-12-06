@@ -218,7 +218,7 @@ pub enum Corrupt {
     NotRevertible(Seq),
     #[error("a team change's step does not match what it says it replaced")]
     NotAsStated,
-    #[error("the chief's own change to the team cites no signal, or an event that made none")]
+    #[error("the project lead's own change to the team cites no signal, or an event that made none")]
     NotSignals,
 }
 

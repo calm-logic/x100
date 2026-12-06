@@ -18,8 +18,8 @@ opens a spec item's thread and c comments on it. Esc leaves a thread or a review
 
 commands:
   projects                         list projects: id, name, agents, live or idle
-  new (--name NAME | --dir DIR | --github OWNER/REPO | --gitlab OWNER/REPO) [MESSAGE|-]      make a project, send MESSAGE to its chief if given, print its id
-  send [--project ID] MESSAGE|-    send a message to the project's chief, print its id
+  new (--name NAME | --dir DIR | --github OWNER/REPO | --gitlab OWNER/REPO) [MESSAGE|-]      make a project, send MESSAGE to its project lead if given, print its id
+  send [--project ID] MESSAGE|-    send a message to the project's project lead, print its id
   chat [--project ID] [-f] [--until TEXT] [--timeout SECS]
                                    print the chat: seq, who, text
   log [--project ID] [-n N | --all] [--raw | --housekeeping] [-f] [--until TEXT] [--timeout SECS]

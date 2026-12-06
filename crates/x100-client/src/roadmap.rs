@@ -796,7 +796,7 @@ impl Thread {
         let said = p.thread(on.clone())?;
         let reaches = p
             .comment_route(on.clone())
-            .map_or_else(|| "the chief".to_owned(), |a| role(p, a));
+            .map_or_else(|| "the project lead".to_owned(), |a| role(p, a));
         let mut entries = Vec::with_capacity(said.len() + 1);
         let (title, about, spec_links, active_tasks, finished) = match &on {
             Target::Task(id) => {

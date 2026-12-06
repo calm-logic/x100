@@ -141,7 +141,7 @@ mod tests {
             .waits
             .values()
             .next()
-            .expect("the chief waits")
+            .expect("the project lead waits")
             .clone();
         (state, f.ceo, wait)
     }

@@ -409,8 +409,8 @@ pub(crate) fn readable(event: &ProjectEvent) -> Option<(&'static str, String)> {
 fn by(state: &x100_core::fold::ProjectState, e: &Envelope<ProjectEvent>) -> String {
     match &e.event {
         ProjectEvent::MessageSent(m) => match m.route {
-            Route::BuilderToCeo => "from the builder to the chief".into(),
-            Route::CeoToBuilder => "from the chief to the builder".into(),
+            Route::BuilderToCeo => "from the builder to the project lead".into(),
+            Route::CeoToBuilder => "from the project lead to the builder".into(),
             Route::DaemonToBuilder => "from the daemon to the builder".into(),
             Route::BuilderToAgent { to } => {
                 format!("from the builder to {}", who(state, Party::Agent(to)))

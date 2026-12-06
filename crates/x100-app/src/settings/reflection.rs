@@ -129,8 +129,8 @@ impl ReflectionPart {
             })
             .flatten();
         match title {
-            Some(title) => format!("Opened \u{201c}{title}\u{201d} for the chief."),
-            None => "Opened a reflection task for the chief.".into(),
+            Some(title) => format!("Opened \u{201c}{title}\u{201d} for the project lead."),
+            None => "Opened a reflection task for the project lead.".into(),
         }
     }
 }
@@ -221,7 +221,7 @@ impl Render for ReflectionPart {
                 "help-reflect-accepted",
                 "After your task is accepted",
                 Some(SharedString::from(
-                    "When the chief's report on your request is merged.",
+                    "When the project lead's report on your request is merged.",
                 )),
                 trigger_toggle(AutoTrigger::Accepted, "reflect-accepted", cx),
             )
@@ -230,7 +230,7 @@ impl Render for ReflectionPart {
                 "help-reflect-schedule",
                 "On a schedule",
                 Some(SharedString::from(
-                    "How often the chief reflects on a recurring schedule.",
+                    "How often the project lead reflects on a recurring schedule.",
                 )),
                 div()
                     .flex()
@@ -243,7 +243,7 @@ impl Render for ReflectionPart {
             .into_any_element(),
             ui::row(
                 "help-reshape-team",
-                "Chief reshapes the team",
+                "Project lead reshapes the team",
                 Some(SharedString::from(
                     "When on, a reflection's team change is applied immediately; Team > History \
                      can revert it.",
@@ -259,7 +259,7 @@ impl Render for ReflectionPart {
                 "help-reflect-now",
                 "Reflect now",
                 Some(SharedString::from(
-                    "The chief looks back on the work since it last reflected.",
+                    "The project lead looks back on the work since it last reflected.",
                 )),
                 div()
                     .flex()
@@ -284,7 +284,7 @@ impl Render for ReflectionPart {
                     "reflection",
                     "Reflection",
                     Some(SharedString::from(
-                        "The chief reflects by itself at enabled moments when something was \
+                        "The project lead reflects by itself at enabled moments when something was \
                          signalled since it last reflected: work sent back or failed, a denied \
                          action, your corrections, or a score that fell or stalled.",
                     )),

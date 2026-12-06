@@ -29,9 +29,9 @@ pub struct HistoryLine {
 /// Who made a change, as the history says it.
 pub fn by(by: ChangedBy) -> &'static str {
     match by {
-        ChangedBy::Formed => "The chief formed the team",
-        ChangedBy::Approved => "The chief, approved by you",
-        ChangedBy::Chief => "The chief, by the project's setting",
+        ChangedBy::Formed => "The project lead formed the team",
+        ChangedBy::Approved => "The project lead, approved by you",
+        ChangedBy::Chief => "The project lead, by the project's setting",
         ChangedBy::Reverted => "You reverted a change",
     }
 }

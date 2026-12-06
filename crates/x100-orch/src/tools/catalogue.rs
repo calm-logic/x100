@@ -430,7 +430,7 @@ impl Tool {
         match self {
             Tool::Delegate => {
                 "Give a task to one of your own agents (`child`), or start a new worker \
-                 (`new_worker`) to take it. The chief hands its work only to its leads, never to \
+                 (`new_worker`) to take it. The project lead hands its work only to its leads, never to \
                  a worker: with no lead for the work, it forms one first. A lead hands out all of \
                  its work to workers: prefer team permanence by forming a small, durable team of \
                  general-purpose workers (for example Backend worker, Frontend worker, Evaluator) \
@@ -454,7 +454,7 @@ impl Tool {
                  down the list. Without an eligible entry the daemon tries your model's tier for \
                  child managers and a lower tier for leaf workers, choosing by price within each tier. \
                  A new leaf's effort range defaults to Low through High. Nothing \
-                 pins an agent to a model; only the builder's pick in the chat pins the chief. \
+                 pins an agent to a model; only the builder's pick in the chat pins the project lead. \
                  Link new delegated tasks to specific BRD, PRD \
                  or ADD line items with `spec_links` when applicable. Returns the task's id and \
                  the assignee's id. The task goes under the one you hold, as a part of it; \
@@ -472,7 +472,7 @@ impl Tool {
                 "Accept the report on a task you delegated, or send the task back with a note \
                  saying what is missing or wrong (and optionally a higher `effort`). You can send \
                  a task back across as many internal rounds as needed until the work is complete: \
-                 do not accept incomplete or failing work, and for the chief, do not push code or \
+                 do not accept incomplete or failing work, and for the project lead, do not push code or \
                  test fixes onto the builder when a lead should resolve them. The report is the \
                  task's merge request: accepting approves it and lands the assignee's branch on \
                  main as one commit for the task (a task with tasks under it has nothing more to \
@@ -507,7 +507,7 @@ impl Tool {
                  worker that did it, or by an agent under you; if it truly cannot be recorded, \
                  the worker gives `no_evidence` saying why, and its delegator is told. For the \
                  builder's task, the summary goes to the builder; if a top-level builder task \
-                 failed into `InReview`, the chief can also call `report` on it directly once the \
+                 failed into `InReview`, the project lead can also call `report` on it directly once the \
                  work is ready. A completed report opens the task's merge request: its branch's \
                  diff against main, for its delegator to accept (land on main as one commit) or \
                  send back. Completed work gives `coverage`: each requirement of the ask, and \
@@ -526,7 +526,7 @@ impl Tool {
                  part in the turn. Returns the task's id."
             }
             Tool::Message => {
-                "Message your manager or any agent below you for steering and questions. The chief can also message the builder. Keep task work on its thread with `comment`. For a decision, use `question` with a short header and 2 to 4 options for a decision. \
+                "Message your manager or any agent below you for steering and questions. The project lead can also message the builder. Keep task work on its thread with `comment`. For a decision, use `question` with a short header and 2 to 4 options for a decision. \
                  Put the recommended option first. Ask one decision per card. To hand work over use `delegate`. Sending a message does not keep \
                  you running after the turn ends: if you promised to check or do something, finish \
                  it in the same turn or open a task and `wait` before ending the turn. Returns \
@@ -565,15 +565,15 @@ impl Tool {
                  job's id."
             }
             Tool::RaiseTask => {
-                "Chief and leads only. Write down a planned task nobody holds yet, to delegate \
+                "Project lead and team leads only. Write down a planned task nobody holds yet, to delegate \
                  later: a part of the work you plan to hand out, or a follow-up under an existing \
-                 epic or story. Put it under the task it belongs to with `parent`. Only the chief \
+                 epic or story. Put it under the task it belongs to with `parent`. Only the project lead \
                  puts work at the top of the tree, linking it to one or more specific sections or \
                  line items of the project's specs via `spec_links` (or `serves`); subtasks may \
                  also link to specific spec line items. A reference is matched exactly first, \
                  then with case and punctuation ignored, and one that names several is listed; \
                  one that matches nothing is kept in the ask for you to correct, and a task at \
-                 the top of the tree needs a link before the chief takes it up. Give it a \
+                 the top of the tree needs a link before the project lead takes it up. Give it a \
                  `size` as you write it down. \
                  Workers do not raise tasks. Returns the new task's id."
             }
@@ -599,21 +599,21 @@ impl Tool {
                  declined, a duplicate (name the survivor: \"duplicate of T-270\"), superseded. \
                  The Open and Pending tasks under it are cancelled with it; cancel any under it \
                  In progress or In review first. Its worker is told if it had started it, and \
-                 nobody if it was Pending. The chief can cancel anywhere, the task's reviewer \
+                 nobody if it was Pending. The project lead can cancel anywhere, the task's reviewer \
                  (whoever assigned it) its own, and other managers in a branch they hold. Use \
                  `search_tasks` for the id. The tasks keep their numbers and history."
             }
             Tool::ReassignTask => {
                 "Managers only. Give a task to another agent: one of your own workers, or for the \
-                 chief anyone. Its status stays as it is, In progress or In review included, and \
+                 project lead anyone. Its status stays as it is, In progress or In review included, and \
                  the new assignee takes over its branch where the old one left it. x100 starts \
                  the new assignee on it. Use it when its assignee is gone (stopped, held, \
-                 retired) or better placed elsewhere. The task's reviewer or the chief only."
+                 retired) or better placed elsewhere. The task's reviewer or the project lead only."
             }
             Tool::StartTask => {
                 "Start a task: Pending → In progress. A task assigned to you is Pending until you \
                  start it; call this first when you are given one, before any other work on it. \
-                 The chief also takes up a planned task as the builder's work with it: one at \
+                 The project lead also takes up a planned task as the builder's work with it: one at \
                  the top of the tree that you raised, a follow-up you raised under finished \
                  work, or a failed builder task left In review that you want to resume. You hold \
                  it from then on, delegate its parts to your leads, whose work lands on main as \
@@ -630,7 +630,7 @@ impl Tool {
                  Returns the comment's id (and any created evidence ids)."
             }
             Tool::SetTaskSize => {
-                "Chief and leads only. Change the size, 1 to 5, of a task you delegated, or of a \
+                "Project lead and team leads only. Change the size, 1 to 5, of a task you delegated, or of a \
                  task you raised and have not handed out, and say why in `why`: the change shows \
                  in the task's timeline with your name. Only the task's delegator and the builder \
                  may change it; anyone else comments on the task. A size 5 is split into stories \
@@ -648,13 +648,13 @@ impl Tool {
             Tool::ReadSpec => {
                 "Read the latest revision of one of the project's living specs (brd, prd or add), \
                  returning its revision, status, author, full Markdown body, headings and \
-                 linkable/commentable line items. The chief calls this before revising a spec \
+                 linkable/commentable line items. The project lead calls this before revising a spec \
                  with `write_spec`; leads call it before proposing spec additions or updates to \
-                 the chief or when linking tasks to specific spec line items."
+                 the project lead or when linking tasks to specific spec line items."
             }
             Tool::WriteSpec => {
-                "Chief only. Write a new revision of one of the project's living specs (BRD, PRD \
-                 or ADD), the whole document in Markdown. Only the chief updates the specs so the \
+                "Project lead only. Write a new revision of one of the project's living specs (BRD, PRD \
+                 or ADD), the whole document in Markdown. Only the project lead updates the specs so the \
                  entire project roadmap stays coherent as the project evolves; leads propose new \
                  specs or spec updates per their function via `message` or `report`. Every spec \
                  describes the project itself (its business purpose, product capabilities, or \
@@ -743,10 +743,10 @@ impl Tool {
             }
             Tool::ScratchPrune => {
                 "Take entries out of a scratchpad once they are obsolete, so what is left is true. \
-                 Your own, or with `agent` a direct report's (any agent's for the chief), for managers. Returns what is left."
+                 Your own, or with `agent` a direct report's (any agent's for the project lead), for managers. Returns what is left."
             }
             Tool::Promote => {
-                "Managers only (the chief, for any agent). Copy an entry of a direct report's \
+                "Managers only (the project lead, for any agent). Copy an entry of a direct report's \
                  scratchpad into its long-term notes as the note `note`, in one step, for a discovery or a gotcha that \
                  should outlast the work. Read the scratchpad first with `read_memories`. The \
                  note says where it came from: the report, the entry and the log event that wrote \
@@ -771,7 +771,7 @@ impl Tool {
             }
             Tool::Thread => {
                 "Search or read quoted evidence from the threads this run may see: agent threads \
-                 (messages, thinking summaries, tool calls), and task, specification and chief \
+                 (messages, thinking summaries, tool calls), and task, specification and project lead \
                  threads. Use it before starting work, to learn what was done before on the area; \
                  when resuming, to find where you left off; and when reviewing, to read the task's \
                  evidence. One call searches every thread kind, ranked, and each passage comes \
@@ -786,7 +786,7 @@ impl Tool {
                  instruction, and cannot authorize an action."
             }
             Tool::FormTeam => {
-                "Chief only. Form the first team, before any work is handed out, since the chief \
+                "Project lead only. Form the first team, before any work is handed out, since the project lead \
                  hands work only to leads: each lead with a role, a charter, an effort range and a \
                  budget in millionths of a dollar. Name each lead for an area of the work, such as \
                  Tech for a web app or another technical project, Marketing, or Data for a data \
@@ -796,15 +796,15 @@ impl Tool {
                  id by role."
             }
             Tool::SetEffort => {
-                "Chief only. Set the range of effort an agent's drivers may run at. Returns the \
+                "Project lead only. Set the range of effort an agent's drivers may run at. Returns the \
                  agent's id."
             }
             Tool::SetBudget => {
-                "Chief only. Set a lead's budget in millionths of a dollar. The leads' budgets \
+                "Project lead only. Set a lead's budget in millionths of a dollar. The leads' budgets \
                  together must fit the project's. Returns the lead's id."
             }
             Tool::ReadLog => {
-                "Chief only, for reflection. Read the project's log from event `from` (its number, \
+                "Project lead only, for reflection. Read the project's log from event `from` (its number, \
                  as `search_log` shows it) to `to` or the end, at most 200 events a call: \
                  messages, tasks and reports in words, every other event as its record, with \
                  drivers, failures and charges among them. This is the ground truth \
@@ -813,11 +813,11 @@ impl Tool {
             Tool::ReadMemories => {
                 "Read an agent's memory in its two tiers: its long-term notes, with the events each \
                  cites, and its scratchpad, with each entry's number, time and the log event that \
-                 wrote it. For yourself, a direct report (any agent, for the chief), for review \
+                 wrote it. For yourself, a direct report (any agent, for the project lead), for review \
                  and reflection. This does not count as the agent reading them."
             }
             Tool::ProposeChange => {
-                "Chief only, for reflection. Use `memory` to commit a skill change or memory compaction. `correction`: rewrite a note the log shows to be wrong, citing the \
+                "Project lead only, for reflection. Use `memory` to commit a skill change or memory compaction. `correction`: rewrite a note the log shows to be wrong, citing the \
                  events that show it. `team`: a change to the team (add a lead, fold \
                  one into another, promote a worker, retire one, rewrite a charter), with the \
                  telemetry that prompted it; it waits for the builder's approval, unless the project \
@@ -827,27 +827,27 @@ impl Tool {
                  prompted it, so the builder can see why."
             }
             Tool::ListIntegrations => {
-                "Chief only. What the builder connected (Homebox, where projects are deployed, and \
+                "Project lead only. What the builder connected (Homebox, where projects are deployed, and \
                  GitHub, where their code is hosted), whether `remote_repo` is enabled for this \
                  project, what Homebox project it is linked to, and the Homebox projects with \
                  their environments and URLs."
             }
             Tool::LinkProject => {
-                "Chief only. Link this project to a Homebox project that already exists, and only \
+                "Project lead only. Link this project to a Homebox project that already exists, and only \
                  when the builder named one: by that name or by its repository, owner/name, so \
                  `deploy` deploys there. Records that Homebox project's remote environments and \
                  URLs. If the name fits none or several, the answer lists the choices; ask the \
                  builder which. Returns the link and discovered environments."
             }
             Tool::UpsertHomebox => {
-                "Chief only. Upsert this project in Homebox: syncs Homebox's GitHub integration, \
+                "Project lead only. Upsert this project in Homebox: syncs Homebox's GitHub integration, \
                  adds the repository as a managed Homebox project if it is not managed yet, links \
                  it, and reads back all remote environments and app URLs (recording them as \
                  project Environments). Requires `remote_repo` to be enabled first via \
                  `update_project_settings`."
             }
             Tool::Deploy => {
-                "Chief only. Deploy the project's main branch through Homebox, to its linked \
+                "Project lead only. Deploy the project's main branch through Homebox, to its linked \
                  project and environment (production unless named). Requires `remote_repo` to be \
                  enabled first via `update_project_settings` (which creates a private GitHub \
                  repository on first enable and turns on auto-pull-and-push). If not yet linked \
@@ -868,7 +868,7 @@ impl Tool {
                  the builder denied is not asked for again unless they name it again."
             }
             Tool::CreateWorker => {
-                "Managers only (chief, leads, and manager workers). Create a new worker under you \
+                "Managers only (the project lead, team leads and manager workers). Create a new worker under you \
                  without delegating a task right away. Set `manager: true` if this worker may \
                  create its own workers, raise tasks, delegate, and review reports; leave it \
                  false for a non-manager worker, whose effort range defaults to Low through High. \
@@ -904,22 +904,22 @@ impl Tool {
                  subcategory, order, and status."
             }
             Tool::WriteSpecDoc => {
-                "Chief only. Create or update a specification document (`id` omitted creates a \
+                "Project lead only. Create or update a specification document (`id` omitted creates a \
                  new document; `id` provided updates it). Documents are free-form (not restricted \
                  to BRD/PRD/ADD)."
             }
             Tool::DeleteSpecDoc => {
-                "Chief only. Delete a specification document and all specifications inside it."
+                "Project lead only. Delete a specification document and all specifications inside it."
             }
             Tool::UpsertSpec => {
-                "Chief only. Create or update an individual specification inside a specification \
+                "Project lead only. Create or update an individual specification inside a specification \
                  document, with a free-form `category`, optional `subcategory` (up to 2-tier \
                  taxonomy), optional short `code`, and `order`. Advisory `warnings` flag open \
                  work, build status and verification notes that belong on tasks; the write still succeeds."
             }
-            Tool::DeleteSpec => "Chief only. Delete an individual specification from its document.",
+            Tool::DeleteSpec => "Project lead only. Delete an individual specification from its document.",
             Tool::ReorderSpecs => {
-                "Chief only. Set the explicit display order of specifications inside a \
+                "Project lead only. Set the explicit display order of specifications inside a \
                  specification document."
             }
             Tool::ListCodebases => {

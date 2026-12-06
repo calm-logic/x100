@@ -95,7 +95,7 @@ impl App {
                     }
                     Setting::ReflectNow => self.spawn(async move {
                         client.reflect(project).await?;
-                        Ok("The chief was asked to reflect".into())
+                        Ok("The project lead was asked to reflect".into())
                     }),
                     Setting::Objective => self.ask_objective(project),
                     Setting::MergeReview => {

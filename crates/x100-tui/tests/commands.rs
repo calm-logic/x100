@@ -81,7 +81,7 @@ fn a_pipeline_makes_a_project_talks_to_its_ceo_and_reads_the_log() {
     let last = rows.last().unwrap();
     assert_eq!(
         (last[1], last[2]),
-        ("chief", "Forest greens or ocean blues?")
+        ("lead", "Forest greens or ocean blues?")
     );
 
     // The daemon holds what the commands said.

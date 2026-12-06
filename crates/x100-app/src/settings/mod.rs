@@ -1017,7 +1017,7 @@ impl Render for SettingsView {
                 "help-name",
                 "Name",
                 Some(SharedString::from(
-                    "The chief names the project once it knows what it is.",
+                    "The project lead names the project once it knows what it is.",
                 )),
                 ui::value_text("None yet", theme::muted()),
             ),

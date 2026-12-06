@@ -317,8 +317,8 @@ impl ProjectStore {
                             _ => continue,
                         };
                         (
-                            ThreadKind::Chief,
-                            "chief".into(),
+                            ThreadKind::Lead,
+                            "lead".into(),
                             chief,
                             None,
                             author,

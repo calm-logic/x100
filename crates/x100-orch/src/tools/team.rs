@@ -22,7 +22,7 @@ fn ceo_only(at: &At, what: &str) -> Result<(), Refusal> {
     if at.is_ceo() {
         Ok(())
     } else {
-        Err(format!("only the chief {what}"))
+        Err(format!("only the project lead {what}"))
     }
 }
 
@@ -47,7 +47,7 @@ pub(super) fn form(at: &At, leads: &[LeadSpec]) -> Result<Plan, Refusal> {
     }
     if leads.is_empty() {
         return Err(
-            "a team needs at least one lead, since the chief hands work only to leads. One is \
+            "a team needs at least one lead, since the project lead hands work only to leads. One is \
              enough for a small project: name it for the area of the work, such as Tech for a \
              web app or another technical project, Marketing, or Data for a data analysis"
                 .into(),
@@ -278,7 +278,7 @@ pub(super) fn write_spec(
 ) -> Result<Plan, Refusal> {
     ceo_only(
         at,
-        "updates the specs: propose new specs or spec updates to the chief with `message` or in \
+        "updates the specs: propose new specs or spec updates to the project lead with `message` or in \
          your `report`",
     )?;
     let revision = at.state.spec(kind).map_or(1, |s| s.spec.revision + 1);
@@ -429,13 +429,13 @@ pub(super) fn create_worker(
         return Err("a new worker needs a role".into());
     }
     if effort.is_some() && !at.is_ceo() {
-        return Err("leave `effort` out. The chief sets a worker's range with `set_effort`".into());
+        return Err("leave `effort` out. The project lead sets a worker's range with `set_effort`".into());
     }
     if budget.is_some() && !manager {
         return Err("only a manager worker (`manager: true`) can have its own budget".into());
     }
     if budget.is_some() && !at.is_ceo() {
-        return Err("only the chief assigns a separate spending budget".into());
+        return Err("only the project lead assigns a separate spending budget".into());
     }
     let max_concurrency = max_concurrency.unwrap_or(1);
     if max_concurrency == 0 {

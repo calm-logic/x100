@@ -297,7 +297,7 @@ fn chat(s: &ProjectState) -> Vec<String> {
                 let m = &s.message(*m).unwrap().message;
                 let who = match m.route {
                     Route::BuilderToCeo => "builder",
-                    _ => "chief",
+                    _ => "lead",
                 };
                 format!("{who}: {}", m.body)
             }

@@ -270,7 +270,7 @@ pub(crate) fn no_driver(
         None if queued => out.push(notice(
             clock,
             format!(
-                "The chief's next turn is queued: {}. It starts by itself when that clears; the \
+                "The project lead's next turn is queued: {}. It starts by itself when that clears; the \
                  Budget tab shows when.",
                 reasons(state, daemon, &why)
             ),
@@ -278,7 +278,7 @@ pub(crate) fn no_driver(
         None => out.push(notice(
             clock,
             format!(
-                "The chief is waiting for a driver: {}.",
+                "The project lead is waiting for a driver: {}.",
                 reasons(state, daemon, &why)
             ),
         )),
@@ -365,7 +365,7 @@ pub(crate) fn deadline_passed(
     vec![notice(
         clock,
         format!(
-            "The chief has waited for a driver past its deadline: {}. Nothing is given up: it \
+            "The project lead has waited for a driver past its deadline: {}. Nothing is given up: it \
              goes on waiting, and starts by itself once a driver can be found. The list of what \
              needs you says what would help.",
             reasons(state, daemon, why)
@@ -656,7 +656,7 @@ fn reasons(state: &ProjectState, daemon: &DaemonState, why: &[Incompatible]) -> 
                 login.0
             ),
             Incompatible::LoginKeptForManagers { login } => format!(
-                "the login at {} keeps its free slots for the chief and leads that have no \
+                "the login at {} keeps its free slots for the project lead and team leads that have no \
                  driver, so they can always review and merge",
                 login.0
             ),
@@ -940,7 +940,7 @@ mod tests {
         let parent = team.parent(agent).expect("it has a parent");
         let mut lead = agent;
         while team.parent(lead) != Some(state.project().unwrap().ceo) {
-            lead = team.parent(lead).expect("under the chief");
+            lead = team.parent(lead).expect("under the project lead");
         }
         let clock = FakeClock::new(Timestamp::from_millis(1_000_000));
         let wait = std::time::Duration::from_secs(60);

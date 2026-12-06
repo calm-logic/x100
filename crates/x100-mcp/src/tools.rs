@@ -121,7 +121,7 @@ pub(crate) const TOOLS: &[Spec] = &[
     Spec {
         tool: Tool::NewProject,
         name: "new_project",
-        about: "Create a ready project immediately. The chief starts on the first message.",
+        about: "Create a ready project immediately. The project lead starts on the first message.",
         params: &[
             req("kind", Kind::Text, "new, local or repository"),
             opt("name", Kind::Text, "Name for a new project."),
@@ -129,7 +129,7 @@ pub(crate) const TOOLS: &[Spec] = &[
             opt("provider", Kind::Text, "github or gitlab"),
             opt("owner", Kind::Text, "Repository owner or namespace."),
             opt("repo", Kind::Text, "Repository name."),
-            opt("message", Kind::Text, "The first message to the chief."),
+            opt("message", Kind::Text, "The first message to the project lead."),
         ],
     },
     Spec {
@@ -156,7 +156,7 @@ pub(crate) const TOOLS: &[Spec] = &[
     Spec {
         tool: Tool::Settings,
         name: "settings",
-        about: "Read a project's settings: Ask me about, the chat pick the chief runs on, \
+        about: "Read a project's settings: Ask me about, the chat pick the project lead runs on, \
                 budget, harness accounts and their models, merge review, check command, sandbox, reflection, remote repository, \
                 the after-merge command and its last run. \
                 Each line shows the `change` that `change_setting` takes for it.",
@@ -304,8 +304,8 @@ pub(crate) const TOOLS: &[Spec] = &[
     Spec {
         tool: Tool::Send,
         name: "send",
-        about: "Send a message to the project's chief, the only agent the builder talks to. It \
-                answers the chief's oldest open question unless \
+        about: "Send a message to the project's project lead, the only agent the builder talks to. It \
+                answers the project lead's oldest open question unless \
                 `in_reply_to` names another or `new_thread` is set. A path written with @ \
                 (@/a/path) is given to the project's agents to read and write. Returns the \
                 message's id; follow the answer with `wait`.",
@@ -320,7 +320,7 @@ pub(crate) const TOOLS: &[Spec] = &[
             opt(
                 "in_reply_to",
                 Kind::Text,
-                "The id (msg_...) of the chief's question this answers.",
+                "The id (msg_...) of the project lead's question this answers.",
             ),
             opt(
                 "new_thread",
@@ -335,7 +335,7 @@ pub(crate) const TOOLS: &[Spec] = &[
             opt(
                 "model",
                 Kind::Text,
-                "Picks the model the chief runs on, one `settings` lists, from this message on, \
+                "Picks the model the project lead runs on, one `settings` lists, from this message on, \
                  until picked again: the project keeps the pick, which `settings` shows as the \
                  chat pick. `auto` sets the pick back to Auto, where the router chooses. Left out \
                  with `effort` left out too, the pick stays as it is.",
@@ -343,7 +343,7 @@ pub(crate) const TOOLS: &[Spec] = &[
             opt(
                 "effort",
                 Kind::OneOf(&["low", "medium", "high", "max"]),
-                "Picks the effort the chief runs at, with `model` or alone, kept the same way. \
+                "Picks the effort the project lead runs at, with `model` or alone, kept the same way. \
                  Left out with a model named, the router chooses the effort.",
             ),
             opt(
@@ -359,21 +359,21 @@ pub(crate) const TOOLS: &[Spec] = &[
     Spec {
         tool: Tool::Chat,
         name: "chat",
-        about: "Read the chat with the chief, oldest first: each line's sequence number, who, and \
-                the text, with open questions marked. Ends with what the chief is doing now.",
+        about: "Read the chat with the project lead, oldest first: each line's sequence number, who, and \
+                the text, with open questions marked. Ends with what the project lead is doing now.",
         params: &[PROJECT, AFTER_SEQ],
     },
     Spec {
         tool: Tool::Activity,
         name: "activity",
         about: "An agent's live activity from its transcript: turns, what it wrote, each tool call \
-                and its result, with positions. The chief's unless `agent` is given.",
+                and its result, with positions. The project lead's unless `agent` is given.",
         params: &[
             PROJECT,
             opt(
                 "agent",
                 Kind::Text,
-                "The agent's id (agt_...). The chief by default.",
+                "The agent's id (agt_...). The project lead by default.",
             ),
             opt(
                 "after",
@@ -391,7 +391,7 @@ pub(crate) const TOOLS: &[Spec] = &[
         tool: Tool::Thread,
         name: "thread",
         about: "Search or read quoted evidence from the project's threads: agent threads (messages, \
-                thinking summaries, tool calls) and task, specification and chief threads. One call \
+                thinking summaries, tool calls) and task, specification and project lead threads. One call \
                 searches every thread kind, ranked, and each passage comes back with a reference \
                 (thread, agent, task, run, position, author, time). Use it to learn what was done \
                 before on an area, to find where work was left off, or to read a task's evidence. \
@@ -403,7 +403,7 @@ pub(crate) const TOOLS: &[Spec] = &[
         params: &[
             PROJECT,
             opt("query", Kind::Text, "Full-text words."),
-            opt("thread_kind", Kind::Text, "agent, chief, task or spec."),
+            opt("thread_kind", Kind::Text, "agent, lead, task or spec."),
             opt("kind", Kind::Text, "message, thinking, tool or subagent."),
             opt("thread", Kind::Text, "A returned thread id."),
             opt("agent", Kind::Text, "Agent id."),
@@ -454,7 +454,7 @@ pub(crate) const TOOLS: &[Spec] = &[
         tool: Tool::Comment,
         name: "comment",
         about: "Comment on a task (tsk_...), a specification (spc_...), a legacy spec item \
-                (spec:brd:<item>) or a file (fil_...). The agent that owns it, the chief for \
+                (spec:brd:<item>) or a file (fil_...). The agent that owns it, the project lead for \
                 specs, is woken to act on it and answers in the same thread. With `file` and \
                 `line`, it is on a line of a task's merge, reaches the agent that wrote the line, \
                 and goes with the merge if you send it back.",
@@ -584,7 +584,7 @@ pub(crate) const TOOLS: &[Spec] = &[
     Spec {
         tool: Tool::CreateTask,
         name: "create_task",
-        about: "Create tasks in order. The chief sees each creation in its inbox on its next turn. Reuse a request_id to retry a creation.",
+        about: "Create tasks in order. The project lead sees each creation in its inbox on its next turn. Reuse a request_id to retry a creation.",
         params: &[
             PROJECT,
             opt("title", Kind::Text, "Issue title."),
@@ -618,7 +618,7 @@ pub(crate) const TOOLS: &[Spec] = &[
     Spec {
         tool: Tool::UpdateTask,
         name: "update_task",
-        about: "Patch tasks in order. The chief sees each edit in its inbox on its next turn. A worker on the task receives its thread notice.",
+        about: "Patch tasks in order. The project lead sees each edit in its inbox on its next turn. A worker on the task receives its thread notice.",
         params: &[
             PROJECT,
             opt("task", Kind::Text, "Task id."),
@@ -659,7 +659,7 @@ pub(crate) const TOOLS: &[Spec] = &[
     Spec {
         tool: Tool::CreateSpecDocument,
         name: "create_spec_document",
-        about: "Create a specification document. The chief reads its notice at its next turn.",
+        about: "Create a specification document. The project lead reads its notice at its next turn.",
         params: &[
             PROJECT,
             req("title", Kind::Text, "Document title."),
@@ -669,7 +669,7 @@ pub(crate) const TOOLS: &[Spec] = &[
     Spec {
         tool: Tool::CreateSpec,
         name: "create_spec",
-        about: "Write a specification. The chief sees the revision in its inbox on its next turn.",
+        about: "Write a specification. The project lead sees the revision in its inbox on its next turn.",
         params: &[
             PROJECT,
             req("document", Kind::Text, "Document id."),
@@ -686,7 +686,7 @@ pub(crate) const TOOLS: &[Spec] = &[
     Spec {
         tool: Tool::UpdateSpec,
         name: "update_spec",
-        about: "Revise the named fields of a specification. The chief sees the revision in its inbox on its next turn.",
+        about: "Revise the named fields of a specification. The project lead sees the revision in its inbox on its next turn.",
         params: &[
             PROJECT,
             req("spec", Kind::Text, "Specification id."),
@@ -724,7 +724,7 @@ pub(crate) const TOOLS: &[Spec] = &[
     Spec {
         tool: Tool::ReviewReport,
         name: "review_report",
-        about: "Approve or cancel a report that waits on your review: the chief's report on your \
+        about: "Approve or cancel a report that waits on your review: the project lead's report on your \
                 own task, which stays In review when it reports the work failed. `approve` lands \
                 what the task holds, if anything, and it is Done; `cancel` closes it Cancelled \
                 with `reason`. `inbox` lists the reports waiting on you.",
@@ -907,7 +907,7 @@ pub(crate) const TOOLS: &[Spec] = &[
     Spec {
         tool: Tool::Team,
         name: "team",
-        about: "The project's agents as a tree under the chief: each one's id, role, state, task, \
+        about: "The project's agents as a tree under the project lead: each one's id, role, state, task, \
                 and the driver it runs on (harness, model, effort).",
         params: &[PROJECT],
     },
@@ -917,13 +917,13 @@ pub(crate) const TOOLS: &[Spec] = &[
         about: "An agent's memory in its two tiers, as separate sections: its long-term notes with \
                 their text, and its short-term scratchpad (entries that expire, with the bounds \
                 and when each lapses). Each section ends with its history from the log, \
-                promotions and prunes included. The chief's unless `agent` is given.",
+                promotions and prunes included. The project lead's unless `agent` is given.",
         params: &[
             PROJECT,
             opt(
                 "agent",
                 Kind::Text,
-                "The agent's id (agt_...). The chief by default.",
+                "The agent's id (agt_...). The project lead by default.",
             ),
         ],
     },
@@ -1017,7 +1017,7 @@ pub(crate) const TOOLS: &[Spec] = &[
         name: "wait",
         about: "Wait until something new happens in the project, then say what changed: new chat \
                 lines, a one-line log summary and new inbox items. `until` picks what counts: any \
-                event (the default), a line in the chat that is not yours (the chief's or \
+                event (the default), a line in the chat that is not yours (the project lead's or \
                 x100's), something new waiting for you, or the team going idle. Gives up after \
                 `timeout_secs` (default 60) and says so. Pass the sequence number it ends with as \
                 `after` next time to follow the work without polling.",

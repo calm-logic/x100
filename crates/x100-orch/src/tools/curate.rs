@@ -112,7 +112,7 @@ pub(super) fn cancel(at: &At, task: TaskId, reason: &str) -> Result<Plan, Refusa
         .is_some_and(|a| a.delegated_by(Party::Agent(me)));
     if !at.is_ceo() && !reviewer && !at.state.holds_branch(me, task) && owner != Some(me) {
         let owner = owner.map_or_else(
-            || "the chief".to_owned(),
+            || "the project lead".to_owned(),
             |a| who(at.state, Party::Agent(a)),
         );
         return Err(format!(
@@ -235,7 +235,7 @@ pub(super) fn reassign(at: &At, task: TaskId, to: AgentId) -> Result<Plan, Refus
     let me = at.id();
     if a.reviewer() != Party::Agent(me) && !at.is_ceo() {
         return Err(format!(
-            "you do not review task {task}: its reviewer, {}, or the chief reassigns it",
+            "you do not review task {task}: its reviewer, {}, or the project lead reassigns it",
             who(at.state, a.reviewer())
         ));
     }

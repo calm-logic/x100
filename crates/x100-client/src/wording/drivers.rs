@@ -35,7 +35,7 @@ pub fn incompatible(n: &Names, why: &Incompatible) -> String {
         Incompatible::MachineFull { .. } => "the machine is full".into(),
         Incompatible::LoginFull { login } => format!("the login at {} is full", login.0),
         Incompatible::LoginKeptForManagers { login } => format!(
-            "the login at {} keeps its last slots for the chief and leads",
+            "the login at {} keeps its last slots for the project lead and team leads",
             login.0
         ),
         Incompatible::Budget(b) => match b {
@@ -328,15 +328,15 @@ pub(super) fn rating(n: &Names, r: &ChiefRating) -> String {
             confidence,
             ..
         } => format!(
-            "Rated {what} {}, {}% sure: the chief gets {asks}",
+            "Rated {what} {}, {}% sure: the project lead gets {asks}",
             words::difficulty(*difficulty),
             confidence.value()
         ),
         Rated::NotConnected => {
-            format!("Did not rate {what}, as no decision model is connected: the chief gets {asks}")
+            format!("Did not rate {what}, as no decision model is connected: the project lead gets {asks}")
         }
         Rated::NoAnswer { why, .. } => format!(
-            "Could not rate {what} ({}): the chief gets {asks}",
+            "Could not rate {what} ({}): the project lead gets {asks}",
             snippet(why)
         ),
     }

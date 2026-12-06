@@ -352,7 +352,7 @@ fn project_facts(s: &ProjectState) -> Map<String, Value> {
         "name": p.name(),
         "intent": p.identity.intent,
         "code_dir": p.code_dir,
-        "chief": p.ceo.to_string(),
+        "lead": p.ceo.to_string(),
         "settings": serde_json::to_value(&p.settings).unwrap(),
         "preview": p.preview,
         "homebox": p.homebox.is_some(),

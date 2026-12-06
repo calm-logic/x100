@@ -294,7 +294,7 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
         P::SettingChanged(change) => setting(n, change),
         P::PreviewSet { url } => format!("Set the preview address to {url}"),
         P::AgentAdded(a) => match &a.position {
-            Position::Ceo { .. } => "Started the chief".into(),
+            Position::Ceo { .. } => "Started the project lead".into(),
             Position::Lead { effort, budget } => format!(
                 "Brought in a {} lead, effort {} to {}, budget {}",
                 a.role,
@@ -308,16 +308,16 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
         },
         P::Agent { agent, event } => agent_event(n, *agent, event),
         P::ChatPickSet(Some(pick)) if pick.fix_subagents => format!(
-            "Picked {} for the chief, with every other agent fixed to its model, until the pick \
+            "Picked {} for the project lead, with every other agent fixed to its model, until the pick \
              is changed",
             words::chat_pick_alone(pick)
         ),
         P::ChatPickSet(Some(pick)) => format!(
-            "Picked {} for the chief, until the pick is changed",
+            "Picked {} for the project lead, until the pick is changed",
             words::chat_pick_alone(pick)
         ),
         P::ChatPickSet(None) => {
-            "Set the chief back to Auto: the router chooses its model and effort once its \
+            "Set the project lead back to Auto: the router chooses its model and effort once its \
              driver's warm period is over"
                 .into()
         }
@@ -537,7 +537,7 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
         P::Task { task, event } => task_event(n, *task, event),
         P::MessageSent(m) => match m.route {
             x100_core::message::Route::BuilderToCeo => {
-                format!("Wrote to the chief: {}", snippet(&m.body))
+                format!("Wrote to the project lead: {}", snippet(&m.body))
             }
             x100_core::message::Route::CeoToBuilder => {
                 format!("Wrote to the builder: {}", snippet(&m.body))
@@ -894,7 +894,7 @@ fn setting(n: &Names, change: &SettingChange) -> String {
             "Turned off remote repository sync (auto-pull and auto-push paused)".into()
         }
         SettingChange::ReshapeTeam(true) => {
-            "Let the chief change the team itself from its reflections".into()
+            "Let the project lead change the team itself from its reflections".into()
         }
         SettingChange::ReshapeTeam(false) => {
             "Left changes to the team to the builder's approval".into()

@@ -267,7 +267,7 @@ methods! {
     /// Creates a named project with its repository ready for work. The source names a new
     /// project, an existing folder, or a repository to clone. A provider clone needs an
     /// authenticated local CLI connected in Settings. Creation requires an available harness.
-    /// The first message starts the chief.
+    /// The first message starts the project lead.
     CreateProject, "projects.create", CreateProject => ProjectCreated, [Rejected, Unavailable];
 
     /// Renames a project. Its intent and code directory stay.
@@ -299,7 +299,7 @@ methods! {
     /// Sets the project's objective, changes it, or clears it with `null`: a command the daemon
     /// runs as the builder, outside every sandbox, on a copy of the project's main branch at the
     /// end of each round, which prints its score as the last line of its output. Setting one
-    /// opens a round when none is going and gives the chief a task for it; a change to an open
+    /// opens a round when none is going and gives the project lead a task for it; a change to an open
     /// round's objective holds from the next round. Clearing it drops an open round. Before the
     /// project is set up, and while a round is being scored, it is `wrong_state`; an objective
     /// that fails its checks, or whose round budget is more than the project's, is `rejected`.
@@ -332,8 +332,8 @@ methods! {
     /// `wrong_state` when the project has no after-merge command or a run is under way.
     RunAfterMerge, "projects.run_after_merge", RunAfterMerge => AfterMergeRunning, [NotFound, WrongState];
 
-    /// Reflect now: delegates a reflection task to the chief over the signals since the last one.
-    /// It runs beside the chief's other work. `wrong_state` before the project is set up, and
+    /// Reflect now: delegates a reflection task to the project lead over the signals since the last one.
+    /// It runs beside the project lead's other work. `wrong_state` before the project is set up, and
     /// while another reflection is still open.
     Reflect, "projects.reflect", Reflect => Reflecting, [NotFound, WrongState, Unavailable];
 
@@ -358,16 +358,16 @@ methods! {
     /// Resuming a project starts its work again. Answered once every driver has ended.
     StopEverything, "daemon.stop_everything", StopEverything => Done, [];
 
-    /// Sends a message to the chief, with files already uploaded attached. The builder talks to no
-    /// one else. A message opens no task: the chief answers it in the chat, adds it to work under
+    /// Sends a message to the project lead, with files already uploaded attached. The builder talks to no
+    /// one else. A message opens no task: the project lead answers it in the chat, adds it to work under
     /// way, or opens new work in the task tree. Each path the body names with `@` (`@/a/path`,
     /// `@~/a/path`, or quoted, `@"/a path"`) is granted read-write to every sandbox of the project
-    /// as the message arrives, before the chief's turn on it, and the answer and a notice in the
+    /// as the message arrives, before the project lead's turn on it, and the answer and a notice in the
     /// chat say where each leads. One that does not exist, that is, holds or leads to a
     /// credential location, x100's own data or the project's own folder, or that is written
     /// without quotes and could be read as a longer path that exists too, is `rejected` naming
     /// why, and the message is not sent. `pick`, the model and effort the builder picked for the
-    /// chief, becomes the project's pick (`project.chat_pick`) from this message on, the chief's
+    /// project lead, becomes the project's pick (`project.chat_pick`) from this message on, the project lead's
     /// only pin; an empty pick is Auto, and no `pick` leaves it as it is. With `fix_subagents` and
     /// a model, every other agent of the project runs on that model too, each at its own effort;
     /// left out, it is off. A model no allowed harness offers is `rejected`.
@@ -380,7 +380,7 @@ methods! {
     RevokeAccess, "projects.revoke_access", RevokeAccess => Done, [NotFound];
 
     /// Comments on a task at any level (evidence shares its task's thread), a specific spec item
-    /// (`spec:<brd|prd|add>:<item>`), or an uploaded file. The agent that owns it (the chief for
+    /// (`spec:<brd|prd|add>:<item>`), or an uploaded file. The agent that owns it (the project lead for
     /// spec items) is woken to act on the comment and answer in the same thread. With `at`, the
     /// comment is on a line of the task's merge as `merges.diff` showed it, a line it leaves or,
     /// with `removed`, one it removes, and goes to the agent the branches' history says wrote the
@@ -431,7 +431,7 @@ methods! {
     /// `set_task_size` tool, and only a task's delegator may.
     ChangeTaskSize, "tasks.set_size", ChangeTaskSize => Done, [NotFound, WrongState, Rejected];
 
-    /// The builder approves or cancels a report that waits on its review: the chief's report on
+    /// The builder approves or cancels a report that waits on its review: the project lead's report on
     /// the builder's own task, which stays In review when it reports the work failed. Approving
     /// lands what the task holds, if anything, and the task is Done once it has landed;
     /// cancelling closes it Cancelled with the reason. A task whose report waits on anyone else's
@@ -502,7 +502,7 @@ methods! {
     SetAppearance, "agents.set_appearance", SetAppearance => Done, [NotFound, WrongState];
 
     /// Reverts a change to the team from its history, named by the event that made it. The
-    /// change that undoes it is worked out from the log and applied as one event, and the chief
+    /// change that undoes it is worked out from the log and applied as one event, and the project lead
     /// is told. A change the team has moved on from, because an agent it touched is at work,
     /// has moved or has had its charter rewritten since, or one already reverted, is
     /// `wrong_state` with why. The first team is not reverted.
@@ -511,7 +511,7 @@ methods! {
     /// Replaces the driver acting for an agent. The work hands off the way any handoff does.
     ReplaceDriver, "agents.replace_driver", ReplaceDriver => Done, [NotFound, WrongState];
 
-    /// Sends a builder message to the named agent through its inbox. The chief is spoken to in the
+    /// Sends a builder message to the named agent through its inbox. The project lead is spoken to in the
     /// project's chat, so a message to it is the same as `chat.send`.
     SteerAgent, "agents.steer", SteerAgent => Done, [NotFound, Rejected];
 

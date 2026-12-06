@@ -111,8 +111,8 @@ impl RoleGroup {
 
     pub fn label(self) -> &'static str {
         match self {
-            RoleGroup::Chief => "Chief",
-            RoleGroup::Leads => "Leads",
+            RoleGroup::Chief => "Project lead",
+            RoleGroup::Leads => "Team leads",
             RoleGroup::Workers => "Workers",
         }
     }

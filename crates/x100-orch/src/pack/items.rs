@@ -339,7 +339,7 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                 }
                 text.push_str(&format!(
                     "\nRaised by: {by}\n{}{}\nIt is planned work under yours. Hand it out with \
-                     `delegate` when its turn comes, or leave it planned. The chief takes up one \
+                     `delegate` when its turn comes, or leave it planned. The project lead takes up one \
                      under finished work with `start_task`.",
                     t.task.ask,
                     attachments(state, &t.task.attachments)
@@ -451,7 +451,7 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
                  assignee's branch and in its worktree. It stays stopped until the builder starts \
                  it again; you cannot. No report on it comes meanwhile: carry on with your \
                  other work. If the work must go on without it, tell your delegator, or for the \
-                 chief, the builder."
+                 project lead, the builder."
             )
         }
         InboxItem::Nudge { task, turns } => format!(
@@ -753,7 +753,7 @@ fn comment_text(state: &ProjectState, on: &Target, id: CommentId) -> String {
     let chief = state.project().map(|p| p.ceo);
     text.push_str(if matches!(on, Target::SpecItem { .. } | Target::Spec(_)) {
         "\nReview this comment on the specification. If it changes the requirement, update the \
-         spec (with `upsert_spec` or `write_spec` as chief) and update any affected tasks or notify \
+         spec (with `upsert_spec` or `write_spec` as project lead) and update any affected tasks or notify \
          the relevant worker via task comments, then reply in this thread with `comment` and \
          `in_reply_to` if a response is needed."
     } else if finished && state.comment_route(on.clone()) == chief {

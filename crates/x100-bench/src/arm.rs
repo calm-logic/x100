@@ -44,9 +44,9 @@ impl Arm {
     pub fn describe(self) -> &'static str {
         match self {
             Arm::Solo => "one coding agent, outside x100, told each round to improve the score",
-            Arm::Fixed => "x100 with the first team the chief forms, never changed, reflection off",
+            Arm::Fixed => "x100 with the first team the project lead forms, never changed, reflection off",
             Arm::Evolving => {
-                "x100 with reflection at each round's end and on a stall, and the chief allowed \
+                "x100 with reflection at each round's end and on a stall, and the project lead allowed \
                  to reshape the team itself"
             }
         }
@@ -95,13 +95,13 @@ impl Arm {
 /// the comparison. The report shows it, and `docs/BENCHMARK.md` holds it word for word.
 pub(crate) const SOLO_DIFFERS: [(&str, &str); 9] = [
     (
-        "It is one agent with no team, no tools of x100's and no chief.",
-        "Fair: it is what the arm is. x100's chief always works through a lead, so solo runs \
+        "It is one agent with no team, no tools of x100's and no project lead.",
+        "Fair: it is what the arm is. x100's project lead always works through a lead, so solo runs \
          outside x100, on x100's own driver, sandbox, vault, proxy and gate rules.",
     ),
     (
         "It works at one fixed effort, Medium, every turn.",
-        "Costs: the x100 arms choose an effort per lead within a range, and the chief's is rated \
+        "Costs: the x100 arms choose an effort per lead within a range, and the project lead's is rated \
          from the brief, so they can spend less on easy work and more on hard; solo cannot.",
     ),
     (
@@ -143,8 +143,8 @@ pub(crate) const SOLO_DIFFERS: [(&str, &str); 9] = [
     ),
     (
         "It is told the score and the failures' names after each round directly, not through a \
-         round's report and a chief.",
-        "Fair: it is told what the x100 chief is told, the count and at most nineteen names, never \
+         round's report and a project lead.",
+        "Fair: it is told what the x100 project lead is told, the count and at most nineteen names, never \
          a step.",
     ),
 ];

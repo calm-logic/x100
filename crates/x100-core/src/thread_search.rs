@@ -10,7 +10,7 @@ use crate::time::Timestamp;
 #[serde(rename_all = "snake_case")]
 pub enum ThreadKind {
     Agent,
-    Chief,
+    Lead,
     Task,
     Spec,
 }

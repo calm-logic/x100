@@ -129,7 +129,7 @@ impl SpecDocModel {
                         || "builder".into(),
                         |id| {
                             p.agent(id)
-                                .map_or_else(|| "chief".into(), |a| a.role.clone())
+                                .map_or_else(|| "lead".into(), |a| a.role.clone())
                         },
                     ),
                     revision: rec.doc.revision,
@@ -384,7 +384,7 @@ impl Render for SpecsView {
                 .text_size(px(theme::TEXT))
                 .text_color(theme::dim())
                 .child(format!(
-                    "The {} is not written yet. The chief writes and updates the project's specs, incorporating proposals from its leads.",
+                    "The {} is not written yet. The project lead writes and updates the project's specs, incorporating proposals from its leads.",
                     words::spec_name(open).to_lowercase()
                 ))
                 .into_any_element(),

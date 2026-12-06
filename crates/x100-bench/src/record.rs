@@ -106,7 +106,7 @@ pub enum RoundEnding {
 impl RoundEnding {
     pub fn words(self) -> &'static str {
         match self {
-            RoundEnding::Reported => "the chief reported its work",
+            RoundEnding::Reported => "the project lead reported its work",
             RoundEnding::TurnEnded => "the agent ended its turn",
             RoundEnding::Budget => "it spent its budget",
             RoundEnding::Time => "its time ran out",

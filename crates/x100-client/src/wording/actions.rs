@@ -483,7 +483,7 @@ pub fn kind(kind: ActionKind) -> &'static str {
         ActionKind::ChangeCredentials => "a credentials change",
         ActionKind::ForcePush => "a force push",
         ActionKind::TeamChange => "a team change",
-        ActionKind::TeamChangeByChief => "the chief's own team change",
+        ActionKind::TeamChangeByChief => "the project lead's own team change",
         ActionKind::Merge => "a merge",
         ActionKind::PathAccess => "a request for a path",
         ActionKind::Other => "something else",

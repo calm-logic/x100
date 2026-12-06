@@ -88,7 +88,7 @@ const TALLEST: f32 = 720.;
 
 impl Composer {
     pub fn new(session: Entity<Session>, project: ProjectId, cx: &mut Context<Self>) -> Self {
-        let input = cx.new(|cx| TextInput::new("Write to the chief", true, cx));
+        let input = cx.new(|cx| TextInput::new("Write to the project lead", true, cx));
         let subscription = cx.subscribe(&input, |this, _, event, cx| {
             if *event == InputEvent::Submit {
                 this.send(cx);

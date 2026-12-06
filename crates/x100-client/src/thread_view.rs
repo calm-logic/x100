@@ -433,7 +433,7 @@ pub fn with_posts_from(
                     if let Some(m) = project.message(*id) {
                         let who = match m.message.route {
                             Route::BuilderToCeo => "You",
-                            Route::CeoToBuilder => "Chief",
+                            Route::CeoToBuilder => "Project lead",
                             _ => "x100",
                         };
                         posts.push(message(m, who));
@@ -450,7 +450,7 @@ pub fn with_posts_from(
                         key: format!("report:{}", entry.seq.0),
                         item: Item::Posted(Posted {
                             author: format!(
-                                "Chief report on {} · {}",
+                                "Project lead report on {} · {}",
                                 project
                                     .task(*task)
                                     .map_or("a task", |t| t.task.title.as_str()),
@@ -1316,7 +1316,7 @@ mod post_order_tests {
             .messages()
             .find(|m| m.message.route == x100_core::message::Route::BuilderToCeo)
             .map(|m| (m.at, crate::questions::display(&m.message)))
-            .expect("the builder wrote to the chief");
+            .expect("the builder wrote to the project lead");
         (project, ceo, at, format!("You: {text}"))
     }
 

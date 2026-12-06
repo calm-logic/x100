@@ -424,7 +424,7 @@ fn not_answered(state: &ProjectState, messages: &[MessageId]) -> String {
         .map(|m| format!("\"{}\"", clip(&m.message.body)))
         .collect();
     format!(
-        "The chief ended its turns without answering {}. Ask again, or see the Log for what it \
+        "The project lead ended its turns without answering {}. Ask again, or see the Log for what it \
          did.",
         quoted.join(" and ")
     )

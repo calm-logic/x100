@@ -179,7 +179,7 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
             outcome.words()
         ),
         WaitingKind::Question { message } => format!(
-            "The chief asks: {}",
+            "The project lead asks: {}",
             project
                 .message(*message)
                 .map_or_else(String::new, |m| wording::snippet(&m.message.body))
@@ -226,7 +226,7 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
                 )
             }
             Stuck::Unanswered { messages } => format!(
-                "The chief stopped without answering {} of your messages",
+                "The project lead stopped without answering {} of your messages",
                 messages.len()
             ),
             Stuck::WaitedTooLong { why } => {
@@ -413,7 +413,7 @@ mod tests {
             .state()
             .live_drivers()
             .find(|d| d.driver.agent == f.ceo)
-            .expect("the chief has a live driver")
+            .expect("the project lead has a live driver")
             .driver
             .id;
         b.advance(Duration::from_secs(60));

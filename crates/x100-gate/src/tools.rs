@@ -215,13 +215,13 @@ fn chief_reshapes(
     // A turn running when the pause landed is left to end, so its call can still come in.
     if state.is_paused() {
         return Err(
-            "the project is paused, and the chief changes the team itself only while it \
+            "the project is paused, and the project lead changes the team itself only while it \
              runs"
                 .into(),
         );
     }
     let Some(open) = state.open_reflection() else {
-        return Err("the chief reshapes the team itself only from a reflection".into());
+        return Err("the project lead reshapes the team itself only from a reflection".into());
     };
     if signals.is_empty() {
         return Err("it cites none of the signals its reflection was given".into());
@@ -240,7 +240,7 @@ fn chief_reshapes(
     let cited = signals.iter().collect::<BTreeSet<_>>().len();
     if cited > CHIEF_SIGNALS {
         return Err(format!(
-            "it cites {cited} signals, and a change the chief makes itself cites at most \
+            "it cites {cited} signals, and a change the project lead makes itself cites at most \
              {CHIEF_SIGNALS}"
         ));
     }
@@ -253,7 +253,7 @@ fn chief_reshapes(
     }
     if changes.len() > CHIEF_CHANGES {
         return Err(format!(
-            "it makes {} changes, and the chief makes at most {CHIEF_CHANGES} at once itself",
+            "it makes {} changes, and the project lead makes at most {CHIEF_CHANGES} at once itself",
             changes.len()
         ));
     }
@@ -278,7 +278,7 @@ fn chief_reshapes(
         if budget < CHIEF_LEAST_BUDGET {
             return Err(format!(
                 "a lead it adds would have {} millionths of a dollar, under the {} a lead the \
-                 chief adds itself is given at least",
+                 project lead adds itself is given at least",
                 budget.micros(),
                 CHIEF_LEAST_BUDGET.micros()
             ));
@@ -296,7 +296,7 @@ fn chief_reshapes(
     let after = leads + joining - leaving;
     if after > CHIEF_LEADS && after > leads {
         return Err(format!(
-            "it would leave {after} leads, and the chief takes the team past {CHIEF_LEADS} leads \
+            "it would leave {after} leads, and the project lead takes the team past {CHIEF_LEADS} leads \
              only with the builder"
         ));
     }

@@ -503,7 +503,7 @@ async fn new_project(c: &Client, a: &Args) -> Result<String, String> {
         let sent = c.send_chat(id, m, vec![], None).await.map_err(failed)?;
         let seq = message_seq(c, id, sent).await;
         out.push_str(&format!(
-            " Sent the first message, {sent}. Follow the chief's answer with `wait` \
+            " Sent the first message, {sent}. Follow the project lead's answer with `wait` \
              project={id} after={seq} until=chat."
         ));
     }
@@ -850,7 +850,7 @@ async fn memory(c: &Client, a: &Args) -> Result<String, String> {
         None => read(c, a, |p, _| {
             p.project()
                 .map(|x| x.ceo)
-                .ok_or("the chief is not there yet".into())
+                .ok_or("the project lead is not there yet".into())
         })?,
     };
     let memories = c.list_memories(project, agent).await.map_err(failed)?;
@@ -943,7 +943,7 @@ async fn activity(c: &Client, a: &Args) -> Result<String, String> {
         None => read(c, a, |p, _| {
             p.project()
                 .map(|x| x.ceo)
-                .ok_or("the chief is not there yet".into())
+                .ok_or("the project lead is not there yet".into())
         })?,
     };
     let limit = a.number("limit").unwrap_or(60).clamp(1, 500) as usize;

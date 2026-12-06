@@ -791,7 +791,7 @@ impl ProjectState {
         });
         self.agents.insert(
             ceo,
-            AgentRecord::new(ceo, "Chief", charter, at, Appearance::default()),
+            AgentRecord::new(ceo, "Lead", charter, at, Appearance::default()),
         );
         self.ensure_local_environment();
         for part in [

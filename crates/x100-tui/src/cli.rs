@@ -642,12 +642,12 @@ async fn chat(client: &Client, id: ProjectId, follow: Follow) -> Result<(), Stop
                                 let who = match m.message.route {
                                     Route::BuilderToCeo => "you",
                                     Route::DaemonToBuilder => "x100",
-                                    _ => "chief",
+                                    _ => "lead",
                                 };
                                 format!("{}\t{who}\t{}", e.seq.0, field(&m.message.body))
                             }
                             ChatItem::Report { task, report } => format!(
-                                "{}\tchief\tReport on \u{201c}{}\u{201d}: {}",
+                                "{}\tlead\tReport on \u{201c}{}\u{201d}: {}",
                                 e.seq.0,
                                 field(
                                     &p.task(*task)

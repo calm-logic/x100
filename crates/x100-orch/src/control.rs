@@ -113,7 +113,7 @@ pub(crate) fn stop(
     {
         events.push(crate::route::notice(
             clock,
-            "You stopped the chief and the work under it. It reads nothing you write and starts no \
+            "You stopped the project lead and the work under it. It reads nothing you write and starts no \
              turn until you start it again, from the list of what needs you; what you write waits \
              in its inbox until then."
                 .into(),
@@ -246,7 +246,7 @@ mod tests {
             !events
                 .iter()
                 .any(|(_, e)| matches!(e, ProjectEvent::MessageSent(_))),
-            "a stop that holds a lead and not the chief says nothing in the chat"
+            "a stop that holds a lead and not the project lead says nothing in the chat"
         );
     }
 }

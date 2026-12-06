@@ -344,7 +344,7 @@ impl Render for ObjectivePart {
                  round and the team can climb a number."
                     .into()
             }
-            None => "None set. Available once the chief has set the project up.".into(),
+            None => "None set. Available once the project lead has set the project up.".into(),
         };
 
         let dir_value = (!self.dir.is_empty()).then(|| self.dir.clone());

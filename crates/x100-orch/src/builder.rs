@@ -64,7 +64,7 @@ fn ceo(state: &ProjectState) -> Result<AgentId, Refused> {
     state
         .project()
         .map(|p| p.ceo)
-        .ok_or_else(|| Refused::NotFound("the project has no chief".into()))
+        .ok_or_else(|| Refused::NotFound("the project has no project lead".into()))
 }
 
 /// A task the builder delegates to the CEO, at the top of the tree. `title` is what the builder

@@ -306,7 +306,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
                     id(
                         TaskId::PREFIX,
                         "The task it belongs to, such as the epic or story a bug is in. Leave it \
-                         out only for the chief's new work at the top of the tree.",
+                         out only for the project lead's new work at the top of the tree.",
                     ),
                 ),
                 ("serves", spec_part()),
@@ -340,7 +340,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 "task",
                 id(
                     TaskId::PREFIX,
-                    "A Pending task assigned to you; for the chief, also a planned task at the \
+                    "A Pending task assigned to you; for the project lead, also a planned task at the \
                      top of the tree, or one under finished work.",
                 ),
             )],
@@ -596,7 +596,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 ),
                 (
                     "thread_kind",
-                    json!({"type":"string","description":"agent, chief, task or spec."}),
+                    json!({"type":"string","description":"agent, lead, task or spec."}),
                 ),
                 (
                     "kind",
@@ -738,11 +738,11 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 ),
                 (
                     "effort",
-                    effort_range("Effort range for this worker (chief only; otherwise inherited)."),
+                    effort_range("Effort range for this worker (project lead only; otherwise inherited)."),
                 ),
                 (
                     "budget",
-                    money("Optional spending budget for a manager worker (chief only)."),
+                    money("Optional spending budget for a manager worker (project lead only)."),
                 ),
                 (
                     "max_concurrency",
@@ -1353,7 +1353,7 @@ fn progress() -> Value {
 fn recipient() -> Value {
     one_of(
         vec![
-            unit("builder", "The builder, reachable by the chief."),
+            unit("builder", "The builder, reachable by the project lead."),
             variant(
                 "agent",
                 id(AgentId::PREFIX, "Your manager or an agent below you."),
@@ -1413,7 +1413,7 @@ fn delegatee() -> Value {
                         (
                             "effort",
                             effort_range(
-                                "Leave it out: a new worker has your range, and the chief changes it with `set_effort`.",
+                                "Leave it out: a new worker has your range, and the project lead changes it with `set_effort`.",
                             ),
                         ),
                         (
@@ -1531,7 +1531,7 @@ fn spec_part() -> Value {
         ],
     );
     part["description"] = json!(
-        "A section or specific line item of a spec this task serves. The chief's work at the top \
+        "A section or specific line item of a spec this task serves. The project lead's work at the top \
          of the tree links to at least one, and any subtask may link to specific line items too."
     );
     part

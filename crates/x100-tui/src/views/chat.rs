@@ -6,7 +6,7 @@ pub fn page(c: &Ctx, thread: Option<&crate::thread::ThreadUi>) -> Page {
     let mut page = thread.map_or_else(Page::new, |t| super::thread::timeline(c, t, true));
     if c.p.chat().is_empty() {
         page.text(
-            "Tell the chief what you want built. Sending your first message starts the work.",
+            "Tell the project lead what you want built. Sending your first message starts the work.",
         );
     }
     let cards = x100_client::questions::cards(c.p);

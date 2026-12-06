@@ -164,7 +164,7 @@ fn section_arms(h: &mut String, task: &Task, by_arm: &BTreeMap<Arm, Vec<&RunResu
     );
     h.push_str(
         "<tr><th>Arm</th><th>What it is</th><th>Budget</th><th>Round</th><th>Model</th>\
-         <th>Approval level</th><th>Reflection</th><th>Chief reshapes the team</th></tr>\n",
+         <th>Approval level</th><th>Reflection</th><th>Project lead reshapes the team</th></tr>\n",
     );
     for (arm, runs) in by_arm {
         let g = &runs[0].given;
@@ -439,7 +439,7 @@ fn section_run(h: &mut String, arm: Arm, r: &RunResult) {
         by_budget(r)
     );
     if let Some(c) = &r.chief {
-        let _ = writeln!(h, "<p class=\"muted\">The chief's model: {}.</p>", esc(c));
+        let _ = writeln!(h, "<p class=\"muted\">The project lead's model: {}.</p>", esc(c));
     }
     if let Some(c) = &r.cache {
         let rate = c

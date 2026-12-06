@@ -375,7 +375,7 @@ const TOP_NEEDS_A_SPEC: &str = "A task at the top of the tree names the part(s) 
      is for. Give `spec_links` (or `serves`): the spec, and its section heading and/or specific \
      line item. Work that is part of another task goes under that task with `parent` instead.";
 
-const ONLY_MANAGERS_RAISE: &str = "Only managers (chief, leads, and manager workers) raise \
+const ONLY_MANAGERS_RAISE: &str = "Only managers (the project lead, team leads and manager workers) raise \
      tasks. The steps of your own work are progress on your task: note them with `update_task`. \
      If you find a bug or follow-up outside your task, comment on your task thread (or include it \
      in your `report`) so your manager can raise a task if needed.";
@@ -383,7 +383,7 @@ const ONLY_MANAGERS_RAISE: &str = "Only managers (chief, leads, and manager work
 /// Why an agent other than the chief cannot open work at the top, with the task its own work is
 /// part of, which is where an idea of its usually belongs.
 fn not_at_the_top(state: &ProjectState, agent: x100_core::id::AgentId) -> String {
-    let head = "Only the chief opens work at the top of the tree. Raise it under the task it \
+    let head = "Only the project lead opens work at the top of the tree. Raise it under the task it \
                 belongs to with `parent`";
     let epic = state
         .current_task(agent)

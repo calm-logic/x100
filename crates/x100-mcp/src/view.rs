@@ -113,10 +113,10 @@ pub fn projects(s: &Snapshot) -> String {
 /// The chief's state in one line, for the end of the chat and of a wait.
 pub fn chief(p: &ProjectState) -> String {
     let Some(ceo) = p.project().map(|x| x.ceo) else {
-        return "The chief is not there yet.".into();
+        return "The project lead is not there yet.".into();
     };
     let Some(a) = p.agent(ceo) else {
-        return "The chief is not there yet.".into();
+        return "The project lead is not there yet.".into();
     };
     let doing = match p.current_task(ceo) {
         Some(t) => format!(", on {}", task_named(p, t.task.id)),
@@ -128,7 +128,7 @@ pub fn chief(p: &ProjectState) -> String {
         ""
     };
     format!(
-        "Chief ({ceo}): {}{doing}.{paused} Its live steps: `activity`.",
+        "Project lead ({ceo}): {}{doing}.{paused} Its live steps: `activity`.",
         words::agent_state(&a.state)
     )
 }
@@ -146,7 +146,7 @@ pub(crate) fn chat_lines(p: &ProjectState, after: Option<Seq>) -> Vec<String> {
                     let who = match m.message.route {
                         Route::BuilderToCeo => "you",
                         Route::DaemonToBuilder => "x100",
-                        _ => "chief",
+                        _ => "lead",
                     };
                     let mut tags = Vec::new();
                     if open.contains(id) {
@@ -176,7 +176,7 @@ pub(crate) fn chat_lines(p: &ProjectState, after: Option<Seq>) -> Vec<String> {
                     )
                 }
                 ChatItem::Report { task, report } => format!(
-                    "#{} chief reports on {}: {}",
+                    "#{} project lead reports on {}: {}",
                     e.seq.0,
                     task_named(p, *task),
                     block(&report.summary)
@@ -202,7 +202,7 @@ pub fn specs(p: &ProjectState) -> String {
     let mut docs: Vec<_> = p.spec_docs().collect();
     docs.sort_by_key(|d| (d.at, d.doc.id));
     if docs.is_empty() {
-        return "No specs yet: the chief writes them.".into();
+        return "No specs yet: the project lead writes them.".into();
     }
     let mut out = String::new();
     for d in docs {
@@ -946,7 +946,7 @@ pub fn settings(p: &ProjectState, d: &DaemonState) -> Option<String> {
     let pick = words::chat_pick(project.chat_pick.as_ref());
     let _ = writeln!(
         out,
-        "Chat pick for the chief: {pick}  change it with `send` `model`/`effort`/\
+        "Chat pick for the project lead: {pick}  change it with `send` `model`/`effort`/\
          `fix_subagents`, or `model` `auto` for Auto"
     );
     let _ = writeln!(

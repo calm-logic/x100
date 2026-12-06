@@ -142,25 +142,25 @@ fn opening(
 ) -> Result<(TaskId, Events), Refused> {
     let p = s
         .project()
-        .ok_or_else(|| Refused::NotFound("the project has no chief".into()))?;
+        .ok_or_else(|| Refused::NotFound("the project has no project lead".into()))?;
     // A paused project starts nothing, a reflection included. A trigger that falls due in the
     // pause starts none: its signals wait for the next reflection, and the schedule's job is held
     // and fires once on resume.
     if s.is_paused() {
         return Err(Refused::WrongState(
-            "the project is paused, so the chief starts nothing: resume it, then ask again".into(),
+            "the project is paused, so the project lead starts nothing: resume it, then ask again".into(),
         ));
     }
     if let Some(open) = s.open_reflection() {
         let task = open.reflection.task;
         return Err(Refused::WrongState(if s.stop_covering(task).is_some() {
             format!(
-                "the chief's reflection, {task}, is stopped: start it again from the list of \
+                "the project lead's reflection, {task}, is stopped: start it again from the list of \
                  what needs you, and the next reflection starts once it reports"
             )
         } else {
             format!(
-                "the chief is still reflecting, on {task}: the next reflection starts once it \
+                "the project lead is still reflecting, on {task}: the next reflection starts once it \
                  reports"
             )
         }));

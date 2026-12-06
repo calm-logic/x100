@@ -63,7 +63,7 @@ steps = [
 when = { input_contains = "STEP-FINDLOG" }
 repeat = true
 steps = [
-  { call = { thread = { query = "orange tractor", thread_kind = "chief" } }, save = "f" },
+  { call = { thread = { query = "orange tractor", thread_kind = "lead" } }, save = "f" },
   { call = { message = { to = "builder", body = "log: {{f}}", attachments = [] } } },
 ]
 

@@ -389,12 +389,12 @@ fn head_split(
         let (position, place) = match team.position(agent) {
             Some(Position::Ceo { .. }) => (
                 guide::Position::Ceo,
-                "You are the chief, and you answer to the builder.".to_owned(),
+                "You are the project lead, and you answer to the builder.".to_owned(),
             ),
             Some(Position::Lead { budget, .. }) => (
                 guide::Position::Lead,
                 format!(
-                    "You are {}, a lead under the chief, with a budget of {} micro-dollars.",
+                    "You are {}, a lead under the project lead, with a budget of {} micro-dollars.",
                     a.role,
                     budget.micros()
                 ),
@@ -996,15 +996,14 @@ fn chat(state: &ProjectState) -> String {
     lines[skip..].concat()
 }
 
-/// A member of the team as a labelled line: `Lead Tech: agt_...` or `Worker Backend: agt_...`.
+/// A member of the team as a labelled line: `Team lead Tech: agt_...` or `Worker Backend: agt_...`.
 fn member(state: &ProjectState, agent: AgentId) -> String {
-    let position = match state.project().and_then(|p| p.team.position(agent)) {
-        Some(Position::Ceo { .. }) => "Chief",
-        Some(Position::Lead { .. }) => "Lead",
-        _ => "Worker",
-    };
     let role = state.agent(agent).map_or("", |a| a.role.as_str());
-    format!("{position} {role}: {agent}\n")
+    match state.project().and_then(|p| p.team.position(agent)) {
+        Some(Position::Ceo { .. }) => format!("Project lead: {agent}\n"),
+        Some(Position::Lead { .. }) => format!("Team lead {role}: {agent}\n"),
+        _ => format!("Worker {role}: {agent}\n"),
+    }
 }
 
 /// A child worker in volatile context: its labelled id line followed by its status, how full its

@@ -466,7 +466,7 @@ pub fn score(s: x100_core::objective::Score) -> String {
 /// Why a round ended.
 pub fn round_end(end: &x100_core::objective::RoundEnd) -> &'static str {
     match end {
-        x100_core::objective::RoundEnd::Reported { .. } => "the chief reported",
+        x100_core::objective::RoundEnd::Reported { .. } => "the project lead reported",
         x100_core::objective::RoundEnd::Budget => "its budget was spent",
         x100_core::objective::RoundEnd::Time => "its time ran out",
     }
@@ -621,7 +621,7 @@ pub(crate) fn auto_trigger(t: x100_core::signal::AutoTrigger) -> &'static str {
     match t {
         T::RoundEnd => "at the end of each round",
         T::Stalled => "when the score stalls for two rounds",
-        T::Accepted => "after the chief's report on your task is accepted",
+        T::Accepted => "after the project lead's report on your task is accepted",
     }
 }
 

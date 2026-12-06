@@ -46,7 +46,7 @@ pub(super) fn message(
         Recipient::Builder if at.is_ceo() => Route::CeoToBuilder,
         Recipient::Builder => {
             return Err(
-                "only the chief messages the builder: comment on your task thread or include it \
+                "only the project lead messages the builder: comment on your task thread or include it \
                  in your report"
                     .into(),
             );
@@ -273,7 +273,7 @@ pub(super) fn schedule(at: &At, when: Schedule, does: &JobRequest) -> Result<Pla
         } => {
             if !at.is_manager() {
                 return Err(
-                    "only managers (chief, leads, and manager workers) may schedule delegated \
+                    "only managers (the project lead, team leads and manager workers) may schedule delegated \
                      tasks"
                         .into(),
                 );

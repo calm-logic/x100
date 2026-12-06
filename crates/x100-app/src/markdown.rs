@@ -691,7 +691,7 @@ mod tests {
                 Ref::Task(_) => "T-004 Fix the login",
                 Ref::Agent(_) => "Tech",
                 Ref::Comment(_) => "comment by Tech",
-                Ref::Message(_) => "the chief's message",
+                Ref::Message(_) => "the project lead's message",
                 Ref::Spec(_) => "PRD-92 Ids as links",
                 Ref::File(_) => "sketch.png",
                 Ref::Evidence(_) => "Screenshot evidence",
@@ -718,7 +718,7 @@ mod tests {
         assert_eq!(
             p.text,
             format!(
-                "@Tech see comment by Tech on T-004 Fix the login, answering the chief's message. \
+                "@Tech see comment by Tech on T-004 Fix the login, answering the project lead's message. \
                  It serves PRD-92 Ids as links; sketch.png and Screenshot evidence show it. \
                  {unknown} is gone, T-004 Fix the login alone is a link, and cargo test {task} is \
                  code."
@@ -738,7 +738,7 @@ mod tests {
                 ("Tech", of(&agent)),
                 ("comment by Tech", of(&comment)),
                 ("T-004 Fix the login", of(&task)),
-                ("the chief's message", of(&message)),
+                ("the project lead's message", of(&message)),
                 ("PRD-92 Ids as links", of(&spec)),
                 ("sketch.png", of(&file)),
                 ("Screenshot evidence", of(&evidence)),

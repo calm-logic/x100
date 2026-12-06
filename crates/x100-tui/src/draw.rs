@@ -428,7 +428,7 @@ impl App {
         let block = Block::default()
             .borders(Borders::ALL)
             .border_style(ACCENT)
-            .title("Message the chief");
+            .title("Message the project lead");
         let inner = block.inner(area);
         let skip = (cy as usize).saturating_sub(inner.height.saturating_sub(1) as usize);
         frame.render_widget(

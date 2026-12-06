@@ -1306,7 +1306,7 @@ impl TasksView {
                 .text_size(px(theme::TEXT))
                 .text_color(theme::dim())
                 .child(if self.folding.filter.is_empty() {
-                    "No tasks yet. The chief plans them once it has a brief."
+                    "No tasks yet. The project lead plans them once it has a brief."
                 } else if self.folding.filter == TaskFilter::open() {
                     "Nothing is in progress or planned."
                 } else {

@@ -304,7 +304,7 @@ pub enum TeamError {
     Unknown(AgentId),
     #[error("{0} is already on the team")]
     AlreadyOnTeam(AgentId),
-    #[error("a project has one chief")]
+    #[error("a project has one project lead")]
     SecondCeo,
     #[error("{0} is retired")]
     Retired(AgentId),
@@ -316,7 +316,7 @@ pub enum TeamError {
     Cycle { agent: AgentId, under: AgentId },
     #[error("{0} still has agents under it")]
     HasChildren(AgentId),
-    #[error("the chief cannot retire")]
+    #[error("the project lead cannot retire")]
     CeoRetires,
     #[error("{0} is not retired")]
     NotRetired(AgentId),

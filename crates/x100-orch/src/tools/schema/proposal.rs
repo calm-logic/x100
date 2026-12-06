@@ -73,7 +73,7 @@ pub(super) fn proposal() -> Value {
                 "charter",
                 object(
                     &[
-                        ("agent", agent("A lead or a worker, not the chief.")),
+                        ("agent", agent("A lead or a worker, not the project lead.")),
                         ("charter", text("What it is for, as it should read now.")),
                     ],
                     &[],

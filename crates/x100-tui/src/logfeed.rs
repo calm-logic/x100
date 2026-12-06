@@ -265,7 +265,7 @@ mod tests {
                 "one outcome line per routine action"
             );
             let last = printed.last().expect("a line");
-            assert_eq!(last.who, "Chief");
+            assert_eq!(last.who, "Project lead");
             assert!(last.text.starts_with(RUN), "{last:?}");
 
             let mut feed = LogFeed::default();
@@ -279,7 +279,7 @@ mod tests {
                 "{shown}"
             );
             let newest = shown.lines().nth(2).expect("first outcome after selectors");
-            assert!(newest.contains("Chief") && newest.contains(RUN), "{newest}");
+            assert!(newest.contains("Project lead") && newest.contains(RUN), "{newest}");
         }
     }
 }

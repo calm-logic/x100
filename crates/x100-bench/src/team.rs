@@ -147,7 +147,7 @@ async fn objective(
                 on: words(&p, &p.waiting()[0]),
             },
             _ => Ending::Failed {
-                why: "the chief never took the brief".into(),
+                why: "the project lead never took the brief".into(),
             },
         })?;
     let failed = |why: String| Ending::Failed { why };
@@ -409,7 +409,7 @@ fn words(p: &ProjectState, item: &Waiting) -> String {
                 .find(|m| m.message.id == *message)
                 .map(|m| m.message.body.clone())
                 .unwrap_or_default();
-            format!("the chief's question: {}", first_line(&body))
+            format!("the project lead's question: {}", first_line(&body))
         }
         WaitingKind::Budget { budget, .. } => format!("{budget}"),
         WaitingKind::Stuck { agent, why } => format!("{} is stuck: {why:?}", role(*agent)),
@@ -506,9 +506,9 @@ pub async fn result(
         .map(|c| TeamChangeRow {
             round: c.round.map(|r| r.0),
             by: match c.by {
-                ChangedBy::Formed => "the chief, forming the first team",
-                ChangedBy::Approved => "the builder, approving the chief's proposal",
-                ChangedBy::Chief => "the chief, from a reflection",
+                ChangedBy::Formed => "the project lead, forming the first team",
+                ChangedBy::Approved => "the builder, approving the project lead's proposal",
+                ChangedBy::Chief => "the project lead, from a reflection",
                 ChangedBy::Reverted => "the builder, reverting",
             }
             .into(),

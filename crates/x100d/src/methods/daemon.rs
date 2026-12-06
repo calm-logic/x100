@@ -289,7 +289,7 @@ pub async fn set_setting(hub: &Hub, p: SetDaemonSetting) -> Result<Done, RpcErro
     if order {
         return Err(RpcError::new(
             ErrorCode::Rejected,
-            "new work must stop at or below where the chief's and the leads' turns stop, so the \
+            "new work must stop at or below where the project lead's and the leads' turns stop, so the \
              reserve is theirs",
         ));
     }

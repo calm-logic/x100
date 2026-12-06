@@ -26,8 +26,8 @@ use x100_client::{Client, ClientError, Options};
 use crate::tools::{Args, TOOLS};
 
 const INSTRUCTIONS: &str = "x100 runs teams of coding agents as an organisation, and you are its \
-     builder: you talk to one chief per project, which plans the work, forms a team of leads and \
-     workers and reports back. Start or import a project with `new_project`, talk to the chief \
+     builder: you talk to one project lead per project, which plans the work, forms a team of leads and \
+     workers and reports back. Start or import a project with `new_project`, talk to the project lead \
      with `send`, and follow the work with `wait`, which returns when something new happens. \
      `inbox` lists what waits for you across projects and which tool settles each item. Ids \
      carry their kind: prj_ project, msg_ message, tsk_ task (or its number, T-004), agt_ agent, \

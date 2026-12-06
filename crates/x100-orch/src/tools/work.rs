@@ -72,7 +72,7 @@ pub(super) fn delegate(
             }
             if own.is_some() && !at.is_ceo() {
                 return Err(
-                    "leave `effort` out. The chief sets a worker's range with `set_effort`".into(),
+                    "leave `effort` out. The project lead sets a worker's range with `set_effort`".into(),
                 );
             }
             let own = super::team::worker_effort(*own, *manager);
@@ -833,7 +833,7 @@ fn report_with_prefix(
             Actor::Agent(me),
             task,
             TaskEvent::Reviewed(Verdict::SendBack {
-                note: "Resumed by the chief for a new report.".into(),
+                note: "Resumed by the project lead for a new report.".into(),
                 effort: None,
             }),
         ));
@@ -1184,7 +1184,7 @@ pub(super) fn raise(
             "offered": unresolved.iter().map(|(_, o)| o).collect::<Vec<_>>(),
             "note": "The task is raised with those spec references left unlinked and noted in \
                      its ask. Link it with `update_task` when you know the item; a task at the \
-                     top of the tree needs a link before the chief takes it up.",
+                     top of the tree needs a link before the project lead takes it up.",
         })
         .to_string()
     });
@@ -1236,7 +1236,7 @@ pub(super) fn start(at: &At, task: TaskId) -> Result<Plan, Refusal> {
                 Actor::Agent(a.assignee),
                 task,
                 TaskEvent::Reviewed(Verdict::SendBack {
-                    note: "Resumed by the chief.".into(),
+                    note: "Resumed by the project lead.".into(),
                     effort: None,
                 }),
             )],
@@ -1279,13 +1279,13 @@ pub(super) fn start(at: &At, task: TaskId) -> Result<Plan, Refusal> {
         TaskState::Open if at.is_ceo() => {}
         TaskState::Open => {
             return Err(format!(
-                "task {task} is Open: nobody is assigned, and only the chief takes up the \
+                "task {task} is Open: nobody is assigned, and only the project lead takes up the \
                  builder's work. Its manager assigns it with `delegate`"
             ));
         }
         other => {
             return Err(format!(
-                "task {task} is {}: only a Pending task assigned to you, or for the chief a \
+                "task {task} is {}: only a Pending task assigned to you, or for the project lead a \
                  planned task nobody holds or a failed builder task in review, is started",
                 other.name()
             ));

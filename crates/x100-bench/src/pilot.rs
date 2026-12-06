@@ -147,7 +147,7 @@ fn rounds_so_far(runs: &[RunResult]) -> String {
     if by_budget > 0 || median >= 0.8 {
         out.push_str(
             "WARNING: the round budget is small against what a round costs. A round that \
-             spends its budget ends before the chief reports, so its work is not on main when it \
+             spends its budget ends before the project lead reports, so its work is not on main when it \
              is scored and the score lags a round: the curve then measures the round budget, not \
              the team. Give the rounds more before going on.\n",
         );

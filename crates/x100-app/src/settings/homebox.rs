@@ -212,7 +212,7 @@ impl Render for HomeboxPart {
                 l.project_name, l.repo_full_name, l.environment
             ),
             (Some(_), None) => {
-                "Not linked. Pick the Homebox project it deploys to, or ask the chief to deploy \
+                "Not linked. Pick the Homebox project it deploys to, or ask the project lead to deploy \
                  it and x100 makes one."
                     .into()
             }

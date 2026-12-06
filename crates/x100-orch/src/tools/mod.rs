@@ -227,25 +227,25 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
     if tool.ceo_only() && !at.is_ceo() {
         if tool == Tool::WriteSpec {
             return Err(
-                "only the chief updates the specs with `write_spec`: propose new specs or spec \
-                 updates to the chief by commenting on a task or spec thread (`comment`) or in \
+                "only the project lead updates the specs with `write_spec`: propose new specs or spec \
+                 updates to the project lead by commenting on a task or spec thread (`comment`) or in \
                  your `report`"
                     .into(),
             );
         }
-        return Err(format!("only the chief calls `{}`", tool.name()));
+        return Err(format!("only the project lead calls `{}`", tool.name()));
     }
     if tool.manager_only() && !at.is_manager() {
         if tool == Tool::RaiseTask {
             return Err(
-                "only managers (chief, leads, and manager workers) raise tasks: note steps of \
+                "only managers (the project lead, team leads and manager workers) raise tasks: note steps of \
                  your own work with `update_task`, or comment on your task thread (or report) so \
                  your manager can raise a follow-up"
                     .into(),
             );
         }
         return Err(format!(
-            "only managers (chief, leads, and manager workers) call `{}`: non-manager workers \
+            "only managers (the project lead, team leads and manager workers) call `{}`: non-manager workers \
              cannot create workers, raise tasks, delegate, or review reports (though your driving \
              agent may still use its own internal subagents inside your sandbox)",
             tool.name()
