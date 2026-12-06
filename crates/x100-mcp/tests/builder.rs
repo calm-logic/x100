@@ -1566,7 +1566,9 @@ async fn a_daemon_gone_or_of_another_build_is_never_answered_from_the_last_snaps
             break said;
         }
         assert!(
-            said.contains("The connection to the daemon is lost") || said.contains("paused"),
+            said.contains("The connection to the daemon is lost")
+                || said.contains("another build")
+                || said.contains("paused"),
             "{said}"
         );
         assert!(

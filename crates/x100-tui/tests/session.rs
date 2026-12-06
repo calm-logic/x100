@@ -63,6 +63,7 @@ fn creation_opens_a_ready_project_and_the_next_run_reopens_it() {
     });
     assert!(text.contains("You    Launch Fernleaf"), "{text}");
     let project = first.tui.app.project_ui().expect("a project is open").id;
+    run.settle(project);
     assert_eq!(run.client.state().projects.len(), 1);
     // Leave on another tab: the next run opens there.
     first.press(KeyCode::Tab);
