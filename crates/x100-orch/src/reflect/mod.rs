@@ -119,13 +119,12 @@ fn failed(e: x100_skills::Error) -> String {
 }
 
 pub(crate) fn commit(skills: &Skills, change: &SkillChange) -> Result<Done, String> {
-    let _ = skills.ensure_library();
     let (name, body, new) = match change {
         SkillChange::EditSkill { name, body } => (name, body, false),
         SkillChange::NewSkill { name, body } => (name, body, true),
     };
     skill_exists(skills, name, new)?;
-    let base_rev = match skills.read_scope(SkillScope::Project, name) {
+    let base_rev = match skills.read(Some(SkillScope::Project), name) {
         Ok(s) => s.revision,
         Err(x100_skills::Error::NotFound(_)) => None,
         Err(e) => return Err(failed(e)),
@@ -154,7 +153,7 @@ pub(crate) fn commit(skills: &Skills, change: &SkillChange) -> Result<Done, Stri
 }
 
 pub(crate) fn skill_exists(skills: &Skills, name: &SkillName, new: bool) -> Result<(), String> {
-    match (skills.resolve(name), new) {
+    match (skills.read(None, name), new) {
         (Ok(_), false) | (Err(x100_skills::Error::NotFound(_)), true) => Ok(()),
         (Ok(_), true) => Err(format!(
             "there is a skill {} already: propose an edit of it",

@@ -668,7 +668,6 @@ impl Actor_ {
                 cap,
                 task,
             };
-            crate::recall::ensure_library(&ctx.data_dir);
             pack::build_split(
                 &ctx.store,
                 Some(&ctx.data_dir),

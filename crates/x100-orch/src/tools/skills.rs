@@ -1,6 +1,5 @@
 use x100_core::event::Seq;
 use x100_core::skill::{SkillChange, SkillName};
-use x100_skills::Skills;
 
 use super::{At, Plan, Refusal};
 
@@ -31,7 +30,7 @@ fn query(text: &str) -> Result<(), Refusal> {
 }
 
 pub(crate) fn load_skill(_at: &At, name: &SkillName) -> Result<Plan, Refusal> {
-    Skills::validate_name(name).map_err(|e| e.to_string())?;
+    x100_skills::validate_name(name).map_err(|e| e.to_string())?;
     Ok(plan(RecallPlan::LoadSkill { name: name.clone() }))
 }
 

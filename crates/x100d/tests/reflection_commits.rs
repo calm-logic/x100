@@ -59,7 +59,7 @@ async fn reflection_commits_project_skill_edits_without_modifying_library() {
         &r._env.data,
         &r._env.data.join("projects").join(r.project.to_string()),
     );
-    let resolved = skills.resolve(&summary).unwrap();
+    let resolved = skills.read(None, &summary).unwrap();
     assert_eq!(resolved.origin, SkillOrigin::Project);
     assert_eq!(resolved.shadows, Some(SkillOrigin::Library));
     assert!(

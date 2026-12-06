@@ -4,9 +4,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use sha2::{Digest, Sha256};
-
 use crate::error::{Result, io};
+use crate::format;
 use crate::skills::BRAND_KIT;
 
 pub const SANDBOX_ASSETS_ROOT: &str = "/x100/skills";
@@ -54,17 +53,53 @@ pub fn assets_for(skill: &str) -> Vec<&'static BuiltinAsset> {
     BUILTIN_ASSETS.iter().filter(|a| a.skill == skill).collect()
 }
 
+static MATERIALIZING: Mutex<()> = Mutex::new(());
+
+fn by_skill() -> BTreeMap<&'static str, Vec<&'static BuiltinAsset>> {
+    let mut grouped: BTreeMap<&'static str, Vec<&'static BuiltinAsset>> = BTreeMap::new();
+    for asset in BUILTIN_ASSETS {
+        grouped.entry(asset.skill).or_default().push(asset);
+    }
+    grouped
+}
+
+fn assets_root(data_dir: &Path) -> PathBuf {
+    data_dir.join("skill-assets")
+}
+
+pub fn prune_assets(data_dir: &Path) -> Result<()> {
+    let _one = MATERIALIZING.lock().unwrap_or_else(|e| e.into_inner());
+    let root = assets_root(data_dir);
+    if !root.is_dir() {
+        return Ok(());
+    }
+    let current: BTreeMap<&str, String> = by_skill()
+        .into_iter()
+        .map(|(skill, assets)| (skill, digest_of(&assets)))
+        .collect();
+    for skill in fs::read_dir(&root).map_err(io(&root))? {
+        let skill_dir = skill.map_err(io(&root))?.path();
+        let name = skill_dir.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        let Some(keep) = current.get(name) else {
+            remove_tree(&skill_dir)?;
+            continue;
+        };
+        for version in fs::read_dir(&skill_dir).map_err(io(&skill_dir))? {
+            let version_dir = version.map_err(io(&skill_dir))?.path();
+            if version_dir.file_name().and_then(|n| n.to_str()) != Some(keep) {
+                remove_tree(&version_dir)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn materialize_assets(data_dir: &Path) -> Result<Vec<AssetMount>> {
-    static MATERIALIZING: Mutex<()> = Mutex::new(());
     static NEXT_TMP: AtomicU64 = AtomicU64::new(0);
     let _one = MATERIALIZING.lock().unwrap_or_else(|e| e.into_inner());
 
-    let mut by_skill: BTreeMap<&'static str, Vec<&'static BuiltinAsset>> = BTreeMap::new();
-    for asset in BUILTIN_ASSETS {
-        by_skill.entry(asset.skill).or_default().push(asset);
-    }
-
-    let root = data_dir.join("skill-assets");
+    let by_skill = by_skill();
+    let root = assets_root(data_dir);
     let mut mounts = Vec::with_capacity(by_skill.len());
     for (skill, assets) in by_skill {
         let digest = digest_of(&assets);
@@ -99,20 +134,14 @@ pub fn materialize_assets(data_dir: &Path) -> Result<Vec<AssetMount>> {
 }
 
 fn digest_of(assets: &[&BuiltinAsset]) -> String {
-    let mut hasher = Sha256::new();
+    let mut buf = Vec::new();
     for asset in assets {
-        hasher.update(asset.path.as_bytes());
-        hasher.update([0]);
-        hasher.update((asset.bytes.len() as u64).to_le_bytes());
-        hasher.update(asset.bytes);
+        buf.extend_from_slice(asset.path.as_bytes());
+        buf.push(0);
+        buf.extend_from_slice(&(asset.bytes.len() as u64).to_le_bytes());
+        buf.extend_from_slice(asset.bytes);
     }
-    let out = hasher.finalize();
-    let mut hex = String::with_capacity(out.len() * 2);
-    for b in out {
-        use std::fmt::Write as _;
-        let _ = write!(hex, "{b:02x}");
-    }
-    hex
+    format::sha256_hex(&buf)
 }
 
 fn matches_on_disk(dir: &Path, assets: &[&BuiltinAsset]) -> bool {

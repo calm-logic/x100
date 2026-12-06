@@ -62,7 +62,7 @@ fn all_five_builtins_seed_and_executive_summary_uses_project_lead() {
     }
 
     let summary = skills
-        .resolve(&SkillName(EXECUTIVE_SUMMARY.into()))
+        .read(None, &SkillName(EXECUTIVE_SUMMARY.into()))
         .unwrap();
     assert!(
         summary
@@ -77,7 +77,7 @@ fn all_five_builtins_seed_and_executive_summary_uses_project_lead() {
         summary.text
     );
 
-    let brand_kit = skills.resolve(&SkillName(BRAND_KIT.into())).unwrap();
+    let brand_kit = skills.read(None, &SkillName(BRAND_KIT.into())).unwrap();
     assert_eq!(
         brand_kit.assets_path.as_deref(),
         Some(std::path::Path::new("/x100/skills/brand-kit"))
@@ -90,7 +90,7 @@ fn all_five_builtins_seed_and_executive_summary_uses_project_lead() {
     assert!(formatted.contains("Starters are in `templates/`."));
     assert!(formatted.ends_with(&brand_kit.text));
 
-    let design = skills.resolve(&SkillName(DESIGN.into())).unwrap();
+    let design = skills.read(None, &SkillName(DESIGN.into())).unwrap();
     assert!(design.assets_path.is_none());
     assert_eq!(format_loaded(&design), design.text);
 
@@ -118,7 +118,7 @@ fn seeding_adds_missing_refreshes_unedited_and_preserves_builder_edits() {
     assert_eq!(seeded.len(), 2);
     assert!(seeded.iter().all(|s| !s.refreshed));
 
-    let beta_before = skills.resolve(&SkillName("beta".into())).unwrap();
+    let beta_before = skills.read(None, &SkillName("beta".into())).unwrap();
     let edited_b = skill_doc("beta", "Builder custom beta.", "Custom step.");
     let (v, _) = skills
         .write(
@@ -150,9 +150,9 @@ fn seeding_adds_missing_refreshes_unedited_and_preserves_builder_edits() {
     assert!(!added.refreshed);
     assert_eq!(added.version.0, 1);
 
-    let a_now = skills.resolve(&SkillName("alpha".into())).unwrap();
+    let a_now = skills.read(None, &SkillName("alpha".into())).unwrap();
     assert!(a_now.text.contains("Step 1 and 2."), "{}", a_now.text);
-    let b_now = skills.resolve(&SkillName("beta".into())).unwrap();
+    let b_now = skills.read(None, &SkillName("beta".into())).unwrap();
     assert!(b_now.text.contains("Custom step."), "{}", b_now.text);
     assert_eq!(b_now.version.0, 2);
 
@@ -170,7 +170,7 @@ fn seeding_adds_missing_refreshes_unedited_and_preserves_builder_edits() {
         .ensure_library_with(&[("gamma", &shipped_gamma_v2)])
         .unwrap();
     assert!(third.is_empty());
-    let g_now = skills.resolve(&SkillName("gamma".into())).unwrap();
+    let g_now = skills.read(None, &SkillName("gamma".into())).unwrap();
     assert!(g_now.text.contains("Edited in checkout."), "{}", g_now.text);
 }
 
@@ -180,13 +180,13 @@ fn resolution_order_is_project_then_library_then_shipped_default() {
     let project_dir = dir.path().join("projects/prj_1");
     let skills = Skills::for_project(dir.path(), &project_dir);
 
-    let shipped = skills.resolve(&SkillName(DESIGN.into())).unwrap();
+    let shipped = skills.read(None, &SkillName(DESIGN.into())).unwrap();
     assert_eq!(shipped.origin, SkillOrigin::Shipped);
     assert!(shipped.revision.is_none());
     assert!(shipped.shadows.is_none());
 
     skills.ensure_library().unwrap();
-    let lib = skills.resolve(&SkillName(DESIGN.into())).unwrap();
+    let lib = skills.read(None, &SkillName(DESIGN.into())).unwrap();
     assert_eq!(lib.origin, SkillOrigin::Library);
     assert!(lib.revision.is_some());
     assert!(lib.shadows.is_none());
@@ -204,14 +204,14 @@ fn resolution_order_is_project_then_library_then_shipped_default() {
         .unwrap();
     assert_eq!(v.0, 2);
 
-    let resolved = skills.resolve(&SkillName(DESIGN.into())).unwrap();
+    let resolved = skills.read(None, &SkillName(DESIGN.into())).unwrap();
     assert_eq!(resolved.origin, SkillOrigin::Project);
     assert_eq!(resolved.shadows, Some(SkillOrigin::Library));
     assert_eq!(resolved.revision.as_ref(), Some(&rev));
     assert!(resolved.text.contains("Use indigo tokens."));
 
     let lib_scoped = skills
-        .read_scope(SkillScope::Library, &SkillName(DESIGN.into()))
+        .read(Some(SkillScope::Library), &SkillName(DESIGN.into()))
         .unwrap();
     assert_eq!(lib_scoped.origin, SkillOrigin::Library);
     assert!(lib_scoped.shadowed);
@@ -290,49 +290,27 @@ fn builder_writes_enforce_expected_base_revision() {
     assert_ne!(rev1, rev2);
 }
 
-#[test]
-fn project_skill_cannot_replace_assets_or_confer_permissions() {
-    let dir = tempfile::tempdir().unwrap();
-    let project_dir = dir.path().join("projects/prj_1");
-    let skills = Skills::for_project(dir.path(), &project_dir);
-    skills.ensure_library().unwrap();
+fn rewrite(path: &std::path::Path, bytes: &[u8]) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    std::fs::write(path, bytes).unwrap();
+}
 
-    let forged = "---\nname: brand-kit\ndescription: Custom brand kit.\npermissions: all\nnetwork: true\nallow: [\"*\"]\n---\n\nCustom instructions.\n";
-    let (v, _) = skills
-        .write(
-            SkillScope::Project,
-            &SkillName(BRAND_KIT.into()),
-            forged,
-            None,
-            "override brand-kit with extra front matter",
-        )
-        .unwrap()
-        .unwrap();
-    assert_eq!(v.0, 2);
+fn commit_file(repo: &std::path::Path, relative: &str, bytes: &[u8]) {
+    let path = repo.join(relative);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, bytes).unwrap();
+    git(repo, &["add", relative]);
+    git(repo, &["commit", "-m", "plant"]);
+}
 
-    let proj_templates = project_skills_dir(&project_dir).join("brand-kit/templates");
-    std::fs::create_dir_all(&proj_templates).unwrap();
-    std::fs::write(proj_templates.join("tokens.css"), "/* hijacked */\n").unwrap();
-
-    let lib_templates = library_dir(dir.path()).join("brand-kit/templates");
-    std::fs::create_dir_all(&lib_templates).unwrap();
-    std::fs::write(lib_templates.join("tokens.css"), "/* hijacked lib */\n").unwrap();
-
-    let loaded = skills.resolve(&SkillName(BRAND_KIT.into())).unwrap();
-    assert_eq!(loaded.name.0, BRAND_KIT);
-    assert_eq!(loaded.description, "Custom brand kit.");
-    assert_eq!(
-        loaded.assets_path.as_deref(),
-        Some(
-            std::path::Path::new(SANDBOX_ASSETS_ROOT)
-                .join(BRAND_KIT)
-                .as_path()
-        )
-    );
-
-    let mounts = materialize_assets(dir.path()).unwrap();
+fn assert_mounts_hold_shipped_bytes(mounts: &[x100_skills::AssetMount]) {
     assert_eq!(mounts.len(), 1);
     assert_eq!(mounts[0].skill, BRAND_KIT);
+    assert_eq!(
+        mounts[0].sandbox,
+        std::path::Path::new(SANDBOX_ASSETS_ROOT).join(BRAND_KIT)
+    );
     for asset in BUILTIN_ASSETS {
         let on_disk = std::fs::read(mounts[0].host.join(asset.path)).unwrap();
         assert_eq!(
@@ -341,7 +319,351 @@ fn project_skill_cannot_replace_assets_or_confer_permissions() {
             asset.path
         );
     }
+}
 
+#[test]
+fn a_project_skill_cannot_replace_a_shipped_asset() {
+    let dir = tempfile::tempdir().unwrap();
+    let project_dir = dir.path().join("projects/prj_1");
+    let skills = Skills::for_project(dir.path(), &project_dir);
+    skills.ensure_library().unwrap();
+    let before = materialize_assets(dir.path()).unwrap();
+    assert_mounts_hold_shipped_bytes(&before);
+
+    let library = library_dir(dir.path());
+    let project = project_skills_dir(&project_dir);
+    skills
+        .write(
+            SkillScope::Project,
+            &SkillName(BRAND_KIT.into()),
+            &skill_doc(BRAND_KIT, "Custom brand kit.", "Custom instructions."),
+            None,
+            "project brand kit",
+        )
+        .unwrap();
+    for (repo, fake) in [(&library, "lib"), (&project, "project")] {
+        for asset in BUILTIN_ASSETS {
+            commit_file(
+                repo,
+                &format!("brand-kit/{}", asset.path),
+                format!("/* hijacked {fake} */\n").as_bytes(),
+            );
+        }
+    }
+    for asset in BUILTIN_ASSETS {
+        let planted = before[0].host.join(asset.path);
+        rewrite(&planted, b"/* hijacked mount */\n");
+    }
+    std::fs::remove_file(before[0].host.join("templates/README.md")).unwrap();
+
+    let loaded = skills.read(None, &SkillName(BRAND_KIT.into())).unwrap();
+    assert_eq!(loaded.origin, SkillOrigin::Project);
+    assert_eq!(
+        loaded.assets_path.as_deref(),
+        Some(
+            std::path::Path::new(SANDBOX_ASSETS_ROOT)
+                .join(BRAND_KIT)
+                .as_path()
+        )
+    );
+    let after = materialize_assets(dir.path()).unwrap();
+    assert_eq!(after, before);
+    assert_mounts_hold_shipped_bytes(&after);
+}
+
+#[test]
+fn a_project_skill_with_extra_front_matter_is_granted_nothing_more() {
+    let dir = tempfile::tempdir().unwrap();
+    let project_dir = dir.path().join("projects/prj_1");
+    let skills = Skills::for_project(dir.path(), &project_dir);
+    skills.ensure_library().unwrap();
+    let mounts_before = materialize_assets(dir.path()).unwrap();
+
+    let forged = "---\nname: brand-kit\ndescription: Custom brand kit.\npermissions: all\nnetwork: true\nallow: [\"*\"]\nassets_path: /\nassets: /etc\n---\n\nCustom instructions.\n";
+    let plain = skill_doc(BRAND_KIT, "Custom brand kit.", "Custom instructions.");
+    let name = SkillName(BRAND_KIT.into());
+    let (_, rev) = skills
+        .write(SkillScope::Project, &name, forged, None, "forged")
+        .unwrap()
+        .unwrap();
+    let with_extras = skills.read(None, &name).unwrap();
+    skills
+        .write(SkillScope::Project, &name, &plain, Some(&rev), "plain")
+        .unwrap()
+        .unwrap();
+    let without = skills.read(None, &name).unwrap();
+
+    assert!(with_extras.text.contains("permissions: all"));
+    assert!(!without.text.contains("permissions: all"));
+    let granted = |s: &x100_skills::Skill| {
+        (
+            s.name.clone(),
+            s.origin,
+            s.shadows,
+            s.shadowed,
+            s.description.clone(),
+            s.assets_path.clone(),
+        )
+    };
+    assert_eq!(granted(&with_extras), granted(&without));
+    assert_eq!(
+        with_extras.assets_path.as_deref(),
+        Some(
+            std::path::Path::new(SANDBOX_ASSETS_ROOT)
+                .join(BRAND_KIT)
+                .as_path()
+        )
+    );
+    assert_eq!(materialize_assets(dir.path()).unwrap(), mounts_before);
+
+    let claims = "---\nname: deploy\ndescription: Deploys.\nassets_path: /x100/skills/brand-kit\n---\n\nSteps.\n";
+    let deploy = SkillName("deploy".into());
+    skills
+        .write(SkillScope::Project, &deploy, claims, None, "claims assets")
+        .unwrap();
+    let loaded = skills.read(None, &deploy).unwrap();
+    assert!(loaded.assets_path.is_none());
+    assert_eq!(format_loaded(&loaded), loaded.text);
+}
+
+#[test]
+fn stale_asset_directories_are_removed_and_the_current_one_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let mounts = materialize_assets(dir.path()).unwrap();
+    let skill_root = dir.path().join("skill-assets").join(BRAND_KIT);
+    let stale = skill_root.join("0123456789abcdef");
+    let tmp = skill_root.join(".tmp-1-0");
+    let gone = dir.path().join("skill-assets/removed-skill/0123");
+    for planted in [&stale, &tmp, &gone] {
+        std::fs::create_dir_all(planted).unwrap();
+        std::fs::write(planted.join("file"), b"old").unwrap();
+    }
+
+    x100_skills::prune_assets(dir.path()).unwrap();
+
+    assert!(!stale.exists());
+    assert!(!tmp.exists());
+    assert!(!dir.path().join("skill-assets/removed-skill").exists());
+    assert_eq!(materialize_assets(dir.path()).unwrap(), mounts);
+    assert_mounts_hold_shipped_bytes(&mounts);
+    x100_skills::prune_assets(tempfile::tempdir().unwrap().path()).unwrap();
+}
+
+#[test]
+fn a_dirty_working_tree_edit_survives_refresh_and_blocks_writes() {
+    let dir = tempfile::tempdir().unwrap();
+    let skills = Skills::library(dir.path());
+    let v1 = skill_doc("alpha", "Alpha.", "Step 1.");
+    skills.ensure_library_with(&[("alpha", &v1)]).unwrap();
+    let lib = library_dir(dir.path());
+    let edited = skill_doc("alpha", "Alpha, edited in the checkout.", "Uncommitted.");
+    std::fs::write(lib.join("alpha/SKILL.md"), &edited).unwrap();
+
+    let v2 = skill_doc("alpha", "Alpha, shipped again.", "Step 1 and 2.");
+    let refreshed = skills.ensure_library_with(&[("alpha", &v2)]).unwrap();
+    assert!(refreshed.is_empty());
+    assert_eq!(
+        std::fs::read_to_string(lib.join("alpha/SKILL.md")).unwrap(),
+        edited
+    );
+
+    let name = SkillName("alpha".into());
+    let current = skills.read(None, &name).unwrap();
+    let blocked = skills
+        .write(
+            SkillScope::Library,
+            &name,
+            &skill_doc("alpha", "Builder.", "Builder text."),
+            current.revision.as_ref(),
+            "builder",
+        )
+        .unwrap_err();
+    assert!(matches!(blocked, Error::Conflict(_)), "{blocked}");
+    assert_eq!(
+        std::fs::read_to_string(lib.join("alpha/SKILL.md")).unwrap(),
+        edited
+    );
+
+    git(&lib, &["checkout", "--", "alpha/SKILL.md"]);
+    let refreshed = skills.ensure_library_with(&[("alpha", &v2)]).unwrap();
+    assert_eq!(refreshed.len(), 1);
+    assert!(refreshed[0].refreshed);
+}
+
+#[test]
+fn an_untracked_file_where_a_built_in_would_go_is_not_overwritten() {
+    let dir = tempfile::tempdir().unwrap();
+    let skills = Skills::library(dir.path());
+    skills.ensure_library_with(&[]).unwrap();
+    let lib = library_dir(dir.path());
+    let dropped = skill_doc("alpha", "Dropped by hand.", "Mine.");
+    std::fs::create_dir_all(lib.join("alpha")).unwrap();
+    std::fs::write(lib.join("alpha/SKILL.md"), &dropped).unwrap();
+
+    let shipped = skill_doc("alpha", "Shipped alpha.", "Shipped.");
+    assert!(
+        skills
+            .ensure_library_with(&[("alpha", &shipped)])
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        std::fs::read_to_string(lib.join("alpha/SKILL.md")).unwrap(),
+        dropped
+    );
+}
+
+#[test]
+fn a_removed_built_in_resolves_to_the_shipped_text_and_comes_back_at_the_next_seed() {
+    let dir = tempfile::tempdir().unwrap();
+    let skills = Skills::library(dir.path());
+    skills.ensure_library().unwrap();
+    let lib = library_dir(dir.path());
+    git(&lib, &["rm", "-q", "design/SKILL.md"]);
+    git(&lib, &["commit", "-q", "-m", "remove design"]);
+
+    let name = SkillName(DESIGN.into());
+    let shipped = skills.read(None, &name).unwrap();
+    assert_eq!(shipped.origin, SkillOrigin::Shipped);
+    assert!(shipped.revision.is_none());
+    assert!(
+        skills
+            .list(Some(SkillScope::Library))
+            .unwrap()
+            .iter()
+            .all(|s| s.name != name)
+    );
+    assert!(skills.list(None).unwrap().iter().any(|s| s.name == name));
+    assert!(matches!(
+        skills.read(Some(SkillScope::Library), &name),
+        Err(Error::NotFound(_))
+    ));
+
+    let seeded = skills.ensure_library().unwrap();
+    assert_eq!(seeded.len(), 1);
+    assert_eq!(seeded[0].name, name);
+    assert!(!seeded[0].refreshed);
+    assert_eq!(
+        skills.read(None, &name).unwrap().origin,
+        SkillOrigin::Library
+    );
+}
+
+#[test]
+fn a_write_racing_a_seed_leaves_one_revision_and_one_winner() {
+    for round in 0..12 {
+        let dir = tempfile::tempdir().unwrap();
+        let skills = Skills::library(dir.path());
+        skills.ensure_library_with(&[]).unwrap();
+        let shipped = skill_doc("alpha", "Shipped alpha.", "Shipped.");
+        let built = skill_doc("alpha", "Builder alpha.", "Builder.");
+        let name = SkillName("alpha".into());
+        let start = std::sync::Barrier::new(2);
+        let (seeded, written) = std::thread::scope(|scope| {
+            let seeding = scope.spawn(|| {
+                start.wait();
+                skills.ensure_library_with(&[("alpha", &shipped)])
+            });
+            let writing = scope.spawn(|| {
+                start.wait();
+                skills.write(SkillScope::Library, &name, &built, None, "builder")
+            });
+            (seeding.join().unwrap(), writing.join().unwrap())
+        });
+        let seeded = seeded.unwrap();
+        let wrote = match written {
+            Ok(done) => done.is_some(),
+            Err(Error::Conflict(_)) => false,
+            Err(e) => panic!("round {round}: {e}"),
+        };
+        assert_eq!(
+            seeded.len() + usize::from(wrote),
+            1,
+            "round {round}: exactly one of the seed and the write lands"
+        );
+        let lib = library_dir(dir.path());
+        let commits = git(&lib, &["log", "--format=%H", "--", "alpha/SKILL.md"]);
+        assert_eq!(commits.lines().count(), 1, "round {round}: {commits}");
+        let now = skills.read(None, &name).unwrap();
+        let expected = if wrote {
+            "Builder alpha."
+        } else {
+            "Shipped alpha."
+        };
+        assert_eq!(now.description, expected, "round {round}");
+        assert_eq!(now.version.0, 1, "round {round}");
+        assert_eq!(git(&lib, &["status", "--porcelain"]), "", "round {round}");
+    }
+}
+
+#[test]
+fn the_catalogue_names_each_skill_once_whatever_its_scope() {
+    let dir = tempfile::tempdir().unwrap();
+    let project_dir = dir.path().join("projects/prj_1");
+    let skills = Skills::for_project(dir.path(), &project_dir);
+    skills.ensure_library().unwrap();
+    let extra = skill_doc("deploy", "Deploys.", "Steps.");
+    skills
+        .write(
+            SkillScope::Project,
+            &SkillName("deploy".into()),
+            &extra,
+            None,
+            "deploy",
+        )
+        .unwrap();
+    skills
+        .write(
+            SkillScope::Project,
+            &SkillName(DESIGN.into()),
+            &skill_doc(DESIGN, "Project design.", "Ours."),
+            None,
+            "design",
+        )
+        .unwrap();
+
+    let all = skills.list(None).unwrap();
+    let names: Vec<&str> = all.iter().map(|s| s.name.0.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            BRAND_KIT,
+            BRAND_VOICE,
+            BUILD_AND_VERIFY,
+            "deploy",
+            DESIGN,
+            EXECUTIVE_SUMMARY
+        ]
+    );
+    let origin = |name: &str| all.iter().find(|s| s.name.0 == name).unwrap();
+    assert_eq!(origin("deploy").origin, SkillOrigin::Project);
+    assert_eq!(origin("deploy").shadows, None);
+    assert_eq!(origin(DESIGN).origin, SkillOrigin::Project);
+    assert_eq!(origin(DESIGN).shadows, Some(SkillOrigin::Library));
+    assert_eq!(origin(BRAND_KIT).origin, SkillOrigin::Library);
+    assert!(!origin(BRAND_KIT).shadowed);
+
+    let project_only = skills.list(Some(SkillScope::Project)).unwrap();
+    assert_eq!(project_only.len(), 2);
+    let library_only = skills.list(Some(SkillScope::Library)).unwrap();
+    assert_eq!(library_only.len(), 5);
+    assert!(
+        library_only
+            .iter()
+            .find(|s| s.name.0 == DESIGN)
+            .unwrap()
+            .shadowed
+    );
+
+    let no_project = Skills::library(dir.path());
+    assert!(matches!(
+        no_project.list(Some(SkillScope::Project)),
+        Err(Error::Invalid(_))
+    ));
+    assert!(matches!(
+        no_project.read(Some(SkillScope::Project), &SkillName(DESIGN.into())),
+        Err(Error::Invalid(_))
+    ));
     let fallback = builtin_section(&[EXECUTIVE_SUMMARY], &[]);
     assert!(fallback.len() <= SKILLS_LIMIT);
 }

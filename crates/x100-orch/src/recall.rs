@@ -15,12 +15,6 @@ pub(crate) struct Done {
     pub reply: String,
 }
 
-pub(crate) fn ensure_library(data_dir: &Path) {
-    if let Err(e) = Skills::library(data_dir).ensure_library() {
-        eprintln!("x100: could not seed the skills library: {e}");
-    }
-}
-
 type Hit = (Envelope<ProjectEvent>, &'static str, String);
 
 const SNIPPET: usize = 400;
@@ -36,8 +30,7 @@ pub(crate) fn run(
     let fail = |e: x100_skills::Error| e.to_string();
     match plan {
         RecallPlan::LoadSkill { name } => {
-            let _ = skills.ensure_library();
-            let loaded = skills.resolve(name).map_err(fail)?;
+            let loaded = skills.read(None, name).map_err(fail)?;
             let reply = format_loaded(&loaded);
             Ok(Done {
                 events: vec![ProjectEvent::SkillLoaded {

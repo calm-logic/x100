@@ -9,12 +9,12 @@ use std::path::{Path, PathBuf};
 
 pub use assets::{
     AssetMount, BUILTIN_ASSETS, BuiltinAsset, SANDBOX_ASSETS_ROOT, assets_for, materialize_assets,
-    sandbox_asset_dir,
+    prune_assets, sandbox_asset_dir,
 };
 pub use error::{Error, Result};
 pub use skills::{
     BRAND_KIT, BRAND_VOICE, BUILD_AND_VERIFY, BUILTIN, DESIGN, EXECUTIVE_SUMMARY, Seeded, Skill,
-    builtin_section, format_loaded, library_dir, project_skills_dir,
+    builtin_section, format_loaded, library_dir, project_skills_dir, validate_name,
 };
 
 use repo::Repo;

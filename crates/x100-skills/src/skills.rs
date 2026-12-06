@@ -53,31 +53,107 @@ pub struct Seeded {
     pub refreshed: bool,
 }
 
+fn project_required() -> Error {
+    Error::Invalid("a project is required for project skills".into())
+}
+
 fn path_of(name: &SkillName) -> String {
     format!("{}/SKILL.md", name.0)
 }
 
-fn from_text(
+#[derive(Clone)]
+struct Entry {
+    text: String,
+    revision: Option<CommitId>,
+}
+
+fn skill_of(
     name: SkillName,
     origin: SkillOrigin,
-    revision: Option<CommitId>,
+    entry: Entry,
     shadows: Option<SkillOrigin>,
     shadowed: bool,
-    text: String,
 ) -> Skill {
-    let meta = format::skill_meta(&text);
+    let meta = format::skill_meta(&entry.text);
     let assets_path = assets::sandbox_asset_dir(&name.0);
     Skill {
         name,
         origin,
         version: SkillVersion(meta.version),
-        revision,
+        revision: entry.revision,
         shadows,
         shadowed,
         description: meta.description,
-        text,
+        text: entry.text,
         assets_path,
     }
+}
+
+fn shipped_skill(name: &str, text: &str) -> Skill {
+    let entry = Entry {
+        text: text.to_owned(),
+        revision: None,
+    };
+    skill_of(
+        SkillName(name.to_owned()),
+        SkillOrigin::Shipped,
+        entry,
+        None,
+        false,
+    )
+}
+
+fn shadows(name: &SkillName, in_library: bool) -> Option<SkillOrigin> {
+    if in_library {
+        return Some(SkillOrigin::Library);
+    }
+    shipped_text(&name.0).map(|_| SkillOrigin::Shipped)
+}
+
+fn pick(
+    scope: Option<SkillScope>,
+    name: &SkillName,
+    project: Option<Entry>,
+    library: Option<Entry>,
+) -> Option<Skill> {
+    let in_project = project.is_some();
+    let in_library = library.is_some();
+    if scope != Some(SkillScope::Library)
+        && let Some(entry) = project
+    {
+        let shadows = shadows(name, in_library);
+        return Some(skill_of(
+            name.clone(),
+            SkillOrigin::Project,
+            entry,
+            shadows,
+            false,
+        ));
+    }
+    if scope == Some(SkillScope::Project) {
+        return None;
+    }
+    if let Some(entry) = library {
+        return Some(skill_of(
+            name.clone(),
+            SkillOrigin::Library,
+            entry,
+            None,
+            in_project,
+        ));
+    }
+    if scope.is_some() {
+        return None;
+    }
+    shipped_text(&name.0).map(|text| shipped_skill(&name.0, text))
+}
+
+fn entry_of(repo: &Repo, path: &str) -> Result<Option<Entry>> {
+    let Some(text) = repo.file(path)? else {
+        return Ok(None);
+    };
+    let revision = repo.last_commit(path)?;
+    Ok(Some(Entry { text, revision }))
 }
 
 fn shipped_text(name: &str) -> Option<&'static str> {
@@ -106,13 +182,18 @@ fn is_unedited_seed(repo: &Repo, path: &str, existing: &str) -> Result<bool> {
     }))
 }
 
-fn validate_skill(name: &SkillName, text: &str) -> Result<()> {
+pub fn validate_name(name: &SkillName) -> Result<()> {
     if !format::skill_name_ok(&name.0) {
         return Err(Error::Invalid(format!(
             "`{}` is not a skill name: lower-case words joined by single hyphens",
             name.0
         )));
     }
+    Ok(())
+}
+
+fn validate_skill(name: &SkillName, text: &str) -> Result<()> {
+    validate_name(name)?;
     if text.len() > SKILL_LIMIT {
         return Err(Error::Invalid(format!(
             "the skill is {} bytes, over the {SKILL_LIMIT} a skill may hold",
@@ -134,12 +215,16 @@ fn validate_skill(name: &SkillName, text: &str) -> Result<()> {
     Ok(())
 }
 
-fn read_repo_skills(repo: &Repo) -> Result<BTreeMap<SkillName, (String, Option<CommitId>)>> {
+fn read_repo_skills(repo: &Repo, revisions: bool) -> Result<BTreeMap<SkillName, Entry>> {
     if !repo.exists() {
         return Ok(BTreeMap::new());
     }
     let files = repo.files()?;
-    let commits = repo.last_commits()?;
+    let commits = if revisions {
+        repo.last_commits()?
+    } else {
+        BTreeMap::new()
+    };
     let mut out = BTreeMap::new();
     for (path, text) in files {
         let Some(name) = path.strip_suffix("/SKILL.md").filter(|n| !n.contains('/')) else {
@@ -148,23 +233,13 @@ fn read_repo_skills(repo: &Repo) -> Result<BTreeMap<SkillName, (String, Option<C
         if !format::skill_name_ok(name) {
             continue;
         }
-        let rev = commits.get(&path).cloned();
-        out.insert(SkillName(name.to_owned()), (text, rev));
+        let revision = commits.get(&path).cloned();
+        out.insert(SkillName(name.to_owned()), Entry { text, revision });
     }
     Ok(out)
 }
 
 impl Skills {
-    pub fn validate_name(name: &SkillName) -> Result<()> {
-        if !format::skill_name_ok(&name.0) {
-            return Err(Error::Invalid(format!(
-                "`{}` is not a skill name: lower-case words joined by single hyphens",
-                name.0
-            )));
-        }
-        Ok(())
-    }
-
     pub fn ensure_library(&self) -> Result<Vec<Seeded>> {
         self.ensure_library_with(BUILTIN)
     }
@@ -179,6 +254,7 @@ impl Skills {
                 validate_skill(&skill_name, text)?;
                 let path = path_of(&skill_name);
                 let (version, refreshed) = match existing.get(&path) {
+                    None if repo.is_dirty(&path)? => continue,
                     None => (1, false),
                     Some(old) if unchanged_body(old, text) => continue,
                     Some(old) => {
@@ -206,186 +282,54 @@ impl Skills {
         })
     }
 
-    pub fn resolve(&self, name: &SkillName) -> Result<Skill> {
+    pub fn read(&self, scope: Option<SkillScope>, name: &SkillName) -> Result<Skill> {
         let missing = || Error::NotFound(format!("skill {}", name.0));
         if !format::skill_name_ok(&name.0) {
             return Err(missing());
         }
         let path = path_of(name);
-        if let Some(project) = &self.project
-            && let Some(text) = project.file(&path)?
-        {
-            let rev = project.last_commit(&path)?;
-            let shadows = if self.library.file(&path)?.is_some() {
-                Some(SkillOrigin::Library)
-            } else if shipped_text(&name.0).is_some() {
-                Some(SkillOrigin::Shipped)
-            } else {
-                None
-            };
-            return Ok(from_text(
-                name.clone(),
-                SkillOrigin::Project,
-                rev,
-                shadows,
-                false,
-                text,
-            ));
-        }
-        if let Some(text) = self.library.file(&path)? {
-            let rev = self.library.last_commit(&path)?;
-            return Ok(from_text(
-                name.clone(),
-                SkillOrigin::Library,
-                rev,
-                None,
-                false,
-                text,
-            ));
-        }
-        if let Some(text) = shipped_text(&name.0) {
-            return Ok(from_text(
-                name.clone(),
-                SkillOrigin::Shipped,
-                None,
-                None,
-                false,
-                text.to_owned(),
-            ));
-        }
-        Err(missing())
-    }
-
-    pub fn read_scope(&self, scope: SkillScope, name: &SkillName) -> Result<Skill> {
-        let missing = || Error::NotFound(format!("skill {}", name.0));
-        if !format::skill_name_ok(&name.0) {
-            return Err(missing());
-        }
-        let path = path_of(name);
-        match scope {
-            SkillScope::Library => {
-                let text = self.library.file(&path)?.ok_or_else(missing)?;
-                let rev = self.library.last_commit(&path)?;
-                let shadowed = match &self.project {
-                    Some(project) => project.file(&path)?.is_some(),
-                    None => false,
-                };
-                Ok(from_text(
-                    name.clone(),
-                    SkillOrigin::Library,
-                    rev,
-                    None,
-                    shadowed,
-                    text,
-                ))
-            }
-            SkillScope::Project => {
-                let project = self.project.as_ref().ok_or_else(|| {
-                    Error::Invalid("a project is required for project skills".into())
-                })?;
-                let text = project.file(&path)?.ok_or_else(missing)?;
-                let rev = project.last_commit(&path)?;
-                let shadows = if self.library.file(&path)?.is_some() {
-                    Some(SkillOrigin::Library)
-                } else if shipped_text(&name.0).is_some() {
-                    Some(SkillOrigin::Shipped)
-                } else {
-                    None
-                };
-                Ok(from_text(
-                    name.clone(),
-                    SkillOrigin::Project,
-                    rev,
-                    shadows,
-                    false,
-                    text,
-                ))
-            }
-        }
+        let project = match (&self.project, scope) {
+            (Some(repo), _) => entry_of(repo, &path)?,
+            (None, Some(SkillScope::Project)) => return Err(project_required()),
+            (None, _) => None,
+        };
+        let library = entry_of(&self.library, &path)?;
+        pick(scope, name, project, library).ok_or_else(missing)
     }
 
     pub fn list(&self, scope: Option<SkillScope>) -> Result<Vec<Skill>> {
-        let library = read_repo_skills(&self.library)?;
+        self.catalog(scope, true)
+    }
+
+    fn catalog(&self, scope: Option<SkillScope>, revisions: bool) -> Result<Vec<Skill>> {
         let project = match &self.project {
-            Some(repo) => read_repo_skills(repo)?,
+            Some(repo) => read_repo_skills(repo, revisions)?,
+            None if scope == Some(SkillScope::Project) => return Err(project_required()),
             None => BTreeMap::new(),
         };
-        match scope {
-            Some(SkillScope::Project) => {
-                if self.project.is_none() {
-                    return Err(Error::Invalid(
-                        "a project is required for project skills".into(),
-                    ));
-                }
-                Ok(project
-                    .into_iter()
-                    .map(|(name, (text, rev))| {
-                        let shadows = if library.contains_key(&name) {
-                            Some(SkillOrigin::Library)
-                        } else if shipped_text(&name.0).is_some() {
-                            Some(SkillOrigin::Shipped)
-                        } else {
-                            None
-                        };
-                        from_text(name, SkillOrigin::Project, rev, shadows, false, text)
-                    })
-                    .collect())
-            }
-            Some(SkillScope::Library) => Ok(library
-                .into_iter()
-                .map(|(name, (text, rev))| {
-                    let shadowed = project.contains_key(&name);
-                    from_text(name, SkillOrigin::Library, rev, None, shadowed, text)
-                })
-                .collect()),
-            None => {
-                let mut names: BTreeSet<SkillName> = BTreeSet::new();
-                names.extend(project.keys().cloned());
-                names.extend(library.keys().cloned());
-                for &(name, _) in BUILTIN {
-                    names.insert(SkillName(name.to_owned()));
-                }
-                let mut out = Vec::with_capacity(names.len());
-                for name in names {
-                    if let Some((text, rev)) = project.get(&name) {
-                        let shadows = if library.contains_key(&name) {
-                            Some(SkillOrigin::Library)
-                        } else if shipped_text(&name.0).is_some() {
-                            Some(SkillOrigin::Shipped)
-                        } else {
-                            None
-                        };
-                        out.push(from_text(
-                            name,
-                            SkillOrigin::Project,
-                            rev.clone(),
-                            shadows,
-                            false,
-                            text.clone(),
-                        ));
-                    } else if let Some((text, rev)) = library.get(&name) {
-                        out.push(from_text(
-                            name,
-                            SkillOrigin::Library,
-                            rev.clone(),
-                            None,
-                            false,
-                            text.clone(),
-                        ));
-                    } else if let Some(text) = shipped_text(&name.0) {
-                        out.push(from_text(
-                            name,
-                            SkillOrigin::Shipped,
-                            None,
-                            None,
-                            false,
-                            text.to_owned(),
-                        ));
-                    }
-                }
-                Ok(out)
-            }
+        let library = read_repo_skills(&self.library, revisions)?;
+        let mut names: BTreeSet<SkillName> = BTreeSet::new();
+        if scope != Some(SkillScope::Library) {
+            names.extend(project.keys().cloned());
         }
+        if scope != Some(SkillScope::Project) {
+            names.extend(library.keys().cloned());
+        }
+        if scope.is_none() {
+            names.extend(
+                BUILTIN
+                    .iter()
+                    .map(|(name, _)| SkillName((*name).to_owned())),
+            );
+        }
+        Ok(names
+            .into_iter()
+            .filter_map(|name| {
+                let in_project = project.get(&name).cloned();
+                let in_library = library.get(&name).cloned();
+                pick(scope, &name, in_project, in_library)
+            })
+            .collect())
     }
 
     pub fn write(
@@ -399,22 +343,25 @@ impl Skills {
         validate_skill(name, text)?;
         let repo = match scope {
             SkillScope::Library => &self.library,
-            SkillScope::Project => self
-                .project
-                .as_ref()
-                .ok_or_else(|| Error::Invalid("a project is required for project skills".into()))?,
+            SkillScope::Project => self.project.as_ref().ok_or_else(project_required)?,
         };
         let path = path_of(name);
-        let fallback_version = match scope {
-            SkillScope::Project => self
-                .library
-                .file(&path)?
-                .as_deref()
-                .or_else(|| shipped_text(&name.0))
-                .map_or(0, |t| format::skill_meta(t).version),
-            SkillScope::Library => 0,
-        };
         repo.with_write_lock(|repo| {
+            let fallback_version = match scope {
+                SkillScope::Project => self
+                    .library
+                    .file(&path)?
+                    .as_deref()
+                    .or_else(|| shipped_text(&name.0))
+                    .map_or(0, |t| format::skill_meta(t).version),
+                SkillScope::Library => 0,
+            };
+            if repo.is_dirty(&path)? {
+                return Err(Error::Conflict(format!(
+                    "skill {} has uncommitted edits in its checkout: commit or discard them first",
+                    name.0
+                )));
+            }
             let current = repo.file(&path)?;
             let current_rev = if current.is_some() {
                 repo.last_commit(&path)?
@@ -461,7 +408,7 @@ impl Skills {
     }
 
     pub fn skills_section(&self, always: &[&str], hidden: &[&str]) -> Result<String> {
-        let mut all = self.list(None)?;
+        let mut all = self.catalog(None, false)?;
         all.retain(|s| !hidden.contains(&s.name.0.as_str()));
         Ok(section(&all, always))
     }
@@ -478,26 +425,9 @@ pub fn builtin_section(always: &[&str], hidden: &[&str]) -> String {
     let all: Vec<Skill> = BUILTIN
         .iter()
         .filter(|(name, _)| !hidden.contains(name))
-        .map(|(name, text)| {
-            from_text(
-                SkillName((*name).to_owned()),
-                SkillOrigin::Shipped,
-                None,
-                None,
-                false,
-                (*text).to_owned(),
-            )
-        })
+        .map(|(name, text)| shipped_skill(name, text))
         .collect();
     section(&all, always)
-}
-
-fn origin_label(origin: SkillOrigin) -> &'static str {
-    match origin {
-        SkillOrigin::Project => "project",
-        SkillOrigin::Library => "library",
-        SkillOrigin::Shipped => "shipped",
-    }
 }
 
 fn section(all: &[Skill], always: &[&str]) -> String {
@@ -526,7 +456,7 @@ fn section(all: &[Skill], always: &[&str]) -> String {
             "- {} (version {}, {}): {}\n",
             s.name.0,
             s.version.0,
-            origin_label(s.origin),
+            s.origin.as_str(),
             s.description
         );
         if out.len() + line.len() + reserve > SKILLS_LIMIT {

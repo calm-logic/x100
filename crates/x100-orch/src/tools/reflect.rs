@@ -8,7 +8,6 @@ use x100_core::party::{Actor, Party};
 use x100_core::skill::SkillChange;
 use x100_core::team::{Team, TeamChange, TeamChanged, TeamOp, TeamStep};
 use x100_core::tool::Proposal;
-use x100_skills::Skills;
 
 use super::skills::RecallPlan;
 use super::{At, Plan, Refusal, who};
@@ -86,7 +85,7 @@ fn cites(at: &At, signals: &[Seq]) -> Result<(), Refusal> {
 fn check_change(change: &SkillChange) -> Result<(), Refusal> {
     match change {
         SkillChange::EditSkill { name, body } | SkillChange::NewSkill { name, body } => {
-            Skills::validate_name(name).map_err(|e| e.to_string())?;
+            x100_skills::validate_name(name).map_err(|e| e.to_string())?;
             if body.trim().is_empty() {
                 return Err("the skill is empty".into());
             }

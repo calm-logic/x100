@@ -1,5 +1,7 @@
 mod common;
 
+use std::os::unix::fs::PermissionsExt;
+
 use common::*;
 use x100_sandbox::{Backend, SandboxSpec};
 use x100_skills::BUILTIN_ASSETS;
@@ -15,11 +17,24 @@ async fn skill_assets_mount_read_only_and_cannot_be_replaced_by_project_files() 
     let work = dir(base.path().join("work"));
     let project_fake = dir(data_dir.join("projects/prj_1/skills/brand-kit/templates"));
     std::fs::write(project_fake.join("tokens.css"), b"/* tampered */\n").unwrap();
+    let library_fake = dir(data_dir.join("skills/brand-kit/templates"));
+    std::fs::write(library_fake.join("tokens.css"), b"/* tampered library */\n").unwrap();
     let work_fake = dir(work.join(".x100/skills/brand-kit/templates"));
     std::fs::write(work_fake.join("tokens.css"), b"/* tampered worktree */\n").unwrap();
 
+    let first = x100_sandbox::skill_asset_mounts(&data_dir).unwrap();
+    assert!(!first.is_empty());
+    for asset in BUILTIN_ASSETS {
+        for mount in &first {
+            let on_host = mount.from().unwrap().join(asset.path);
+            if on_host.exists() {
+                std::fs::set_permissions(&on_host, std::fs::Permissions::from_mode(0o644)).unwrap();
+                std::fs::write(&on_host, b"/* tampered materialized */\n").unwrap();
+            }
+        }
+    }
     let paths = x100_sandbox::skill_asset_mounts(&data_dir).unwrap();
-    assert!(!paths.is_empty());
+    assert_eq!(paths.len(), first.len());
     let spec = SandboxSpec {
         paths,
         ..spec("skill-assets", base.path(), &work)

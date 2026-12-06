@@ -30,7 +30,6 @@ pub(crate) fn skills(
     scope: Option<SkillScope>,
 ) -> Result<Vec<Skill>, Refused> {
     let repo = open(data_dir, project_dir);
-    let _ = repo.ensure_library();
     repo.list(scope).map_err(failed)
 }
 
@@ -41,12 +40,7 @@ pub(crate) fn read_skill(
     name: &SkillName,
 ) -> Result<Skill, Refused> {
     let repo = open(data_dir, project_dir);
-    let _ = repo.ensure_library();
-    match scope {
-        Some(s) => repo.read_scope(s, name),
-        None => repo.resolve(name),
-    }
-    .map_err(failed)
+    repo.read(scope, name).map_err(failed)
 }
 
 pub(crate) fn write_skill(
@@ -63,7 +57,6 @@ pub(crate) fn write_skill(
         ));
     }
     let repo = open(data_dir, ctx.map(|c| c.store.dir.as_path()));
-    let _ = repo.ensure_library();
     let message = format!("skill {}: written by the builder", name.0);
     if let Some(ctx) = ctx {
         let w = ctx.writer();

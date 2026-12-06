@@ -299,6 +299,9 @@ impl Orchestrator {
         if let Err(e) = x100_skills::Skills::library(&config.data_dir).ensure_library() {
             eprintln!("x100: could not seed skills library: {e}");
         }
+        if let Err(e) = x100_skills::prune_assets(&config.data_dir) {
+            eprintln!("x100: could not remove stale skill assets: {e}");
+        }
         let sandboxes = Arc::new(sandbox::Sandboxes::new(
             config.containment,
             Arc::clone(&config.processes),
