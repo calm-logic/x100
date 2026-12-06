@@ -279,7 +279,12 @@ async fn the_builder_adds_edits_and_removes_an_environment_http_capability() {
         mut server,
         mcp,
     } = session(SCRIPT).await;
-    let created = call(&mcp, "new_project", json!({})).await;
+    let created = call(
+        &mcp,
+        "new_project",
+        json!({ "kind": "new", "name": "Environment HTTP" }),
+    )
+    .await;
     let project = id_in(&created, "Created project", "prj_");
     let project_id: x100_core::id::ProjectId = project.parse().unwrap();
     let environment = x100_core::id::EnvironmentId::local();
