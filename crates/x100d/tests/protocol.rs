@@ -470,6 +470,9 @@ fn every_method_is_real_and_listed_here() {
         "projects.run_after_merge",
         // Shown through the daemon in x100-mcp's `builder.rs`, with the CLI.
         "tasks.throughput",
+        // Shown through the daemon in `environment_http.rs`.
+        "environments.set_http",
+        "environments.reconcile_http",
     ];
     let mut named: Vec<&str> = real.to_vec();
     named.sort_unstable();
