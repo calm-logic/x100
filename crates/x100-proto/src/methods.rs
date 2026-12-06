@@ -282,8 +282,8 @@ methods! {
     DeleteProject, "projects.delete", DeleteProject => Done, [NotFound, WrongState, Rejected, Unavailable];
 
     /// Changes a project setting: Ask me about, the total budget, whether a
-    /// harness and model are allowed, which merges wait for the builder's review, or the check
-    /// command that must pass before a merge, with which merges it gates, or the command run
+    /// harness and model are allowed, whether merges wait for the builder's review, or the check
+    /// command that must pass before a merge, or the command run
     /// after x100 merges into main (`rejected` if either fails its checks). Turning one off hands
     /// the work of drivers using it on. The
     /// Homebox link is changed with `projects.link_homebox` and `.unlink_homebox`, and the

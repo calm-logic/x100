@@ -53,10 +53,9 @@ Then, in the project's Settings, before the first message:
 | The project's sandboxes, shown read-only | `~/.cargo/bin:~/.cargo/registry:~/.cargo/git:~/.rustup`, written out in full | The toolchain pinned by `rust-toolchain.toml` and the crates already fetched. Never `~/.cargo` whole, which x100 refuses: it would show a registry token. |
 | Variables | `CARGO_HOME=/home/ant/.cargo RUSTUP_HOME=/home/ant/.rustup CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=8` | Without the first two, `cargo` in a sandbox finds no toolchain, and rustup downloads 1.5 GB of one into each driver's home through x100's proxy (seen in R12). The jobs keep four builds from taking the machine down, as on 2026-11-17.  |
 | Disk for each build | 70G | See above. |
-| Review before merge, merges that wait | Into main | The project lead's report into main waits for you; merges between agents go through. |
+| Review before merge | On | Every task's landing on main waits for you. |
 | Check command | see below | |
 | Check time limit | 90m | A build, clippy and the test suite from nothing took 17 to 27 minutes in a sandbox with nothing else building (STATUS, R12), and longer beside other work. |
-| The check runs before | Into main only | Your decision of 2026-11-18. |
 | Ask me about | High risk only | |
 | Harnesses | Claude Code, with every model it offers | The classifier gives the project lead Opus for hard work; leads and workers get the cheapest offered model that meets their effort, the newest at a tie. A project allows harnesses, not single models, so Fable cannot be left off on its own. |
 | Budget | $40, and $15 for each lead | Twice the estimate below. |

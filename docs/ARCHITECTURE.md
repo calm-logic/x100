@@ -158,17 +158,14 @@ long the project runs. The Log tab reads events from the store a page at a time 
 ones. The store appends only events the fold accepts, so an event the fold rejects when a log is read back is
 corruption and is reported, not skipped.
 
-**decided (the builder, 2026-11-28)** A rule a new event is held to, which a log written before the rule may break,
-is a rule of admission: `ProjectState::admit` judges an event against the state before it, and the store's
-`EventLog::append_all` admits each event and then applies it, while opening a stored log only applies. So a rule
-added later needs no marker event to say which logs it covers: every log is held to it from the next append, and
-an older log that breaks it still opens as it was. One such rule is that a driver starts within its agent's effort range, which the builder's chat
-pick may exceed for the project lead: PRD-83 changed the override from a builder's message at that effort waiting in
-the project lead's inbox to the project's `chat_pick`, so a log written before holds starts the new rule refuses
-(tsk_01M8M4N1B8DTPEMNRZG58RJJHA). Rules every log has always kept stay in `apply`, where a stored log that breaks one is
-corruption.
+**decided (the owner, 2026-12-05)** One rule set holds an event whether it is being appended or read back from the
+store: `ProjectState::apply` judges each event against the state before it, and a stored log that breaks a rule does
+not open. No step of admission stands apart from the fold, and no rule is kept off for logs written before it. One
+such rule is that a driver starts within its agent's effort range, which the project's `chat_pick` lets the builder's
+chat message exceed for the project lead (tsk_01M8M4N1B8DTPEMNRZG58RJJHA). A change of rule changes the log with it:
+stored data of an earlier build is archived and the project starts again.
 
-Core entities (aligned with the 20-entity organisation model; stored-log wire names `agent`/`agt_` and `driver`/`drv_` are preserved for backward-compatible event replay):
+Core entities (aligned with the 20-entity organisation model; the wire names are `agent`/`agt_` and `driver`/`drv_`):
 
 | Entity | What it holds |
 |---|---|
