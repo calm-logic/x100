@@ -153,7 +153,7 @@ Errors: rejected
             "memories": {},
             "open_tasks": [],
             "processes": {},
-            "role": "Chief",
+            "role": "Lead",
             "skills": [],
             "spent": {
               "cost": 0,
@@ -1393,7 +1393,7 @@ Errors: not_found
       "memories": {},
       "open_tasks": [],
       "processes": {},
-      "role": "Chief",
+      "role": "Lead",
       "skills": [],
       "spent": {
         "cost": 0,
@@ -1509,7 +1509,7 @@ Errors: not_found
 
 ### `projects.create`
 
-Creates a ready project without starting a chief turn. The source has kind `new` and a name,
+Creates a ready project without starting a project lead turn. The source has kind `new` and a name,
 `local` and an absolute path, or `repository` and a provider (github or gitlab), owner and repo.
 A disconnected provider returns a setup instruction. Settings default to the daemon's.
 Creation requires an available harness.
@@ -1674,7 +1674,7 @@ Errors: not_found, wrong_state
 
 ### `projects.set_objective`
 
-Sets the project's objective, changes it, or clears it with `null`: a command the daemon runs as the builder, outside every sandbox, on a copy of the project's main branch at the end of each round, which prints its score as the last line of its output. Setting one opens a round when none is going and gives the chief a task for it; a change to an open round's objective holds from the next round. Clearing it drops an open round. Before the project is set up, and while a round is being scored, it is `wrong_state`; an objective that fails its checks, or whose round budget is more than the project's, is `rejected`.
+Sets the project's objective, changes it, or clears it with `null`: a command the daemon runs as the builder, outside every sandbox, on a copy of the project's main branch at the end of each round, which prints its score as the last line of its output. Setting one opens a round when none is going and gives the project lead a task for it; a change to an open round's objective holds from the next round. Clearing it drops an open round. Before the project is set up, and while a round is being scored, it is `wrong_state`; an objective that fails its checks, or whose round budget is more than the project's, is `rejected`.
 
 Params type `SetObjective`, result type `Done`.
 
@@ -1833,7 +1833,7 @@ Errors: not_found, wrong_state
 
 ### `projects.reflect`
 
-Reflect now: delegates a reflection task to the chief over the signals since the last one. It runs beside the chief's other work. `wrong_state` before the project is set up, and while another reflection is still open.
+Reflect now: delegates a reflection task to the project lead over the signals since the last one. It runs beside the project lead's other work. `wrong_state` before the project is set up, and while another reflection is still open.
 
 Params type `Reflect`, result type `Reflecting`.
 
@@ -1947,7 +1947,7 @@ Errors: none
 
 ### `chat.send`
 
-Sends a message to the chief, with files already uploaded attached. The builder talks to no one else. A message opens no task: the chief answers it in the chat, adds it to work under way, or opens new work in the task tree. Each path the body names with `@` (`@/a/path`, `@~/a/path`, or quoted, `@"/a path"`) is granted read-write to every sandbox of the project as the message arrives, before the chief's turn on it, and the answer and a notice in the chat say where each leads. One that does not exist, that is, holds or leads to a credential location, x100's own data or the project's own folder, or that is written without quotes and could be read as a longer path that exists too, is `rejected` naming why, and the message is not sent. `pick`, the model and effort the builder picked for the chief, becomes the project's pick (`project.chat_pick`) from this message on, the chief's only pin; an empty pick is Auto, and no `pick` leaves it as it is. With `fix_subagents` and a model, every other agent of the project runs on that model too, each at its own effort; left out, it is off. A model no allowed harness offers is `rejected`.
+Sends a message to the project lead, with files already uploaded attached. The builder talks to no one else. A message opens no task: the project lead answers it in the chat, adds it to work under way, or opens new work in the task tree. Each path the body names with `@` (`@/a/path`, `@~/a/path`, or quoted, `@"/a path"`) is granted read-write to every sandbox of the project as the message arrives, before the project lead's turn on it, and the answer and a notice in the chat say where each leads. One that does not exist, that is, holds or leads to a credential location, x100's own data or the project's own folder, or that is written without quotes and could be read as a longer path that exists too, is `rejected` naming why, and the message is not sent. `pick`, the model and effort the builder picked for the project lead, becomes the project's pick (`project.chat_pick`) from this message on, the project lead's only pin; an empty pick is Auto, and no `pick` leaves it as it is. With `fix_subagents` and a model, every other agent of the project runs on that model too, each at its own effort; left out, it is off. A model no allowed harness offers is `rejected`.
 
 Params type `SendChat`, result type `ChatSent`.
 
@@ -1992,7 +1992,7 @@ Errors: not_found
 
 ### `comments.post`
 
-Comments on a task at any level (evidence shares its task's thread), a specific spec item (`spec:<brd|prd|add>:<item>`), or an uploaded file. The agent that owns it (the chief for spec items) is woken to act on the comment and answer in the same thread. With `at`, the comment is on a line of the task's merge as `merges.diff` showed it, a line it leaves or, with `removed`, one it removes, and goes to the agent the branches' history says wrote the line or removed it. A target that is not in the project is `not_found`; an empty comment, a reply to a comment not in that thread, or a line not in the merge made ready now, `rejected`.
+Comments on a task at any level (evidence shares its task's thread), a specific spec item (`spec:<brd|prd|add>:<item>`), or an uploaded file. The agent that owns it (the project lead for spec items) is woken to act on the comment and answer in the same thread. With `at`, the comment is on a line of the task's merge as `merges.diff` showed it, a line it leaves or, with `removed`, one it removes, and goes to the agent the branches' history says wrote the line or removed it. A target that is not in the project is `not_found`; an empty comment, a reply to a comment not in that thread, or a line not in the merge made ready now, `rejected`.
 
 Params type `PostComment`, result type `CommentPosted`.
 
@@ -2279,7 +2279,7 @@ Errors: not_found, wrong_state, rejected
 
 ### `tasks.review`
 
-The builder approves or cancels a report that waits on its review: the chief's report on the builder's own task, which stays In review when it reports the work failed. Approving lands what the task holds, if anything, and the task is Done once it has landed; cancelling closes it Cancelled with the reason. A task whose report waits on anyone else's review, or that is not In review with review requested, is `wrong_state`; a cancel with no reason is `rejected`.
+The builder approves or cancels a report that waits on its review: the project lead's report on the builder's own task, which stays In review when it reports the work failed. Approving lands what the task holds, if anything, and the task is Done once it has landed; cancelling closes it Cancelled with the reason. A task whose report waits on anyone else's review, or that is not In review with review requested, is `wrong_state`; a cancel with no reason is `rejected`.
 
 Params type `ReviewReport`, result type `Done`.
 
@@ -2634,7 +2634,7 @@ Errors: not_found, wrong_state
 
 ### `team.revert`
 
-Reverts a change to the team from its history, named by the event that made it. The change that undoes it is worked out from the log and applied as one event, and the chief is told. A change the team has moved on from, because an agent it touched is at work, has moved or has had its charter rewritten since, or one already reverted, is `wrong_state` with why. The first team is not reverted.
+Reverts a change to the team from its history, named by the event that made it. The change that undoes it is worked out from the log and applied as one event, and the project lead is told. A change the team has moved on from, because an agent it touched is at work, has moved or has had its charter rewritten since, or one already reverted, is `wrong_state` with why. The first team is not reverted.
 
 Params type `RevertTeamChange`, result type `Done`.
 
@@ -2672,7 +2672,7 @@ Errors: not_found, wrong_state
 
 ### `agents.steer`
 
-Sends a builder message to the named agent through its inbox. The chief is spoken to in the project's chat, so a message to it is the same as `chat.send`.
+Sends a builder message to the named agent through its inbox. The project lead is spoken to in the project's chat, so a message to it is the same as `chat.send`.
 
 Params type `SteerAgent`, result type `Done`.
 
@@ -3042,7 +3042,7 @@ The client subscribes with no cursor. The result carries the snapshot: the daemo
 ```
 
 ```json daemon
-{"jsonrpc":"2.0","id":2,"result":{"subscription":1,"snapshot":{"daemon":{"seq":null,"machines":{},"harnesses":{},"cool_offs":[],"blocked":{},"allowances":[],"credentials":{},"projects":{},"settings":{"retire_at_context":50,"compact_at_context":40,"retire_after_tasks":10,"retire_after_age":{"secs":14400,"nanos":0},"stall_timeout":{"secs":300,"nanos":0},"upgrade_wait":{"secs":1200,"nanos":0},"default_wait_deadline":{"secs":86400,"nanos":0},"minimum_repeat":{"secs":300,"nanos":0},"start_pack_share":50,"last_turn_limit":{"secs":180,"nanos":0},"turns_without_progress":3,"stuck_review_after":{"secs":3600,"nanos":0},"stuck_queue_after":{"secs":7200,"nanos":0},"stuck_driver_after":{"secs":3600,"nanos":0},"stuck_renudge_after":{"secs":14400,"nanos":0},"cool_off":{"secs":600,"nanos":0},"terminal_drivers_per_login":4,"new_work_below":90,"chief_and_leads_below":97,"limit_fallback":{"secs":3600,"nanos":0},"memory_floor":2147483648,"disk_floor":53687091200,"projects_root":null,"run_without_sandbox":false,"sandbox_programs":[],"build_slots":2,"build_slots_dir":null,"build_memory_floor":8589934592,"build_output_cap":32212254720,"build_cleanup_margin":21474836480,"decision_model":null,"decision_threshold":70,"homebox":null,"github":null,"gitlab":false,"desktop_notifications":true,"accounts":[]},"jobs":{}},"projects":{"prj_01M74XBRM00000000000000001":{"seq":1,"project":{"identity":{"name":"Fernleaf","intent":""},"code_dir":null,"ceo":"agt_01M74XBRM00000000000000001","created":1794387601000,"settings":{"ask_me_about":"high_risk_only","budget":50000000,"allowed":["hns_00000000000000000000000002","hns_00000000000000000000000003"],"reflection":{"at_round_end":false,"when_stalled":false,"after_accepted":false,"every":"off","reshape_team":false},"review":{"merges":null,"check":null},"sandbox":{"show":[],"env":{},"build_room":null},"remote_repo":false},"preview":null,"team":{"ceo":"agt_01M74XBRM00000000000000001","members":{"agt_01M74XBRM00000000000000001":{"position":{"ceo":{"effort":{"min":"low","max":"max"}}},"retired":false}}},"homebox":null,"repository":null,"objective":null,"paused":null},"agents":{"agt_01M74XBRM00000000000000001":{"id":"agt_01M74XBRM00000000000000001","role":"Chief","charter":"Own Fernleaf's launch, from brief to a live site.","joined":1794387601000,"appearance":{"outline":"circle","hue":null},"state":"planned","inbox":{"items":{}},"items":{},"waits":{},"open_tasks":[],"drivers":[],"memories":{},"skills":[],"processes":{},"spent":{"cost":0,"usage":{"input":0,"output":0,"cache_read":0,"cache_write_short":0,"cache_write_long":0}}}},"drivers":{},"tasks":{},"messages":{},"chat":[],"jobs":{},"actions":{},"specs":{},"files":{},"skills":[],"spend":{"project":0,"leads":{}},"usage":{"input":0,"output":0,"cache_read":0,"cache_write_short":0,"cache_write_long":0},"rounds":{},"signals":[],"reflections":[],"first_message":"awaited","chief_range_set":false,"stops":[],"budgets_reached":[],"driver_wait_since":{},"reminded":[],"driver_wait_overdue":{},"failures_in_row":{},"team_history":[],"access":{"grants":{},"denied":{}},"environments":{"env_00000000000000000000000001":{"id":"env_00000000000000000000000001","name":"Local","kind":{"local":{}},"purpose":"compute","status":"active"}}}}}}}
+{"jsonrpc":"2.0","id":2,"result":{"subscription":1,"snapshot":{"daemon":{"seq":null,"machines":{},"harnesses":{},"cool_offs":[],"blocked":{},"allowances":[],"credentials":{},"projects":{},"settings":{"retire_at_context":50,"compact_at_context":40,"retire_after_tasks":10,"retire_after_age":{"secs":14400,"nanos":0},"stall_timeout":{"secs":300,"nanos":0},"upgrade_wait":{"secs":1200,"nanos":0},"default_wait_deadline":{"secs":86400,"nanos":0},"minimum_repeat":{"secs":300,"nanos":0},"start_pack_share":50,"last_turn_limit":{"secs":180,"nanos":0},"turns_without_progress":3,"stuck_review_after":{"secs":3600,"nanos":0},"stuck_queue_after":{"secs":7200,"nanos":0},"stuck_driver_after":{"secs":3600,"nanos":0},"stuck_renudge_after":{"secs":14400,"nanos":0},"cool_off":{"secs":600,"nanos":0},"terminal_drivers_per_login":4,"new_work_below":90,"chief_and_leads_below":97,"limit_fallback":{"secs":3600,"nanos":0},"memory_floor":2147483648,"disk_floor":53687091200,"projects_root":null,"run_without_sandbox":false,"sandbox_programs":[],"build_slots":2,"build_slots_dir":null,"build_memory_floor":8589934592,"build_output_cap":32212254720,"build_cleanup_margin":21474836480,"decision_model":null,"decision_threshold":70,"homebox":null,"github":null,"gitlab":false,"desktop_notifications":true,"accounts":[]},"jobs":{}},"projects":{"prj_01M74XBRM00000000000000001":{"seq":1,"project":{"identity":{"name":"Fernleaf","intent":""},"code_dir":null,"ceo":"agt_01M74XBRM00000000000000001","created":1794387601000,"settings":{"ask_me_about":"high_risk_only","budget":50000000,"allowed":["hns_00000000000000000000000002","hns_00000000000000000000000003"],"reflection":{"at_round_end":false,"when_stalled":false,"after_accepted":false,"every":"off","reshape_team":false},"review":{"merges":null,"check":null},"sandbox":{"show":[],"env":{},"build_room":null},"remote_repo":false},"preview":null,"team":{"ceo":"agt_01M74XBRM00000000000000001","members":{"agt_01M74XBRM00000000000000001":{"position":{"ceo":{"effort":{"min":"low","max":"max"}}},"retired":false}}},"homebox":null,"repository":null,"objective":null,"paused":null},"agents":{"agt_01M74XBRM00000000000000001":{"id":"agt_01M74XBRM00000000000000001","role":"Lead","charter":"Own Fernleaf's launch, from brief to a live site.","joined":1794387601000,"appearance":{"outline":"circle","hue":null},"state":"planned","inbox":{"items":{}},"items":{},"waits":{},"open_tasks":[],"drivers":[],"memories":{},"skills":[],"processes":{},"spent":{"cost":0,"usage":{"input":0,"output":0,"cache_read":0,"cache_write_short":0,"cache_write_long":0}}}},"drivers":{},"tasks":{},"messages":{},"chat":[],"jobs":{},"actions":{},"specs":{},"files":{},"skills":[],"spend":{"project":0,"leads":{}},"usage":{"input":0,"output":0,"cache_read":0,"cache_write_short":0,"cache_write_long":0},"rounds":{},"signals":[],"reflections":[],"first_message":"awaited","chief_range_set":false,"stops":[],"budgets_reached":[],"driver_wait_since":{},"reminded":[],"driver_wait_overdue":{},"failures_in_row":{},"team_history":[],"access":{"grants":{},"denied":{}},"environments":{"env_00000000000000000000000001":{"id":"env_00000000000000000000000001","name":"Local","kind":{"local":{}},"purpose":"compute","status":"active"}}}}}}}
 ```
 
 Every event after the snapshot follows as a notification, in order, once. The next two events of the project's log are 2 and 3.
