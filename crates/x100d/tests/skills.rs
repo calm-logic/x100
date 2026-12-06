@@ -47,6 +47,38 @@ steps = [
 ]
 
 [[turn]]
+when = { input_contains = "STEP-FINDTHREAD" }
+repeat = true
+steps = [
+  { call = { thread = { query = "orange tractor", thread_kind = "lead" } }, save = "f" },
+  { call = { message = { to = "builder", body = "thread: {{f}}", attachments = [] } } },
+]
+
+[[turn]]
+when = { input_contains = "STEP-SEARCHLOG" }
+repeat = true
+steps = [
+  { call = { search_log = { query = "wheelbarrow" } }, save = "f" },
+  { call = { message = { to = "builder", body = "search: {{f}}", attachments = [] } } },
+]
+
+[[turn]]
+when = { input_contains = "STEP-SEARCHMISS" }
+repeat = true
+steps = [
+  { call = { search_log = { query = "orange tractor" } }, save = "f" },
+  { call = { message = { to = "builder", body = "search: {{f}}", attachments = [] } } },
+]
+
+[[turn]]
+when = { input_contains = "STEP-READLOG" }
+repeat = true
+steps = [
+  { call = { read_log = { from = 1, to = 1000 } }, save = "f" },
+  { call = { message = { to = "builder", body = "read: {{f}}", attachments = [] } } },
+]
+
+[[turn]]
 when = { input_contains = "PING" }
 repeat = true
 steps = [
@@ -368,4 +400,60 @@ async fn start_pack_lists_on_demand_skills_within_limit_and_has_no_memory_sectio
     assert_eq!(r.say("PING").await, "pong");
     let next_pack = r.newest_pack(before).await;
     assert!(next_pack.contains("deploy"), "{next_pack}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_thread_search_finds_a_past_message_and_not_its_own_query() {
+    let r = rig("thread-search").await;
+    r.say("My lucky orange tractor is parked behind the barn.")
+        .await;
+    for i in 0..30 {
+        r.say(&format!("filler message {i}")).await;
+    }
+    let found = r.say("STEP-FINDTHREAD please").await;
+    assert!(
+        found.contains("My lucky orange tractor is parked behind the barn."),
+        "{found}"
+    );
+    assert_eq!(found.matches("orange tractor").count(), 1, "{found}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn search_log_finds_a_project_decision_and_leaves_messages_to_the_thread_search() {
+    let r = rig("log-search").await;
+    r.client
+        .rename_project(r.project, "Wheelbarrow works")
+        .await
+        .unwrap();
+    r.say("My lucky orange tractor is parked behind the barn.")
+        .await;
+
+    let found = r.say("STEP-SEARCHLOG please").await;
+    assert!(found.contains("Wheelbarrow works"), "{found}");
+    assert!(found.contains("project"), "{found}");
+
+    let miss = r.say("STEP-SEARCHMISS please").await;
+    assert!(
+        miss.contains("Nothing in the log has all of those words."),
+        "{miss}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn read_log_reads_the_events_a_search_points_to() {
+    let r = rig("log-read").await;
+    r.client
+        .rename_project(r.project, "Wheelbarrow works")
+        .await
+        .unwrap();
+    let read = r.say("STEP-READLOG please").await;
+    assert!(read.contains("Wheelbarrow works"), "{read}");
+    let renamed = r
+        .events()
+        .await
+        .into_iter()
+        .find(|(_, e)| matches!(e, ProjectEvent::Renamed(i) if i.name == "Wheelbarrow works"))
+        .map(|(seq, _)| seq)
+        .expect("the rename is in the log");
+    assert!(read.contains(&format!("#{}", renamed.0)), "{read}");
 }
