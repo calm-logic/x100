@@ -802,4 +802,26 @@ mod slot_tests {
             Some(sibling)
         );
     }
+
+    #[test]
+    fn programs_drops_paths_covered_by_an_earlier_parent_dir() {
+        let dir = tempfile::tempdir().unwrap();
+        let parent = dir.path().join("local");
+        let bin = parent.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let target = dir.path().join("real-tool");
+        std::fs::write(&target, b"bin").unwrap();
+        let nested_file = bin.join("nested");
+        std::fs::write(&nested_file, b"file").unwrap();
+        let nested_link = bin.join("tool-link");
+        std::os::unix::fs::symlink(&target, &nested_link).unwrap();
+
+        let mounts = super::programs(
+            &[],
+            &[parent.clone(), nested_file.clone(), nested_link.clone()],
+        );
+        assert!(mounts.contains(&parent));
+        assert!(!mounts.contains(&nested_file));
+        assert!(!mounts.contains(&nested_link));
+    }
 }

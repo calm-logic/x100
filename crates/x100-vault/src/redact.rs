@@ -65,6 +65,7 @@ impl Patterns {
             out.extend_from_slice(buf);
             return buf.len();
         };
+        debug_assert!(self.longest > 0);
         // A pattern starting before `decided` has all its bytes in `buf` already.
         let decided = if last {
             buf.len()

@@ -380,7 +380,25 @@ mod quiet_tests {
             },
         ] {
             let toml = super::config_toml(&provider, &spec);
-            // Codex's own auto-compaction stays at its model's default, the backstop within a turn.
+            let parsed: toml::Table = toml::from_str(&toml).expect("codex config parses as toml");
+            for key in [
+                "model",
+                "sandbox_mode",
+                "check_for_update_on_startup",
+                "project_doc_max_bytes",
+                "model_provider",
+            ] {
+                assert!(
+                    parsed.contains_key(key),
+                    "expected top-level key {key} in\n{toml}"
+                );
+            }
+            if matches!(provider, super::Provider::Login { .. }) {
+                assert!(
+                    parsed.contains_key("cli_auth_credentials_store"),
+                    "expected top-level cli_auth_credentials_store in\n{toml}"
+                );
+            }
             assert!(!toml.contains("model_auto_compact_token_limit"), "{toml}");
             for line in [
                 "check_for_update_on_startup = false",

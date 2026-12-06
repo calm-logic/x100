@@ -391,3 +391,39 @@ impl Transcripts {
         crate::thread_index::install(&self.lock().conn, clean, true)
     }
 }
+
+#[cfg(test)]
+mod lock_order_tests {
+    use super::*;
+    use x100_core::transcript::Item;
+
+    #[test]
+    fn admit_queries_anchor_before_taking_transcript_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let transcripts = Transcripts::open(&dir.path().join("project.db")).unwrap();
+        let probe = transcripts.clone();
+        transcripts.anchored_to(Box::new(move || {
+            let guard = probe.inner.try_lock();
+            assert!(
+                guard.is_ok(),
+                "transcript lock must not be held while querying anchor"
+            );
+            drop(guard);
+            Some(Seq(42))
+        }));
+        let agent = AgentId::from_u128(1);
+        let driver = DriverId::from_u128(1);
+        let entry = Entry::new(
+            Timestamp::from_millis(1),
+            driver,
+            Item::Text {
+                text: "anchored".into(),
+            },
+        );
+        let pos = transcripts.admit(agent, entry).unwrap().unwrap();
+        let stored = transcripts.read(agent, None, 10).unwrap();
+        assert_eq!(stored.len(), 1);
+        assert_eq!(stored[0].0, pos);
+        assert_eq!(stored[0].1.after, Some(Seq(42)));
+    }
+}
