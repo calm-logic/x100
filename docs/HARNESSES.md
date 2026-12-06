@@ -192,15 +192,6 @@ Researched and verified against `agy 1.5.14` on the local fake provider (no mode
 - **Isolation.** Each driver runs with `HOME=<driver_dir>/home` so `~/.gemini/GEMINI.md` and personal settings
   are never loaded, with telemetry and built-in customizations disabled. `agy` sends a background title request
   to `flash-lite`; `FakeProvider` answers it without consuming the test queue.
-- **Claude Code's title request (2.1.337).** After a session's first prompt Claude Code asks the model for a
-  title, with no tools and a prompt that starts with `<session>`. Read from 2.1.332's code, it sent that as a
-  one-shot request that is not streamed, which `FakeProvider` answers without the queue. 2.1.337 streams it
-  (seen at the provider), so it took the next reply of the queue, the one meant for the turn: a scripted tool
-  call never arrived, and each Claude Code terminal test that opens with a prompt such as `Touch a file.`
-  waited out its limit. A prompt of `say hello` drew no title request. `FakeProvider` now answers a streamed
-  request with no tools that holds `<session>` and "Write the title in" with a title, and does not record it.
-  A session named with `--name` makes no title request, but its name is drawn in the program's top rule, which
-  `x100_client::chrome` does not match, so x100 does not name its sessions.
 
 ### Settled by M3 against a local fake provider
 
@@ -290,6 +281,15 @@ second turn that kept context, compacted on `/compact`, and stopped with nothing
   each a directory it makes and removes.
 - **Terminal.** Alternate screen, mouse and focus reporting, bracketed paste. It queries the terminal (device
   attributes, version, keyboard) and expects answers.
+- **Claude Code's title request (2.1.337).** After a session's first prompt Claude Code asks the model for a
+  title, with no tools and a prompt that starts with `<session>`. Read from 2.1.332's code, it sent that as a
+  one-shot request that is not streamed, which `FakeProvider` answers without the queue. 2.1.337 streams it
+  (seen at the provider), so it took the next reply of the queue, the one meant for the turn: a scripted tool
+  call never arrived, and each Claude Code terminal test that opens with a prompt such as `Touch a file.`
+  waited out its limit. A prompt of `say hello` drew no title request. `FakeProvider` now answers a streamed
+  request with no tools that holds `<session>` and "Write the title in" with a title, and does not record it.
+  A session named with `--name` makes no title request, but its name is drawn in the program's top rule, which
+  `x100_client::chrome` does not match, so x100 does not name its sessions.
 
 ### Codex in a terminal
 
