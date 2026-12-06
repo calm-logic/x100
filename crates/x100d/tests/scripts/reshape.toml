@@ -29,7 +29,7 @@ steps = [
 
 # Every other turn.
 [[turn]]
-when = { start_pack_contains = "Lead Tech: ", input_contains = "Reflection: " }
+when = { start_pack_contains = "Team lead Tech: ", input_contains = "Reflection: " }
 repeat = true
 steps = [
   { call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Read the signals." } } },
@@ -55,7 +55,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "Lead Tech: ", input_contains = "A task for you: Round" }
+when = { start_pack_contains = "Team lead Tech: ", input_contains = "A task for you: Round" }
 repeat = true
 steps = [
   { call = { delegate = { to = { child = "{{pack:Team lead Tech}}" }, task = { new = { title = "Raise the score", ask = "Add a line.", attachments = [] } }, effort = "low" } }, save = "raise" },

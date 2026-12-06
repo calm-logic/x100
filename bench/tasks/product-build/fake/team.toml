@@ -52,7 +52,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "Lead Product: ", input_contains = "Reflection: " }
+when = { start_pack_contains = "Team lead Product: ", input_contains = "Reflection: " }
 repeat = true
 steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
@@ -73,7 +73,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "Lead Tech: ", input_contains = "Reflection: " }
+when = { start_pack_contains = "Team lead Tech: ", input_contains = "Reflection: " }
 repeat = true
 steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
@@ -93,7 +93,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "Lead Tech: ", input_contains = "A task for you: Round" }
+when = { start_pack_contains = "Team lead Tech: ", input_contains = "A task for you: Round" }
 repeat = true
 steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },

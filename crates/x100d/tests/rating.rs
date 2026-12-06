@@ -356,7 +356,7 @@ async fn scripted_ratings_give_the_stated_model_and_effort_on_either_harness() {
             let rated_as = option.replace('_', " ");
             let want = format!(
                 "Chose the {} tier for a first message rated {rated_as}: {harness} \u{b7} {model} \
-                 at {} effort for Chief to wake it",
+                 at {} effort for Lead to wake it",
                 format!("{tier:?}").to_lowercase(),
                 format!("{effort:?}").to_lowercase(),
             );
@@ -463,7 +463,7 @@ async fn without_an_answer_the_chief_gets_the_mid_tier_at_its_range_and_starts()
     assert_eq!(
         words,
         "Chose the mid tier, as the first message was not rated: fake-anthropic \u{b7} \
-         fake-sonnet at medium effort for Chief to wake it"
+         fake-sonnet at medium effort for Lead to wake it"
     );
 
     // A call that fails, and one slower than the daemon waits.
@@ -869,7 +869,7 @@ async fn a_chief_rated_hard_whose_only_top_tier_harness_is_blocked_waits_for_it_
         })
         .map(|e| line(e, &names).text)
         .expect("the wait is in the Log");
-    assert!(said.starts_with("No driver fits Chief: "), "{said}");
+    assert!(said.starts_with("No driver fits Lead: "), "{said}");
     assert!(
         said.contains(&format!("{anthropic} is blocked until a try of it works")),
         "{said}"
@@ -887,7 +887,7 @@ async fn a_chief_rated_hard_whose_only_top_tier_harness_is_blocked_waits_for_it_
                     m.message.route == Route::DaemonToBuilder
                         && m.message
                             .body
-                            .starts_with("The chief is waiting for a driver: ")
+                            .starts_with("The project lead is waiting for a driver: ")
                         && m.message.body.contains(&notice)
                 })
                 .then_some(())
